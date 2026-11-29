@@ -76,10 +76,6 @@ dependencies = [
     # base (abilities/_ability.py) types run()'s input during the ParamBag
     # migration. Declared explicitly rather than leaned on as a transitive pull.
     "typing-extensions>=4.4.0",
-    # watchdog provides FSEvents (macOS) and inotify (Linux) file-change events
-    # for the FileIndexService daemon (backend/workers/file_index_worker.py).
-    # 4.0.2 is the first release whose macOS observer accepts an event filter.
-    "watchdog>=4.0.2",
 ]
 
 [project.optional-dependencies]
