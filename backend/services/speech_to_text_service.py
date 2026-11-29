@@ -8,7 +8,7 @@ The service owns:
   flags that back the 503 contract)
 * Dependency detection (voice packages on the import path)
 * VAD-based speech extraction
-* Raw transcription only: the text is cleaned afterwards by the voice clean-up service
+* Raw transcription only
 * WAV duration inspection and windowed transcription of arbitrarily long clips
   (up to ``MAX_AUDIO_SECONDS``)
 
