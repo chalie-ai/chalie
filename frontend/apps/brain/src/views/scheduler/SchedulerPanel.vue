@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { describeCron } from '@chalie/shared';
+import { describeCron, LoadingSkeleton } from '@chalie/shared';
 import type { ScheduleInput, ScheduleItem } from '../../api/scheduler';
 import { scheduler } from '../../api/scheduler';
 import { formatDate } from '../../utils/format';
@@ -143,7 +143,7 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
     </button>
   </div>
 
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else-if="formMode === 'form'" class="provider-form-page">
     <div class="form-page-header">

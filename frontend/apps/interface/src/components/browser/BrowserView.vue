@@ -4,6 +4,7 @@
      panel shows this tab. -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
 import { browser as browserApi } from '../../api';
 import { useBrowserStore } from '../../stores/browser';
 import {
@@ -530,7 +531,12 @@ defineExpose({ focusPage, setKeyboard });
       @paste="onPaste"
     />
     <p v-if="ended" class="browser-view__note">This tab closed.</p>
-    <output v-else-if="!live" class="browser-view__spinner" aria-label="Connecting to the page" />
+    <LoadingSkeleton
+      v-else-if="!live"
+      class="browser-view__loading"
+      :rows="5"
+      label="Connecting to the page"
+    />
   </div>
 </template>
 
@@ -565,17 +571,10 @@ defineExpose({ focusPage, setKeyboard });
   pointer-events: none;
 }
 
-.browser-view__spinner {
+.browser-view__loading {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
-  border: 2px solid var(--line);
-  border-top-color: var(--pink-text);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
+  inset: 0;
+  padding: 24px;
 }
 
 .browser-view__note {

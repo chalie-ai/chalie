@@ -46,3 +46,4 @@ export { default as ChalieMark } from './ui/ChalieMark.vue';
 export { default as AskRow } from './ui/AskRow.vue';
 export { default as AskCodeEntry } from './ui/AskCodeEntry.vue';
 export { default as QuestionCard } from './ui/QuestionCard.vue';
+export { default as LoadingSkeleton } from './ui/LoadingSkeleton.vue';

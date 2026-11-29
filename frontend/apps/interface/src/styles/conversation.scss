@@ -23,7 +23,6 @@
   position: relative;
   padding: var(--space-lg);
   background: var(--surface);
-  animation: rise var(--dur-2) var(--ease-out);
 }
 
 // --------------------------------------------------------------------------
@@ -72,7 +71,6 @@
   text-align: left;
   cursor: pointer;
   color: var(--muted);
-  transition: color var(--dur-1) var(--ease-out);
 }
 
 .user-message__label--toggle:hover,
@@ -86,7 +84,6 @@
 
 .user-message__chevron {
   flex-shrink: 0;
-  transition: transform var(--dur-1) var(--ease-out);
 }
 
 .user-message__label--toggle[aria-expanded='true'] .user-message__chevron {
@@ -128,7 +125,6 @@
   font-size: var(--fs-mono);
   letter-spacing: 0.01em;
   color: var(--muted);
-  transition: color var(--dur-1) var(--ease-out);
 }
 
 .user-text__toggle:hover {
@@ -175,7 +171,6 @@
   line-height: 1.4;
   letter-spacing: -0.005em;
   color: var(--muted);
-  transition: color var(--dur-1) var(--ease-out);
 }
 
 .user-attachments__item:hover {
@@ -248,7 +243,6 @@
   color: var(--muted);
   cursor: pointer;
   padding: 0;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
   display: grid;
   place-items: center;
   width: var(--control-h);
@@ -307,7 +301,6 @@
 .trace-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--dur-2) var(--ease-out);
 }
 
 .trace-body--open {
@@ -334,7 +327,6 @@
   background: none;
   color: var(--muted);
   text-align: left;
-  transition: color var(--dur-1) var(--ease-out);
 }
 
 .fold:enabled:hover {
@@ -347,7 +339,6 @@
 
 .fold-chev {
   flex-shrink: 0;
-  transition: rotate var(--dur-1) var(--ease-out);
 }
 
 [aria-expanded='true'] > .fold-chev {
@@ -432,7 +423,6 @@
   background: none;
   text-align: left;
   overflow-wrap: anywhere;
-  transition: background var(--dur-1) var(--ease-out);
 }
 
 .call:hover,
@@ -583,7 +573,6 @@
   padding: 0 var(--space-md);
   background: var(--cell);
   color: var(--text);
-  transition: background var(--dur-1) var(--ease-out);
 }
 
 .delegate-pill:hover {
@@ -608,7 +597,6 @@
   color: var(--text);
   font-size: var(--fs-mono);
   max-width: min(260px, 40%);
-  transition: background var(--dur-1) var(--ease-out);
 }
 
 .thread-pill:hover {

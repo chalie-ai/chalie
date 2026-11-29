@@ -14,9 +14,7 @@
  * `TOTAL` turns. The page's geometry is modelled, because happy-dom has no
  * layout: each rendered turn is `turnPx` tall, the viewport 800px, and
  * animation frames run when the test pumps them. A scroll moves the page and
- * fires `scroll` only when the position changes; a smooth scroll is modelled
- * by its first animation step (2px toward its target), which is what the
- * browser shows the page before a later scroll replaces it.
+ * fires `scroll` only when the position changes.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -28,7 +26,7 @@ import type { ConversationTurnBlock } from '../../api/conversation';
 import { upsertTurnToSurfaces } from '../../utils/turnDom';
 
 const VIEWPORT = 800;
-/** Height above the first turn (history spinner / end-of-history pill). */
+/** Height above the first turn (history skeleton / end-of-history pill). */
 const HEAD_PX = 100;
 
 /** One `GET /api/threads/all` the feed sent. */
@@ -113,7 +111,7 @@ function moveTo(y: number): void {
 function modelScrollTo(options?: ScrollToOptions | number): void {
   if (typeof options !== 'object') throw new Error('the feed scrolls with an options object');
   const target = options.top ?? scrollY;
-  moveTo(options.behavior === 'smooth' ? scrollY + Math.sign(target - scrollY) * 2 : target);
+  moveTo(target);
 }
 
 /** Let fetches, renders and animation frames run until nothing is pending. */
@@ -176,19 +174,6 @@ describe('opening the chat', () => {
     expect(lists).toEqual([{ limit: 10, page: 1 }]);
     expect(batches).toEqual([[60, 59, 58, 57, 56, 55, 54, 53, 52, 51]]);
     expect(renderedTurns()).toEqual([51, 52, 53, 54, 55, 56, 57, 58, 59, 60]);
-    expect(scrollY).toBe(maxScroll());
-  });
-
-  it('does not take its own trip to the bottom, which sets off from the top, for the reader reaching the top', async () => {
-    // Every rendered turn asks for a smooth scroll to the bottom, and its first
-    // step is a scroll a couple of pixels below the top, before the jump to
-    // the bottom lands.
-    total = 60;
-
-    await openChat();
-
-    expect(lists).toHaveLength(1);
-    expect(renderedTurns()).toHaveLength(10);
     expect(scrollY).toBe(maxScroll());
   });
 

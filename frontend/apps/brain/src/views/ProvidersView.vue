@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
 import type { CatalogEntry, Provider } from '../api/providers';
 import { providers } from '../api/providers';
 import { system } from '../api';
@@ -493,7 +494,7 @@ async function saveProvider(): Promise<void> {
 
     <div class="providers-list">
       <template v-if="loading">
-        <div class="loading">Loading providers…</div>
+        <LoadingSkeleton class="loading" :rows="4" label="Loading providers" />
       </template>
 
       <template v-else-if="providerList.length === 0">

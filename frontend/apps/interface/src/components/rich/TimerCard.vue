@@ -360,7 +360,6 @@ onBeforeUnmount((): void => {
   fill: none;
   stroke: var(--pink-text);
   stroke-width: 3;
-  transition: stroke-dashoffset var(--dur-3) var(--ease-out);
 }
 
 .timer-card--done .timer-card__ring-fill {
@@ -419,10 +418,6 @@ onBeforeUnmount((): void => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition:
-    color var(--dur-1) var(--ease-out),
-    background var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
   padding: 0;
 
   &:hover:not(:disabled) {

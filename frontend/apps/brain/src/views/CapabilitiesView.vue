@@ -3,7 +3,7 @@ import { computed, onUnmounted, reactive, ref } from 'vue';
 import type { Capability, CapabilityField, CapabilityStatus, SetupFailureReason } from '../api/capabilities';
 import { capabilities } from '../api/capabilities';
 import { apiErrorMessage } from '../api/http';
-import { HttpError } from '@chalie/shared';
+import { HttpError, LoadingSkeleton } from '@chalie/shared';
 import { useToast } from '../composables/useToast';
 import { useBrainResource } from '../composables/useBrainResource';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
@@ -210,7 +210,7 @@ async function disconnect(c: Capability): Promise<void> {
     <h2>Capabilities</h2>
   </div>
 
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <template v-else-if="viewMode === 'form' && formCap">
     <div class="provider-form-page">

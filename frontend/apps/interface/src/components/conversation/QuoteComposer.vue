@@ -55,7 +55,6 @@ const openBlock = computed(() =>
   align-items: center;
   min-width: 0;
   background: var(--surface-2);
-  transition: background var(--dur-1) var(--ease-out);
 
   &:hover {
     background: var(--cell);
@@ -74,7 +73,6 @@ const openBlock = computed(() =>
   color: var(--muted);
   text-align: left;
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out);
 
   &:hover {
     color: var(--text);
@@ -114,7 +112,6 @@ const openBlock = computed(() =>
   background: none;
   color: var(--muted);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out);
 
   &:hover {
     color: var(--text);

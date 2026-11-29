@@ -40,7 +40,6 @@ body {
   height: 56px;
   padding: 0 var(--space-lg);
   background: var(--surface);
-  transition: background var(--dur-3) var(--ease-out);
 }
 
 .presence-bar__right {
@@ -86,7 +85,6 @@ body {
   // Surface band for the fixed chrome — same treatment as .presence-bar
   // (token-driven, so it flips with the theme).
   background: var(--surface);
-  transition: background var(--dur-3) var(--ease-out);
 }
 
 // Inline variant — the same composer rendered in-flow at the foot of the thread
@@ -136,7 +134,6 @@ body {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out);
 }
 
 .dock-error__close:hover {
@@ -189,12 +186,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: opacity var(--dur-2) var(--ease-out);
-}
-
-.loading-overlay.loading-overlay--fading {
-  opacity: 0;
-  pointer-events: none;
 }
 
 .loading-overlay__content {
@@ -222,8 +213,6 @@ body {
   color: var(--muted);
   cursor: pointer;
   padding: 4px 8px;
-  animation: fade var(--dur-2) var(--ease-out) 4s both;
-  transition: color var(--dur-1) var(--ease-out);
 }
 
 .loading-overlay__skip:hover { color: var(--text); }
@@ -267,9 +256,6 @@ body {
   background: transparent;
   padding: 10px 16px;
   cursor: pointer;
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
 
   &:hover {
     background: var(--cell);
@@ -311,7 +297,6 @@ body {
 .weave-dimmed {
   opacity: 0.5;
   pointer-events: none;
-  transition: opacity var(--dur-2) var(--ease-out);
 }
 
 // Action buttons (send / attach / voice)
@@ -323,7 +308,6 @@ body {
   justify-content: center;
   cursor: pointer;
   line-height: 1;
-  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
   flex-shrink: 0;
 }
 
@@ -378,7 +362,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
 }
 
 .voice-rec-btn:hover {
@@ -424,7 +407,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: color var(--dur-1) var(--ease-out);
 }
 
 .btn-icon:hover  { color: var(--text); }
@@ -466,7 +448,6 @@ body {
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   color: var(--muted);
-  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 
 // Disabled on a channel with no thread yet, which has nothing to change.
@@ -520,7 +501,6 @@ body {
   padding: var(--space-sm) var(--space-md);
   font-size: var(--fs-body);
   color: var(--text);
-  transition: background-color var(--dur-1) var(--ease-out);
 }
 
 .model-select__item:hover  { background: var(--surface-2); }
@@ -580,7 +560,6 @@ body {
   fill: none;
   stroke: var(--pink-text);
   stroke-width: 5;
-  transition: stroke-dashoffset var(--dur-2) var(--ease-out);
 }
 
 .context-ring__label {
@@ -628,7 +607,7 @@ body {
   position: fixed;
   left: 50%;
   bottom: var(--space-xl);
-  transform: translate(-50%, 1rem);
+  transform: translateX(-50%);
   z-index: 2000;
   display: flex;
   align-items: center;
@@ -637,11 +616,7 @@ body {
   padding: var(--space-sm) var(--space-md);
   background: var(--surface-2);
   color: var(--text);
-  opacity: 0;
-  transition: opacity var(--dur-2) var(--ease-out),
-              transform var(--dur-2) var(--ease-out);
 }
-.chalie-toast--visible { opacity: 1; transform: translate(-50%, 0); }
 .chalie-toast__undo {
   border: 0;
   background: none;

@@ -4,7 +4,7 @@
      upserts fetched turns through it; it no longer holds turn data itself. -->
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ConfigType } from '@chalie/shared';
+import { ConfigType, LoadingSkeleton } from '@chalie/shared';
 import { conversation as convoApi } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { usePendingStore } from '../../stores/pending';
@@ -135,9 +135,8 @@ onMounted(async () => {
   session.registerHistoryLoader(_loadRecent);
   await session.loadRecentConversation();
 
-  // Pagination starts only once the first load has landed at the bottom: the
-  // autoscroll that follows each rendered turn sets off from the top, and its
-  // first step would otherwise read as the reader reaching the top.
+  // Pagination starts only once the first load has landed at the bottom: until
+  // then the page sits at the top, which would read as the reader reaching it.
   await landed;
   window.addEventListener('scroll', _onScrollPaginate, { passive: true });
   void _onScrollPaginate();
@@ -153,9 +152,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main id="conversationFeed" ref="feedRef" class="conversation-spine" data-quote-dock="main_spine_dock">
-    <div v-if="session.historyLoading" class="history-loader">
-      <output class="history-loader__spinner" aria-label="Loading history" />
-    </div>
+    <LoadingSkeleton v-if="session.historyLoading" class="history-loader" :rows="6" label="Loading history" />
 
     <div v-if="!hasMoreRef" class="history-end-pill">
       <span class="tag">End of thread history</span>
@@ -172,18 +169,9 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .history-loader {
-  display: flex;
-  justify-content: center;
+  max-width: var(--dock-width);
+  margin-inline: auto;
   padding: 12px 0;
-}
-
-.history-loader__spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--line);
-  border-top-color: var(--pink-text);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
 }
 
 .history-end-pill {

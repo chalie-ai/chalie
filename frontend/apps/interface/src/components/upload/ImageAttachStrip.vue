@@ -181,9 +181,6 @@ onBeforeUnmount(() => {
     cursor: pointer;
     background: var(--surface);
     color: var(--text);
-    transition:
-      background-color var(--dur-1) var(--ease-out),
-      translate var(--dur-1) var(--ease-out);
 
     &:hover {
       background: var(--surface-2);

@@ -23,14 +23,14 @@ export function useAutoscroll(feedRef: Ref<HTMLElement | null>) {
   });
 
   /**
-   * Smooth scroll to bottom on incremental appends, but ONLY if the user hasn't
+   * Scroll to bottom on incremental appends, but ONLY if the user hasn't
    * scrolled up (so reading history isn't yanked). The rAF defers measurement
    * until the just-appended nodes are laid out.
    */
   function scrollToBottom(): void {
     if (userScrolledUp.value) return;
     requestAnimationFrame(() => {
-      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
     });
   }
 

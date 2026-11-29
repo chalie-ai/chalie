@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useAsyncResource } from '@chalie/shared';
+import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import { Lock, Network } from '@lucide/vue';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
 import { useToast } from '../composables/useToast';
@@ -84,7 +84,7 @@ async function save(): Promise<void> {
     <h2><Network :size="16" /> System</h2>
   </div>
 
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else-if="restarting" class="network-restart-banner">
     <Lock :size="16" />

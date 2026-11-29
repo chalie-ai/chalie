@@ -97,11 +97,6 @@
   --font-ui:      'Inter Variable', system-ui, sans-serif;
   --font-mono:    'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --ease-out:     cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-1:        120ms;     /* press, hover */
-  --dur-2:        200ms;     /* arrivals: messages, cards, toasts */
-  --dur-3:        320ms;     /* panels, theme change, bars filling */
-
   --space-xs:     4px;
   --space-sm:     8px;
   --space-md:     16px;
@@ -126,7 +121,6 @@ body {
   color: var(--text);
   font: 400 var(--fs-body)/1.55 var(--font-ui);
   -webkit-font-smoothing: antialiased;
-  transition: background-color var(--dur-3) var(--ease-out), color var(--dur-3) var(--ease-out);
 }
 
 h1, h2, h3, h4 {
@@ -152,7 +146,6 @@ select {
   border: 1px solid var(--control);
   border-radius: var(--radius);
   color: var(--text);
-  transition: border-color var(--dur-1) var(--ease-out);
 }
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
 select { min-height: var(--control-h); }
@@ -194,10 +187,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   color: var(--text);
   font: 600 var(--fs-body)/1 var(--font-ui);
   text-decoration: none;
-  transition: background-color var(--dur-1) var(--ease-out),
-              color var(--dur-1) var(--ease-out),
-              translate var(--dur-1) var(--ease-out),
-              filter var(--dur-1) var(--ease-out);
 }
 .btn:hover:not(:disabled) { background: var(--cell); }
 .btn:active:not(:disabled) { translate: 0 1px; }
@@ -218,7 +207,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   color: var(--text);
   font: 600 var(--fs-mono)/1 var(--font-ui);
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out);
 }
 ::file-selector-button:hover { background: var(--cell); }
 
@@ -245,22 +233,13 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .form-group { margin-bottom: var(--space-md); }
 
 /* ── Motion ───────────────────────────────────────────────────────────── */
-/* Subtle by rule: 120–320ms, eased out, small distances. All of it is off under
-   reduced motion. */
+/* Nothing fades, slides or eases: every change lands at once. Only live state
+   moves — the working pulse and the spinner on a control that is in flight —
+   and under reduced motion that holds still too. */
 
-@keyframes rise     { from { opacity: 0; translate: 0 6px; } }
-@keyframes slide-in { from { opacity: 0; translate: 16px 0; } }
-@keyframes fade     { from { opacity: 0; } }
-@keyframes fill     { from { scale: 0 1; } }
 @keyframes working  { 50% { opacity: 0.3; } }
 @keyframes spin     { to { rotate: 360deg; } }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Near-zero, not none: code waiting on transitionend/animationend still gets it. */
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+  *, *::before, *::after { animation: none !important; }
 }

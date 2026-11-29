@@ -124,7 +124,6 @@ async function onToggle(item: ListItem): Promise<void> {
 .list-card__bar-fill {
   height: 100%;
   background: var(--pink);
-  transition: width var(--dur-3) var(--ease-out);
 }
 
 .list-card__items {
@@ -142,7 +141,6 @@ async function onToggle(item: ListItem): Promise<void> {
   padding: 10px 0;
   background: none;
   text-align: left;
-  transition: background-color var(--dur-1) var(--ease-out);
 
   &:hover {
     background: var(--surface-2);
@@ -159,9 +157,6 @@ async function onToggle(item: ListItem): Promise<void> {
   justify-content: center;
   margin-top: 1px;
   flex-shrink: 0;
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    border-color var(--dur-1) var(--ease-out);
 
   svg {
     width: 11px;

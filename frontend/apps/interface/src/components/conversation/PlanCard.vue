@@ -29,38 +29,27 @@ const STATUS_TEXT: Record<PlanTask['status'], string> = {
       :class="`plan-task--${t.status}`"
     >
       <span class="plan-task__mark" aria-hidden="true">
-        <!-- A status change swaps the mark, and the new one animates in; the
-             first render does not animate, so a reload or an opened settled
-             plan shows its marks still. The other marks are drawn inline:
-             the draw-in animation needs `pathLength` on the glyph itself. -->
-        <Transition name="plan-mark" mode="out-in" :duration="{ enter: 320, leave: 0 }">
-          <CircleDashed v-if="t.status === 'todo'" key="todo" :size="13" />
-          <svg
-            v-else
-            :key="t.status"
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <template v-if="t.status === 'in_progress'">
-              <circle class="plan-task__track" cx="12" cy="12" r="10" />
-              <path class="plan-task__spin" d="M22 12a10 10 0 0 0-10-10" />
-            </template>
-            <template v-else>
-              <circle cx="12" cy="12" r="10" />
-              <path
-                pathLength="1"
-                class="plan-task__glyph"
-                :d="t.status === 'done' ? 'm8 12 3 3 5-6' : 'M8 16 16 8'"
-              />
-            </template>
-          </svg>
-        </Transition>
+        <CircleDashed v-if="t.status === 'todo'" :size="13" />
+        <svg
+          v-else
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <template v-if="t.status === 'in_progress'">
+            <circle class="plan-task__track" cx="12" cy="12" r="10" />
+            <path class="plan-task__spin" d="M22 12a10 10 0 0 0-10-10" />
+          </template>
+          <template v-else>
+            <circle cx="12" cy="12" r="10" />
+            <path :d="t.status === 'done' ? 'm8 12 3 3 5-6' : 'M8 16 16 8'" />
+          </template>
+        </svg>
       </span>
       <span class="plan-task__title">{{ t.title }}</span>
       <span class="plan-task__status">, {{ STATUS_TEXT[t.status] }}</span>
@@ -90,7 +79,6 @@ const STATUS_TEXT: Record<PlanTask['status'], string> = {
   min-height: 21px;
   font-size: var(--fs-mono);
   color: var(--text);
-  transition: color var(--dur-2) var(--ease-out);
 }
 
 .plan-task--in_progress {
@@ -137,11 +125,6 @@ const STATUS_TEXT: Record<PlanTask['status'], string> = {
   animation: plan-spin 1s linear infinite;
 }
 
-.plan-task__glyph {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-}
-
 // Read by screen readers only — the mark carries it visually.
 .plan-task__status {
   position: absolute;
@@ -152,26 +135,7 @@ const STATUS_TEXT: Record<PlanTask['status'], string> = {
   white-space: nowrap;
 }
 
-// A mark that just changed: the to-do and in-progress marks pop in, a done
-// or cancelled glyph draws its stroke.
-.plan-task--todo .plan-mark-enter-active,
-.plan-task--in_progress .plan-mark-enter-active {
-  animation: plan-pop var(--dur-2) var(--ease-out);
-}
-
-.plan-mark-enter-active .plan-task__glyph {
-  animation: plan-draw var(--dur-3) var(--ease-out);
-}
-
 @keyframes plan-spin {
   to { transform: rotate(360deg); }
-}
-
-@keyframes plan-pop {
-  from { scale: 0; }
-}
-
-@keyframes plan-draw {
-  from { stroke-dashoffset: 1; }
 }
 </style>

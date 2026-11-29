@@ -3,13 +3,7 @@
  * PlanCard — the plan's checklist and nothing else: each task's title behind
  * a mark that names its status — a dashed circle to do, a spinning arc in
  * progress, a check-circle done, a slashed circle cancelled — with the status
- * also read out for screen readers.
- *
- * A status change swaps the mark and the new one animates in; the card's
- * first render does not animate, so a reload or an opened settled plan shows
- * its marks still. That is pinned through the real <Transition> (the test
- * utils' default transition stub is turned off), reading the enter class the
- * animation hangs on.
+ * also read out for screen readers. A status change swaps the mark at once.
  */
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
@@ -28,11 +22,8 @@ const TASKS: PlanTask[] = [
 ];
 
 function mountCard(tasks: PlanTask[]) {
-  return mount(PlanCard, { props: { tasks }, global: { stubs: { transition: false } } });
+  return mount(PlanCard, { props: { tasks } });
 }
-
-/** Wait out the frames a transition takes to start, while it still runs. */
-const frames = () => new Promise((r) => setTimeout(r, 50));
 
 describe('PlanCard', () => {
   it('is the list of tasks alone, every task in order with its status on its row', () => {
@@ -54,38 +45,29 @@ describe('PlanCard', () => {
     const wrapper = mountCard(TASKS);
     const marks = wrapper.findAll('.plan-task__mark');
 
-    expect(marks[0]!.find('.plan-task__glyph').attributes('d')).toBe('m8 12 3 3 5-6');
+    expect(marks[0]!.find('path').attributes('d')).toBe('m8 12 3 3 5-6');
     expect(marks[1]!.find('.plan-task__spin').exists()).toBe(true);
-    expect(marks[2]!.find('.plan-task__glyph').attributes('d')).toBe('M8 16 16 8');
+    expect(marks[2]!.find('path').attributes('d')).toBe('M8 16 16 8');
     expect(marks[3]!.findAll('path')).toHaveLength(8);
     expect(marks[3]!.find('circle').exists()).toBe(false);
     // The mark is decoration — the status is read out with the title.
     expect(marks.every((m) => m.attributes('aria-hidden') === 'true')).toBe(true);
   });
 
-  it('draws its marks still on first render, then animates in only the mark whose task changed status', async () => {
+  it('swaps a task\'s mark in place when its status changes, leaving the other marks as they were', async () => {
     const before = [task(1, 'Find your location', 'in_progress'), task(2, 'Report the weather', 'todo')];
     const wrapper = mountCard(before);
-    await frames();
-
-    expect(wrapper.find('.plan-mark-enter-active').exists()).toBe(false);
-
     const row = wrapper.findAll('.plan-task')[0]!.element;
-    await wrapper.setProps({ tasks: [task(1, 'Find your location', 'done'), before[1]!] });
-    await frames();
+    const untouched = wrapper.findAll('.plan-task__mark')[1]!.html();
 
-    // The same row, patched in place: its mark swapped to the check, which is
-    // animating in; the untouched task's dashed circle is not.
+    await wrapper.setProps({ tasks: [task(1, 'Find your location', 'done'), before[1]!] });
+
+    // The same row, patched in place: its spinner swapped for the check.
     const rows = wrapper.findAll('.plan-task');
     expect(rows[0]!.element).toBe(row);
     expect(rows[0]!.classes()).toContain('plan-task--done');
-    const entering = wrapper.findAll('.plan-mark-enter-active');
-    expect(entering).toHaveLength(1);
-    expect(entering[0]!.find('.plan-task__glyph').attributes('d')).toBe('m8 12 3 3 5-6');
-    expect(rows[1]!.find('.plan-mark-enter-active').exists()).toBe(false);
-
-    // The animation ends on its 320ms enter duration.
-    await new Promise((r) => setTimeout(r, 400));
-    expect(wrapper.find('.plan-mark-enter-active').exists()).toBe(false);
+    expect(rows[0]!.find('.plan-task__spin').exists()).toBe(false);
+    expect(rows[0]!.find('path').attributes('d')).toBe('m8 12 3 3 5-6');
+    expect(wrapper.findAll('.plan-task__mark')[1]!.html()).toBe(untouched);
   });
 });

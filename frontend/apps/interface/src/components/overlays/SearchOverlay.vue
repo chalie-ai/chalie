@@ -114,7 +114,6 @@ function pick(item: ConversationThread): void {
   flex-direction: column;
   align-items: center;
   padding-top: 78px;
-  animation: fade var(--dur-2) var(--ease-out);
   font-family: var(--font-ui);
 }
 
@@ -179,9 +178,6 @@ function pick(item: ConversationThread): void {
   padding: 10px 11px;
   cursor: pointer;
   color: var(--text);
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
 }
 
 .result-row:disabled {

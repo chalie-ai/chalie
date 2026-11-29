@@ -87,7 +87,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
   justify-content: center;
   padding: var(--space-xl);
   background: var(--bg);
-  animation: fade var(--dur-2) var(--ease-out);
 }
 
 .img-modal__img {
@@ -106,9 +105,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
   background: var(--surface-2);
   color: var(--text);
   cursor: pointer;
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
 
   &:hover {
     background: var(--cell);

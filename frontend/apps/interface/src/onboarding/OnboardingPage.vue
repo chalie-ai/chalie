@@ -15,8 +15,7 @@ interface Toast {
 let nextId = 0;
 const toasts = ref<Toast[]>([]);
 
-// Drop from the queue after the 3s visible window; the TransitionGroup leave
-// transition plays the fade-out.
+// Drop from the queue after the 3s visible window.
 const TOAST_VISIBLE_MS = 3000;
 
 function showToast(message: string, type: Toast['type'] = 'info'): void {
@@ -122,11 +121,11 @@ async function handleAccountSubmit(): Promise<void> {
     </div>
   </div>
 
-  <TransitionGroup tag="div" name="toast" class="toast-container">
+  <div class="toast-container">
     <div v-for="toast in toasts" :key="toast.id" class="toast" :class="`toast-${toast.type}`">
       {{ toast.message }}
     </div>
-  </TransitionGroup>
+  </div>
 </template>
 
 <style scoped lang="scss">
@@ -232,7 +231,6 @@ async function handleAccountSubmit(): Promise<void> {
   font-size: var(--fs-body);
   font-weight: 500;
   pointer-events: auto;
-  animation: rise var(--dur-2) var(--ease-out);
 
   &.toast-success {
     color: var(--allow-text);
@@ -243,13 +241,6 @@ async function handleAccountSubmit(): Promise<void> {
   &.toast-info {
     color: var(--pink-text);
   }
-}
-
-.toast-leave-active {
-  transition: opacity var(--dur-2) var(--ease-out);
-}
-.toast-leave-to {
-  opacity: 0;
 }
 
 @media (max-width: 600px) {

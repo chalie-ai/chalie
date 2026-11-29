@@ -224,7 +224,6 @@ onBeforeUnmount(() => {
   padding: var(--space-xs);
   border-radius: 8px;
   background: var(--surface);
-  animation: fade var(--dur-1) var(--ease-out);
 }
 
 .quote-bar__btn {
@@ -238,7 +237,6 @@ onBeforeUnmount(() => {
   color: var(--text);
   font-weight: 600;
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out);
 
   &:hover {
     background: var(--surface-2);

@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import type { BlockedEntry, PolicyRow } from '../../api/policies';
 import { policies } from '../../api/policies';
 import { capitalize, formatDate } from '../../utils/format';
-import { HttpError } from '@chalie/shared';
+import { HttpError, LoadingSkeleton } from '@chalie/shared';
 import { useToast } from '../../composables/useToast';
 
 const props = defineProps<{ channel: 'chat' | 'subconscious' | 'external_agent' }>();
@@ -112,7 +112,7 @@ onMounted(load);
     access from you.
   </p>
 
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else class="policies-grid">
     <div v-for="c in categories" :key="c.cat" class="policy-category">

@@ -188,13 +188,6 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
   }
   return out;
 });
-
-/** Art glyph motion: the Sun turns slowly, cloud-family glyphs drift, the Moon sits still. */
-const artMotion = computed<'spin' | 'drift' | ''>(() => {
-  if (conditionIcon.value === Sun) return 'spin';
-  if (conditionIcon.value === Moon) return '';
-  return 'drift';
-});
 </script>
 
 <template>
@@ -228,10 +221,6 @@ const artMotion = computed<'spin' | 'drift' | ''>(() => {
       <component
         :is="conditionIcon"
         class="weather-card__art"
-        :class="{
-          'weather-card__art--spin': artMotion === 'spin',
-          'weather-card__art--drift': artMotion === 'drift',
-        }"
         :size="320"
         :stroke-width="1"
         aria-hidden="true"
@@ -397,25 +386,6 @@ const artMotion = computed<'spin' | 'drift' | ''>(() => {
   color: var(--pink);
   filter: drop-shadow(0 0 14px color-mix(in oklab, var(--pink) 70%, transparent));
   pointer-events: none;
-}
-
-/* Only the Sun turns — with the shared `spin` keyframe from the global sheet. */
-.weather-card__art--spin {
-  animation: spin 60s linear infinite;
-}
-
-/* Cloud-family glyphs drift a few px instead. */
-.weather-card__art--drift {
-  animation: weather-card-drift 8s ease-in-out infinite alternate;
-}
-
-@keyframes weather-card-drift {
-  from {
-    translate: 0 0;
-  }
-  to {
-    translate: 8px -4px;
-  }
 }
 
 .weather-card__rail {

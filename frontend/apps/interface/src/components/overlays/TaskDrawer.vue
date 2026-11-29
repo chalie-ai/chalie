@@ -12,8 +12,7 @@
  * title.
  *
  * The trigger button lives in PresenceBar.vue and shows only while either list
- * has rows; the slide-out shell (scrim, panel, close, transition choreography)
- * is SideDrawer. This component supplies the rows and wires them to
+ * has rows; the drawer shell (scrim, panel, close, show/hide) is SideDrawer. This component supplies the rows and wires them to
  * tasks.isOpen. The hint appears on first open-with-content, and the panel
  * auto-closes when the last row of both lists clears.
  */
@@ -181,9 +180,6 @@ watch(totalCount, (count) => {
   background: transparent;
   padding: 10px 16px;
   cursor: pointer;
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
 
   &:hover {
     background: var(--cell);

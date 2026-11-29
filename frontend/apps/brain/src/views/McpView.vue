@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue';
 import type { McpClient, McpServerConfig } from '../api/mcp';
 import { mcp } from '../api/mcp';
 import { useBrainAction } from '../composables/useBrainAction';
-import { HttpError } from '@chalie/shared';
+import { HttpError, LoadingSkeleton } from '@chalie/shared';
 import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
 import { type HeaderRow, addHeaderRow, removeHeaderRow, collectHeaders } from './mcpHeaders';
@@ -198,7 +198,7 @@ onMounted(async () => {
       do is set per tool under Policies › External agent.
     </p>
 
-    <div v-if="loadingInbound" class="loading">Loading…</div>
+    <LoadingSkeleton v-if="loadingInbound" class="loading" :rows="3" />
 
     <div v-else class="mcp-settings">
       <div class="mcp-row">
@@ -244,7 +244,7 @@ onMounted(async () => {
       streamable-HTTP transport.
     </p>
 
-    <div v-if="loadingOutbound" class="loading">Loading…</div>
+    <LoadingSkeleton v-if="loadingOutbound" class="loading" :rows="3" />
 
     <template v-else>
       <template v-for="server in outServers" :key="server.id">

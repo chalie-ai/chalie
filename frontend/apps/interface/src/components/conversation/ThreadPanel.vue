@@ -5,6 +5,7 @@
      turn via REST — no buffer read for rendering. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
 import { ArrowLeft, Bot } from '@lucide/vue';
 import type { DelegateRef } from '@chalie/shared';
 import { useSessionStore } from '../../stores/session';
@@ -105,7 +106,7 @@ async function _openTurn(turnId: number, type: string): Promise<void> {
     hydrated.value = true;
   } catch {
     if (session.panelThreadId !== turnId || session.panelType !== type) return; // superseded
-    hydrated.value = true; // stop the spinner — nothing more is coming
+    hydrated.value = true; // drop the skeleton — nothing more is coming
     session.errorMessage = 'Failed to load this thread';
   } finally {
     if (session.panelThreadId === turnId && session.panelType === type) {
@@ -148,7 +149,7 @@ async function _openDelegate(target: DelegateRef): Promise<void> {
   } catch (err) {
     if (!isOpenDelegate(target)) return; // superseded
     console.warn('[ThreadPanel] delegate turn', target.turn_id, 'on', target.channel, 'failed to load', err);
-    hydrated.value = true; // stop the spinner — nothing more is coming
+    hydrated.value = true; // drop the skeleton — nothing more is coming
     session.errorMessage = 'Failed to load this transcript';
   }
 }
@@ -232,86 +233,82 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Transition name="thread-panel">
-    <aside
-      v-if="open"
-      class="thread-panel"
-      :class="{ 'thread-panel--delegate': delegateMode }"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="delegateMode ? `${heading} subagent transcript` : heading"
-      :data-dock-scope="session.panelThreadId"
-    >
-      <header class="thread-panel__header">
-        <button
-          ref="backRef"
-          class="thread-panel__back"
-          type="button"
-          aria-label="Back to conversation"
-          @click="close"
-        >
-          <ArrowLeft :size="16" />
-          <span>Chalie</span>
-        </button>
-        <Bot v-if="delegateMode" class="thread-panel__fork-glyph thread-panel__bot-glyph" :size="16" aria-hidden="true" />
-        <svg
-          v-else
-          class="thread-panel__fork-glyph"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="var(--pink-text)"
-          stroke-width="2.2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="6" cy="6" r="3" />
-          <circle cx="18" cy="18" r="3" />
-          <path d="M6 9c0 6 6 3 6 9" />
-        </svg>
-        <span class="thread-panel__title">{{ heading }}</span>
-      </header>
-
-      <!-- Only a thread has a dock to quote a reply into; a delegate transcript has none. -->
-      <div
-        ref="bodyRef"
-        class="thread-panel__body"
-        :data-quote-dock="session.panelThreadId != null ? 'thread_view_dock' : undefined"
+  <aside
+    v-if="open"
+    class="thread-panel"
+    :class="{ 'thread-panel--delegate': delegateMode }"
+    role="dialog"
+    aria-modal="true"
+    :aria-label="delegateMode ? `${heading} subagent transcript` : heading"
+    :data-dock-scope="session.panelThreadId"
+  >
+    <header class="thread-panel__header">
+      <button
+        ref="backRef"
+        class="thread-panel__back"
+        type="button"
+        aria-label="Back to conversation"
+        @click="close"
       >
-        <div v-if="!hydrated" class="thread-panel__loader">
-          <output class="thread-panel__spinner" aria-label="Loading thread" />
-        </div>
-        <div v-else-if="expired" class="thread-panel__expired">
-          <p class="thread-panel__expired-title">Transcript expired</p>
-          <p class="thread-panel__expired-note">This subagent's transcript is no longer kept.</p>
-        </div>
-        <div ref="turnsRef" class="thread-panel__turns" />
+        <ArrowLeft :size="16" />
+        <span>Chalie</span>
+      </button>
+      <Bot v-if="delegateMode" class="thread-panel__fork-glyph thread-panel__bot-glyph" :size="16" aria-hidden="true" />
+      <svg
+        v-else
+        class="thread-panel__fork-glyph"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="var(--pink-text)"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="6" cy="6" r="3" />
+        <circle cx="18" cy="18" r="3" />
+        <path d="M6 9c0 6 6 3 6 9" />
+      </svg>
+      <span class="thread-panel__title">{{ heading }}</span>
+    </header>
 
-        <!-- The person's own rows waiting on this thread's lane, at the very
-             bottom of it — a running turn keeps growing above them. A delegate
-             transcript has no lane, so nothing here. -->
-        <PendingMessages v-if="pendingLane" :type="pendingLane.type" :thread-id="pendingLane.threadId" />
+    <!-- Only a thread has a dock to quote a reply into; a delegate transcript has none. -->
+    <div
+      ref="bodyRef"
+      class="thread-panel__body"
+      :data-quote-dock="session.panelThreadId != null ? 'thread_view_dock' : undefined"
+    >
+      <LoadingSkeleton v-if="!hydrated" class="thread-panel__loader" :rows="6" label="Loading thread" />
+      <div v-else-if="expired" class="thread-panel__expired">
+        <p class="thread-panel__expired-title">Transcript expired</p>
+        <p class="thread-panel__expired-note">This subagent's transcript is no longer kept.</p>
       </div>
+      <div ref="turnsRef" class="thread-panel__turns" />
 
-      <!-- A delegate transcript has no dock of its own, and the main dock sits
-           dimmed under this panel, so its errors (a failed stop, a failed
-           load) show here. A thread's own dock shows them itself. -->
-      <DockError v-if="session.panelThreadId == null" class="thread-panel__error" />
+      <!-- The person's own rows waiting on this thread's lane, at the very
+           bottom of it — a running turn keeps growing above them. A delegate
+           transcript has no lane, so nothing here. -->
+      <PendingMessages v-if="pendingLane" :type="pendingLane.type" :thread-id="pendingLane.threadId" />
+    </div>
 
-      <!-- Keyed by thread — its type and turn id, as a turn id is only unique
-           within its type: the dock reads its thread's draft, model and level
-           once as it mounts, so a switch to another thread mounts a fresh one. -->
-      <InputDock
-        v-if="session.panelThreadId != null"
-        :key="`${session.panelType}:${session.panelThreadId}`"
-        dock-id="thread_view_dock"
-        :turn-id="session.panelThreadId"
-        :type="session.panelType"
-      />
-    </aside>
-  </Transition>
+    <!-- A delegate transcript has no dock of its own, and the main dock sits
+         dimmed under this panel, so its errors (a failed stop, a failed
+         load) show here. A thread's own dock shows them itself. -->
+    <DockError v-if="session.panelThreadId == null" class="thread-panel__error" />
+
+    <!-- Keyed by thread — its type and turn id, as a turn id is only unique
+         within its type: the dock reads its thread's draft, model and level
+         once as it mounts, so a switch to another thread mounts a fresh one. -->
+    <InputDock
+      v-if="session.panelThreadId != null"
+      :key="`${session.panelType}:${session.panelThreadId}`"
+      dock-id="thread_view_dock"
+      :turn-id="session.panelThreadId"
+      :type="session.panelType"
+    />
+  </aside>
 </template>
 
 <style scoped lang="scss">
@@ -348,10 +345,6 @@ onBeforeUnmount(() => {
   font:
     500 var(--fs-body) var(--font-ui);
   cursor: pointer;
-  transition:
-    color var(--dur-1) var(--ease-out),
-    background-color var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
 }
 
 .thread-panel__back:hover {
@@ -410,9 +403,7 @@ onBeforeUnmount(() => {
 }
 
 .thread-panel__loader {
-  display: flex;
-  justify-content: center;
-  padding: 32px 0;
+  padding: 32px 26px;
 }
 
 .thread-panel__expired {
@@ -430,25 +421,5 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: var(--fs-body);
   color: var(--muted);
-}
-
-.thread-panel__spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--line);
-  border-top-color: var(--pink-text);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-// The panel slides in on open and plays the same slide backwards on close.
-.thread-panel-enter-active,
-.thread-panel-leave-active {
-  animation: slide-in var(--dur-3) var(--ease-out);
-}
-
-.thread-panel-leave-active {
-  animation-direction: reverse;
-  animation-fill-mode: forwards;
 }
 </style>

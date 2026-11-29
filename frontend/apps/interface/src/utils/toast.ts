@@ -27,10 +27,5 @@ export function showToast(
   }
 
   document.body.appendChild(toast);
-  requestAnimationFrame(() => toast.classList.add('chalie-toast--visible'));
-
-  setTimeout(() => {
-    toast.classList.remove('chalie-toast--visible');
-    setTimeout(() => toast.remove(), 250);
-  }, duration);
+  setTimeout(() => toast.remove(), duration);
 }

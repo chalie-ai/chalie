@@ -1,9 +1,12 @@
 <template>
   <!-- Non-modal dialog: uses show(), not showModal(). -->
   <dialog ref="dialogEl" class="voice-player-overlay">
-    <div v-if="uiState === 'loading'" class="voice-player__loading">
-      <span class="voice-player__spinner" aria-label="Loading audio…" />
-    </div>
+    <LoadingSkeleton
+      v-if="uiState === 'loading'"
+      class="voice-player__loading"
+      :rows="1"
+      label="Loading audio"
+    />
 
     <div
       v-if="errorMsg"
@@ -73,7 +76,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { Pause, Play, X } from '@lucide/vue';
 import type { WakeLockHandle } from '@chalie/shared';
-import { webPlatformAdapter } from '@chalie/shared';
+import { webPlatformAdapter, LoadingSkeleton } from '@chalie/shared';
 import { on } from '../../composables/useEventBus';
 import { voice } from '../../api/voice';
 
@@ -81,7 +84,7 @@ const dialogEl = ref<HTMLDialogElement | null>(null);
 const playBtnEl = ref<HTMLButtonElement | null>(null);
 const progressEl = ref<HTMLInputElement | null>(null);
 
-/** 'idle' = controls visible, 'loading' = spinner visible */
+/** 'idle' = controls visible, 'loading' = skeleton visible */
 const uiState = ref<'idle' | 'loading'>('idle');
 const errorMsg = ref<string | null>(null);
 const isPlaying = ref(false);
@@ -459,21 +462,8 @@ function _unbindKeyboard(): void {
 }
 
 .voice-player__loading {
-  display: flex;
-  align-items: center;
   justify-content: center;
   min-height: 2rem;
-  width: 100%;
-}
-
-.voice-player__spinner {
-  display: inline-block;
-  width: 1.25rem;
-  height: 1.25rem;
-  border: 2px solid var(--line);
-  border-top-color: var(--pink-text);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
 }
 
 .voice-player__error {
@@ -509,10 +499,6 @@ function _unbindKeyboard(): void {
   color: var(--text);
   padding: 0.25rem;
   flex-shrink: 0;
-  transition:
-    color var(--dur-1) var(--ease-out),
-    background-color var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
 
   &:hover {
     color: var(--text);

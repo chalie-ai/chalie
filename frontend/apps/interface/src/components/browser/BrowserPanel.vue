@@ -191,106 +191,141 @@ function onKeydown(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <Transition name="browser-panel">
-    <aside
-      v-if="browser.open"
-      ref="panelRef"
-      class="browser-panel"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Browser"
-      tabindex="-1"
-      @keydown="onKeydown"
-    >
-      <header class="browser-panel__header">
-        <div class="browser-panel__tabs">
-          <div
-            v-for="t in browser.tabs"
-            :key="t.id"
-            class="browser-panel__tab"
-            :class="{ 'browser-panel__tab--selected': t.id === browser.selectedTabId }"
-          >
-            <button
-              type="button"
-              class="browser-panel__tab-name"
-              :aria-current="t.id === browser.selectedTabId ? 'true' : undefined"
-              :aria-label="asks.handoffOn(t.id) ? `${tabName(t)}, waiting for you` : undefined"
-              :title="tabName(t)"
-              @click="browser.select(t.id)"
-            >
-              <span
-                v-if="asks.handoffOn(t.id)"
-                class="browser-panel__tab-mark"
-                aria-hidden="true"
-              />
-              <span class="browser-panel__tab-text">{{ tabName(t) }}</span>
-            </button>
-            <button
-              v-if="t.opener === 'user'"
-              type="button"
-              class="btn-icon btn-icon--small"
-              :aria-label="`Close ${tabName(t)}`"
-              title="Close tab"
-              @click="browser.closeTab(t.id)"
-            >
-              <X :size="16" aria-hidden="true" />
-            </button>
-          </div>
+  <aside
+    v-if="browser.open"
+    ref="panelRef"
+    class="browser-panel"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Browser"
+    tabindex="-1"
+    @keydown="onKeydown"
+  >
+    <header class="browser-panel__header">
+      <div class="browser-panel__tabs">
+        <div
+          v-for="t in browser.tabs"
+          :key="t.id"
+          class="browser-panel__tab"
+          :class="{ 'browser-panel__tab--selected': t.id === browser.selectedTabId }"
+        >
           <button
             type="button"
-            class="btn-icon"
-            aria-label="New tab"
-            title="New tab"
-            @click="newTab"
+            class="browser-panel__tab-name"
+            :aria-current="t.id === browser.selectedTabId ? 'true' : undefined"
+            :aria-label="asks.handoffOn(t.id) ? `${tabName(t)}, waiting for you` : undefined"
+            :title="tabName(t)"
+            @click="browser.select(t.id)"
           >
-            <Plus :size="16" aria-hidden="true" />
+            <span v-if="asks.handoffOn(t.id)" class="browser-panel__tab-mark" aria-hidden="true" />
+            <span class="browser-panel__tab-text">{{ tabName(t) }}</span>
+          </button>
+          <button
+            v-if="t.opener === 'user'"
+            type="button"
+            class="btn-icon btn-icon--small"
+            :aria-label="`Close ${tabName(t)}`"
+            title="Close tab"
+            @click="browser.closeTab(t.id)"
+          >
+            <X :size="16" aria-hidden="true" />
           </button>
         </div>
-        <button
-          type="button"
-          class="btn-icon"
-          aria-label="Close browser"
-          title="Close browser"
-          @click="browser.closePanel()"
-        >
-          <X :size="16" aria-hidden="true" />
+        <button type="button" class="btn-icon" aria-label="New tab" title="New tab" @click="newTab">
+          <Plus :size="16" aria-hidden="true" />
         </button>
-      </header>
+      </div>
+      <button
+        type="button"
+        class="btn-icon"
+        aria-label="Close browser"
+        title="Close browser"
+        @click="browser.closePanel()"
+      >
+        <X :size="16" aria-hidden="true" />
+      </button>
+    </header>
 
-      <div v-if="tab" class="browser-panel__toolbar">
-        <button
-          type="button"
-          class="btn-icon browser-panel__nav"
-          aria-label="Back"
-          title="Back"
-          :disabled="!canGo.back && !tab.certificate_error"
-          @click="browser.goHistory(tab.id, 'back')"
-        >
-          <ArrowLeft :size="16" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="btn-icon browser-panel__nav"
-          aria-label="Forward"
-          title="Forward"
-          :disabled="!canGo.forward"
-          @click="browser.goHistory(tab.id, 'forward')"
-        >
-          <ArrowRight :size="16" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="btn-icon browser-panel__nav"
-          aria-label="Reload"
-          title="Reload"
-          @click="browser.goHistory(tab.id, 'reload')"
-        >
-          <RotateCw :size="16" aria-hidden="true" />
-        </button>
-        <form class="browser-panel__address" @submit.prevent="go">
+    <div v-if="tab" class="browser-panel__toolbar">
+      <button
+        type="button"
+        class="btn-icon browser-panel__nav"
+        aria-label="Back"
+        title="Back"
+        :disabled="!canGo.back && !tab.certificate_error"
+        @click="browser.goHistory(tab.id, 'back')"
+      >
+        <ArrowLeft :size="16" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="btn-icon browser-panel__nav"
+        aria-label="Forward"
+        title="Forward"
+        :disabled="!canGo.forward"
+        @click="browser.goHistory(tab.id, 'forward')"
+      >
+        <ArrowRight :size="16" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="btn-icon browser-panel__nav"
+        aria-label="Reload"
+        title="Reload"
+        @click="browser.goHistory(tab.id, 'reload')"
+      >
+        <RotateCw :size="16" aria-hidden="true" />
+      </button>
+      <form class="browser-panel__address" @submit.prevent="go">
+        <input
+          ref="addressRef"
+          v-model="address"
+          type="text"
+          inputmode="url"
+          enterkeyhint="go"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="Address"
+          placeholder="Enter an address"
+          @focus="onAddressFocus"
+          @blur="resetAddress"
+        />
+      </form>
+      <button
+        type="button"
+        class="btn-icon browser-panel__keyboard"
+        aria-label="Keyboard"
+        title="Keyboard"
+        :aria-pressed="keyboard"
+        @click="toggleKeyboard"
+      >
+        <Keyboard :size="16" aria-hidden="true" />
+      </button>
+    </div>
+
+    <div v-if="handoff" class="browser-panel__handoff" role="status">
+      <span class="browser-panel__handoff-text">
+        Chalie needs you here{{ handoff.data.reason ? `: ${handoff.data.reason}` : '' }}
+      </span>
+      <button type="button" class="btn btn-primary" @click="asks.reply(handoff.ask_id, null)">
+        Done
+      </button>
+    </div>
+
+    <div ref="bodyRef" class="browser-panel__body">
+      <CertificateWarning
+        v-if="tab?.certificate_error"
+        :refused="tab.certificate_error"
+        @proceed="browser.proceed(tab.id)"
+        @back="browser.goHistory(tab.id, 'back')"
+      />
+      <BrowserView v-else-if="tab" ref="viewRef" :key="tab.id" :tab-id="tab.id" @meta="onMeta" />
+      <form v-else class="browser-panel__empty" @submit.prevent="openFirst">
+        <p class="browser-panel__empty-title">No tabs open</p>
+        <div class="browser-panel__empty-row">
           <input
-            ref="addressRef"
-            v-model="address"
+            v-model="firstAddress"
             type="text"
             inputmode="url"
             enterkeyhint="go"
@@ -299,61 +334,14 @@ function onKeydown(e: KeyboardEvent): void {
             spellcheck="false"
             aria-label="Address"
             placeholder="Enter an address"
-            @focus="onAddressFocus"
-            @blur="resetAddress"
           />
-        </form>
-        <button
-          type="button"
-          class="btn-icon browser-panel__keyboard"
-          aria-label="Keyboard"
-          title="Keyboard"
-          :aria-pressed="keyboard"
-          @click="toggleKeyboard"
-        >
-          <Keyboard :size="16" aria-hidden="true" />
-        </button>
-      </div>
-
-      <div v-if="handoff" class="browser-panel__handoff" role="status">
-        <span class="browser-panel__handoff-text">
-          Chalie needs you here{{ handoff.data.reason ? `: ${handoff.data.reason}` : '' }}
-        </span>
-        <button type="button" class="btn btn-primary" @click="asks.reply(handoff.ask_id, null)">
-          Done
-        </button>
-      </div>
-
-      <div ref="bodyRef" class="browser-panel__body">
-        <CertificateWarning
-          v-if="tab?.certificate_error"
-          :refused="tab.certificate_error"
-          @proceed="browser.proceed(tab.id)"
-          @back="browser.goHistory(tab.id, 'back')"
-        />
-        <BrowserView v-else-if="tab" ref="viewRef" :key="tab.id" :tab-id="tab.id" @meta="onMeta" />
-        <form v-else class="browser-panel__empty" @submit.prevent="openFirst">
-          <p class="browser-panel__empty-title">No tabs open</p>
-          <div class="browser-panel__empty-row">
-            <input
-              v-model="firstAddress"
-              type="text"
-              inputmode="url"
-              enterkeyhint="go"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-              aria-label="Address"
-              placeholder="Enter an address"
-            />
-            <button type="submit" class="btn btn-primary" :disabled="!firstAddress.trim()">
-              Open
-            </button>
-          </div>
-        </form>
-      </div>
-    </aside>
-  </Transition>
+          <button type="submit" class="btn btn-primary" :disabled="!firstAddress.trim()">
+            Open
+          </button>
+        </div>
+      </form>
+    </div>
+  </aside>
 </template>
 
 <style scoped lang="scss">
@@ -405,9 +393,6 @@ function onKeydown(e: KeyboardEvent): void {
   max-width: 220px;
   height: var(--control-h);
   color: var(--muted);
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    color var(--dur-1) var(--ease-out);
 }
 
 .browser-panel__tab:hover {
@@ -526,16 +511,5 @@ function onKeydown(e: KeyboardEvent): void {
 .browser-panel__empty-row input {
   flex: 1;
   min-width: 0;
-}
-
-// The panel slides in on open and plays the same slide backwards on close.
-.browser-panel-enter-active,
-.browser-panel-leave-active {
-  animation: slide-in var(--dur-3) var(--ease-out);
-}
-
-.browser-panel-leave-active {
-  animation-direction: reverse;
-  animation-fill-mode: forwards;
 }
 </style>

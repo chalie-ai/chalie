@@ -7,9 +7,8 @@ import { expect, test } from '@playwright/test';
 test('interface boots against the real backend and renders the shell', async ({ page }) => {
   await page.goto('/');
 
-  // The loading overlay polls GET /ready and removes itself once the backend
-  // answers ready. Its disappearance is the real downstream signal that the
-  // typed ApiClient reached a live backend (LoadingOverlay.vue).
+  // The loading overlay shows only while GET /ready says the backend is still
+  // starting (LoadingOverlay.vue).
   await expect(page.locator('#loadingOverlay')).toBeHidden({ timeout: 15_000 });
 
   // The real app shell is mounted by App.vue: the conversation spine, the

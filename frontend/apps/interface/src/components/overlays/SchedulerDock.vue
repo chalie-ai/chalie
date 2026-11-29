@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Scheduler dock — slide-out panel listing active prompt-schedule threads.
+ * Scheduler dock — side panel listing active prompt-schedule threads.
  * Each row shows the thread's gist/preview, a blinker driven by the schedule
  * feed's threadPhase, and opens the thread panel on click.
  *

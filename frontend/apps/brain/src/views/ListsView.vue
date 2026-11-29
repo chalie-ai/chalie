@@ -8,7 +8,7 @@ import { useConfirm } from '../composables/useConfirm';
 import { useBrainResource } from '../composables/useBrainResource';
 import BrainModal from '../ui/BrainModal.vue';
 import { ChevronDown, ChevronRight, List as ListIcon, Plus, X } from '@lucide/vue';
-import { HttpError } from '@chalie/shared';
+import { HttpError, LoadingSkeleton } from '@chalie/shared';
 
 const { show: showToast } = useToast();
 const { run } = useBrainAction();
@@ -142,7 +142,7 @@ async function deleteList(list: List): Promise<void> {
     </button>
   </div>
 
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else-if="listsData.length === 0" class="empty-state">
     <div class="empty-icon">

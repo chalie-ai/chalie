@@ -1,20 +1,17 @@
 <script setup lang="ts">
 /**
- * Slide-out side drawer shell — the scrim, right-anchored panel, header
- * (title + close), and scrollable list region shared by every right-side
- * overlay (the Activity drawer, the Scheduler dock).
+ * Side drawer shell — the scrim, right-anchored panel, header (title + close),
+ * and scrollable list region shared by every right-side overlay (the Activity
+ * drawer, the Scheduler dock).
  * Consumers pass a title and their list rows via the default slot; this
- * component owns the open/close transition choreography and Escape-to-close,
- * so the rows are all a consumer has to think about.
+ * component owns showing and hiding and Escape-to-close, so the rows are all a
+ * consumer has to think about.
  *
- * Controlled: `open` drives the slide; a close request (scrim, close button, or
- * Escape) is reported via `close` — the parent flips its own state, which flows
- * back down through `open`. The enter path un-hides then adds `.open` on the next
- * frame so the transform animates; the exit path drops `.open` and re-hides only
- * on `transitionend`, so the panel leaves the layout after the slide completes,
- * not before.
+ * Controlled: `open` shows or hides the panel at once; a close request (scrim,
+ * close button, or Escape) is reported via `close` — the parent flips its own
+ * state, which flows back down through `open`.
  */
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted } from 'vue';
 import { X } from '@lucide/vue';
 
 const props = defineProps<{
@@ -25,45 +22,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void;
 }>();
-
-const drawerRef = ref<HTMLElement | null>(null);
-const scrimRef = ref<HTMLElement | null>(null);
-
-function openDrawerDom(): void {
-  if (!scrimRef.value || !drawerRef.value) return;
-  scrimRef.value.classList.remove('hidden');
-  drawerRef.value.classList.remove('hidden');
-  requestAnimationFrame(() => {
-    drawerRef.value?.classList.add('open');
-  });
-}
-
-function closeDrawerDom(): void {
-  const drawer = drawerRef.value;
-  const scrim = scrimRef.value;
-  if (!drawer) return;
-
-  drawer.classList.remove('open');
-  scrim?.classList.add('hidden');
-
-  drawer.addEventListener(
-    'transitionend',
-    () => {
-      if (!drawer.classList.contains('open')) {
-        drawer.classList.add('hidden');
-      }
-    },
-    { once: true },
-  );
-}
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) openDrawerDom();
-    else closeDrawerDom();
-  },
-);
 
 function handleKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && props.open) emit('close');
@@ -81,14 +39,14 @@ onBeforeUnmount(() => {
 <template>
   <!-- Scrim -->
   <div
-    ref="scrimRef"
-    class="side-drawer__scrim hidden"
+    class="side-drawer__scrim"
+    :class="{ hidden: !open }"
     aria-hidden="true"
     @click="emit('close')"
   ></div>
 
-  <!-- Slide-out panel -->
-  <aside ref="drawerRef" class="side-drawer hidden" :aria-label="title">
+  <!-- Panel -->
+  <aside class="side-drawer" :class="{ hidden: !open }" :aria-label="title">
     <div class="side-drawer__header">
       <h2 class="side-drawer__title">{{ title }}</h2>
       <button
@@ -133,13 +91,7 @@ onBeforeUnmount(() => {
   z-index: 200;
   display: flex;
   flex-direction: column;
-  transform: translateX(100%);
-  transition: transform var(--dur-3) var(--ease-out);
   overflow: hidden;
-
-  &.open {
-    transform: translateX(0);
-  }
 
   &.hidden {
     display: none;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
 import type { Skill } from '../api/skills';
 import { skills as skillsApi } from '../api/skills';
 import { useToast } from '../composables/useToast';
@@ -153,7 +154,7 @@ async function submitCreate(): Promise<void> {
     </div>
   </div>
 
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <template v-else-if="viewMode === 'create'">
     <div class="provider-form-page">

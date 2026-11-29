@@ -36,7 +36,6 @@ body {
   min-height: 100vh;
   position: relative;
   z-index: 2;
-  animation: fade var(--dur-2) var(--ease-out);
 
   &[data-collapsed='true'] {
     grid-template-columns: var(--sidebar-w-collapsed) 1fr;
@@ -94,7 +93,6 @@ body {
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out);
 
   // Native <button> is now the element — kill Firefox's inner focus box and
   // any UA button chrome so the div-era look is byte-for-byte unchanged.
@@ -129,7 +127,6 @@ body {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
   position: relative;
 
   &:hover {
@@ -165,7 +162,6 @@ body {
   height: 100vh;
   overflow: hidden;
   z-index: 60;
-  transition: width var(--dur-3) var(--ease-out);
 }
 
 .sidebar-brand {
@@ -239,7 +235,6 @@ body {
   font-size: var(--fs-body);
   font-weight: 500;
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
   text-align: left;
 
   &:hover { color: var(--text); background: var(--cell); }
@@ -261,7 +256,7 @@ body {
 
 [data-collapsed='true'] .nav-label { display: none; }
 
-.nav-chev { display: inline-flex; transition: transform var(--dur-2) var(--ease-out); }
+.nav-chev { display: inline-flex; }
 
 [data-collapsed='true'] .nav-chev { display: none; }
 
@@ -277,7 +272,6 @@ body {
 .nav-sublist {
   overflow: hidden;
   max-height: 0;
-  transition: max-height var(--dur-2) var(--ease-out);
 
   &[data-open='true'] { max-height: 300px; }
 
@@ -298,7 +292,6 @@ body {
   color: var(--muted);
   font-size: var(--fs-body);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
   text-align: left;
 
   &:hover { color: var(--text); background: var(--cell); }
@@ -351,7 +344,6 @@ body {
     width: var(--sidebar-w);
     height: 100vh;
     transform: translateX(-100%);
-    transition: transform var(--dur-3) var(--ease-out);
     z-index: 100;
     grid-area: unset;
   }
@@ -450,7 +442,6 @@ body {
   font-size: var(--fs-body);
   font-weight: 500;
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
 
   &:hover { color: var(--text); }
 
@@ -469,7 +460,6 @@ body {
   color: var(--muted);
   font-size: var(--fs-body);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
 
   &:hover { background: var(--cell); }
 
@@ -542,7 +532,6 @@ body {
   border: 2px solid var(--control);
   background: transparent;
   position: relative;
-  transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
 }
 
 .provider-info { flex: 1; min-width: 0; }
@@ -625,7 +614,6 @@ input[type='checkbox'] {
   border: 1px solid var(--control);
   cursor: pointer;
   position: relative;
-  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
 
   &:checked {
     background: var(--pink);
@@ -770,7 +758,6 @@ input[type='checkbox'] {
   font-size: var(--fs-body);
   font-weight: 500;
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
 
   &:hover { color: var(--text); }
 
@@ -828,7 +815,6 @@ input[type='checkbox'] {
   height: 22px;
   background: var(--cell);
   position: relative;
-  transition: background-color var(--dur-1) var(--ease-out);
 
   &::after {
     content: '';
@@ -838,7 +824,6 @@ input[type='checkbox'] {
     width: 16px;
     height: 16px;
     background: var(--muted);
-    transition: transform var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
   }
 }
 
@@ -859,7 +844,6 @@ input[type='checkbox'] {
   color: var(--text);
   font-size: var(--fs-body);
   pointer-events: auto;
-  animation: slide-in var(--dur-2) var(--ease-out);
 }
 
 .toast-success { color: var(--allow-text); }
@@ -884,7 +868,6 @@ input[type='checkbox'] {
   display: flex;
   align-items: center;
   justify-content: center;
-  animation: fade var(--dur-2) var(--ease-out);
 }
 
 .modal {
@@ -921,7 +904,6 @@ input[type='checkbox'] {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 
   &:hover { background: var(--cell); color: var(--text); }
 }
@@ -989,7 +971,6 @@ input[type='checkbox'] {
   background: var(--surface-2);
   color: var(--muted);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
 
   &:hover { background: var(--cell); color: var(--text); }
 }
@@ -1041,7 +1022,6 @@ input[type='checkbox'] {
   cursor: pointer;
   text-align: left;
   color: var(--text);
-  transition: background-color var(--dur-1) var(--ease-out);
 
   &:hover { background: var(--cell); }
 }
@@ -1102,7 +1082,6 @@ input[type='checkbox'] {
   align-items: flex-start;
   justify-content: center;
   padding-top: 15vh;
-  animation: fade var(--dur-2) var(--ease-out);
 
   &.hidden { display: none; }
 }
@@ -1140,7 +1119,6 @@ input[type='checkbox'] {
   padding: 8px 18px;
   min-height: var(--control-h);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
   font-size: var(--fs-body);
   color: var(--muted);
 
@@ -1380,7 +1358,7 @@ input[type='checkbox'] {
 
 .list-card-actions { display: flex; gap: var(--space-sm); }
 .list-card-actions .btn { position: relative; }
-.list-chev { display: inline-flex; transition: transform var(--dur-2) var(--ease-out); }
+.list-chev { display: inline-flex; }
 .list-count { font-family: var(--font-mono); font-size: var(--fs-mono); color: var(--muted); padding: 1px 6px; background: var(--surface-2); }
 
 .list-items { padding: 0 16px 12px; }
@@ -1473,7 +1451,7 @@ input[type='checkbox'] {
   background: var(--surface-2);
 }
 
-.loading { color: var(--muted); font-size: var(--fs-body); padding: 40px 0; text-align: center; }
+.loading { padding: 40px 0; }
 
 .empty-state {
   text-align: center;
@@ -1532,7 +1510,6 @@ input[type='checkbox'] {
   width: var(--icon);
   height: var(--icon);
   color: var(--muted);
-  transition: color var(--dur-1) var(--ease-out);
 }
 
 .skill-card-title:hover {

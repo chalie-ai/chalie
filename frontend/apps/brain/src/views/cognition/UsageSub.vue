@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import type { UsageResponse } from '../../api/cognition';
 import { cognition } from '../../api/cognition';
 import { capitalize } from '../../utils/format';
-import { useAsyncResource } from '@chalie/shared';
+import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 import { type UsageWindow, type UsageType, type BucketValue, type SlotRow, USAGE_TYPES, fmtTokens, buildTableSlots, tableHeaderFor } from './usageSlots';
 
@@ -159,7 +159,7 @@ const chartGeom = computed(() => {
 </script>
 
 <template>
-  <template v-if="loading"><div class="loading">Loading…</div></template>
+  <template v-if="loading"><LoadingSkeleton class="loading" :rows="4" /></template>
   <template v-else-if="loadFailed"><EmptyState message="Failed to load data." /></template>
   <template v-else>
     <div class="records-controls">

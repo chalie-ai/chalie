@@ -65,9 +65,6 @@ const label = computed(() => {
 <style>
 /* The chat app's live activity line (ActivityLine, ThinkingAndCalls) wears
    these classes too, so they are not scoped. */
-.activity {
-  animation: rise var(--dur-2) var(--ease-out);
-}
 
 /* The mark pulses pink while the turn works. */
 .activity__mark {
@@ -119,9 +116,6 @@ const label = computed(() => {
   background: none;
   font: 500 var(--fs-body)/1 var(--font-ui);
   color: var(--muted);
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    color var(--dur-1) var(--ease-out);
 }
 
 .activity__stop:hover {
@@ -157,10 +151,6 @@ const label = computed(() => {
   border-radius: var(--radius);
   font: 600 var(--fs-body)/1 var(--font-ui);
   cursor: pointer;
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    filter var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
 }
 
 .activity__answer:active:not(:disabled) {

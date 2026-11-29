@@ -75,7 +75,6 @@ onBeforeUnmount(() => opener?.focus());
   justify-content: center;
   padding: var(--space-lg);
   background: color-mix(in srgb, var(--bg) 60%, transparent);
-  animation: fade var(--dur-2) var(--ease-out);
 }
 
 .quote-dialog__card {
@@ -88,7 +87,6 @@ onBeforeUnmount(() => opener?.focus());
   border-radius: 8px;
   background: var(--surface);
   outline: none;
-  animation: rise var(--dur-2) var(--ease-out);
 }
 
 .quote-dialog__head {
@@ -115,7 +113,6 @@ onBeforeUnmount(() => opener?.focus());
   background: var(--surface-2);
   color: var(--text);
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease-out);
 
   &:hover {
     background: var(--cell);

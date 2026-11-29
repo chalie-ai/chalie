@@ -232,6 +232,11 @@ function detailOf(r: HTMLElement): HTMLElement {
   return d!;
 }
 
+/** The detail still shows its loading placeholder: its read has not landed. */
+function isLoading(d: HTMLElement): boolean {
+  return d.querySelector('[role="status"][aria-busy="true"]') !== null;
+}
+
 /** Opens a row as a person would, lets its read land, and returns what it opened. */
 async function open(r: HTMLElement): Promise<HTMLElement> {
   expect(r.closest('[inert]')).toBeNull();
@@ -498,7 +503,7 @@ describe('opening and reading a call', () => {
     await w.send(toolFrame(done));
     expect(backend.reads).toEqual([9301, 9301]);
     const settling = detailOf(rowNamed(w.el.querySelector('.activity')!, 'Opening the timetable'));
-    expect(settling.textContent).not.toContain('Loading…');
+    expect(isLoading(settling)).toBe(false);
     expect(heading(settling)).toBe('open');
     expect(fields(settling)).toEqual([['Url', 'https://ferries.example/gozo']]);
 
@@ -512,7 +517,7 @@ describe('opening and reading a call', () => {
     const stored = rowNamed(w.el.querySelector('.activity')!, 'Opening the timetable');
     expect(stored.getAttribute('aria-expanded')).toBe('true');
     const moved = detailOf(stored);
-    expect(moved.textContent).not.toContain('Loading…');
+    expect(isLoading(moved)).toBe(false);
     expect(heading(moved)).toBe('open');
     expect(fields(moved)).toEqual([['Url', 'https://ferries.example/gozo']]);
     expect(pages(moved)).toEqual([]);
@@ -525,7 +530,7 @@ describe('opening and reading a call', () => {
     expect(backend.reads).toEqual([9301, 9301]);
   });
 
-  it('a call being read says "Loading…"; a read that fails says so, names the call in the console, and is tried afresh when the row is opened again', async () => {
+  it('a call being read shows only a loading placeholder; a read that fails says so, names the call in the console, and is tried afresh when the row is opened again', async () => {
     const w = await makeWorld();
     await w.settled(
       call(6701, 'bash', 'Running the tests', { command: 'pytest -q' }),
@@ -536,12 +541,13 @@ describe('opening and reading a call', () => {
     const tests = rowNamed(w.el, 'Running the tests');
     tests.click();
     await flushPromises();
-    expect(detailOf(tests).textContent?.trim()).toBe('Loading…');
+    expect(isLoading(detailOf(tests))).toBe(true);
+    expect(detailOf(tests).textContent?.trim()).toBe('');
     releaseHeld();
     backend.holding = false;
     await flushPromises();
     expect(code(detailOf(tests))).toBe('pytest -q');
-    expect(detailOf(tests).textContent).not.toContain('Loading…');
+    expect(isLoading(detailOf(tests))).toBe(false);
 
     backend.failing.add(6702);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => { /* asserted below */ });
@@ -651,7 +657,7 @@ describe('opening and reading a call', () => {
     backend.holding = true;
     browse.click();
     await flushPromises();
-    expect(detailOf(browse).textContent).toContain('Loading…');
+    expect(isLoading(detailOf(browse))).toBe(true);
 
     // The subagent ends while that first read is still on its way.
     serve(call(9701, 'web_browse', 'Pricing the fast ferry', params, {

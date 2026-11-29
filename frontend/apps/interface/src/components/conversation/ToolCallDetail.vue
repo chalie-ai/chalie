@@ -4,6 +4,7 @@
      subagent ends on the way into that subagent's transcript. -->
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
 import { delegatePillAttrs } from '../../composables/useDelegatePill';
 import { delegateState } from '../../utils/liveActTrail';
 import { lastDetail, readDetail } from '../../utils/toolCallDetails';
@@ -49,7 +50,7 @@ watch(
 <template>
   <div class="call-detail">
     <p v-if="failed" class="call-detail__note call-detail__note--error">Couldn't load this call.</p>
-    <p v-else-if="!view" class="call-detail__note">Loading…</p>
+    <LoadingSkeleton v-else-if="!view" :rows="2" />
     <template v-else>
       <p v-if="'heading' in view && view.heading" class="call-detail__heading">{{ view.heading }}</p>
       <pre v-if="view.kind === 'command'" class="call-detail__box call-detail__code">{{ view.command }}</pre>

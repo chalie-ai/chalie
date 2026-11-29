@@ -194,7 +194,6 @@ function onKeydown(e: KeyboardEvent): void {
   width: 100%;
   font: 400 var(--fs-body) / 1.55 var(--font-ui);
   color: var(--text);
-  animation: rise var(--dur-2) var(--ease-out);
 }
 
 .qcard__panel {
@@ -273,9 +272,6 @@ function onKeydown(e: KeyboardEvent): void {
   padding: 0;
   background: none;
   color: var(--muted);
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    color var(--dur-1) var(--ease-out);
 }
 
 .qcard__icon:hover:not(:disabled) {
@@ -303,7 +299,6 @@ function onKeydown(e: KeyboardEvent): void {
   padding: var(--space-sm);
   background: none;
   text-align: left;
-  transition: background-color var(--dur-1) var(--ease-out);
 }
 
 .qcard__answer:hover,
@@ -325,9 +320,6 @@ function onKeydown(e: KeyboardEvent): void {
   background: var(--surface);
   font: 500 var(--fs-mono) / 1 var(--font-mono);
   color: var(--muted);
-  transition:
-    background-color var(--dur-1) var(--ease-out),
-    color var(--dur-1) var(--ease-out);
 }
 
 .qcard__answer--picked .qcard__badge {

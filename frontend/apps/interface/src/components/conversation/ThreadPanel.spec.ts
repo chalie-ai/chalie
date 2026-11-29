@@ -209,11 +209,11 @@ describe('opening a delegate transcript', () => {
     expect(panel.element.querySelector('[data-turn-id]')).toBeNull();
     expect(panel.text()).not.toContain('Transcript expired');
     expect(session.errorMessage).toBeTruthy();
-    // Nothing hung on a spinner either.
-    expect(panel.find('output').exists()).toBe(false);
+    // Nothing left on a loading skeleton either.
+    expect(panel.find('[aria-busy="true"]').exists()).toBe(false);
   });
 
-  it('stops the spinner and reports a load failure when the backend fails the read', async () => {
+  it('drops the loading skeleton and reports a load failure when the backend fails the read', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => { /* a failed read is logged; not asserted */ });
     serve = () => {
       throw new Error('backend down');
@@ -227,7 +227,7 @@ describe('opening a delegate transcript', () => {
     expect(session.errorMessage).toBeTruthy();
     // Reported where the user is looking: on the panel, not the dimmed dock under it.
     expect(panel.find('aside [role="alert"]').text()).toContain(session.errorMessage);
-    expect(panel.find('output').exists()).toBe(false);
+    expect(panel.find('[aria-busy="true"]').exists()).toBe(false);
     expect(panel.element.querySelector('[data-turn-id]')).toBeNull();
     expect(panel.text()).not.toContain('Transcript expired');
   });

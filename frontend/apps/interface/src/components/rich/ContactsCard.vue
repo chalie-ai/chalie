@@ -230,10 +230,6 @@ const listContacts = computed<Contact[]>(() => {
   color: var(--muted);
   text-decoration: none;
   letter-spacing: 0.02em;
-  transition:
-    background var(--dur-1) var(--ease-out),
-    color var(--dur-1) var(--ease-out),
-    translate var(--dur-1) var(--ease-out);
 
   &:hover {
     background: var(--cell);
