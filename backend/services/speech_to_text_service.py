@@ -49,7 +49,10 @@ STT_MODEL_NAME = "base"
 # only consume short clips. For longer narrations we split the audio into
 # CHUNK_SECONDS windows and concatenate the per-chunk text. MAX_AUDIO_SECONDS
 # is the hard cap on the *whole* upload (10 min) to bound model time + memory.
-CHUNK_SECONDS = 60
+# A transcribe call also stops after 192 tokens (about 140 words): a 60s window
+# lost its ending mid-word and could fall into a repeating loop, while a 30s
+# window stays well under that limit.
+CHUNK_SECONDS = 30
 MAX_AUDIO_SECONDS = 600
 MOONSHINE_SAMPLE_RATE = 16000
 # Moonshine asserts the clip is at least 0.1s; below that the model errors out.
