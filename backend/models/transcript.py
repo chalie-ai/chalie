@@ -478,28 +478,32 @@ class Transcript(Model):
     # strands it unanswered, and hiding it would lose the user's own words.
     # Any real assistant/tool content already written — including a provider
     # call's empty assistant row carrying its tool calls — likewise leaves a
-    # partially-completed turn alone per existing doctrine. The correlated
-    # subquery is an aggregate over a per-row expression, not a join, so it
-    # costs nothing on the common case and needs no schema change. COALESCE
-    # to '' guards legacy NULL-``turn_id`` rows (no turn_executions row exists
-    # for them at all): a bare comparison against a NULL subquery result is
-    # NULL, not FALSE, and HAVING drops NULL rows just like FALSE ones —
-    # silently excluding every legacy singleton thread from the feed.
+    # partially-completed turn alone per existing doctrine. The turns whose
+    # latest turn_executions row is cancelled form one uncorrelated set, built
+    # once per query in a single pass over turn_executions and probed per row
+    # by (channel, turn_id) — ``turn_id`` is a per-channel counter, so the
+    # channel is part of the key. A per-row correlated subquery here re-scans
+    # turn_executions for every transcript row, a cost that grows with history
+    # length squared. COALESCE to 0 guards legacy NULL-``turn_id`` rows (no
+    # turn_executions row exists for them at all): an IN test on a NULL
+    # ``turn_id`` is NULL, not FALSE, and HAVING drops NULL rows just like
+    # FALSE ones — silently excluding every legacy singleton thread from the
+    # feed.
     _CANCELLED_ORPHAN_HAVING: ClassVar[str] = (
         "NOT (MAX(CASE WHEN role != 'user' OR joined = 1 THEN 1 ELSE 0 END) = 0 "
-        "AND MAX(COALESCE((SELECT te.state FROM turn_executions te "
-        "WHERE te.channel = transcript.channel AND te.turn_id = transcript.turn_id "
-        "ORDER BY te.id DESC LIMIT 1), '')) = 'cancelled')"
+        "AND MAX(COALESCE((channel, turn_id) IN (SELECT te.channel, te.turn_id "
+        "FROM turn_executions te WHERE te.state = 'cancelled' AND te.id IN "
+        "(SELECT MAX(id) FROM turn_executions GROUP BY channel, turn_id)), 0)) = 1)"
     )
 
     # A thread matches a search term when either its user-role content or its
     # (LLM-generated) label carries it. The label half is a correlated
     # subquery on the thread each row points at (``threads.summary``). A
     # legacy NULL-turn_id singleton has no thread, so this matches nothing for
-    # those. Wrapped in MAX(COALESCE(..., 0)) to mirror the
-    # ``_CANCELLED_ORPHAN_HAVING`` idiom: a per-row correlated subquery
-    # aggregated across the GROUP, since HAVING cannot reference a
-    # non-aggregated, non-grouped column directly.
+    # those. Wrapped in MAX(COALESCE(..., 0)) like ``_CANCELLED_ORPHAN_HAVING``:
+    # a per-row test aggregated across the GROUP, since HAVING cannot reference
+    # a non-aggregated, non-grouped column directly. It stays correlated
+    # because each row's lookup is a single primary-key read of ``threads``.
     _GIST_MATCH: ClassVar[str] = (
         "MAX(COALESCE((SELECT 1 FROM threads th WHERE th.id = transcript.thread_id "
         "AND th.summary LIKE ?), 0)) = 1"
