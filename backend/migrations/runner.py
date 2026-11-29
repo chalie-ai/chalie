@@ -72,6 +72,7 @@ _STEPS: tuple[tuple[str, str], ...] = (
     ("transcript-joined-column-v1", "migrations.migration_022_transcript_joined"),
     ("plan-tasks-table-v1", "migrations.migration_023_plan_tasks"),
     ("agents-table-v1", "migrations.migration_024_agents"),
+    ("message-queue-table-v1", "migrations.migration_025_message_queue"),
 )
 
 # Extra wrapper-era sentinel stems a step's resolution must also satisfy:

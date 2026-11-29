@@ -71,12 +71,10 @@ async function fresh() {
   // mocked turnDom); registration is required purely because `hooks()`
   // throws if nothing was ever registered (see the module's own guard).
   registerSessionHooks({
-    releasePendingSend: () => { /* not under test */ },
     getPanelThreadId: () => null,
     getPanelType: () => 'user',
     setErrorMessage: () => { /* not under test */ },
     finishTurn: async () => { /* not under test */ },
-    drainQueues: () => { /* not under test */ },
   });
   return { turnDom, dispatchDrift };
 }

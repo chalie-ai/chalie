@@ -32,7 +32,7 @@ from controllers.message_processor import MessageProcessor
 from models.provider_response import ProviderResponse
 from models.thread import Thread
 from services.provider_api import ProviderApiRequest
-from tests.test_turn_join import AuthedClient, _drain, _label_thread, _post, _Provider, _result
+from tests.test_turn_join import AuthedClient, _drain, _label_thread, _opened, _post, _Provider, _result
 
 pytestmark = pytest.mark.unit
 
@@ -91,7 +91,7 @@ def recorder(chat_provider: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch)
 def _start(client: FlaskClient, text: str) -> int:
     """Start a new thread, run it to completion and label it, so a later
     reply into it is the only caller of the provider; return its turn id."""
-    turn_id = cast("int", _result(_post(client, -1, text))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, text))["turn_id"])
     _drain()
     _label_thread(turn_id)
     return turn_id

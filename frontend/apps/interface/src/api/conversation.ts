@@ -167,6 +167,24 @@ export interface ConversationThread {
 }
 
 /**
+ * One row of the backend's message queue (GET /api/threads/queue) — a message
+ * sent while its lane was busy, still waiting for it. A lane is
+ * (type, thread_id): thread_id 0 the main feed, X a reply into thread X.
+ * `role` 'user' is the person, 'schedule' a schedule's fire; any other role
+ * is an agent. `reply_from` is
+ * set on an agent's waiting reply or message exactly as on the stored row it
+ * will become, and absent on the person's own.
+ */
+export interface ConversationQueuedMessage {
+  thread_id: number;
+  role: string;
+  message: string;
+  attachments: ConversationAttachment[];
+  time: string;
+  reply_from?: ConversationMessage['reply_from'];
+}
+
+/**
  * One turn's full block. The single-turn read, every batch entry, and the
  * WS-refetch all return this exact shape (see backend `serialize_turn`): one
  * fetch fully determines a turn's render — its rows plus the collapsed-pill
@@ -275,6 +293,18 @@ export const conversation = {
   thread(turnId: number, type?: string): Promise<ConversationTurnBlock> {
     const params = type ? `?type=${encodeURIComponent(type)}` : '';
     return api.get<SingleEnvelope<ConversationTurnBlock>>(`/api/threads/${turnId}${params}`).then((body) => body.result);
+  },
+
+  /**
+   * GET /api/threads/queue?type= — the backend's waiting-message rows for one
+   * channel, oldest first. A lane is (type, thread_id): thread_id 0 the main
+   * feed, X a reply into thread X; `role` 'user' is the person, 'schedule'
+   * a schedule's fire, any other role an agent.
+   */
+  queue(type: string): Promise<ConversationQueuedMessage[]> {
+    return api
+      .get<SingleEnvelope<{ messages: ConversationQueuedMessage[] }>>(`/api/threads/queue?type=${encodeURIComponent(type)}`)
+      .then((body) => body.result.messages);
   },
 
   /** GET /api/tool-calls/<id> — one tool call with its result (a row's detail). */

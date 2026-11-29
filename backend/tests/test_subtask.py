@@ -121,6 +121,15 @@ def _first_call(db: sqlite3.Connection) -> int:
     return cast("int", calls_of(db, "subtask")[0]["id"])
 
 
+def _queue(client: FlaskClient) -> list[dict[str, object]]:
+    """The messages the queue read returns on the user's lanes, oldest first."""
+    response = client.get("/api/threads/queue", query_string={"type": "user"})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    body = cast("dict[str, object]", response.get_json())
+    result = cast("dict[str, object]", body["result"])
+    return cast("list[dict[str, object]]", result["messages"])
+
+
 def test_reply_after_the_caller_finished_opens_a_new_user_turn(
     authed_client: tuple[FlaskClient, sqlite3.Connection, object], db: sqlite3.Connection,
 ) -> None:
@@ -180,11 +189,16 @@ def test_reply_after_the_caller_finished_opens_a_new_user_turn(
     assert (task["content"], task["speaker"]) == (_TASK, "Task from Chalie")
 
 
-def test_a_reply_while_the_caller_still_works_waits_and_opens_a_turn_of_its_own(db: sqlite3.Connection) -> None:
+def test_a_reply_while_the_caller_still_works_waits_and_opens_a_turn_of_its_own(
+    authed_client: tuple[FlaskClient, sqlite3.Connection, object], db: sqlite3.Connection,
+) -> None:
     """A subtask that finishes while its caller is mid-call does not join the
-    caller's turn: its answer waits in the chat's queue, the caller ends on the
-    call it was making, and then the answer opens a user turn of its own,
-    which answers it."""
+    caller's turn: its answer waits in the chat's queue — the queue read over
+    HTTP shows the waiting row there, with the subtask's own channel as its
+    sender and the plain ``reply_from`` data the interface words into the
+    label; the caller ends on the call it was making, and then the answer
+    opens a user turn of its own, which answers it."""
+    client, _db, _store = authed_client
     caller_held = Held(text("Done for now."))
     subtask_held = Held(text(_ANSWER))
     provider = ChannelProvider(chat=[_START, caller_held, text("Got the reply.")], subtask=[subtask_held])
@@ -198,10 +212,21 @@ def test_a_reply_while_the_caller_still_works_waits_and_opens_a_turn_of_its_own(
         subtask_held.thread.join(timeout=WAIT_S)
         assert not subtask_held.thread.is_alive(), "the subtask's turn did not end"
         call_id = _first_call(db)
+        channel, _n = child(db, _SUBTASK, call_id)
         waiting = db.execute(
-            "SELECT text, tool_call_id FROM queued_messages WHERE channel = ? ORDER BY id", (_USER,),
+            "SELECT message, tool_call_id FROM message_queue WHERE channel = ? ORDER BY id", (_USER,),
         ).fetchall()
-        assert [(r["text"], r["tool_call_id"]) for r in waiting] == [(_ANSWER, call_id)]
+        assert [(r["message"], r["tool_call_id"]) for r in waiting] == [(_ANSWER, call_id)]
+        # The same waiting row, read back through the queue endpoint while it
+        # waits: the subtask's own channel as its sender, and the plain data
+        # the interface words into the "Reply from subtask #N" label — the
+        # tool that started it and the summary of the call (none was given) —
+        # never the label the model reads.
+        [row] = _queue(client)
+        assert (row["thread_id"], row["role"], row["message"], row["attachments"]) == (
+            0, channel, _ANSWER, [],
+        )
+        assert row["reply_from"] == {"tool_name": "subtask", "summary": "", "kind": "reply"}
         assert replies(db, call_id) == []
         caller_held.gate.set()
         parent.result()
@@ -210,9 +235,8 @@ def test_a_reply_while_the_caller_still_works_waits_and_opens_a_turn_of_its_own(
     assert caller_held.opened and subtask_held.opened
     assert provider.unused() == {}
     [reply] = replies(db, call_id)
-    channel, _n = child(db, _SUBTASK, call_id)
     assert (reply["content"], reply["turn_id"] != parent.turn_id, reply["joined"]) == (_ANSWER, True, 0)
-    assert db.execute("SELECT COUNT(*) FROM queued_messages").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM message_queue").fetchone()[0] == 0
     assert f"Reply from subtask #{agent_number(channel)}" in provider.texts("chat")[-1]
     for turn_id, said in ((parent.turn_id, "Done for now."), (reply["turn_id"], "Got the reply.")):
         assert execution(_USER, turn_id).state == TurnExecution.COMPLETED

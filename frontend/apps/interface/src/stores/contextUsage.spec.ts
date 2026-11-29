@@ -38,12 +38,10 @@ describe('context_usage frame → meter', () => {
     setActivePinia(createPinia());
     // The dispatcher demands hooks; a context_usage frame uses none of them.
     registerSessionHooks({
-      releasePendingSend: () => { /* unused */ },
       getPanelThreadId: () => null,
       getPanelType: () => 'user',
       setErrorMessage: () => { /* unused */ },
       finishTurn: async () => { /* unused */ },
-      drainQueues: () => { /* unused */ },
     });
   });
 

@@ -1,8 +1,7 @@
 /**
  * Reactive "is this dock's lane currently working" read, derived from the
  * DOM contract's `data-working` attribute (D3), and sharing its single busy
- * authority (`isLaneWorking`) with the send/queue gate so the visual and the
- * gate can never disagree. `turnId() === null` means the spine's lane, which
+ * authority (`isLaneWorking`). `turnId() === null` means the spine's lane, which
  * has no turn_id of its own and so takes the reserved pair; otherwise the
  * lane is that thread's own turn.
  *

@@ -120,18 +120,14 @@ async function makeWorld(options: WorldOptions = {}) {
   const { default: TurnView } = await import('../components/conversation/TurnView.vue');
 
   const hookCalls = {
-    released: [] as string[],
     finished: [] as string[],
     errors: [] as string[],
-    drains: 0,
   };
   registerSessionHooks({
-    releasePendingSend: (id, type) => { hookCalls.released.push(`${type}:${id}`); },
     getPanelThreadId: () => null,
     getPanelType: () => 'user',
     setErrorMessage: (message) => { hookCalls.errors.push(message); },
     finishTurn: async (id, type) => { hookCalls.finished.push(`${type}:${id}`); },
-    drainQueues: () => { hookCalls.drains += 1; },
   });
 
   const container = () => document.body.appendChild(document.createElement('div'));
@@ -201,7 +197,6 @@ describe('a typed frame that also carries a channel keeps routing by type', () =
     expect(backend.userReads).toEqual([{ turnId: TURN, type: 'user' }]);
     expect(backend.delegateReads).toEqual([]);
     expect(w.userEl.textContent).toContain('Checking the museum site now.');
-    expect(w.hookCalls.released).toEqual([`user:${TURN}`]);
 
     backend.user = userBlock(false, [USER_QUESTION, msg('53', 'assistant', 'It opens at nine.')]);
     w.send({ state: 'completed', turn_id: TURN, started_at: STARTED_AT, type: 'user', channel: 'user' });
@@ -273,11 +268,10 @@ describe('delegate frames are addressed by channel, never by the same-numbered u
     expect(w.userEl.innerHTML).toBe(userBefore);
     expect(w.otherDelegateEl.innerHTML).toBe(otherBefore);
     expect(w.turnDom.isTurnWorking(TURN, 'user')).toBe(true);
-    expect(w.hookCalls.released).toEqual([]);
   });
 
   it.each(['completed', 'crashed', 'cancelled'])(
-    'a delegate %s frame settles only the delegate turn: no user work flag, done mark, toast, queue drain or live pill is touched',
+    'a delegate %s frame settles only the delegate turn: no user work flag, done mark, toast or live pill is touched',
     async (state) => {
       const w = await makeWorld();
       // The user turn has a live tool pill of its own, which must survive.
@@ -297,7 +291,7 @@ describe('delegate frames are addressed by channel, never by the same-numbered u
       expect(w.otherDelegateEl.innerHTML).toBe(otherBefore);
       expect(w.turnDom.isTurnWorking(TURN, 'user')).toBe(true);
       expect(w.turnDom.isTurnDone(TURN, 'user')).toBe(false);
-      expect(w.hookCalls).toEqual({ released: [], finished: [], errors: [], drains: 0 });
+      expect(w.hookCalls).toEqual({ finished: [], errors: [] });
     },
   );
 });

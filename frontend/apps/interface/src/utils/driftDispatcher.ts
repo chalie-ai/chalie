@@ -39,13 +39,12 @@ import { useAgentsStore } from '../stores/agents';
 import type { Agent } from '../api/agents';
 import { useContextUsageStore } from '../stores/contextUsage';
 import { useVoiceTranscriptsStore } from '../stores/voiceTranscripts';
+import { usePendingStore } from '../stores/pending';
 
 /** The session-owned side effects a turn_execution frame still needs — see
  *  module docblock for why this is dependency-injected rather than a static
  *  import of `stores/session.ts`. */
 export interface SessionHooks {
-  /** Release a send's POST-scoped busy hold — called for EVERY execution frame. */
-  releasePendingSend(turnId: number, type: string): void;
   /** turn_id currently open in the slide-over panel, or null (D16 gate). */
   getPanelThreadId(): number | null;
   /** ConfigType of the panel identified by `getPanelThreadId` — paired with it
@@ -56,11 +55,9 @@ export interface SessionHooks {
   getPanelType(): string;
   /** Surface a turn-level provider/quota error as a closable toast. */
   setErrorMessage(message: string): void;
-  /** Settle bookkeeping for a completed/crashed turn (queue drain, background
+  /** Settle bookkeeping for a completed/crashed turn (background
    *  notification). */
   finishTurn(turnId: number, type: string): Promise<void>;
-  /** Drain every pending queued send — called once a cancel has resolved. */
-  drainQueues(): void;
 }
 
 let _hooks: SessionHooks | null = null;
@@ -212,7 +209,9 @@ function _dispatchToolCall(data: WsPushEvent): boolean {
  * registered surface of its type; `provider_retry` is a transient toast (the
  * turn stays in flight, no error bubble); `context_usage` and
  * `voice_transcript` write straight to their stores — no refetch, no DOM
- * effect. Returns true when handled.
+ * effect; `message_queue` is addressed by the frame's `type` alone (no
+ * turn_id) and re-reads that channel's waiting rows into the pending store.
+ * Returns true when handled.
  *
  * The types of `updated` and `context_usage` are resolved (never coerced to
  * `user`) since turn_id alone doesn't identify a turn across channels — see
@@ -236,23 +235,7 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
         console.warn('[driftDispatcher] turn_signal "updated" for turn', turnId, 'has no resolvable type — dropped');
         return true;
       }
-      // An 'updated' signal is equally proof the send's turn is now tracked by
-      // its own signals — so it must release the POST-scoped busy hold too, not
-      // only the `turn_execution` path (see `_dispatchTurnExecution`, the other
-      // caller). A turn can render AND settle from 'updated' frames alone when
-      // its `turn_execution` frame is dropped or arrives before the turn is in
-      // the DOM (unresolvable type). That path is otherwise the SOLE releaser
-      // and `_reconcileWorking` never touches the hold, so without this the
-      // hold — and thus the spine's `isSurfaceBusy` gate — strands forever,
-      // silently queueing every later send. No-op when no hold is registered.
-      //
-      // The release must wait for the refetch to SETTLE, not fire alongside
-      // it — releasing synchronously reopens the spine's busy gate while this
-      // refetch is still in flight, letting a second queued send slip through
-      // against stale (pre-refetch) state. `.finally` (not `.then`)
-      // so a REJECTED refetch still releases the hold rather than stranding
-      // the gate closed forever.
-      void _refetchAndUpsert(turnId, type).finally(() => hooks().releasePendingSend(turnId, type));
+      void _refetchAndUpsert(turnId, type);
       return true;
     }
     case 'provider_retry':
@@ -284,6 +267,18 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
         return true;
       }
       useVoiceTranscriptsStore().record(signal.transcript_id, signal.state);
+      return true;
+    }
+    case 'message_queue': {
+      // A lane's waiting messages changed — re-read them from the backend.
+      // Addressed by the frame's `type` straight (there is no turn_id to
+      // resolve): the pending store is keyed by type. A delegate channel has
+      // no ConfigType to read, so its frame is claimed and dropped; an empty
+      // type would read the wrong queue, so it is dropped too.
+      if (channel != null) return true;
+      const type = (data as { type?: string | null }).type;
+      if (type == null || type === '') return true;
+      void usePendingStore().refresh(type);
       return true;
     }
     default:
@@ -329,23 +324,9 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
 
   if (exec.state === 'working') {
     setTurnWorking(exec.turn_id, type, true);
-    // ANY execution frame proves the send's turn is now tracked by its own
-    // working/settle signals — release the POST-scoped busy hold (see
-    // session.sendMessage's `_pendingByTurn` comment). For 'working' the
-    // release must wait for the refetch to SETTLE rather than fire alongside
-    // it — releasing synchronously reopens the spine's busy gate while this
-    // refetch is still in flight, letting a second queued send slip through
-    // against stale (pre-refetch) state. `.finally` (not `.then`)
-    // so a REJECTED refetch still releases the hold rather than stranding the
-    // gate closed forever.
-    void _refetchAndUpsert(exec.turn_id, type).finally(() => h.releasePendingSend(exec.turn_id, type));
+    void _refetchAndUpsert(exec.turn_id, type);
     return true;
   }
-
-  // Every other state is already terminal/settled by the time this frame
-  // arrives — no in-flight refetch for a second send to race against — so the
-  // release stays synchronous here, same as before.
-  h.releasePendingSend(exec.turn_id, type);
 
   if (exec.state === 'cancelled') {
     _dispatchCancelled(exec.turn_id, type);
@@ -452,11 +433,9 @@ async function _refetchAndUpsert(
  * shared `reconcileCancelledTurn` fetch (see `utils/cancelReconcile.ts`) —
  * deduped against whatever `session.requestStop`'s own post-interrupt
  * reconcile already kicked off for the same turn, since this frame can also
- * be the ONLY signal for a cancel initiated from another tab/device. Queues
- * are drained via the session hook once the shared reconcile settles.
- */
+ * be the ONLY signal for a cancel initiated from another tab/device. */
 function _dispatchCancelled(turnId: number, type: string): void {
-  void reconcileCancelledTurn(turnId, type).then(() => hooks().drainQueues());
+  void reconcileCancelledTurn(turnId, type);
 }
 
 /** Route content-free push event types (keyed on `type`); returns true when

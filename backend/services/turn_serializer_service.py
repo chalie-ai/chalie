@@ -80,6 +80,27 @@ def _fetch_tool_calls_for_transcripts(transcript_ids: list[int]) -> list[dict[st
     ]
 
 
+def attachment_of(relpath: str) -> dict[str, object] | None:
+    """One documents-relative ``relpath`` as the feed renders an attachment:
+    its ``filename``, guessed ``mime_type``, ``is_image`` and the
+    inline-serving ``/api/files/preview/<relpath>`` URL. The absolute path is
+    reconstructed under ``FileMapperService.get_documents_path()``, and
+    ``None`` is returned when the file no longer exists on disk — so a
+    removed file does not render, matching the soft-delete semantics. Shared
+    by the transcript read and the queue read, so one attachment can never
+    render two ways."""
+    abs_path = os.path.join(str(FileMapperService.get_documents_path()), relpath)
+    if not os.path.exists(abs_path):
+        return None
+    mime = mimetypes.guess_type(relpath)[0] or ""
+    return {
+        "filename": os.path.basename(relpath),
+        "mime_type": mime,
+        "is_image": mime.startswith("image/"),
+        "url": f"/api/files/preview/{urllib.parse.quote(relpath)}",
+    }
+
+
 def _fetch_attachments_for_transcripts(conn: sqlite3.Connection, transcript_ids: list[int]) -> dict[int, list[dict[str, object]]]:
     """Attachment rows for the given transcript ids, read from ``transcript_files``.
 
@@ -101,16 +122,9 @@ def _fetch_attachments_for_transcripts(conn: sqlite3.Connection, transcript_ids:
     ).fetchall()
     by_id: dict[int, list[dict[str, object]]] = {}
     for tid, relpath in rows:
-        abs_path = os.path.join(str(FileMapperService.get_documents_path()), relpath)
-        if not os.path.exists(abs_path):
-            continue
-        mime = mimetypes.guess_type(relpath)[0] or ""
-        by_id.setdefault(cast("int", tid), []).append({
-            "filename": os.path.basename(relpath),
-            "mime_type": mime,
-            "is_image": mime.startswith("image/"),
-            "url": f"/api/files/preview/{urllib.parse.quote(relpath)}",
-        })
+        attachment = attachment_of(relpath)
+        if attachment is not None:
+            by_id.setdefault(cast("int", tid), []).append(attachment)
     return by_id
 
 
@@ -151,7 +165,7 @@ def _apply_user_fields(msg: dict[str, object], r: dict[str, object], attachments
     # Any other row a tool call caused carries that label ("Task from
     # Chalie"); ordinary input carries neither.
     row = Transcript(**r)
-    origin = reply_from(row)
+    origin = reply_from(row.tool_call_id, row.channel)
     if origin is not None:
         msg["reply_from"] = origin
         return

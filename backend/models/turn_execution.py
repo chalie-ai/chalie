@@ -79,20 +79,35 @@ class TurnExecution(Model):
         return cls.filter("channel", channel).filter("ended_at", None, "IS").first()
 
     @classmethod
-    def joinable(cls, channel: str, turn_id: int, *, spine_only: bool) -> "TurnExecution | None":
-        """The live execution a message sent to (channel, turn_id) joins
-        instead of opening one of its own — :meth:`open_turn`'s row unless a
-        stop was requested on it. ``spine_only`` narrows it to the execution
-        opened for the thread's opening row, found by its record id: a
-        follow-up on the thread's opener must never land inside a reply that
-        happens to be running. An execution with no input row is a hidden-input
-        opener, which only ever starts a thread."""
-        execution = cls.open_turn(channel, turn_id)
-        if execution is None or execution.cancel_requested:
-            return None
-        if spine_only and execution.input_id is not None and execution.input_id != Transcript.first_id(channel, turn_id):
-            return None
-        return execution
+    def lane_open(cls, channel: str, type_: str, thread_id: int) -> "TurnExecution | None":
+        """The execution still running in lane (channel, thread_id), or
+        ``None`` when the lane is idle. Lane X is busy while any execution of
+        turn X runs; lane 0 — the main lane — is busy while a thread's
+        opening exchange runs: its execution's input row is the thread's
+        first row, or it wrote no input row at all. Filtering by ``type``
+        keeps helper turns (whose ``type`` is NULL) out of the busy check."""
+        rows = cls.filter("channel", channel).filter("type", type_).filter("ended_at", None, "IS")
+        if thread_id > 0:
+            return rows.filter("turn_id", thread_id).first()
+        for row in rows.get():
+            if row.input_id is None or row.input_id == Transcript.first_id(channel, row.turn_id):
+                return row
+        return None
+
+    @classmethod
+    def open_for_role(cls, channel: str, role: str) -> "TurnExecution | None":
+        """The execution still running on ``channel`` whose input row was
+        written by ``role``, or ``None`` when no such turn works. Runs that
+        start with no input row, or on another sender's row — the memory step
+        that follows a turn, whose input row's role is ``memory`` — do not
+        count."""
+        for row in cls.filter("channel", channel).filter("ended_at", None, "IS").get():
+            if row.input_id is None:
+                continue
+            opened = Transcript.get(row.input_id)
+            if opened is not None and opened.role == role:
+                return row
+        return None
 
     @classmethod
     def open_rows(cls) -> Sequence["TurnExecution"]:

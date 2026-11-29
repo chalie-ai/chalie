@@ -56,6 +56,7 @@ from .actions.skills.toggle import SkillToggle
 from .actions.snapshot.export import SnapshotExportAction
 from .actions.snapshot.import_ import SnapshotImportAction
 from .actions.threads.batch import ThreadsBatch
+from .actions.threads.queue import ThreadsQueue
 from .actions.threads.settings import ThreadsSettings
 from .actions.voice.health import VoiceHealthAction
 from .actions.voice.transcribe import VoiceTranscribeAction
@@ -133,6 +134,7 @@ ROUTES: tuple[Endpoint, ...] = (
     ThreadsEndpoint("threads"),
     ThreadsBatch("threads", "batch"),
     ThreadsSettings("threads", "settings"),
+    ThreadsQueue("threads", "queue"),
 
     ToolCallsEndpoint("tool-calls"),
 

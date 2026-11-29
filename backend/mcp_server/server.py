@@ -93,7 +93,7 @@ def create_mcp_server() -> MCPServer:
                 project=project_or_task_name,
                 loop_in_human=loop_in_human,
             )
-            return MessageProcessor.process(config, raw_input=message).result()
+            return MessageProcessor.deliver(config, message, role=config.role, wait=True).result()
 
         try:
             response = await asyncio.to_thread(_run)

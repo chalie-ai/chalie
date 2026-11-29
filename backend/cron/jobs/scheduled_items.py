@@ -15,12 +15,14 @@ the schedule's integer ``id`` IS the turn_id on the ``schedule`` channel
 (``INTEGER PRIMARY KEY AUTOINCREMENT`` guarantees a cancelled schedule's id is
 never reissued, so a dead thread can never be re-entered).
 
-A schedule never overlaps itself: a match that arrives while a run on the
-schedule's thread is still going — its ``turn_executions`` row not yet ended —
-is skipped, not queued, and logged once. "Still going" is read from that row,
-never from in-memory state, so it covers a run a reply started as well as one a
-fire started; a run a restart cut off is stamped crashed by the boot sweep and
-no longer counts.
+A schedule never overlaps itself: a fire goes through the message queue like
+every other message, into the schedule's own lane (the ``schedule`` channel,
+thread = the schedule's id), sent by the schedule itself (role ``schedule``).
+A match that arrives while a run on the schedule's thread is still going — a
+run a fire started or one a person's reply started — waits there and opens its
+own run once that one ends. The queue keeps one waiting copy: a later match
+with the same message adds nothing. A run a restart cut off still counts until
+the boot sweep stamps it crashed; the boot drain then opens the waiting fire.
 """
 
 from __future__ import annotations
@@ -33,7 +35,6 @@ from configs.channels import ScheduledConfig
 from configs.enums.channels import Channel
 from cron.base import ScheduledJob
 from models.scheduled_item import ScheduledItem
-from models.turn_execution import TurnExecution
 from services.cron_schedule import matches
 from services.time_utils import utc_now
 
@@ -96,20 +97,12 @@ class ScheduledItemsDispatcherJob(ScheduledJob):
         returns whether it fired.
 
         The poll loop must NOT execute the full LLM ACT loop inline — it fires
-        asynchronously so the poller returns to sleep immediately. A schedule
-        whose thread still has a run going is skipped: the next run never starts
-        before the last one finishes.
+        asynchronously so the poller returns to sleep immediately. Whether the
+        fire opens a run now or waits for the one still going is decided on
+        that thread, by the message queue.
         """
         if not message or not message.strip():
             logger.warning(f"{LOG_PREFIX} Skipping item '{item_id}' — empty message")
-            return False
-
-        running = TurnExecution.open_turn(Channel.SCHEDULE.value, item_id)
-        if running is not None:
-            logger.info(
-                f"{LOG_PREFIX} Skipped schedule {item_id}: its run started at "
-                f"{running.started_at} is still going"
-            )
             return False
 
         threading.Thread(
@@ -132,10 +125,17 @@ class ScheduledItemsDispatcherJob(ScheduledJob):
 
         Runs on its own daemon thread so the scheduler poll never blocks on the
         LLM loop; this is fire-and-forget — no result() join, no turn_id
-        backfill, no cancellation check. Overlap is decided before this thread
-        starts, by :meth:`_fire_item`.
+        backfill, no cancellation check. The fire is delivered into the
+        schedule's lane, sent by the schedule: while a run on its thread is
+        still going it waits in the message queue and opens its own run when
+        that one ends.
         """
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
-        MessageProcessor.process(ScheduledConfig(), raw_input=message, turn_id=item_id)
+        opened = MessageProcessor.deliver(
+            ScheduledConfig(), message, role=Channel.SCHEDULE.value, thread_id=item_id,
+        )
+        if opened is None:
+            logger.info(f"{LOG_PREFIX} Queued schedule {item_id}: a run on its thread is still going")
+            return
         logger.info(f"{LOG_PREFIX} Fired scheduled prompt on turn {item_id}: {message[:80]}")

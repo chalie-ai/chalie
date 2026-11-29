@@ -12,6 +12,7 @@ export type {
   WsToolCallEvent,
   WsToolCallState,
   DelegateRef,
+  TurnSendResult,
 } from './services/WebSocketService';
 export { ConfigType } from './config/configType';
 export { getHost, setHost } from './config/host';

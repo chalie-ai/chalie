@@ -7,8 +7,8 @@ the config pins it — ``find_tools``, and that show the other tools as a
 catalogue; what ``find_tools`` loads there is offered from the loop's first step. The loop that follows sees the plan as a
 ``[plan]`` block that tracks every update, keyed by the message's input row;
 once the exchange settles the plan leaves the context and stays on its message,
-where the thread view returns it. A message joined into a working turn adds
-tasks to the running plan and is never planned on its own. A response that
+where the thread view returns it. A message sent while a turn works waits and
+is planned as its own message once that turn ends. A response that
 answers while its only calls close the plan's last open tasks is the turn's
 settled answer.
 
@@ -65,7 +65,9 @@ from services.prompt_service import (
 from tests.test_turn_join import (
     AuthedClient,
     _drain,
+    _executions,
     _label_thread,
+    _opened,
     _post,
     _result,
     _say,
@@ -200,7 +202,7 @@ def test_a_new_message_is_planned_first_then_worked_with_its_plan_in_view(
         _calls(_plan(action="update", task=2, status="done")),
         _say("Your flight leaves at 9."),
     )
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     _drain()
 
     assert provider.tools == [_PLANNING] + [frozenset(UserConfig().always_available)] * 4
@@ -276,7 +278,7 @@ def test_a_planning_call_to_any_other_tool_is_never_run(
         _calls({"name": FindSkillsAbility.NAME, "input": {"query": "weather"}}),
         _say("It is sunny."),
     )
-    turn_id = cast("int", _result(_post(client, -1, "what is the weather?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "what is the weather?"))["turn_id"])
     _drain()
 
     assert provider.tools == [_PLANNING, frozenset(UserConfig().always_available)]
@@ -298,7 +300,7 @@ def test_a_tool_loaded_in_the_response_that_saves_the_plan_is_offered_from_the_f
         _calls(_plan(action="update", task=1, status="done")),
         _say("Here are the files."),
     )
-    turn_id = cast("int", _result(_post(client, -1, "what files are in my project?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "what files are in my project?"))["turn_id"])
     _drain()
 
     loop = frozenset(UserConfig().always_available) | {SearchFilesAbility.NAME}
@@ -326,7 +328,7 @@ def test_a_tool_loaded_while_planning_is_never_run_before_the_plan_is_saved(
         _calls({"name": SearchFilesAbility.NAME, "input": {"pattern": "*.py"}}),
         _say("No files found."),
     )
-    turn_id = cast("int", _result(_post(client, -1, "what files are in my project?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "what files are in my project?"))["turn_id"])
     _drain()
 
     loop = frozenset(UserConfig().always_available) | {SearchFilesAbility.NAME}
@@ -359,7 +361,7 @@ def test_plan_refusals_reach_the_model_and_planning_gives_up_after_three_sends(
         _calls(_plan(action="create", tasks=[_ANSWER]), _plan(action="update", task=5, status="done")),
         _say("Your flight leaves at 9."),
     )
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     _drain()
 
     loop = frozenset(UserConfig().always_available)
@@ -386,47 +388,52 @@ def test_plan_refusals_reach_the_model_and_planning_gives_up_after_three_sends(
     assert _plan_rows(nudge_id) == []
 
 
-# ── 4. a joined message extends the running plan ────────────────────────────
+# ── 4. a message sent mid-turn waits and is planned as its own ──────────────
 
 
-def test_a_joined_message_adds_to_the_running_plan_and_is_never_planned_itself(
+def test_a_message_sent_mid_turn_waits_and_is_planned_as_its_own_message(
     authed_client: AuthedClient, provider: _PlanningProvider,
 ) -> None:
-    """The user adds to the question while the loop works it. The addition
-    gets no pre-pass of its own: the loop reads it and adds a task to the plan
-    it is already keeping, on the message that opened the turn. The thread
-    view returns the plan, three tasks long, on that message alone."""
-    client, _db, _store = authed_client
+    """The user adds to the question while the loop is writing the answer that
+    closes its plan. The addition never reaches the running turn: it waits in
+    the queue, the closing answer settles the turn on its own, and then the
+    addition opens a turn of its own on the thread — planned afresh, with a
+    plan stored on its own message and none on the opener's beyond the first."""
+    client, db, _store = authed_client
     provider.script(
-        _calls(_plan(action="create", tasks=[_FLIGHT, _ANSWER])),
-        _calls(_plan(action="update", task=1, status="in_progress")),
-        _calls(_plan(action="add", tasks=[_task("Check the hotel", "Look up the hotel booking too")])),
-        _say("Flight at 9, hotel from 3."),
+        _calls(_plan(action="create", tasks=[_FLIGHT])),
+        _answer("Your flight leaves at 9.", _plan(action="update", task=1, status="done")),
+        _calls(_plan(action="create", tasks=[_task("Check the hotel", "Look up the hotel booking")])),
+        _answer("Your hotel is from 3.", _plan(action="update", task=1, status="done")),
     )
     provider.hold_at(1)
-    opened = _result(_post(client, -1, "when does my flight leave?"))
+    opened = _opened(_post(client, -1, "when does my flight leave?"))
     turn_id = cast("int", opened["turn_id"])
     assert provider.entered.wait(10), "the loop never reached its first step"
-    assert _result(_post(client, turn_id, "and my hotel?"))["id"] == opened["id"]
+
+    waiting = _result(_post(client, turn_id, "and my hotel?"))
+    assert waiting["queued"] is True
+    assert waiting["execution"] is None
+    assert _user_texts(turn_id) == ["when does my flight leave?"]
+    queue = cast("dict[str, object]", client.get("/api/threads/queue?type=user").get_json())
+    assert [m["message"] for m in cast("list[dict[str, object]]", cast("dict[str, object]", queue["result"])["messages"])] == ["and my hotel?"]
+
     provider.release.set()
     _drain()
 
-    # The reply leaves the plan open, so the turn is nudged once to finish.
-    assert provider.tools == [_PLANNING] + [frozenset(UserConfig().always_available)] * 4
+    always = frozenset(UserConfig().always_available)
+    assert provider.tools == [_PLANNING, always, _PLANNING, always]
+    assert "and my hotel?" not in provider.bodies[0] + provider.bodies[1]
     assert "and my hotel?" in provider.bodies[2]
-    assert "Added task 3." in provider.bodies[3]
-    assert "3. [todo] Check the hotel — Look up the hotel booking too" in provider.bodies[3]
-
-    opener_id, joined_id, nudge_id = _input_rows(turn_id)
-    assert _user_texts(turn_id) == ["when does my flight leave?", "and my hotel?", _PLAN_NUDGE]
-    assert [position for position, *_ in _plan_rows(opener_id)] == [1, 2, 3]
-    assert _plan_rows(joined_id) == _plan_rows(nudge_id) == []
-    opener, joined, nudge = _thread_users(client, turn_id)
-    assert [task["title"] for task in cast("list[dict[str, object]]", opener["plan"])] == [
-        "Find the flight", "Answer", "Check the hotel",
-    ]
-    assert joined["plan"] is None
-    assert nudge["plan"] is None
+    assert "Check the hotel" in provider.bodies[3]
+    assert _user_texts(turn_id) == ["when does my flight leave?", "and my hotel?"]
+    assert _assistant_rows(turn_id) == [("Your flight leaves at 9.", 1), ("Your hotel is from 3.", 1)]
+    first_id, second_id = _input_rows(turn_id)
+    assert [title for _p, title, _k, _s in _plan_rows(first_id)] == ["Find the flight"]
+    assert [title for _p, title, _k, _s in _plan_rows(second_id)] == ["Check the hotel"]
+    assert [state for _, state in _executions(db, turn_id)] == ["completed", "completed"]
+    queue = cast("dict[str, object]", client.get("/api/threads/queue?type=user").get_json())
+    assert cast("dict[str, object]", queue["result"])["messages"] == []
 
 
 # ── 5. a delegate plans its own brief ────────────────────────────────────────
@@ -495,7 +502,7 @@ def test_the_answer_that_closes_the_plan_ends_the_turn(
             _plan(action="update", task=2, status="cancelled"),
         ),
     )
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     _drain()
 
     assert provider.tools == [_PLANNING] + [frozenset(UserConfig().always_available)] * 2
@@ -542,7 +549,7 @@ def test_a_response_that_does_not_both_answer_and_close_the_plan_is_a_step(
     it, which leaves no task open, is the turn's settled row."""
     client, _db, _store = authed_client
     provider.script(_calls(_plan(action="create", tasks=[_FLIGHT, _ANSWER])), answer, then)
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     _drain()
 
     assert provider.tools == [_PLANNING] + [frozenset(UserConfig().always_available)] * 2
@@ -572,36 +579,11 @@ def test_a_line_echoing_the_responses_own_call_is_never_its_prose(
         _answer(text, _plan(action="update", task=1, status="done"), _plan(action="update", task=2, status="done")),
         _say("Anything else?"),
     )
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     _drain()
 
     assert provider.tools == [_PLANNING] + [frozenset(UserConfig().always_available)] * len(rows)
     assert _assistant_rows(turn_id) == rows
-
-
-def test_a_message_joined_while_the_plan_closes_keeps_the_turn_going(
-    authed_client: AuthedClient, provider: _PlanningProvider,
-) -> None:
-    """The user adds to the question while the closing answer is being
-    written. That answer is no longer the turn's last: it stays a step, the
-    loop takes the new message in, and the reply to it is the settled row."""
-    client, _db, _store = authed_client
-    provider.script(
-        _calls(_plan(action="create", tasks=[_FLIGHT])),
-        _answer("Your flight leaves at 9.", _plan(action="update", task=1, status="done")),
-        _say("Your hotel is from 3."),
-    )
-    provider.hold_at(1)
-    opened = _result(_post(client, -1, "when does my flight leave?"))
-    turn_id = cast("int", opened["turn_id"])
-    assert provider.entered.wait(10), "the loop never reached its first step"
-    assert _result(_post(client, turn_id, "and my hotel?"))["id"] == opened["id"]
-    provider.release.set()
-    _drain()
-
-    assert provider.tools == [_PLANNING] + [frozenset(UserConfig().always_available)] * 2
-    assert "and my hotel?" in provider.bodies[2]
-    assert _assistant_rows(turn_id) == [("Your flight leaves at 9.", 0), ("Your hotel is from 3.", 1)]
 
 
 # ── 7. the upgrade path ──────────────────────────────────────────────────────

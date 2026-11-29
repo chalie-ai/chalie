@@ -3,15 +3,17 @@
      DOM contract — this component registers the spine as a surface (D14) and
      upserts fetched turns through it; it no longer holds turn data itself. -->
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ConfigType } from '@chalie/shared';
 import { conversation as convoApi } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
+import { usePendingStore } from '../../stores/pending';
 import { useAutoscroll } from '../../composables/useAutoscroll';
 import { registerSurface, unregisterSurface, upsertTurnToSurfaces, nextTicket, SPINE_SURFACE_ID } from '../../utils/turnDom';
 import { syncDaymarks } from '../../utils/daymarks';
 import { preloadRichCards } from '../rich/richRegistry';
 import SpineTurn from './SpineTurn.vue';
+import PendingMessages from './PendingMessages.vue';
 
 const PAGE_SIZE = 10;
 
@@ -102,6 +104,15 @@ function onTurnUpserted(): void {
   scrollToBottom();
 }
 
+// A waiting row appears or is taken off as the backend's queue changes —
+// follow it the way a rendered turn is followed: the same autoscroll, which
+// leaves a reader who has scrolled up in place. (No daymark sync: the row
+// sits below the turns container, so the container's own layout is untouched.)
+watch(
+  () => usePendingStore().laneFor(ConfigType.USER, 0).length,
+  () => scrollToBottom(),
+);
+
 // The first load's jump to the bottom, settled once the jump has been made.
 let landed: Promise<void> = Promise.resolve();
 function onInitialLoaded(): void {
@@ -151,6 +162,11 @@ onBeforeUnmount(() => {
     </div>
 
     <div ref="turnsRef" class="conversation-spine__turns" />
+
+    <!-- The person's own rows waiting on the feed's lane, at the very bottom
+         of the lane — a running turn keeps growing above them. The feed
+         scrolls the window, so this is the same scroll region as the turns. -->
+    <PendingMessages :type="ConfigType.USER" :thread-id="0" />
   </main>
 </template>
 

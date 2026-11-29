@@ -636,25 +636,29 @@ CREATE INDEX IF NOT EXISTS idx_turn_executions_open
     ON turn_executions(channel, turn_id) WHERE ended_at IS NULL;
 
 -- ────────────────────────────────────────────────────────────────
--- QUEUED MESSAGES — a message delivered to a channel while a turn there was
--- still working, or while other messages already waited. Each turn end on
--- the channel removes the oldest and opens its turn, one per turn end.
--- tool_call_id is the tool_calls row that sent the message, if any.
--- origin is the JSON of the sender's origin, where its turn's prompts land, if any.
--- response_id is the transcript row of the subagent answer the message carries,
--- whose follow-up block its turn's prompt shows, if any. No foreign key.
+-- MESSAGE QUEUE — every message a person or an agent sends waits here
+-- while its lane is busy. role is who sent it ('user' for the person, a
+-- subagent's own channel for a subagent); thread_id 0 is the main lane
+-- (a fresh message), X is a reply into thread X. One row per
+-- (channel, role, thread_id): a second message from the same sender into
+-- the same lane is appended to the waiting one. files is a JSON list of
+-- documents-relative paths. hidden marks a message whose turn opens with no
+-- input row (a hidden-input turn); the pending read never lists it.
 -- ────────────────────────────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS queued_messages (
+CREATE TABLE IF NOT EXISTS message_queue (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     channel      TEXT    NOT NULL,
-    text         TEXT    NOT NULL,
+    role         TEXT    NOT NULL,
+    thread_id    INTEGER NOT NULL DEFAULT 0,
+    message      TEXT    NOT NULL,
+    files        TEXT,
     tool_call_id INTEGER,
     origin       TEXT,
     response_id  INTEGER,
-    created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+    hidden       INTEGER NOT NULL DEFAULT 0,
+    time         TEXT    NOT NULL DEFAULT (datetime('now'))
 );
-
-CREATE INDEX IF NOT EXISTS idx_queued_messages_channel ON queued_messages(channel, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_message_queue_key ON message_queue(channel, role, thread_id);
 
 -- ────────────────────────────────────────────────────────────────
 -- DATA GRAPH — research-informed knowledge graph (replaces knowledge)

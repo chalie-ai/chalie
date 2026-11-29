@@ -43,6 +43,7 @@ from configs.enums.channels import Channel
 from configs.enums.config_type import ConfigTypeEnum
 from controllers.message_processor import MessageProcessor
 from cron.jobs.scheduled_items import ScheduledItemsDispatcherJob
+from models.message_queue import MessageQueue
 from models.provider_response import ProviderResponse
 from models.thread import Thread
 from models.turn_execution import TurnExecution
@@ -97,6 +98,18 @@ def _join_named_thread(name: str, timeout: float = _JOIN_TIMEOUT) -> bool:
             t.join(timeout)
             return True
     return False
+
+
+def _join_every_run(item_id: int) -> None:
+    """Wait until no run is left on the schedule's thread. A run that ends opens
+    the oldest message waiting on its lane as a fresh run, which starts its own
+    ``turn-{item_id}`` thread before the ending one exits, so joining until no
+    such thread is found means the whole queue has been worked through. Bounded:
+    never loops forever on a run that keeps reopening."""
+    for _ in range(10):
+        if not _join_named_thread(f"turn-{item_id}"):
+            return
+    raise AssertionError(f"runs on the schedule's thread {item_id} never stopped reopening")
 
 
 def _label_the_first_fire(db: sqlite3.Connection, item_id: int, gist: str) -> None:
@@ -258,14 +271,15 @@ def _schedule_executions(turn_id: int) -> list[TurnExecution]:
     )
 
 
-def test_every_minute_schedule_skips_fires_while_its_run_is_still_going(
+def test_every_minute_schedule_queues_one_fire_while_its_run_is_still_going(
     db: sqlite3.Connection, caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A schedule with every crontab field ``*`` matches every poll. While its
     first run is still waiting on the model, three further polls (three later
-    minutes) must each skip it with one log line and open no second run on its
-    thread; once that run finishes, the next poll fires again onto the SAME
-    thread."""
+    minutes) each count as fired but open no second run: the fire waits in the
+    queue, the three matches leave ONE waiting copy, and each logs one line.
+    When the run ends it opens the waiting fire by itself, with no further
+    poll, as a second run on the SAME thread."""
     _seed_timezone(db, "UTC")
     item_id = insert_scheduled_item(db, message="Daily bloat check")
     # Label the thread up front so no fire spawns its own background labelling
@@ -285,34 +299,29 @@ def test_every_minute_schedule_skips_fires_while_its_run_is_still_going(
             _assert_labelled(item_id, "Bloat check")
 
             for _ in range(3):
-                assert _DISPATCHER._run() == "fired 0 of 1 due row(s)"
-                assert not _join_named_thread(f"scheduled-work-{item_id}", timeout=0.1), (
-                    "a fire must never start while the schedule's last run is still going"
-                )
-            assert [e.id for e in _schedule_executions(item_id)] == [first.id], (
-                "the skipped fires must open no second run on the schedule's thread"
+                assert _DISPATCHER._run() == "fired 1 of 1 due row(s)"
+                assert _join_named_thread(f"scheduled-work-{item_id}")
+            assert [
+                (q.role, q.thread_id, q.message) for q in MessageQueue.on_channel("schedule")
+            ] == [("schedule", item_id, "Daily bloat check")], (
+                "three matches while a run is going leave one waiting copy"
             )
-            skips = [
+            assert [
                 r.message for r in caplog.records
-                if r.message.startswith(f"[SCHEDULER] Skipped schedule {item_id}:")
-            ]
-            assert skips == [
-                f"[SCHEDULER] Skipped schedule {item_id}: its run started at "
-                f"{first.started_at} is still going"
-            ] * 3, "each skipped fire logs exactly one line"
+                if r.message.startswith(f"[SCHEDULER] Queued schedule {item_id}:")
+            ] == [
+                f"[SCHEDULER] Queued schedule {item_id}: a run on its thread is still going"
+            ] * 3, "each queued fire logs exactly one line"
+            assert [e.id for e in _schedule_executions(item_id)] == [first.id], (
+                "a waiting fire must open no second run while the first is going"
+            )
         finally:
             provider.gate.set()
-        assert _join_named_thread(f"turn-{item_id}")
+        _join_every_run(item_id)
 
-        [finished] = _schedule_executions(item_id)
-        assert finished.state == TurnExecution.COMPLETED and finished.ended_at is not None
-
-        assert _DISPATCHER._run() == "fired 1 of 1 due row(s)", (
-            "once the last run has finished, the next match fires again"
-        )
-        assert _join_named_thread(f"scheduled-work-{item_id}")
-        assert _join_named_thread(f"turn-{item_id}")
-
+    assert list(MessageQueue.on_channel("schedule")) == [], (
+        "the waiting fire opened its own run when the first one ended"
+    )
     executions = _schedule_executions(item_id)
     assert [e.id for e in executions][0] == first.id and len(executions) == 2
     assert all(e.state == TurnExecution.COMPLETED for e in executions)
@@ -337,13 +346,13 @@ class _DyingProvider:
         raise ProcessDeath
 
 
-def test_a_run_a_restart_cut_off_blocks_fires_until_the_boot_sweep_ends_it(
+def test_a_fire_waiting_behind_a_run_a_restart_cut_off_opens_at_the_boot_drain(
     db: sqlite3.Connection, caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A run whose process died leaves its execution open. Until the next boot
-    sweeps it, that run is never assumed finished, so the schedule still skips;
-    once the boot sweep stamps it crashed, the next match fires again onto the
-    same thread."""
+    sweeps it, that run is never assumed finished, so a match waits in the
+    queue behind it; once the boot sweep stamps it crashed, the boot drain
+    opens the waiting fire as a run on the same thread."""
     _seed_timezone(db, "UTC")
     item_id = insert_scheduled_item(db, message="Daily bloat check")
     _label_the_first_fire(db, item_id, "Bloat check")
@@ -359,13 +368,17 @@ def test_a_run_a_restart_cut_off_blocks_fires_until_the_boot_sweep_ends_it(
     assert cut.state == TurnExecution.WORKING and cut.ended_at is None, (
         "a run whose process died is left open for the boot sweep"
     )
-    assert _DISPATCHER._run() == "fired 0 of 1 due row(s)", (
+    assert _DISPATCHER._run() == "fired 1 of 1 due row(s)"
+    assert _join_named_thread(f"scheduled-work-{item_id}")
+    assert [
+        (q.role, q.thread_id, q.message) for q in MessageQueue.on_channel("schedule")
+    ] == [("schedule", item_id, "Daily bloat check")], (
         "a run left open is never assumed finished before the boot sweep"
     )
-    assert not _join_named_thread(f"scheduled-work-{item_id}", timeout=0.1)
-    assert [r.message for r in caplog.records if r.message.startswith("[SCHEDULER] Skipped")] == [
-        f"[SCHEDULER] Skipped schedule {item_id}: its run started at {cut.started_at} is still going"
-    ]
+    assert [
+        r.message for r in caplog.records if r.message.startswith("[SCHEDULER] Queued")
+    ] == [f"[SCHEDULER] Queued schedule {item_id}: a run on its thread is still going"]
+    assert [e.id for e in _schedule_executions(item_id)] == [cut.id]
 
     swept = MessageProcessor(config_for(ConfigTypeEnum.USER)).turn_execution_service.sweep_orphaned()
     assert [(r.id, r.channel, r.turn_id, r.state, r.stop_reason) for r in swept] == [
@@ -373,25 +386,26 @@ def test_a_run_a_restart_cut_off_blocks_fires_until_the_boot_sweep_ends_it(
     ]
 
     with patch(_BUILD_CLIENT, return_value=_RecordingProvider("checked")):
-        assert _DISPATCHER._run() == "fired 1 of 1 due row(s)", (
-            "once the boot sweep has ended the cut-off run, the next match fires again"
-        )
-        assert _join_named_thread(f"scheduled-work-{item_id}")
-        assert _join_named_thread(f"turn-{item_id}")
+        for channel in MessageQueue.channels():
+            MessageProcessor.drain(channel)
+        _join_every_run(item_id)
 
     executions = _schedule_executions(item_id)
     assert executions[0].id == cut.id
     assert [e.state for e in executions] == [TurnExecution.CRASHED, TurnExecution.COMPLETED]
+    assert list(MessageQueue.on_channel("schedule")) == []
     assert list(TurnExecution.open_rows()) == []
 
 
-def test_a_reply_running_in_the_schedules_thread_blocks_its_fires(
+def test_a_fire_and_a_reply_waiting_behind_a_reply_each_open_their_own_run_oldest_first(
     authed_client: tuple[FlaskClient, sqlite3.Connection, object],
     db: sqlite3.Connection, caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A person's reply into the schedule's thread runs on the schedule's own
-    turn. While that reply's run is still going, a match is skipped exactly as
-    if the schedule had started the run itself."""
+    turn. While that reply's run is still going, a match and a second reply
+    each wait in the queue as their own row (a schedule's message and a
+    person's are never merged); as each run ends, the oldest waiting row opens
+    its own run, so the fire runs before the reply that came after it."""
     client, _db, _store = authed_client
     _seed_timezone(db, "UTC")
     item_id = insert_scheduled_item(db, message="Daily bloat check")
@@ -416,18 +430,40 @@ def test_a_reply_running_in_the_schedules_thread_blocks_its_fires(
             assert fired_run.state == TurnExecution.COMPLETED
             assert reply_run.state == TurnExecution.WORKING and reply_run.ended_at is None
 
-            assert _DISPATCHER._run() == "fired 0 of 1 due row(s)"
-            assert not _join_named_thread(f"scheduled-work-{item_id}", timeout=0.1), (
-                "a fire must never start while a reply's run on the schedule's thread is going"
+            assert _DISPATCHER._run() == "fired 1 of 1 due row(s)"
+            assert _join_named_thread(f"scheduled-work-{item_id}")
+
+            queued = client.post(
+                f"/api/threads/{item_id}", data={"text": "and the weather?", "type": "scheduled"},
             )
+            assert queued.status_code == 200, queued.get_json()
+            assert queued.get_json()["result"] == {
+                "queued": True, "thread_id": item_id, "execution": None,
+            }
             assert [
-                r.message for r in caplog.records if r.message.startswith("[SCHEDULER] Skipped")
-            ] == [
-                f"[SCHEDULER] Skipped schedule {item_id}: its run started at "
-                f"{reply_run.started_at} is still going"
-            ]
+                (q.role, q.message) for q in MessageQueue.on_channel("schedule")
+            ] == [("schedule", "Daily bloat check"), ("user", "and the weather?")], (
+                "the fire and the reply wait as separate rows, oldest first"
+            )
+            listing = client.get("/api/threads/queue", query_string={"type": "scheduled"})
+            assert listing.status_code == 200, listing.get_json()
+            assert [
+                (m["role"], m["message"], m["reply_from"])
+                for m in listing.get_json()["result"]["messages"]
+            ] == [("schedule", "Daily bloat check", None), ("user", "and the weather?", None)]
+            assert [e.id for e in _schedule_executions(item_id)] == [fired_run.id, reply_run.id]
         finally:
             provider.gate.set()
-        assert _join_named_thread(f"turn-{item_id}")
+        _join_every_run(item_id)
 
-    assert [e.state for e in _schedule_executions(item_id)] == [TurnExecution.COMPLETED] * 2
+    executions = _schedule_executions(item_id)
+    assert len(executions) == 4
+    assert all(e.state == TurnExecution.COMPLETED for e in executions)
+    assert list(MessageQueue.on_channel("schedule")) == []
+    user_rows = [
+        r["content"] for r in sorted(_schedule_turn_rows(item_id), key=lambda r: int(str(r["id"])))
+        if r["role"] == "user"
+    ]
+    assert user_rows == [
+        "Daily bloat check", "anything new?", "Daily bloat check", "and the weather?",
+    ]

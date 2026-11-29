@@ -27,7 +27,6 @@ import { lsGet, lsSet } from '../../utils/storage';
 import { providers, system } from '../../api';
 import type { Provider } from '../../api/providers';
 import ImageAttachStrip from '../upload/ImageAttachStrip.vue';
-import QueuedMessages from '../conversation/QueuedMessages.vue';
 import QuoteComposer from '../conversation/QuoteComposer.vue';
 import {
   QUOTE_BLOCK_EVENT,
@@ -319,10 +318,9 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 }
 
 /** A turn was stopped/undone — restore its draft into the dock that owns its
- *  scope. Matched by turn_id (like the sibling `chalie:edit-queued` handler),
- *  not `isActiveDock`: the stop control lives in the turn's activity line,
- *  never in an InputDock footer, so `activeDockKey` never points at the right
- *  dock. */
+ *  scope. Matched by turn_id, not `isActiveDock`: the stop control lives in
+ *  the turn's activity line, never in an InputDock footer, so `activeDockKey`
+ *  never points at the right dock. */
 function onTurnInterrupted(e: Event): void {
   const detail = (e as CustomEvent<{ text: string; turnId: number | null }>).detail;
   if (detail.turnId !== props.turnId) return;
@@ -335,20 +333,6 @@ function onTurnInterrupted(e: Event): void {
       el.selectionStart = el.selectionEnd = el.value.length;
     }
   });
-}
-
-/** A queued message was clicked for editing — route it to the dock that owns its
- *  scope (footer for the spine, the panel dock for a thread), append it to any
- *  draft, and focus. Matched by turn_id, not active state, so a spine click lands
- *  in the footer even while a thread dock is focused. */
-function onEditQueued(e: Event): void {
-  const detail = (e as CustomEvent<{ turnId: number | null; text: string }>).detail;
-  if (detail.turnId !== props.turnId) return;
-  markActive();
-  const queued = parseQuoteBlocks(detail.text);
-  blocks.value = [...blocks.value, ...queued.blocks];
-  if (queued.text) text.value = text.value ? `${text.value}\n${queued.text}` : queued.text;
-  focusAtEnd();
 }
 
 /** A quote was made in a reply on this dock's surface — add it as a block. */
@@ -400,7 +384,6 @@ function onVoiceTranscript({ text: transcript }: { text: string }): void {
 
 onMounted(() => {
   document.addEventListener('session:turn-interrupted', onTurnInterrupted);
-  document.addEventListener('chalie:edit-queued', onEditQueued);
   document.addEventListener(QUOTE_BLOCK_EVENT, onQuoteBlock);
   _unsubVoiceTranscript = on('chalie:voice-transcript', onVoiceTranscript);
   document.addEventListener('click', onDocumentClick);
@@ -422,7 +405,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('session:turn-interrupted', onTurnInterrupted);
-  document.removeEventListener('chalie:edit-queued', onEditQueued);
   document.removeEventListener(QUOTE_BLOCK_EVENT, onQuoteBlock);
   _unsubVoiceTranscript?.();
   document.removeEventListener('click', onDocumentClick);
@@ -459,9 +441,6 @@ onBeforeUnmount(() => {
     <!-- Attachments are a shared store; render the pending strip only in the
          active dock so the footer and an open thread don't show duplicates. -->
     <ImageAttachStrip v-if="isActiveDock" />
-
-    <!-- Pending (queued) sends for this dock's scope, floating above the composer. -->
-    <QueuedMessages :thread-id="turnId" />
 
     <!-- Quote blocks made from replies, waiting to go out with the next message. -->
     <QuoteComposer :blocks="blocks" @remove="removeBlock" />

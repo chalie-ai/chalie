@@ -68,13 +68,28 @@ describe('reading a message back', () => {
     expect(parseQuoteBlocks(content)).toEqual({ blocks: [], text: content });
   });
 
-  it('stops at the first line that is not a block; that line and the rest stay text', () => {
+  it('lifts a line that is not a block out as text, and reads on past it', () => {
     const content =
       '[quote_block]{"quote": "a", "reply": "b"}[/quote_block]\n[quote_block]not json[/quote_block]\nrest';
     expect(parseQuoteBlocks(content)).toEqual({
       blocks: [{ quote: 'a', reply: 'b' }],
       text: '[quote_block]not json[/quote_block]\nrest',
     });
+  });
+
+  it('reads a block in the middle of the text, taking the blank line after it', () => {
+    const sent = `hello\n\n${encodeQuoteBlocks([first], 'world')}`;
+    expect(parseQuoteBlocks(sent)).toEqual({ blocks: [first], text: 'hello\n\nworld' });
+  });
+
+  it('reads two merged messages that each open with their own block', () => {
+    const merged = `${encodeQuoteBlocks([first], 'hello')}\n\n${encodeQuoteBlocks([second], 'world')}`;
+    expect(parseQuoteBlocks(merged)).toEqual({ blocks: [first, second], text: 'hello\n\nworld' });
+  });
+
+  it('leaves the text of a message with no blocks exactly as it was', () => {
+    const content = 'one\n\ntwo\r\n\r\nthree\n';
+    expect(parseQuoteBlocks(content)).toEqual({ blocks: [], text: content });
   });
 
   it('reads a marker without both fields as plain text', () => {

@@ -119,7 +119,7 @@ class MessageParentAbility(Ability[MessageParentParams]):
             return ToolResult.err(UNKNOWN_TOOL.format(tool_name=self.NAME), code="unknown-tool")
         if self.tool_call_id is None:
             raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it without a tool_calls row")
-        MessageProcessor.deliver(UserConfig(), params.message, self.tool_call_id)
+        MessageProcessor.deliver(UserConfig(), params.message, role=mp.channel, tool_call_id=self.tool_call_id)
         return ToolResult.ok(_SENT)
 
 

@@ -8,7 +8,8 @@ comes back to the chat as a reply under that label, and the chat answers it.
 The reply always opens a chat turn of its own: at once while the chat is idle,
 or queued until the chat turn working then ends — the caller's own turn
 included — and never joins a turn that is working, nor the thread the call
-was made from.
+was made from. Replies from one subagent that wait together become one
+message, opened as one chat turn.
 
 The reply holds exactly what the subagent said: its answer, or a one-line notice
 when it finished with nothing to say, was cancelled, or crashed (a restart
@@ -444,16 +445,17 @@ def test_a_waiting_reply_keeps_its_next_step_while_the_subagent_works_on_a_later
     assert _LATER_ANSWER not in answering_reply
 
 
-def test_a_waiting_reply_keeps_its_next_step_after_the_subagents_later_turn_ends_with_nothing_to_say(
+def test_a_waiting_reply_and_the_subagents_later_notice_open_one_turn_that_keeps_the_answers_next_step(
     db: sqlite3.Connection,
 ) -> None:
     """``web_browse`` answers while the chat turn that called it still works,
     so its reply waits on the chat. That turn then messages the browse, whose
     next turn ends with nothing to say before the chat turn does, so its
-    notice waits behind the reply. The chat turn the reply opens still reads
-    the first answer followed directly by that answer's suggested next step,
-    once; the turn the notice opens after it reads the notice with no next
-    step at all."""
+    notice joins the reply already waiting from the same subagent: one
+    message, the answer then the notice. Once the chat turn ends, that
+    message opens one chat turn, which reads the answer and the notice
+    followed directly by the answer's suggested next step, once — a notice
+    carries no answer, so it never drops the next step of the one it joined."""
     first = Held(text(_ANSWER))
     later = Held(calls(tool(Recall.NAME, query="Louvre opening hours")))
 
@@ -464,7 +466,7 @@ def test_a_waiting_reply_keeps_its_next_step_after_the_subagents_later_turn_ends
         return text(_STARTED)
 
     provider = ChannelProvider(
-        chat=[*_answer_then_steer(first), end_once_it_is_done, text(_ANSWERED), text("Noted.")],
+        chat=[*_answer_then_steer(first), end_once_it_is_done, text(_ANSWERED)],
         web_browse=[first, later, text("")],
     )
 
@@ -476,19 +478,18 @@ def test_a_waiting_reply_keeps_its_next_step_after_the_subagents_later_turn_ends
     assert first.opened and later.opened and provider.unused() == {}
     [spawn] = calls_of(db, WebBrowseAbility.NAME)
     n = agent_number(child(db, delegate_channel(WebBrowseAbility.NAME), spawn["id"]).channel)
-    reply, notice = replies(db, spawn["id"])
-    assert (reply["content"], notice["content"]) == (_ANSWER, _NOTHING_TO_SAY)
-    assert chat.turn_id < reply["turn_id"] < notice["turn_id"]
+    both = f"{_ANSWER}\n\n{_NOTHING_TO_SAY}"
+    [reply] = replies(db, spawn["id"])
+    assert reply["content"] == both
+    assert chat.turn_id < reply["turn_id"]
+    assert assistant_texts(db, USER, reply["turn_id"]) == [_ANSWERED]
     chat_read = provider.read("chat")
-    assert len(chat_read) == 6
-    answering_reply, answering_notice = chat_read[4:]
-    label = f"Reply from {WebBrowseAbility.NAME} #{n}"
+    assert len(chat_read) == 5
+    answering = chat_read[4]
     nudge = AbilityRegistry.get(WebBrowseAbility.NAME).get_follow_up(ToolResult.ok(_ANSWER))
-    follow_up = _block_opening(_after_reply(answering_reply, label, _ANSWER))
-    assert follow_up == f"\n{FOLLOW_UP_BLOCK.format(text=nudge)}", answering_reply[-1500:]
-    assert answering_reply.count(_BLOCK_OPENER) == 1
-    assert _block_opening(_after_reply(answering_notice, label, _NOTHING_TO_SAY)) is None
-    assert _BLOCK_OPENER not in answering_notice
+    follow_up = _block_opening(_after_reply(answering, f"Reply from {WebBrowseAbility.NAME} #{n}", both))
+    assert follow_up == f"\n{FOLLOW_UP_BLOCK.format(text=nudge)}", answering[-1500:]
+    assert answering.count(_BLOCK_OPENER) == 1
 
 
 def test_a_reply_never_lands_in_another_turn_that_is_working(db: sqlite3.Connection) -> None:

@@ -90,12 +90,10 @@ async function makeWorld() {
   const { dispatchDrift, registerSessionHooks } = await import('./driftDispatcher');
   const { default: TurnView } = await import('../components/conversation/TurnView.vue');
   registerSessionHooks({
-    releasePendingSend: () => { /* not under test */ },
     getPanelThreadId: () => null,
     getPanelType: () => 'user',
     setErrorMessage: () => { /* not under test */ },
     finishTurn: async () => { /* not under test */ },
-    drainQueues: () => { /* not under test */ },
   });
 
   const spine = document.body.appendChild(document.createElement('div'));

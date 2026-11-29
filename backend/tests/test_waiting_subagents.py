@@ -54,8 +54,8 @@ from configs.enums.config_type import ConfigTypeEnum
 from controllers.message_processor import _MAX_PROVIDER_ATTEMPTS, MessageProcessor
 from exceptions import ContextLimit
 from models.agent import Agent
+from models.message_queue import MessageQueue
 from models.provider_response import ProviderResponse
-from models.queued_message import QueuedMessage
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
@@ -117,7 +117,7 @@ def _named(read: str) -> str | None:
 
 def _queued(channel: str) -> list[tuple[str, int | None]]:
     """Every message waiting on *channel*: its text and the call it carries."""
-    return [(q.text, q.tool_call_id) for q in QueuedMessage.filter("channel", channel).get()]
+    return [(q.message, q.tool_call_id) for q in MessageQueue.filter("channel", channel).get()]
 
 
 def _left_waiting(asking: Held, unanswered: Held) -> int:

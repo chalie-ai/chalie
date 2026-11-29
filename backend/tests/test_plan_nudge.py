@@ -85,6 +85,7 @@ from tests.test_turn_join import (
     _drain,
     _executions,
     _label_thread,
+    _opened,
     _post,
     _result,
     _say,
@@ -231,7 +232,7 @@ def test_a_chat_turn_left_with_its_plan_open_is_sent_the_nudge_as_a_message_and_
     is never nudged."""
     client, db, _store = authed_client
     provider.script(_CREATE, _calls(_plan(action="update", task=1, status="done")), _say(_PROSE), _CLOSE)
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     _drain(_SETTLE_S)
 
     loop = frozenset(UserConfig().always_available)
@@ -320,7 +321,7 @@ def test_a_nudge_that_gets_work_done_is_followed_by_another_while_the_plan_stays
     provider.script(
         _CREATE, _say(_PROSE), _calls(_RECALL), _say("It still leaves at 9."), _say("Nothing else to do."),
     )
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     _drain(_SETTLE_S)
 
     assert provider.tools == [_PLANNING] + [frozenset(UserConfig().always_available)] * 4
@@ -367,7 +368,7 @@ def test_a_nudge_that_gets_no_work_done_lets_the_next_answer_end_the_turn(
     nudge."""
     client, db, _store = authed_client
     provider.script(_CREATE, _say(_PROSE), *nudged)
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     _drain(_SETTLE_S)
 
     assert provider.tools == [_PLANNING] + [frozenset(UserConfig().always_available)] * (1 + len(nudged))
@@ -390,7 +391,7 @@ def test_a_stop_during_the_nudged_step_ends_the_turn_cancelled_and_sends_nothing
     client, db, _store = authed_client
     provider.script(_CREATE, _say(_PROSE), _calls(_plan(action="update", task=1, status="done")))
     provider.hold_at(2)
-    turn_id = cast("int", _result(_post(client, -1, "when does my flight leave?"))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, "when does my flight leave?"))["turn_id"])
     assert provider.entered.wait(10), "the nudged step never reached the provider"
 
     stop = cast("dict[str, object]", client.delete(f"/api/threads/{turn_id}").get_json())

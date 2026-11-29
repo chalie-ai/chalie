@@ -744,12 +744,21 @@ def test_two_searches_the_chat_spawns_run_on_channels_of_their_own_and_each_repl
     reads each one's status — each reads its own — and messages the first,
     whose next turn reads that message once its first has ended; the second
     never does. Every answer reaches the chat as a turn of its own, after the
-    chat's working turn, each labelled with its own search's number."""
+    chat's working turn, each labelled with its own search's number: the
+    first's later answer arrives while the chat reads its first, so it waits
+    as a message of its own instead of joining one already waiting."""
     _deny_agent_tools()
     first_held = Held(text(_DRAFT))
     second_held = Held(text(_FERRY_ANSWER))
     waiting = Held(text("Both are searching."))
+    later = Held(text(_ANSWER))
     seen: dict[str, int] = {}
+
+    def take_the_first_reply() -> ProviderResponse:
+        wait(later.entered, "the first search's next turn")
+        later.gate.set()
+        _held_threads_end(later)
+        return text("Noted.")
 
     def manage() -> ProviderResponse:
         first, second = Agent.running()
@@ -761,12 +770,12 @@ def test_two_searches_the_chat_spawns_run_on_channels_of_their_own_and_each_repl
         )
 
     provider = ChannelProvider(
-        chat=[*_two_searches(first_held, second_held, manage), waiting, *[text("Noted.")] * 3],
+        chat=[*_two_searches(first_held, second_held, manage), waiting, take_the_first_reply, *[text("Noted.")] * 2],
         web_search=[
             ProviderResponse(text=_FIRST_WORDS, model="m", tool_calls=[tool(Recall.NAME, query="river bridge")]),
             first_held,
             second_held,
-            text(_ANSWER),
+            later,
         ],
     )
 
@@ -774,12 +783,13 @@ def test_two_searches_the_chat_spawns_run_on_channels_of_their_own_and_each_repl
         chat = begin(UserConfig(), "look up the bridge news and the ferry news")
         wait(waiting.entered, "the chat's step after it messaged the first search")
         first_held.gate.set()
+        _held_threads_end(first_held)
         second_held.gate.set()
-        _held_threads_end(first_held, second_held)
+        _held_threads_end(second_held)
         waiting.gate.set()
         chat.result()
 
-    assert first_held.opened and second_held.opened and waiting.opened and provider.unused() == {}
+    assert first_held.opened and second_held.opened and waiting.opened and later.opened and provider.unused() == {}
     assert [f for f in listener.frames if f.get("type") == "ask_opened"] == []
     assert _blocked(db) == []
     (a, a_channel, a_turn), (b, b_channel, b_turn) = _own_channels(db)

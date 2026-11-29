@@ -88,7 +88,10 @@ class MessageSubagentAbility(AgentAbility[AgentMessageParams]):
         if isinstance(agent, ToolResult):
             return agent
         try:
-            MessageProcessor.deliver(agent_config(agent), params.message, self.tool_call_id, self.bound().origin)
+            MessageProcessor.deliver(
+                agent_config(agent), params.message, role=self.bound().channel,
+                tool_call_id=self.tool_call_id, origin=self.bound().origin,
+            )
         except AgentStopped as stopped:
             # A cancelled or failed agent's last output is always its notice.
             return ToolResult.err(cast("str", AgentService.last_output(stopped.agent)), code="agent-stopped")

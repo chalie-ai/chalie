@@ -1,8 +1,8 @@
 """Feature test: every transcript row a thread writes points at that thread.
 
 A thread is a row of its own, made by the thread's first transcript row; every
-row after it — the question, a message sent into the working turn, the answers,
-a later reply — points at the same thread, and a new thread gets its own. The
+row after it — the question, a message sent while it works (it waits, then opens
+a reply), the answers, a later reply — points at the same thread, and a new thread gets its own. The
 test drives the real send endpoint (``POST /api/threads/<turn_id>``), the real
 ``MessageProcessor`` loop and the real transcript writer against the real
 SQLite database, with the LLM network boundary scripted by the provider double
@@ -18,6 +18,7 @@ from tests.test_turn_join import (
     AuthedClient,
     _drain,
     _label_thread,
+    _opened,
     _post,
     _Provider,
     _result,
@@ -51,21 +52,22 @@ def test_every_row_a_thread_writes_points_at_it_and_a_new_thread_gets_its_own(
     authed_client: AuthedClient,
     provider: _Provider,  # noqa: F811
 ) -> None:
-    """A question, a message sent into it while it works, its answers and a
-    later reply all point at one thread; the next new thread gets another."""
+    """A question, a message sent into it while it works (queued, then opened
+    as a reply), its answers and a later reply all point at one thread; the
+    next new thread gets another."""
     client, db, _store = authed_client
     provider.script(_say("First answer."), _say("Updated answer."))
     opened = _start_working_turn(client, provider, "question")
     turn_id = cast("int", opened["turn_id"])
-    _result(_post(client, turn_id, "one more thing", join="1"))
+    _label_thread(turn_id)
+    assert _result(_post(client, turn_id, "one more thing"))["queued"] is True
     provider.release.set()
     _drain()
-    _label_thread(turn_id)
     provider.script(_say("Reply answer."))
     _result(_post(client, turn_id, "follow up"))
     _drain()
     provider.script(_say("Other answer."))
-    other = cast("int", _result(_post(client, -1, "another question"))["turn_id"])
+    other = cast("int", _opened(_post(client, -1, "another question"))["turn_id"])
     _drain()
 
     contents = {

@@ -37,7 +37,10 @@ def test_post_send_returns_full_turn_execution_dto_with_live_turn_id(
     resp = client.post('/api/threads/-1', data={'text': 'hello there'})
 
     assert resp.status_code == 200
-    body = resp.get_json()['result']
+    result = resp.get_json()['result']
+    assert result['queued'] is False
+    body = result['execution']
+    assert result['thread_id'] == body['turn_id']
     assert body['state'] == 'working'
     assert body['cancel_requested'] is False
     assert body['channel'] == 'user'

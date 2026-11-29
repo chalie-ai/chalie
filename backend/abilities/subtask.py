@@ -206,8 +206,8 @@ def speaker(row: Transcript, *, interface: bool = False) -> str | None:
     return None
 
 
-def reply_from(row: Transcript) -> dict[str, str | None] | None:
-    """Which subagent a late reply or a mid-run message row came from — plain
+def reply_from(tool_call_id: str | None, channel: str) -> dict[str, str | None] | None:
+    """Which subagent a late reply or a mid-run message came from — plain
     data the interface words for the person: ``{"tool_name": …, "summary": …,
     "kind": …}``. ``kind`` is ``"message"`` for a message the subagent sent
     with ``message_parent``, else ``"reply"``; ``tool_name`` is the
@@ -215,11 +215,13 @@ def reply_from(row: Transcript) -> dict[str, str | None] | None:
     spawned it, empty when that call carried none. Both are ``None`` once the
     link's call no longer exists (purged), when a message reads as a reply.
 
-    ``None`` on every row :func:`speaker` does not label as a reply or a
-    message.
+    ``tool_call_id`` is the row's link and ``channel`` its channel — taken
+    apart so any producer of the two, a stored transcript row or a waiting
+    queue row, feeds it alike. ``None`` on every input :func:`speaker` does
+    not label as a reply or a message.
     """
-    link = row.tool_call_id
-    if link is None or not link.isdecimal() or row.channel not in (Channel.USER, Channel.SCHEDULE):
+    link = tool_call_id
+    if link is None or not link.isdecimal() or channel not in (Channel.USER, Channel.SCHEDULE):
         return None
     call = ToolCall.get(int(link))
     if call is None:

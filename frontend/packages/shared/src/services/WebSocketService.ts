@@ -132,6 +132,15 @@ export interface WsPushEvent {
   [k: string]: unknown;
 }
 
+/** What `POST /api/threads/<id>` answers (always 200). `queued: true` means the
+ *  lane was busy: the server kept the message for the lane's next turn and
+ *  `execution` is null. Otherwise `execution` is the turn the send opened. */
+export interface TurnSendResult {
+  queued: boolean;
+  thread_id: number;
+  execution: (WsTurnExecutionEvent & { input_id: number | null }) | null;
+}
+
 export type WsInboundEvent =
   | WsMessageEvent
   | WsPingEvent
@@ -333,12 +342,10 @@ export class WebSocketService {
    *  reports ONLY a local send failure (offline / POST rejected) — the case where
    *  no signal will ever arrive — so the surface can release its send guard.
    *
-   *  Resolves with the POST body `{turn_id, type}` so the caller can bind the
-   *  lane handle the moment the server allocates it (no WS round-trip needed).
-   *
-   *  `join` sends a main-conversation follow-up into the still-working turn
-   *  `threadId`; the server starts a new thread instead if that turn's own
-   *  work already finished. */
+   *  Resolves with the POST result so the caller can bind the lane handle the
+   *  moment the server allocates it (no WS round-trip needed). A busy lane
+   *  keeps the message queued server-side and the result says so
+   *  (`queued: true`, no execution). */
   send(
     text: string,
     onSendFailure: (message: string) => void = () => {
@@ -347,13 +354,12 @@ export class WebSocketService {
     files: File[] = [],
     threadId: number | null = null,
     type: string = ConfigType.USER,
-    join = false,
-  ): Promise<{ turn_id: number; type: string } | null> {
+  ): Promise<TurnSendResult | null> {
     if (!this.isConnected) {
       onSendFailure('Not connected. Please wait...');
       return Promise.resolve(null);
     }
-    return this.postChat(text, files, threadId, onSendFailure, type, join);
+    return this.postChat(text, files, threadId, onSendFailure, type);
   }
 
   private postChat(
@@ -362,17 +368,15 @@ export class WebSocketService {
     threadId: number | null,
     onSendFailure: (message: string) => void,
     type: string = ConfigType.USER,
-    join = false,
-  ): Promise<{ turn_id: number; type: string } | null> {
+  ): Promise<TurnSendResult | null> {
     const form = new FormData();
     form.append('text', text);
     form.append('type', type);
-    if (join) form.append('join', '1');
     for (const file of files) form.append('files', file, file.name);
     // POST /api/threads/<turn_id> — -1 creates a new thread, a real id replies
-    // into it. Both answer 200 with the turn_execution row under the standard
-    // {success, result} envelope — the caller binds the lane handle from that
-    // row the moment the server allocates it, with no WS round-trip. ``type``
+    // into it. Always answers 200 with a TurnSendResult under the standard
+    // {success, result} envelope — the caller binds the lane handle from its
+    // execution row the moment the server allocates it, with no WS round-trip. ``type``
     // is the ProcessorConfig identity the server resolves to a transcript channel.
     const path = `/api/threads/${threadId ?? -1}`;
     return fetch(this.buildHttpUrl(path), {
@@ -385,7 +389,7 @@ export class WebSocketService {
           onSendFailure('Chat request failed.');
           return null;
         }
-        const body = (await resp.json()) as { result: { turn_id: number; type: string } };
+        const body = (await resp.json()) as { result: TurnSendResult };
         return body.result;
       })
       .catch(() => {

@@ -84,8 +84,8 @@ from configs.enums.config_type import ConfigTypeEnum
 from controllers.message_processor import MessageProcessor
 from models.agent import Agent
 from models.policy import Policy
+from models.message_queue import MessageQueue
 from models.provider_response import ProviderResponse
-from models.queued_message import QueuedMessage
 from models.tool_call import ToolCall
 from models.transcript import _CHILD_ROW_LAG, Transcript
 from models.turn_execution import TurnExecution
@@ -187,7 +187,7 @@ def _message(n: int, message: str) -> dict[str, object]:
 def _queued(channel: str) -> list[tuple[str, int | None]]:
     """Every message waiting on *channel*, oldest first: its text and the call
     it carries."""
-    return [(q.text, q.tool_call_id) for q in QueuedMessage.filter("channel", channel).order_by("id ASC").get()]
+    return [(q.message, q.tool_call_id) for q in MessageQueue.filter("channel", channel).order_by("id ASC").get()]
 
 
 def _turns(db: sqlite3.Connection, channel: str) -> list[int]:
@@ -551,7 +551,7 @@ def test_a_search_a_restart_cut_off_keeps_its_last_row_and_boot_drops_its_waitin
     # notices to the callers.
     with patched(provider):
         swept = MessageProcessor(config_for(ConfigTypeEnum.USER)).turn_execution_service.sweep_orphaned()
-        for channel in QueuedMessage.channels():
+        for channel in MessageQueue.channels():
             MessageProcessor.drain(channel)
         _reply_to_swept_delegates(swept)
 
@@ -575,7 +575,7 @@ def test_a_search_a_restart_cut_off_keeps_its_last_row_and_boot_drops_its_waitin
     }
     assert _reached(db, _WEB_CHANNEL, cast("int", later["id"])) == 0
     assert _turns(db, searcher) == [turn]
-    assert QueuedMessage.channels() == set()
+    assert MessageQueue.channels() == set()
 
 
 def test_a_search_the_person_stops_drops_its_waiting_message_as_its_turn_ends(
@@ -815,7 +815,7 @@ def test_a_message_that_finds_its_search_stopped_after_looking_it_up_is_told_it_
     [stopped] = calls_of(db, StopSubagentAbility.NAME)
     assert _answer(stopped) == ("success", None, f"Subagent {_WEB} #{n} stopped.")
     assert _answer(sent) == ("error", "agent-stopped", CANCELLED_TEXT)
-    assert QueuedMessage.channels() == set()
+    assert MessageQueue.channels() == set()
     assert _reached(db, _WEB_CHANNEL, cast("int", sent["id"])) == 0
     assert _turns(db, searcher) == [turn]
     agent = cast("Agent", Agent.by_id(n))
@@ -888,7 +888,7 @@ def test_a_reply_waiting_on_a_chat_turn_the_person_stops_still_opens_a_chat_turn
     assert before == ([(_FERRY_MESSAGE, sent_id)], [(_ANSWER, bridge_id)])
     assert after == ([], [(_ANSWER, bridge_id)])
     assert _reached(db, _WEB_CHANNEL, sent_id) == 0
-    assert QueuedMessage.channels() == set()
+    assert MessageQueue.channels() == set()
     assert ferry.opened and answering.opened and asking.opened and provider.unused() == {}
 
     # Once the stopped turn ended, the reply opened a chat turn of its own,
@@ -966,7 +966,7 @@ def test_a_question_waiting_on_the_chat_still_opens_a_chat_turn_after_the_chat_s
     assert before == [([(_QUESTION, asked_id)], [(_MESSAGE, sent_id)])]
     assert after == [([(_QUESTION, asked_id)], [])]
     assert _reached(db, _WEB_CHANNEL, sent_id) == 0
-    assert QueuedMessage.channels() == set()
+    assert MessageQueue.channels() == set()
     assert held.opened and provider.unused() == {}
 
     # Once the chat's turn ended, the question opened a chat turn of its own,
@@ -1153,7 +1153,7 @@ def test_a_subtask_a_scheduled_task_started_is_never_messaged_by_it(db: sqlite3.
     [sent] = calls_of(db, MessageSubagentAbility.NAME)
     assert _answer(sent) == _not_found(n)
     assert _reached(db, _SUBTASK, cast("int", sent["id"])) == 0
-    assert QueuedMessage.channels() == set()
+    assert MessageQueue.channels() == set()
     assert _turns(db, subtask) == [turn]
     agent = cast("Agent", Agent.by_id(n))
     assert (agent.spawned_by_channel, agent.status, agent.turn_id) == (_SCHEDULE, Agent.DONE, turn)
@@ -1335,7 +1335,7 @@ def test_a_chat_turn_stopped_while_its_message_waits_for_a_working_search_drops_
     # The message waited behind the search's turn until the stop dropped it.
     assert (before, after) == ([(_MESSAGE, sent_id)], [])
     assert reopened is None
-    assert QueuedMessage.channels() == set()
+    assert MessageQueue.channels() == set()
     assert _reached(db, _WEB_CHANNEL, sent_id) == 0
     assert _turns(db, searcher) == [turn]
     kept = ToolCall.get(sent_id)
@@ -1529,7 +1529,7 @@ def test_a_search_that_ended_over_a_week_ago_is_archived_and_one_still_working_n
     assert (agent.status, agent.turn_id) == (Agent.DONE, turn)
     assert _reached(db, _WEB_CHANNEL, cast("int", sent["id"])) == 0
     assert _turns(db, searcher) == [turn]
-    assert QueuedMessage.channels() == set()
+    assert MessageQueue.channels() == set()
     assert [r["content"] for r in replies(db, cast("int", spawn["id"]))] == [_ANSWER]
 
 
@@ -1583,7 +1583,7 @@ def test_a_stop_of_a_finished_subtask_drops_the_message_waiting_on_its_memory_st
         memory.result()
         drain()
         reopened = MessageProcessor.drain(channel)
-        booted = [MessageProcessor.drain(queued) for queued in QueuedMessage.channels()]
+        booted = [MessageProcessor.drain(queued) for queued in MessageQueue.channels()]
 
     assert step.opened and stopping.unused() == {}
     [sent] = calls_of(db, MessageSubagentAbility.NAME)
@@ -1595,7 +1595,7 @@ def test_a_stop_of_a_finished_subtask_drops_the_message_waiting_on_its_memory_st
     [stopped] = calls_of(db, StopSubagentAbility.NAME)
     assert _answer(stopped) == ("success", None, f"Subagent {label(cast('Agent', Agent.by_id(n)))} stopped.")
     assert reopened is None and booted == []
-    assert QueuedMessage.channels() == set()
+    assert MessageQueue.channels() == set()
     assert _reached(db, _SUBTASK, sent_id) == 0
     [memory_turn] = _memory_turns(db, channel)
     assert _turns(db, channel) == [turn, memory_turn]

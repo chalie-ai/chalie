@@ -46,15 +46,15 @@ which is then stored on the thread. ``medium``/``high`` becomes the thinking
 override; ``auto`` leaves it unset so the deliberation gate decides normally.
 
 ``_step()`` is the **recursive** step loop: send → (compact-and-continue on
-over-cap) → store the call's own assistant row → dispatch tool calls → take in
-any message joined meanwhile → recurse; it bottoms out when the model returns a
-call with no tool calls, or one that answered while its only calls closed the
-last open tasks of its plan. ``_settle()`` then stores (or, for the latter,
-stamps) that call's row and, in the same transaction, either ends the turn —
-the only row settled — or, when a message joined while the call was in flight,
-takes it in and steps again. An exchange that would end with its plan still
-open is nudged: the nudge is written into the turn as a joined message, which
-the loop takes in the same way. The
+over-cap) → store the call's own assistant row → dispatch tool calls →
+recurse; it bottoms out when the model returns a call with no tool calls, or
+one that answered while its only calls closed the last open tasks of its
+plan. ``_settle()`` then stores (or, for the latter, stamps) that call's row
+and, in the same transaction, either ends the turn — the only row settled —
+or, for an open plan with nothing queued behind it, writes the plan nudge
+into the turn and steps again. A message sent meanwhile never joins the
+turn: it waits in the queue and, when the turn ends, opens its own turn
+(:meth:`drain`). The
 loop runs on the daemon thread ``begin()`` starts; every recursive call is
 synchronous within that thread. Synchronous text-consumers (delegate abilities, mcp_server, the
 user-synthesis generator) call ``process()`` then ``result()`` to join the
@@ -68,10 +68,12 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import Future
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from functools import partial
 from threading import Thread, get_ident
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Literal, Protocol, cast, overload
 
 from abilities._delegate import agent_config, replies_late, reply_to_caller, replying_tools
 from abilities.find_tools import FindToolsAbility
@@ -79,8 +81,10 @@ from abilities.message_parent import MessageParentAbility, ended_on_message_pare
 from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
 from abilities.recall import Recall
+from configs.channels import config_for
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
+from configs.enums.config_type import ConfigTypeEnum
 from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
 from configs.enums.provider_type import ProviderType
@@ -96,10 +100,11 @@ from exceptions import (
 from models.agent import Agent
 from models.plan_task import PlanTask
 from models.provider_request import ProviderRequest
-from models.queued_message import QueuedMessage
+from models.message_queue import MessageQueue
 from models.tool_call import ToolCall
 from models.thread import Thread as ThreadRow
 from models.turn_execution import TurnExecution
+from models.turn_signal import TurnSignal
 from models.transcript import Transcript
 from models.transcript_thinking import TranscriptThinking
 from services.agent_service import AgentService
@@ -108,6 +113,7 @@ from services.database import Database
 from services.dispatch_service import DispatchService
 from services.gist_service import GistService
 from services.llm_log_service import LlmLogService
+from services.message_queue_service import MessageQueueService
 from services.prompt_service import PromptService
 from services.provider_cache_service import ProviderCacheService
 from services.provider_service import ProviderService
@@ -148,10 +154,11 @@ _EMPTY_COMPLETION_STEER = (
     "tools you need, or write your reply."
 )
 
-#: The message sent into a turn whose exchange would end with its plan still
-#: open (:meth:`MessageProcessor._owes_nudge`), the way a person's message
-#: joins a working turn. The exchange is nudged again only once a step after
-#: the nudge has called a tool other than the plan.
+#: The message written as a joined input row into a turn whose exchange would
+#: end with its plan still open (:meth:`MessageProcessor._owes_nudge`) — the
+#: only row that joins a working turn now, since a person's message waits in
+#: the queue instead. The exchange is nudged again only once a step after the
+#: nudge has called a tool other than the plan.
 _PLAN_NUDGE = (
     "Your session was interrupted, continue where you left off. "
     "If there is nothing left to do mark every open task in your plan as done or cancelled"
@@ -186,14 +193,21 @@ def _without_echoed_calls(text: str, tool_calls: list[dict[str, object]]) -> str
 
 
 def _queued_config(channel: str) -> ProcessorConfig:
-    """The config the turn of a message queued on ``channel`` runs on: the
-    chat's, or a subagent's on its own channel (:func:`agent_config`). A
+    """The config the turn of a message queued on ``channel`` runs on: a
+    subagent's on its own channel (:func:`agent_config`), or — on any other
+    channel holding a queued message — the one whose config declares the
+    channel, looked up over every routing type (:func:`config_for`). A
     message queued anywhere else cannot open its turn."""
-    if channel == Channel.USER:
-        return UserConfig()
     agent = AgentService.of_channel(channel)
     if agent is not None:
         return agent_config(agent)
+    for config_type in ConfigTypeEnum:
+        try:
+            config = config_for(config_type)
+        except ValueError:
+            continue
+        if config.channel == channel:
+            return config
     raise ValueError(f"no config opens the turn of a message queued on {channel}")
 
 
@@ -202,6 +216,34 @@ def _working(channel: str, agent: Agent | None) -> bool:
     subagent the channel belongs to (``agent``) is running — a spawn's turn
     runs before its execution opens."""
     return TurnExecution.open_on(channel) is not None or (agent is not None and agent.status == Agent.RUNNING)
+
+
+def _lane_busy(channel: str, thread_id: int, type_: str | None, agent: Agent | None, role: str) -> bool:
+    """Whether a message may not open a turn on the (channel, thread_id)
+    lane right now. A subagent's own channel is one lane: busy while the
+    subagent runs, the way :func:`_working` sees it. Any other lane is busy
+    while an execution of ``type_`` still runs there — lane X, any execution
+    of turn X; lane 0, the thread's opening exchange. A lane with no type —
+    an outside agent's — is busy while a turn that ``role`` opened runs on
+    its channel, so the memory step after a turn, which has its own role,
+    never holds the next message back."""
+    if agent is not None:          # a subagent's own channel: one lane
+        return _working(channel, agent)
+    if type_ is None:
+        return TurnExecution.open_for_role(channel, role) is not None
+    return TurnExecution.lane_open(channel, type_, thread_id) is not None
+
+
+@dataclass
+class _Waiter:
+    """A caller blocked on a queued message: the config its turn runs on, and
+    the future the turn that opens it completes."""
+
+    config: ProcessorConfig
+    future: Future[MessageProcessor] = field(default_factory=Future)
+
+
+_waiters: dict[int, _Waiter] = {}
 
 
 class _TurnCancelled(Exception):
@@ -296,11 +338,12 @@ class MessageProcessor:
         # legitimately outgrow the window more than once as tools add output.
         self._context_limit_hits: int = 0
 
-        # Messages joined into this turn while it works. The loop takes them in
+        # The only row joined into this turn while it works is the plan nudge
+        # (a person's message waits in the queue instead). The loop takes it in
         # only once a provider call and all its tools have returned: everything
-        # up to ``_consumed_through`` has been handed to the model, each batch
-        # filed under the assistant row it followed (the act trail renders it
-        # there, in the order the model saw it rather than the order it arrived).
+        # up to ``_consumed_through`` has been handed to the model, filed under
+        # the assistant row it followed (the act trail renders it there, in the
+        # order the model saw it).
         self._consumed_through: int = 0
         self.consumed_joins: dict[int, list[Transcript]] = {}
         # The subagents waiting for this channel's reply when the turn opened,
@@ -432,127 +475,194 @@ class MessageProcessor:
         mp.begin()
         return mp
 
+    @overload
     @classmethod
-    def send(
+    def deliver(
         cls,
         config: ProcessorConfig,
         text: str,
-        metadata: dict[str, object] | None = None,
-        turn_id: int = -1,
         *,
-        spine_only: bool = False,
-    ) -> TurnExecution | None:
-        """The one input function every sender uses: a send into a turn that
-        is still working joins it — its working execution comes back — and
-        only when there is nothing to join does one open through
-        :meth:`process`. Files never join: a send whose ``metadata`` carries
-        truthy ``attachments`` always opens. ``spine_only`` narrows the join
-        to the thread's first exchange, and a missed join degrades the send
-        into a new thread rather than a reply. Returns the execution now
-        carrying the message (joined or opened); ``None`` only when the
-        opened turn's execution row failed to write."""
-        meta: dict[str, object] = metadata if metadata is not None else {}
-        joined: TurnExecution | None = None
-        if turn_id != -1 and not meta.get("attachments"):
-            joined = cls(config, turn_id).join(text, spine_only=spine_only)
-        if joined is not None:
-            return joined
-        if turn_id != -1 and spine_only:
-            turn_id = -1
-        return cls.process(config, text, metadata, turn_id).execution
+        role: str,
+        thread_id: int = 0,
+        files: list[str] | None = None,
+        tool_call_id: int | None = None,
+        origin: dict[str, object] | None = None,
+        response_id: int | None = None,
+        wait: Literal[True],
+    ) -> MessageProcessor: ...
+
+    @overload
+    @classmethod
+    def deliver(
+        cls,
+        config: ProcessorConfig,
+        text: str,
+        *,
+        role: str,
+        thread_id: int = 0,
+        files: list[str] | None = None,
+        tool_call_id: int | None = None,
+        origin: dict[str, object] | None = None,
+        response_id: int | None = None,
+        wait: Literal[False] = False,
+    ) -> MessageProcessor | None: ...
 
     @classmethod
     def deliver(
         cls,
         config: ProcessorConfig,
         text: str,
-        tool_call_id: int | None,
+        *,
+        role: str,
+        thread_id: int = 0,
+        files: list[str] | None = None,
+        tool_call_id: int | None = None,
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
+        wait: bool = False,
     ) -> MessageProcessor | None:
-        """Send an agent's message to ``config``'s channel as a turn of its
-        own — it never joins one. An idle channel opens the turn at once; a
-        channel with a turn working, or with a message already waiting, queues
-        it behind them, for a turn's end to open (:meth:`drain`). The check,
-        the queued row and the new turn's rows — its number, input row and
-        execution — share one ``BEGIN IMMEDIATE`` transaction with every other
-        deliver and drain, so a message either queues before the working
-        turn's end commits, and that end opens it, or finds the channel idle
-        after and opens at once. An agent's message carries no attachments,
-        so its execution opens inside that transaction too. On a subagent's
-        own channel a running subagent counts as a working turn, and the turn
-        opened is the subagent's next one (:meth:`_resume`). A subagent that
-        ended cancelled or failed opens no turn again and takes no message:
-        the same transaction raises :class:`~exceptions.AgentStopped`, with
-        the row it read, before anything is queued or opened, so a stop lands
-        wholly before that check or wholly after the message. ``origin`` is
-        the sender's surface (:attr:`origin`), which the opened turn's prompts
-        land on. ``response_id`` is the transcript row of the subagent answer
-        a late reply carries, ``None`` for any other message: the opened
-        turn's prompt follows the reply with that answer's follow-up block
-        (:func:`~abilities._delegate.reply_follow_up`). The queued row keeps
-        both for the turn :meth:`drain` opens. Returns the opened turn, or
-        ``None`` when queued."""
+        """The one entrypoint every sender — a person, a subagent — delivers
+        a message through: it opens the message as a turn of its own on its
+        lane (channel, thread_id), never joining one. ``role`` says who sent
+        it. A lane with a turn working, or with a message already waiting,
+        takes the message into the queue and returns ``None`` — the next
+        message from the same sender into the same lane is appended to the
+        waiting row, and an identical repeat is ignored outright. Otherwise
+        the turn opens at once, its files linked to the input row it writes;
+        the check, any queue write and the new turn's rows — its number,
+        input row and execution — share one ``BEGIN IMMEDIATE`` transaction
+        with every other deliver and drain, so a message either queues before
+        a working turn's end commits, and that end opens it, or finds the
+        lane idle after and opens at once. A subagent that ended cancelled or
+        failed opens no turn again and takes no message: the same transaction
+        raises :class:`~exceptions.AgentStopped` before anything is queued or
+        opened. ``origin`` is the sender's surface its prompts land on,
+        ``response_id`` the answer row a late reply carries, ``files`` the
+        documents-relative paths the message attaches. When it queues, a
+        ``message_queue`` signal for the lane goes out after commit when the
+        waiting message changes — an identical repeat changes nothing, so it
+        emits none. Returns the opened turn, or ``None`` when queued. With
+        ``wait`` a message that queues makes the call block until the turn
+        that opens it starts, and return that turn; messages that merge into
+        one waiting row share its turn, opened on the first caller's config.
+        A message that queues on a lane with no turn working — it joined one
+        a restart or a failed drain left waiting — opens that lane's oldest
+        message at once after commit, since no turn end is coming to do it.
+        A message from a config that writes no input row (a hidden-input
+        turn) waits as a hidden row and opens hidden."""
         mp = cls(
-            config, raw_input=text,
+            config, turn_id=thread_id if thread_id > 0 else -1, raw_input=text,
             metadata={"tool_call_id": tool_call_id, "origin": origin, "response_id": response_id},
         )
+        waiter: _Waiter | None = None
+        queued = idle = False
         with mp._atomic():
             agent = AgentService.of_channel(mp.channel)
             if agent is not None and agent.status in (Agent.CANCELLED, Agent.FAILED):
                 raise AgentStopped(agent)
-            if _working(mp.channel, agent) or QueuedMessage.oldest(mp.channel) is not None:
-                QueuedMessage(
-                    channel=mp.channel, text=text, tool_call_id=tool_call_id,
-                    origin=None if origin is None else json.dumps(origin), response_id=response_id,
-                ).save()
-                return None
-            mp._open_turn()
-            mp._resume(agent)
-            mp.turn_execution_service.open()
+            busy = _lane_busy(mp.channel, thread_id, config.type_value(), agent, role)
+            if busy or MessageQueue.oldest(mp.channel, thread_id) is not None:
+                queued, idle = True, not busy
+                if MessageQueueService.enqueue(
+                    mp.channel, role, thread_id, text, files=files,
+                    tool_call_id=tool_call_id, origin=origin, response_id=response_id,
+                    hidden=config.skip_input_row,
+                ):
+                    mp.push_websocket(TurnSignal.message_queue(mp, thread_id))
+                if wait:
+                    row = MessageQueue.waiting(mp.channel, role, thread_id)
+                    assert row is not None
+                    waiter = _waiters.setdefault(cast("int", row.id), _Waiter(config))
+            else:
+                mp._open_turn()
+                mp._link_files(files or [])
+                mp._resume(agent)
+                mp.turn_execution_service.open()
+        if queued:
+            if idle:
+                cls._drain_lane(mp.channel, thread_id)
+            return waiter.future.result() if waiter is not None else None
         mp._start()
         return mp
 
     @classmethod
     def drain(cls, channel: str) -> MessageProcessor | None:
-        """Open the turn of the message that has waited longest on
-        ``channel``, when one waits and no turn is working there — run as
-        every turn ends and, at boot, for every channel holding one. One
-        message per call: the turn it opens drains the next as it ends. The
-        check, the row's removal and the new turn's rows share one
-        ``BEGIN IMMEDIATE`` transaction with :meth:`deliver`. The opened turn
-        prompts on the origin the row kept, and carries the answer row it
-        kept, as it would have had it opened at once. On a subagent's own
-        channel the turn opened is the subagent's next one (:meth:`_resume`);
-        a subagent that ended cancelled or failed opens no turn again, so
-        every message waiting for it is deleted instead. Never
-        raises: a failure is logged and rolled back, and the message waits for
-        the channel's next turn end or the next boot. Returns the opened turn,
-        or ``None``."""
+        """Open the turn of the oldest message waiting on each lane of
+        ``channel`` — per lane, the oldest waiting message opens its turn
+        when that lane is idle, one per lane per call: the turn it opens
+        drains the next as it ends. Run as every turn ends and, at boot, for
+        every channel holding one. Each lane's check, its row's removal and
+        the new turn's rows share one ``BEGIN IMMEDIATE`` transaction with
+        :meth:`deliver`; the opened turn prompts on the origin the row kept
+        and carries the answer row it kept, as it would have had it opened at
+        once. A subagent that ended cancelled or failed opens no turn again,
+        so every message waiting for it is deleted instead. Never raises: a
+        failure is logged and rolled back, and the message waits for the
+        next turn end or the next boot. Returns the last turn it opened, or
+        ``None``."""
+        mp: MessageProcessor | None = None
+        for lane in MessageQueue.lanes(channel):
+            opened = cls._drain_lane(channel, lane)
+            if opened is not None:
+                mp = opened
+        return mp
+
+    @classmethod
+    def _drain_lane(cls, channel: str, lane: int) -> MessageProcessor | None:
+        """The turn opened for the oldest message waiting on the
+        (channel, lane) lane, when that lane is idle and one waits — the
+        per-lane body of :meth:`drain`. The turn runs on the config of the
+        caller waiting on the message when one waits (see :meth:`deliver`),
+        else on :func:`_queued_config`, and a reply lane opens as a fork of
+        the thread it answers; that caller is handed the opened turn. A
+        hidden row opens with no input row, as it would have had it opened
+        at once.
+        Never raises: a failure is logged and rolled back, the caller waiting
+        on the message gets the error instead of waiting forever, and the
+        message stays queued for the next turn end, the next message or the
+        next boot. A ``message_queue`` signal for the lane goes out after
+        commit when its waiting message is taken off to open the turn.
+        Returns the opened turn, or ``None``."""
+        peeked: MessageQueue | None = None
         try:
-            if QueuedMessage.oldest(channel) is None:
+            peeked = MessageQueue.oldest(channel, lane)
+            if peeked is None:
                 return None
-            mp = cls(_queued_config(channel))
+            waiter = _waiters.get(cast("int", peeked.id))
+            config = waiter.config if waiter is not None else _queued_config(channel)
+            if peeked.hidden:
+                config = config.with_hidden_input()
+            mp = cls(config, turn_id=lane if lane > 0 else -1)
             with mp._atomic():
                 agent = AgentService.of_channel(channel)
                 if agent is not None and agent.status in (Agent.CANCELLED, Agent.FAILED):
-                    QueuedMessage.filter("channel", channel).delete()
+                    MessageQueue.filter("channel", channel).delete()
                     return None
-                queued = None if _working(channel, agent) else QueuedMessage.oldest(channel)
-                if queued is None:
+                queued = MessageQueue.oldest(channel, lane)
+                if queued is None or queued.id != peeked.id:
+                    return None
+                if _lane_busy(channel, lane, mp.config.type_value(), agent, queued.role):
                     return None
                 queued.delete()
-                mp.raw_input = queued.text
+                mp.push_websocket(TurnSignal.message_queue(mp, lane))
+                mp.raw_input = queued.message
                 mp.metadata["tool_call_id"] = queued.tool_call_id
                 mp.metadata["origin"] = None if queued.origin is None else json.loads(queued.origin)
                 mp.metadata["response_id"] = queued.response_id
                 mp._open_turn()
+                mp._link_files(cast("list[str]", json.loads(queued.files)) if queued.files else [])
                 mp._resume(agent)
                 mp.turn_execution_service.open()
-        except Exception:  # noqa: BLE001 — the message waits; log, never raise
+        except Exception as exc:  # noqa: BLE001 — the message waits; log, never raise
             logger.exception("[MessageProcessor] %s: opening the turn of its oldest queued message failed", channel)
+            failed = _waiters.pop(cast("int", peeked.id), None) if peeked is not None else None
+            if failed is not None:
+                failed.future.set_exception(exc)
             return None
         mp._start()
+        waiter = _waiters.pop(cast("int", peeked.id), None)
+        if waiter is not None:
+            waiter.future.set_result(mp)
         return mp
 
     def begin(self) -> None:
@@ -562,20 +672,14 @@ class MessageProcessor:
         row (``metadata["agent"]``), so a subagent's number exists the moment
         its turn does. That row is written first: its number names the
         subagent's own channel (:attr:`Agent.channel`), which the turn is
-        rebound to and opens on as that channel's first turn. Attachments land
-        *after* that transaction commits and *before* the execution row opens:
-        after, because copying a file of
-        arbitrary size inside ``BEGIN IMMEDIATE`` would hold SQLite's write
-        lock for the length of the copy; before, because the ``working`` frame
-        ``open()`` emits is the cue clients refetch on — a turn announced
-        before its ``transcript_files`` rows exist renders without its
-        attachments and nothing signals them again (turn-zero seeding is WS-
-        silent). Then the execution row opens so ``mp.execution`` is set before
-        the thread starts. ``begin()`` never joins — it returns the instant the
-        daemon is running."""
+        rebound to and opens on as that channel's first turn. Then the
+        execution row opens so ``mp.execution`` is set before the thread
+        starts. A message that carries files opens through :meth:`deliver`
+        or :meth:`drain` instead, which link them inside the same open.
+        ``begin()`` never joins — it returns the instant the daemon is
+        running."""
         with self.db.transaction():
             self._open_turn()
-        self._land_attachments()
         self.turn_execution_service.open()
         self._start()
 
@@ -652,22 +756,25 @@ class MessageProcessor:
             tool_call_id=cast("int | None", self.metadata.get("tool_call_id")),
         )
 
-    def join(self, text: str, *, spine_only: bool) -> TurnExecution | None:
-        """Send ``text`` into this thread's turn while it is still working,
-        instead of starting another: the message is written as a joined input
-        row, and the running loop takes it in at its next boundary. Returns the execution it joined, or ``None`` when
-        there is nothing to join — no execution working (or one already asked
-        to stop), or, with ``spine_only``, the one working is a reply rather
-        than the thread's own first exchange. The check and the write share one
-        ``BEGIN IMMEDIATE`` transaction with the loop's settle and with cancel,
-        so the row lands either before the turn ends — and the loop answers it
-        — or not at all. Built on an inert instance: no turn is driven here."""
-        with self._atomic():
-            execution = TurnExecution.joinable(self.channel, self.turn_id, spine_only=spine_only)
-            if execution is None:
-                return None
-            self.transcript_service.append_input(text, joined=True)
-        return execution
+    def _link_files(self, files: list[str]) -> None:
+        """Attach each documents-relative path to this turn inside the
+        caller's transaction: the absolute path lands in
+        ``_placed_attachments`` (the drive thread's turn-zero dispatch reads
+        it), and, once the input row exists, the ``transcript_files`` link
+        row is written next to it — :meth:`~models.transcript_file.TranscriptFile.link`
+        never commits, so it is safe inside the ``BEGIN IMMEDIATE`` block the
+        open runs in. No file is copied here: every path is a file that
+        already sits in the documents store — a person's uploads are placed
+        there by :meth:`place_uploads` before the turn opens."""
+        import os
+
+        from models.transcript_file import TranscriptFile
+        from services.file_mapper_service import FileMapperService
+
+        for rel in files:
+            self._placed_attachments.append(os.path.join(FileMapperService.get_documents_path(), rel))
+            if self.uid is not None:
+                TranscriptFile(transcript_id=self.uid, path=rel).link()
 
     def result(self) -> str:
         """Join the drive thread and return the turn's final text — the
@@ -687,9 +794,10 @@ class MessageProcessor:
         CANCELLED on a mid-turn stop, CRASHED (with the reason) on any other
         exception. The WS lifecycle frame for that terminal state — and, for
         CRASHED, the user-facing crash toast — both fire inside ``finish``
-        (Rule 7). A call that would have ended the turn while a joined message
-        waits does not settle it: the loop steps again with that message in
-        view. Only a COMPLETED turn then runs its post-turn work and is
+        (Rule 7). A call that would have ended the turn while its plan is
+        still open does not settle it: the plan nudge is written into the turn
+        and the loop steps again. Only a COMPLETED turn then runs its
+        post-turn work and is
         offered to the memory step, and only once its execution row is
         closed: the step is a background turn of its own on this channel, so
         it can never open beside a live loop or a row still marked working,
@@ -699,8 +807,8 @@ class MessageProcessor:
         it, the reply carrying the model's raw final text — the reply is
         delivered to the caller's channel as the input of a turn of its own,
         and input rows are raw text — rather than the HTML-formatted result.
-        Last, the message waiting longest on this channel, if any, opens its
-        turn (:meth:`drain`)."""
+        Last, drain opens the oldest waiting message of each idle lane of this
+        channel, if any (:meth:`drain`)."""
         answer = ""
         try:
             self._setup()
@@ -731,12 +839,12 @@ class MessageProcessor:
         trail's notation, store its own assistant row with settled=0 — empty
         when the call carried no prose — so the call's tool calls and thinking
         trace anchor to it, dispatch the calls, and return it if it answered by
-        closing its plan (:meth:`_closes_plan`); else take in any message
-        joined meanwhile, and recurse. A call that ran a tool other than the
-        plan lets the exchange be nudged again (:meth:`_owes_nudge`).
-        A retried send and the empty-completion steer write no row and take
-        nothing in: a joined message is consumed only once a call and all its
-        tools have returned. A cancel observed before any send aborts the
+        closing its plan (:meth:`_closes_plan`); else recurse. A call that ran
+        a tool other than the plan lets the exchange be nudged again
+        (:meth:`_owes_nudge`). A retried send and the empty-completion steer
+        write no row and take nothing in: the plan nudge is consumed only once
+        a call and all its tools have returned. A cancel observed before any
+        send aborts the
         whole turn. A cancel requested while a call is in flight aborts that
         call (:meth:`ProviderService._abort_on_stop`), but one whose response
         came back before the abort landed is only observed once it returns —
@@ -781,7 +889,6 @@ class MessageProcessor:
             return response
         if any(call["name"] != PlanAbility.NAME for call in tool_calls):
             self._idle_since_nudge = False
-        self._consume_joined()
         return self._step()
 
     def _closes_plan(self, text: str, tool_calls: list[dict[str, object]]) -> bool:
@@ -820,6 +927,29 @@ class MessageProcessor:
             return False
         return not ended_on_message_parent(self.channel, self.turn_id)
 
+    def _blocks_waiting(self) -> bool:
+        """Whether a message already waits in a lane this execution blocks —
+        the plan nudge must not be written over one: the turn ends for the
+        waiting message instead, and it opens its own turn next
+        (:meth:`drain`). On a subagent's own channel — one lane, per
+        :func:`_lane_busy` — that lane is 0. On any other channel this turn
+        blocks its own lane ``self.turn_id``; and when it is its thread's
+        opener — its execution's input row is the thread's first row, or it
+        wrote none, the rule :meth:`TurnExecution.lane_open` applies to lane
+        0 — lane 0 is blocked too."""
+        if AgentService.of_channel(self.channel) is not None:
+            return MessageQueue.oldest(self.channel, 0) is not None
+        if MessageQueue.oldest(self.channel, self.turn_id) is not None:
+            return True
+        is_opener = (
+            self.execution is not None
+            and (
+                self.execution.input_id is None
+                or self.execution.input_id == Transcript.first_id(self.channel, self.turn_id)
+            )
+        )
+        return is_opener and MessageQueue.oldest(self.channel, 0) is not None
+
     def _send_fitting(self) -> "ProviderResponse":
         """Send this step's request, checking for a cancel before every attempt
         and again once the answer lands, before anything is stored. On
@@ -846,44 +976,43 @@ class MessageProcessor:
 
     def _settle(self, response: "ProviderResponse") -> bool:
         """Store the row of a call that made no tool calls and decide, in one
-        ``BEGIN IMMEDIATE`` transaction shared with :meth:`join` and with
-        cancel, whether it ends the turn. No joined message waiting: the row
-        is stored settled and the execution closes COMPLETED, together, so a
-        message can never join a turn that has already answered for the last
-        time. One waiting: the row is stored settled=0, the message is taken
-        in, and the caller steps again. An exchange whose plan is still open
-        (:meth:`_owes_nudge`) is waiting too: its row is stored settled=0 and
-        the plan nudge is written into the turn after it, the same joined
-        write a person's message takes (:meth:`join`). A call that answered
-        while closing its plan was already stored and its calls run by
-        :meth:`_step`, so its row is only stamped settled, under the same
+        ``BEGIN IMMEDIATE`` transaction shared with :meth:`deliver`,
+        :meth:`drain` and cancel, whether it ends the turn. No person's
+        message joins a working turn any more: the plan nudge is the only
+        in-turn write, and it lands when the plan is still open
+        (:meth:`_owes_nudge`) and no message already waits in a lane this
+        turn blocks (:meth:`_blocks_waiting`) — the row is stored settled=0,
+        the nudge is written into the turn after it, and the caller steps
+        again. A message waiting in one of those lanes beats the nudge: the
+        row is stored settled and the execution closes COMPLETED, and the
+        waiting message opens its own turn next (:meth:`drain`). A call that
+        answered while closing its plan was already stored and its calls run
+        by :meth:`_step`, so its row is only stamped settled, under the same
         rule. Frames for these writes go out only after the commit; a cancel
         that landed first aborts before anything is written. Returns whether
         the turn is settled."""
         with self._atomic():
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
-            waiting = bool(Transcript.joined_since(self.channel, self.turn_id, self._consumed_through))
-            nudge = not waiting and self._owes_nudge()
-            waiting = waiting or nudge
+            nudge = self._owes_nudge() and not self._blocks_waiting()
             if not response.tool_calls:
-                formatted = self._store(response.text, settled=not waiting)
+                formatted = self._store(response.text, settled=not nudge)
                 self._capture_thinking_trace(response)
             else:
                 formatted = self._format(response.text or "")
-                if not waiting and not self.config.skip_transcript:
+                if not nudge and not self.config.skip_transcript:
                     self.transcript_service.settle(cast("int", self.current_transcript_id))
             if nudge:
                 self.transcript_service.append_input(_PLAN_NUDGE, joined=True)
                 self._idle_since_nudge = True
-            if not waiting:
+            else:
                 closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)
                 if closed is None and self.execution is not None:
                     # finish() logged and swallowed a failed write: roll the
                     # terminal row back with it so the crash path closes the
                     # turn, rather than commit a reply under a row still open.
                     raise RuntimeError("the turn's execution could not be closed")
-        if waiting:
+        if nudge:
             self._consume_joined()
             return False
         self._result_text = formatted
@@ -896,7 +1025,6 @@ class MessageProcessor:
         rows = Transcript.joined_since(self.channel, self.turn_id, self._consumed_through)
         if not rows:
             return
-        self._offer_replying_tools(rows)
         anchor = self.current_transcript_id
         if anchor is None:
             raise RuntimeError(f"turn {self.turn_id}: joined messages arrived with no row to file them under")
@@ -1215,9 +1343,11 @@ class MessageProcessor:
         maybe_suggest_skill(act_trail, self.raw_input, self.channel, self.turn_id)
 
     def _disclose_to_human(self, response_text: str) -> None:
-        """When an external-agent config opts into looping in the human, open a
-        fresh hidden ``user`` turn narrating the exchange. A no-op for agents
-        that do not."""
+        """When an external-agent config opts into looping in the human,
+        deliver a hidden-input message narrating the exchange to the main chat
+        lane, like any other message there: while a turn works on that lane
+        it waits as a hidden row and opens once that turn ends. A no-op for
+        agents that do not."""
         config = cast("_ExternalAgentConfig", self.config)
         if not config._loop_in_human:
             return
@@ -1228,11 +1358,7 @@ class MessageProcessor:
             f"You replied:\n\n\"{response_text}\"\n\n"
             "Let the user know about this exchange in your own words."
         )
-        MessageProcessor.process(
-            UserConfig({"hidden_input": True}),
-            raw_input=disclosure_input,
-            metadata={"hidden_input": True},
-        )
+        MessageProcessor.deliver(UserConfig({"hidden_input": True}), disclosure_input, role=self.config.role)
 
     # ── setup (on the drive thread, before the first send) ─────────────────────
 
@@ -1373,32 +1499,31 @@ class MessageProcessor:
         finally:
             self.seeding_turn_zero = False
 
-    def _land_attachments(self) -> None:
-        """For each pending attachment: copy into uploads/, write the
-        transcript_files link row, and remove the tmp staging file.
+    @classmethod
+    def place_uploads(cls, paths: list[str]) -> list[str]:
+        """For each staged tmp path: copy it into uploads/, remove the tmp
+        staging file, and return its path relative to the documents store.
 
-        Runs synchronously inside ``begin`` — after its write transaction has
-        committed (a file copy must never hold ``BEGIN IMMEDIATE``'s write
-        lock) and before ``turn_execution_service.open()`` emits ``working``,
-        so a client refetching on that cue already sees the linked rows. Each
-        ``link()`` commits on its own; the connection autocommits outside a
-        transaction. Extraction and the MIME dispatch stay on the drive thread
-        via ``_seed_upload_attachment`` — a per-image vision call would
-        otherwise block the request for seconds.
+        The caller runs this before the turn opens and links the returned
+        paths to the input row inside the open's transaction by
+        :meth:`_link_files` — so a client refetching on the ``working`` frame
+        ``open()`` emits already sees the linked rows. Placement never runs
+        inside a transaction: copying a file of arbitrary size must not hold
+        ``BEGIN IMMEDIATE``'s write lock. Extraction and the MIME dispatch
+        stay on the drive thread via ``_seed_upload_attachment`` — a
+        per-image vision call would otherwise block the request for seconds.
 
         Sandbox-checked: only real paths inside ``TMP_PATH_PREFIX`` that
         exist on disk are accepted; everything else is refused with a warn.
-        Links are skipped for ``skip_input_row`` configs (uid is None).
         """
         import os
 
         from services.tmp_storage import TMP_PATH_PREFIX
         from services.file_mapper_service import FileMapperService
         from services.file_parser_service import FileParserService
-        from models.transcript_file import TranscriptFile
 
-        raw_paths = cast("list[str]", self.metadata.get("attachments") or [])
-        for path in raw_paths:
+        placed: list[str] = []
+        for path in paths:
             real = os.path.realpath(path)
             if not real.startswith(TMP_PATH_PREFIX) or not os.path.isfile(real):
                 logger.warning("[MessageProcessor] refusing attachment outside tmp sandbox: %s", path)
@@ -1411,19 +1536,18 @@ class MessageProcessor:
                 os.unlink(real)
             except OSError:
                 logger.warning("[MessageProcessor] staged attachment not cleaned up: %s", real)
-            self._placed_attachments.append(saved_path)
-            if self.uid is not None:
-                relpath = os.path.relpath(saved_path, FileMapperService.get_documents_path())
-                TranscriptFile(transcript_id=self.uid, path=relpath).link()
+            placed.append(os.path.relpath(saved_path, FileMapperService.get_documents_path()))
+        return placed
 
     def _seed_upload_attachment(self, saved_path: str) -> None:
         """Index the previously-placed attachment and dispatch by MIME.
 
         The file is assumed to already live in the documents store and the
-        transcript_files link row is already written (performed synchronously
-        in ``_land_attachments`` before the execution row opens). This method
-        only extracts content and dispatches ``vision`` (images) or ``read``
-        (anything else) on the SAVED absolute path.
+        transcript_files link row is already written (performed by
+        :meth:`_link_files` inside the open's transaction, before the
+        execution row opens). This method only extracts content and dispatches
+        ``vision`` (images) or ``read`` (anything else) on the SAVED absolute
+        path.
 
         Indexing is a derived search artifact, so no failure of it may take the
         turn down with it — the dispatch below still runs and surfaces the file

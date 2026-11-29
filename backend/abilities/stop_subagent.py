@@ -36,7 +36,7 @@ from configs.enums.param_key import Keys
 from contracts.params.agent_params_bag import AgentIdParams
 from contracts.params.param_bag import ParamBag
 from models.agent import Agent
-from models.queued_message import QueuedMessage
+from models.message_queue import MessageQueue
 from services.agent_service import AgentService
 from services.database import Database
 
@@ -87,7 +87,7 @@ class StopSubagentAbility(AgentAbility[AgentIdParams]):
         stamped: CancelledTurn | None = None
         cancelled: Agent | None = None
         with Database.transaction():
-            QueuedMessage.filter("channel", agent.channel).delete()
+            MessageQueue.filter("channel", agent.channel).delete()
             current = Agent.by_id(agent.agent_id)
             if current is None:
                 raise RuntimeError(f"{self.NAME}: subagent #{params.agent_id} vanished during its stop")

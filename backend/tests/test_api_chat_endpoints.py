@@ -32,7 +32,8 @@ class TestChatEndpoints:
 
     def test_thread_post_allocates_turn_id_synchronously(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object]) -> None:
         """POST /api/threads/-1 returns 200 with the synchronously-allocated
-        ``{turn_id, type}`` — not the old empty 201. The id is REAL: its opener
+        turn handle (``queued`` False, ``thread_id`` and the opened turn's
+        ``execution``) — not the old empty 201. The id is REAL: its opener
         row is already in the transcript before the response returns (the request
         thread writes it, so the FE holds a live handle with no WS round-trip)."""
         client, db_conn, _store = authed_client
@@ -41,9 +42,11 @@ class TestChatEndpoints:
 
         assert resp.status_code == 200
         body = resp.get_json()['result']
-        turn_id = body['turn_id']
+        assert body['queued'] is False
+        turn_id = body['thread_id']
         assert isinstance(turn_id, int) and turn_id >= 1
-        assert body['type'] == 'user'
+        assert body['execution']['turn_id'] == turn_id
+        assert body['execution']['type'] == 'user'
 
         # Cross-step proof the id is real, not fabricated: the opener row was
         # written synchronously (before the response) and is queryable now.

@@ -9,9 +9,8 @@
  * D3 — busy/working state for every independent conversation lane (each
  * thread, plus the spine) lives as a DOM attribute (`data-working`, see
  * `utils/turnDom.ts`) rather than a store-held record. Lanes never block one
- * another: `isSurfaceBusy` asks one lane, keyed by the same `(type, turn_id)`
- * pair a turn is — the spine simply takes the reserved pair, since it has no
- * stable id of its own until a brand-new send's POST resolves one.
+ * another. A message sent while its lane works is kept by the server, which
+ * opens its turn when the lane frees (see `usePendingStore`).
  */
 import { defineStore } from 'pinia';
 import type { DelegateRef, WsPushEvent } from '@chalie/shared';
@@ -25,7 +24,6 @@ import { blockSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
 import {
   getTurnEl,
-  isLaneWorking,
   isTurnWorking,
   liveWorkingKeys,
   markThreadLane,
@@ -33,12 +31,9 @@ import {
   resolveScopeContainer,
   setTurnDone,
   setTurnWorking,
-  SPINE_LANE_TURN_ID,
-  SPINE_LANE_TYPE,
   upsertTurnToSurfaces,
-  workingSpineTurnId,
 } from '../utils/turnDom';
-import { laneKey, useQueueStore } from './queue';
+import { usePendingStore } from './pending';
 import { useNotificationsStore } from './notifications';
 import { registerPanelView, useBrowserStore } from './browser';
 import { useAgentsStore } from './agents';
@@ -51,39 +46,11 @@ const FILE_PLACEHOLDER = '[File attached]';
 
 export const useSessionStore = defineStore('session', {
   state: () => ({
-    /** Synchronous send-in-flight guard, keyed by laneKey(threadId). D3: this
-     *  is NOT a lane record — it holds no turn identity or draft text, only a
-     *  scope key. It bridges the gap between "we decided to send" and the
-     *  DOM's own `data-working` state existing: held from the send decision
-     *  until the turn's FIRST `turn_execution` frame is observed (see
-     *  `_pendingByTurn` below), because the POST resolves as soon as the
-     *  backend allocates the turn_id — execution proceeds in the background,
-     *  so there is no ordering guarantee between the POST 200 and the WS
-     *  'working' frame that stamps the DOM. A join's turn is already working,
-     *  so its hold ends with its POST. */
-    _pendingSends: new Set<string>(),
-
-    /** `type:turnId` → laneKey for sends whose POST resolved but whose first
-     *  `turn_execution` frame hasn't been observed yet — the dispatcher
-     *  releases the matching `_pendingSends` hold via `_releasePendingSend`.
-     *  Mirrors HEAD's lane binding ("bind the lane handle the moment the
-     *  server allocates it, release on the finish signal") without a lane
-     *  record. */
-    _pendingByTurn: new Map<string, string>(),
-
-    /** True when the main spine had a working turn at the moment the WS
-     *  dropped — the spine's counterpart to `_offlineWorking` (it has no
-     *  stable turn id for `isSurfaceBusy` to key off). Keeps the spine dock
-     *  queueing rather than dropping drafts while the backend may still be
-     *  mid-turn behind the dead socket; cleared once `_reconcileWorking`
-     *  restores the real state. */
-    _offlineSpineWorking: false,
-
     /** `type:turnId` keys that were in flight when the WS dropped. The
      *  disconnect handler clears every visual `data-working` marker — the
      *  same marker `_reconcileWorking` would otherwise scan — so what was
      *  working MUST be remembered here or nothing gets reconciled on
-     *  reconnect (spinner restore / offline-settle / queue drain would all
+     *  reconnect (spinner restore / offline-settle would both
      *  silently die). */
     _offlineWorking: new Set<string>(),
 
@@ -149,18 +116,26 @@ export const useSessionStore = defineStore('session', {
       const ws = getWebSocket();
 
       registerSessionHooks({
-        releasePendingSend: (turnId, type) => this._releasePendingSend(turnId, type),
         getPanelThreadId: () => this.panelThreadId,
         getPanelType: () => this.panelType,
         setErrorMessage: (message) => { this.errorMessage = message; },
         finishTurn: (turnId, type) => this._finishTurn(turnId, type),
-        drainQueues: () => this._drainQueues(),
       });
       registerPanelView(() => ({ turnId: this.panelThreadId, type: this.panelType }));
 
       ws.onConnect(() => {
         void this._reconcileWorking();
         void this._refreshRunningSubagents();
+        // And every lane's waiting rows, on every type — the main feed's,
+        // a reply's into any thread, a schedule's fire: a message that queued
+        // behind the dead socket — or before this client's first read, on
+        // another device — changed the queue without a frame this client
+        // received. The frame-driven refreshes (utils/driftDispatcher.ts)
+        // cover live changes only; a connect is the catch-up for everything
+        // else, first load and reconnect alike (the WS service fires this on
+        // every open, the very first connection included — WebSocketService's
+        // onopen).
+        for (const type of Object.values(ConfigType)) void usePendingStore().refresh(type);
         // Open asks outlive the socket (the backend keeps waiting; the WS
         // frame was only the visual trigger) — re-read them on every connect,
         // first load and reconnect alike, so a reload or a drop brings them
@@ -195,9 +170,6 @@ export const useSessionStore = defineStore('session', {
           const type = el.getAttribute('data-type') ?? ConfigType.USER;
           if (!Number.isNaN(turnId)) this._offlineWorking.add(`${type}:${turnId}`);
         }
-        // Spine snapshot too (its lane has no turn_id for the key set) — read
-        // BEFORE the clearing loop below strips the very markers it scans.
-        if (isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)) this._offlineSpineWorking = true;
         for (const key of this._offlineWorking) {
           const idx = key.indexOf(':');
           const type = key.slice(0, idx);
@@ -276,10 +248,6 @@ export const useSessionStore = defineStore('session', {
           void this._finishTurn(turnId, type);
         }
       }
-      // Real state is restored above (still-working turns have their DOM
-      // markers back), so the blanket offline flag can drop — best-effort
-      // even when a fetch failed and its key stayed snapshotted.
-      this._offlineSpineWorking = false;
     },
 
     /**
@@ -309,51 +277,18 @@ export const useSessionStore = defineStore('session', {
     },
 
     /**
-     * True when a given LANE is currently busy — gates sends and drains. Each
-     * thread is its own lane and the spine is one more, so work in any of them
-     * leaves every other free to send; the spine reads busy only for work
-     * no thread lane has claimed (its own turns, and ACT cycles, which carry
-     * no turn id at all).
-     */
-    isSurfaceBusy(threadId: number | null, type: string = ConfigType.USER): boolean {
-      if (this._isLaneHeld(threadId, type)) return true;
-      return threadId == null
-        ? isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)
-        : isLaneWorking(type, threadId);
-    },
-
-    /** True while a lane is busy for a reason a join cannot answer: its own
-     *  send's POST is still in flight (no turn to join until it resolves), or
-     *  it was mid-turn when the socket dropped. */
-    _isLaneHeld(threadId: number | null, type: string): boolean {
-      if (this._pendingSends.has(laneKey(threadId))) return true;
-      // Offline snapshots count as busy: the backend may still be mid-turn
-      // behind the dead socket even though the visual markers were cleared —
-      // a send now should queue (drained after `_reconcileWorking`), not
-      // silently drop the draft on the disconnected transport.
-      return threadId == null
-        ? this._offlineSpineWorking
-        : this._offlineWorking.has(`${type}:${threadId}`);
-    },
-
-    /**
      * Send a user turn. The REAL user bubble still renders only from the API —
      * the `turn_execution` working refetch and the `updated` broadcast signal
      * remain the sole path for actual turn content (no optimistic write to any
-     * store). The immediate-dispatch branch below additionally mounts
-     * a transient, DOM-only echo of the submitted text (`utils/sendEcho.ts`) so
-     * the first paint after submit is never empty — cleared the moment real
-     * content lands, the dispatch fails (`_onSendFailure`), or the turn is
-     * interrupted (`requestStop`).
+     * store). The send first mounts a transient, DOM-only echo of the submitted
+     * text (`utils/sendEcho.ts`) so the first paint after submit is never
+     * empty — cleared the moment real content lands, the dispatch fails
+     * (`_onSendFailure`), or the turn is interrupted (`requestStop`).
      *
-     * A text sent while its lane's turn is working JOINS that turn — the
-     * backend folds it in once the current call and its tools return. A
-     * thread reply posts to the thread as always; a spine follow-up posts to
-     * the spine's own working turn with `join`, which joins only that turn's
-     * spine work. A join gets no echo: its real row lands with the `updated`
-     * refetch the join triggers. Everything else on a busy lane queues
-     * instead (the queue store shows its chip): files, which a join refuses,
-     * a lane that is held (`_isLaneHeld`), and spine work with no turn to join.
+     * An idle lane opens its own turn. A busy lane keeps the message waiting
+     * server-side, merged with any message already waiting there, and opens its
+     * turn when the lane frees: the pending store shows it at the bottom of the
+     * lane, and it replaces the echo.
      */
     async sendMessage(
       text: string,
@@ -362,61 +297,20 @@ export const useSessionStore = defineStore('session', {
       type: string = ConfigType.USER,
     ): Promise<void> {
       if (!text && !files.length) return;
-
       const body = text || FILE_PLACEHOLDER;
-
-      const busy = this.isSurfaceBusy(threadId, type);
-      const joinId =
-        busy && !files.length && !this._isLaneHeld(threadId, type)
-          ? (threadId ?? workingSpineTurnId())
-          : null;
-      if (busy && joinId == null) {
-        useQueueStore().enqueue(threadId, body, type, files);
-        return;
+      // A reply into an idle thread opens its own execution: claim the turn
+      // for its thread lane now. A reply into a working thread waits in the
+      // queue, so the claim stays as it is.
+      if (threadId != null && !isTurnWorking(threadId, type)) markThreadLane(threadId, type);
+      mountSendEcho(body, threadId, type, files);
+      const onFailure = (m: string): void => this._onSendFailure(m, threadId, type);
+      const result = await getWebSocket().send(body, onFailure, files, threadId, type);
+      if (result?.queued) {
+        // The server kept it for the lane's next turn: show it as the lane's
+        // waiting row, then drop the echo it replaces.
+        await usePendingStore().refresh(type);
+        clearSendEcho(threadId, type);
       }
-
-      const key = laneKey(threadId);
-      this._pendingSends.add(key);
-      // A reply IS the fork: claim the turn for its thread lane now rather than
-      // waiting for the refetch to re-derive it, so the spine never counts this
-      // reply's work as its own during the round-trip in between. A join is no
-      // fork — it lands in whatever work the turn is already doing.
-      if (threadId != null && joinId == null) markThreadLane(threadId, type);
-      let heldForFrame = false;
-      try {
-        const onFailure = (m: string): void => this._onSendFailure(m, threadId, type);
-        if (joinId == null) mountSendEcho(body, threadId, type, files);
-        const result = await getWebSocket().send(
-          body,
-          onFailure,
-          files,
-          threadId ?? joinId,
-          type,
-          threadId == null && joinId != null,
-        );
-        // POST resolved with the allocated turn_id but execution runs in the
-        // background — keep the busy hold until the dispatcher observes the
-        // turn's first `turn_execution` frame (unless one already beat the
-        // POST response here; a join's turn is already working). `null`
-        // result = local send failure; nothing will ever arrive, release now.
-        if (result && !isTurnWorking(result.turn_id, result.type)) {
-          this._pendingByTurn.set(`${result.type}:${result.turn_id}`, key);
-          heldForFrame = true;
-        }
-      } finally {
-        if (!heldForFrame) this._pendingSends.delete(key);
-      }
-    },
-
-    /** Release a send's POST-scoped busy hold once its turn's first
-     *  `turn_execution` frame arrives (called by the dispatcher for EVERY
-     *  execution state — a crash/settle that beat the 'working' frame must
-     *  release too). No-op for turns with no hold registered. */
-    _releasePendingSend(turnId: number, type: string): void {
-      const key = this._pendingByTurn.get(`${type}:${turnId}`);
-      if (key == null) return;
-      this._pendingByTurn.delete(`${type}:${turnId}`);
-      this._pendingSends.delete(key);
     },
 
     /** A local send failure (offline / POST rejected) — no signal will ever
@@ -430,13 +324,11 @@ export const useSessionStore = defineStore('session', {
     /** Settle bookkeeping for a completed/crashed/offline-settled turn.
      *  `data-done` itself is already stamped by the caller (D16, see
      *  `driftDispatcher`'s turn_execution branch and `_reconcileWorking`
-     *  above) — this only drains queues and fires an OS notification for the
+     *  above) — this only fires an OS notification for the
      *  final reply when the tab is unfocused.
      *  Identical for every type — only the dock the settled thread lives in
      *  differs. */
     async _finishTurn(turnId: number, type: string = ConfigType.USER): Promise<void> {
-      this._drainQueues();
-
       if (!document.hasFocus()) {
         // Fetched ONCE, here, for the notification — deliberately NOT read
         // off the DOM: the DOM copy is written by a SEPARATE, unawaited
@@ -450,20 +342,6 @@ export const useSessionStore = defineStore('session', {
           // Best-effort — no notification if the fetch fails.
         }
       }
-    },
-
-    /** Drain ALL pending scopes independently. */
-    _drainQueues(): void {
-      for (const key of useQueueStore().pendingScopes) this._drainLane(key);
-    },
-
-    _drainLane(key: string): void {
-      const threadId = key === 'main' ? null : Number(key.slice(1));
-      const queue = useQueueStore();
-      const type = queue.typeFor(threadId);
-      if (this.isSurfaceBusy(threadId, type)) return;
-      const { text, files } = queue.take(threadId);
-      if (text) void this.sendMessage(text, files, threadId, type);
     },
 
     /**
@@ -557,7 +435,6 @@ export const useSessionStore = defineStore('session', {
         // dedupes (same in-flight cache) with whatever reconcile a WS
         // 'cancelled' frame may have kicked off during the round-trip.
         await reconcileCancelledTurn(stopId, type);
-        this._drainQueues();
       }
     },
 

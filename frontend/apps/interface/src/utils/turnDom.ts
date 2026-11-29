@@ -137,7 +137,7 @@ export const SPINE_LANE_TYPE = 'main';
 export const SPINE_LANE_TURN_ID = -1;
 
 /** True if this lane has work in flight — the single busy authority behind
- *  both the send/queue gate and the dock's busy visual. A thread keys off its
+ *  the dock's busy visual. A thread keys off its
  *  own turn; the spine keys off the reserved pair and matches only working
  *  elements no thread lane has claimed. */
 export function isLaneWorking(laneType: string, laneTurnId: number): boolean {
@@ -147,18 +147,6 @@ export function isLaneWorking(laneType: string, laneTurnId: number): boolean {
   const spine = _surfaces.get(SPINE_SURFACE_ID);
   if (!spine) return false;
   return spine.container.querySelector('[data-working]:not([data-lane-turn-id])') != null;
-}
-
-/** The spine's own working turn — the one a spine follow-up joins. The same
- *  match as the spine branch of `isLaneWorking`, narrowed to a marker that
- *  names its turn; the newest when more than one is working, null when none
- *  is. */
-export function workingSpineTurnId(): number | null {
-  const els = _surfaces
-    .get(SPINE_SURFACE_ID)
-    ?.container.querySelectorAll('[data-working][data-turn-id]:not([data-lane-turn-id])');
-  const newest = els?.[els.length - 1];
-  return newest ? readTurnId(newest) : null;
 }
 
 /** Claim a turn for its own thread lane on every rendered copy. Called when a

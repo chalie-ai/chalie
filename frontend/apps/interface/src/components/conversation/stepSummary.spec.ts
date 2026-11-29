@@ -464,12 +464,10 @@ async function makeWorld() {
   const { dispatchDrift, registerSessionHooks } = await import('../../utils/driftDispatcher');
   const { default: View } = await import('./TurnView.vue');
   registerSessionHooks({
-    releasePendingSend: () => {},
     getPanelThreadId: () => null,
     getPanelType: () => 'user',
     setErrorMessage: () => {},
     finishTurn: async () => {},
-    drainQueues: () => {},
   });
   const el = document.body.appendChild(document.createElement('div'));
   turnDom.registerSurface({ id: 'spine', type: 'user', container: el, component: View });

@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, cast
 
 from configs.channels import config_for
 from configs.enums.channels import Channel
-from models.queued_message import QueuedMessage
+from models.message_queue import MessageQueue
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
@@ -173,8 +173,9 @@ class TurnExecutionService:
         same reason ``stop_subagent`` stamps when the chat stops one child by
         name; an already-ended child simply returns ``None``. A message one of
         its calls sent to a subagent, still waiting in that subagent's queue
-        (:class:`QueuedMessage`), is deleted in the stamp's transaction, so it
-        never opens a turn; its text stays in that call's own row. A message
+        (:class:`~models.message_queue.MessageQueue`), is deleted in the
+        stamp's transaction, so it never opens a turn; its text stays in that
+        call's own row. A message
         waiting on the chat is never deleted, even when one of the stopped
         turn's calls queued it — a subagent's reply, keyed by the call that
         spawned it, or a subagent's message to the chat, keyed by its own call
@@ -217,7 +218,7 @@ class TurnExecutionService:
             Transcript.last_id(execution.channel, execution.turn_id),
         )
         calls = ToolCall.by_turn(channel, turn_id)
-        QueuedMessage.filter_in("tool_call_id", [c.id for c in calls]).filter(
+        MessageQueue.filter_in("tool_call_id", [c.id for c in calls]).filter(
             "channel", Channel.USER.value, "!=",
         ).delete()
         return CancelledTurn(execution=execution, agent=agent, calls=calls)

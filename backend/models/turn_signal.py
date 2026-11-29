@@ -1,15 +1,19 @@
 """Transient mid-turn WS signal frames the spine emits (§4.1).
 
-Three lean kinds with no persisted counterpart: ``updated`` (TranscriptService
+Four lean kinds with no persisted counterpart: ``updated`` (TranscriptService
 or ToolCallService pokes a surface to refetch the turn's block), ``provider_retry``
 (ProviderService toasts that an upstream resend is underway — a notice, not a
-turn state) and ``context_usage`` (ProviderService reports how full the request
-it just sent was against the window — the context meter's live feed). Each is a
+turn state), ``context_usage`` (ProviderService reports how full the request
+it just sent was against the window — the context meter's live feed) and
+``message_queue`` (MessageProcessor tells a surface the waiting message of a
+lane changed — queued, merged, or taken off to open its turn — so it
+refetches ``GET /api/threads/queue``). Each is a
 fixed wire shape the frontend router (``utils/driftDispatcher.ts::
 _dispatchTurnSignal``) discriminates on ``status``: ``updated`` →
 ``{status, turn_id, type}``; ``provider_retry`` adds ``message`` / ``attempt``
 / ``max_attempts``; ``context_usage`` adds ``tokens_input`` /
-``context_window``. Subclasses
+``context_window``; ``message_queue`` → ``{status, type, thread_id}``.
+Subclasses
 :class:`~models.ws_message.WsMessage` — kwargs field storage plus the
 all-public-fields ``to_dict`` it inherits, no ``save``, no service reach; the
 owning service hands one to ``Websocket.broadcast`` (Rule 9).
@@ -36,6 +40,15 @@ class TurnSignal(WsMessage):
         that drops the frame for a non-broadcasting or internal-channel turn:
         ``mp.push_websocket(TurnSignal.updated(mp))``."""
         return cls(status="updated", turn_id=mp.turn_id, type=mp.config.type_value())
+
+    @classmethod
+    def message_queue(cls, mp: "MessageProcessor", thread_id: int) -> Self:
+        """Tell a surface the waiting message of lane ``thread_id`` changed —
+        queued, merged, or taken off to open its turn — so it refetches
+        ``GET /api/threads/queue``. Like ``updated``, it holds no broadcast
+        gate of its own — callers emit through ``mp.push_websocket``:
+        ``mp.push_websocket(TurnSignal.message_queue(mp, thread_id))``."""
+        return cls(status="message_queue", type=mp.config.type_value(), thread_id=thread_id)
 
     @classmethod
     def provider_retry(

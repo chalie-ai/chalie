@@ -76,8 +76,8 @@ from configs.enums.channels import Channel
 from configs.enums.config_type import ConfigTypeEnum
 from controllers.message_processor import MessageProcessor
 from models.agent import Agent
+from models.message_queue import MessageQueue
 from models.provider_response import ProviderResponse
-from models.queued_message import QueuedMessage
 from models.tool_call import ToolCall
 from models.turn_execution import TurnExecution
 from run import _backfill_redesign_columns, _reply_to_swept_delegates
@@ -253,6 +253,15 @@ def _reminds(read: str) -> bool:
     return WAITING_REMINDER.split("{agents}")[0] in read
 
 
+def _queue(client: FlaskClient) -> list[dict[str, object]]:
+    """The messages the queue read returns on the user's lanes, oldest first."""
+    response = client.get("/api/threads/queue", query_string={"type": "user"})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    body = cast("dict[str, object]", response.get_json())
+    result = cast("dict[str, object]", body["result"])
+    return cast("list[dict[str, object]]", result["messages"])
+
+
 def test_a_subagent_asks_the_chat_and_the_chats_reply_opens_its_next_turn(
     authed_client: tuple[FlaskClient, sqlite3.Connection, object],
 ) -> None:
@@ -413,22 +422,32 @@ def test_every_kind_of_subagent_the_chat_spawns_reads_that_it_may_message_the_ch
     assert [r["content"] for r in replies(db, spawn_id)] == [_ANSWER]
 
 
-def test_a_message_sent_while_the_chats_turn_works_queues_and_opens_its_next_turn(db: sqlite3.Connection) -> None:
+def test_a_message_sent_while_the_chats_turn_works_queues_and_opens_its_next_turn(
+    authed_client: tuple[FlaskClient, sqlite3.Connection, object], db: sqlite3.Connection,
+) -> None:
     """The search asks while the chat's turn is still working, so the message
-    waits in the chat's queue and opens the chat's next turn once that turn
-    ends. That turn reads it labelled and is offered ``message_subagent``; the
-    chat replies, and the search's answer comes back on a turn of its own.
-    Whether the reply lands before or after the search's asking turn ends, the
-    search goes from waiting back to running, and ends done."""
+    waits in the chat's queue — the queue read over HTTP showing it there,
+    with the search's own channel as its sender and the plain ``reply_from``
+    data the interface words into the label — and opens the chat's next turn
+    once that turn ends. That turn reads it labelled and is offered
+    ``message_subagent``; the chat replies, and the search's answer comes back
+    on a turn of its own. Whether the reply lands before or after the search's
+    asking turn ends, the search goes from waiting back to running, and ends
+    done."""
+    client, _db, _store = authed_client
     seen: dict[str, int] = {}
     asked_for = threading.Event()
     asked = threading.Event()
+    queue_ready = threading.Event()
+    read_done = threading.Event()
     queued: list[tuple[str, int | None]] = []
 
     def wait_for_the_message() -> ProviderResponse:
         asked_for.set()
         wait(asked, "the search's step after it asked")
-        queued.extend((q.text, q.tool_call_id) for q in QueuedMessage.filter("channel", _USER).get())
+        queued.extend((q.message, q.tool_call_id) for q in MessageQueue.filter("channel", _USER).get())
+        queue_ready.set()
+        wait(read_done, "the test's read of the waiting message through the queue endpoint")
         return text("Searching now.")
 
     def ask_once_the_chat_waits() -> ProviderResponse:
@@ -446,6 +465,19 @@ def test_a_message_sent_while_the_chats_turn_works_queues_and_opens_its_next_tur
 
     with listening() as listener, patched(provider):
         chat = begin(UserConfig(), "find the bridge news")
+        wait(queue_ready, "the search's message queued in the chat's lane")
+        # The message still waits in the chat's queue: the chat's turn is
+        # still working, so the turn it opens has not begun. Read it back
+        # through the queue endpoint — the search's own channel as its
+        # sender, and the plain data the interface words into the "Message
+        # from web_search #N" label — the kind of subagent and the summary of
+        # the call that spawned it, never the label the model reads.
+        [row] = _queue(client)
+        assert (row["thread_id"], row["role"], row["message"], row["attachments"]) == (
+            0, _the_search().channel, _QUESTION, [],
+        )
+        assert row["reply_from"] == {"tool_name": _WEB, "summary": _SUMMARY, "kind": "message"}
+        read_done.set()
         chat.result()
 
     assert provider.unused() == {}
@@ -458,7 +490,7 @@ def test_a_message_sent_while_the_chats_turn_works_queues_and_opens_its_next_tur
     # The message waited in the chat's queue while its turn worked, and left
     # it to open the chat's next turn.
     assert queued == [(_QUESTION, asked_id)]
-    assert QueuedMessage.filter("channel", _USER).get() == []
+    assert MessageQueue.filter("channel", _USER).get() == []
     [message] = replies(db, asked_id)
     assert (message["content"], message["joined"]) == (_QUESTION, 0)
     assert message["turn_id"] > chat.turn_id
@@ -551,10 +583,12 @@ def test_every_step_of_a_turn_that_began_while_a_subagent_waits_reads_the_remind
     authed_client: tuple[FlaskClient, sqlite3.Connection, object], real_memory_step: None,
 ) -> None:
     """The search asks and the chat's turn its message opened ends without a
-    reply, so the search waits. The person then says "Hi", and adds a message
-    that joins that turn while it works: both of the turn's steps read "Hi"
-    followed by the reminder naming the search, once — never after the joined
-    message — while the stored rows, the thread read over HTTP, every
+    reply, so the search waits. The person then says "Hi", and sends another
+    message into that turn's thread while it works: the "Hi" turn reads "Hi"
+    followed by the reminder naming the search, once, and never the message
+    that waits; the turn that message opens when "Hi" ends began while the
+    search still waited, so it reads the same reminder after it — while the
+    stored rows, the thread read over HTTP, every
     websocket frame, the chat's history and what the memory step reads keep
     only the person's own text. The next turn, which stops the search, reads
     the reminder on every step, the one after the stop too; the person's
@@ -594,6 +628,7 @@ def test_every_step_of_a_turn_that_began_while_a_subagent_waits_reads_the_remind
         assert joined.status_code == 200, joined.get_data(as_text=True)
         greeting.gate.set()
         hi.result()
+        drain()
         begin(UserConfig(), "stop the search").result()
         begin(UserConfig(), "Hi again").result()
         drain()
@@ -602,10 +637,14 @@ def test_every_step_of_a_turn_that_began_while_a_subagent_waits_reads_the_remind
     n = seen["n"]
     reminder = _reminder(f"{_WEB} #{n}")
     chat_read = provider.read("chat")
-    # Both steps of the "Hi" turn read the reminder right after "Hi", and only
-    # there: the second step reads the message that joined it bare.
-    said_hi, read_joined = [i for i, r in enumerate(chat_read) if f"user: Hi\n{reminder}\n" in r]
-    assert "one more thing" not in chat_read[said_hi] and "user: one more thing" in chat_read[read_joined]
+    # The "Hi" turn reads the reminder right after "Hi", and never the message
+    # sent into it while it worked — that waited, and the turn it opened once
+    # "Hi" ended began while the search still waited, so it reads the reminder
+    # right after that message.
+    [said_hi] = [i for i, r in enumerate(chat_read) if f"user: Hi\n{reminder}\n" in r]
+    assert "one more thing" not in chat_read[said_hi]
+    [read_waiting] = [i for i, r in enumerate(chat_read) if f"user: one more thing\n{reminder}\n" in r]
+    assert read_waiting == said_hi + 1
     assert all(r.count(reminder) <= 1 for r in chat_read)
     # From "Hi" through the stop turn's step after the stop, every read
     # carries it; none before the search waited, and not the person's next

@@ -7,14 +7,14 @@
  * bookkeeping), not a store-held record.
  *
  * Real DOM (happy-dom — the project's established Vue-mounting environment,
- * see turnDom.spec.ts), real Pinia, real turnDom/queue modules. Only the
+ * see turnDom.spec.ts), real Pinia, real turnDom module. Only the
  * WS/network boundary is mocked: `getWebSocket` (send/abort are the only
  * stubbed calls, per convention),
  * `getHost`, and the REST `conversation` API
  * (`api/conversation.ts`) — the actual `fetch`/XHR transport this app would
  * otherwise hit.
  *
- * The session store, turnDom, and queue all carry module-level singleton
+ * The session store and turnDom both carry module-level singleton
  * state, so each test re-imports a fresh module graph via
  * `vi.resetModules()` (the pattern established by `utils/turnDom.spec.ts`) —
  * otherwise a surface/turn registered in one test would leak into the next.
@@ -61,10 +61,13 @@ vi.mock('@chalie/shared', async (importOriginal) => ({
 const threadMock = vi.fn();
 // The stop's DELETE (`requestStop`), at the same edge.
 const stopMock = vi.fn();
+// The waiting-message read a queued send triggers, at the same edge.
+const queueMock = vi.fn();
 vi.mock('../api/conversation', () => ({
   conversation: {
     thread: (...args: unknown[]) => threadMock(...args),
     stop: (...args: unknown[]) => stopMock(...args),
+    queue: (...args: unknown[]) => queueMock(...args),
     threads: vi.fn(),
     batch: vi.fn(),
   },
@@ -116,7 +119,7 @@ const StubComponent: Component = {
   },
 };
 
-/** Fresh module graph per test — session, turnDom, queue, and sendEcho all
+/** Fresh module graph per test — session, turnDom and sendEcho all
  *  share the SAME instances within one test (imported in the same epoch,
  *  before the next resetModules() call), but never leak into the next test. */
 async function freshSession() {
@@ -125,11 +128,9 @@ async function freshSession() {
   const turnDom = await import('../utils/turnDom');
   const { threadPhase } = await import('../utils/threadActivity');
   const { useSessionStore } = await import('./session');
-  const { useQueueStore } = await import('./queue');
   const sendEcho = await import('../utils/sendEcho');
   return {
     session: useSessionStore(),
-    queue: useQueueStore(),
     turnDom,
     threadPhase,
     sendEcho,
@@ -140,6 +141,7 @@ beforeEach(() => {
   sendMock.mockReset();
   threadMock.mockReset();
   stopMock.mockReset();
+  queueMock.mockReset();
   stopMock.mockResolvedValue({ cancelled: true, reason: null });
   openAsks = [];
   asksReads = 0;
@@ -147,183 +149,7 @@ beforeEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('isSurfaceBusy', () => {
-  it('reads a thread\'s busy state from a rendered [data-working][data-turn-id][data-type] element', async () => {
-    const { session } = await freshSession();
-    const container = document.body.appendChild(document.createElement('div'));
-    container.innerHTML = '<div data-working data-turn-id="42" data-type="user"></div>';
-
-    expect(session.isSurfaceBusy(42, ConfigType.USER)).toBe(true);
-    expect(session.isSurfaceBusy(43, ConfigType.USER)).toBe(false);
-  });
-
-  it('is busy via _pendingSends while a POST is in flight, before any element has rendered', async () => {
-    const { session } = await freshSession();
-    let resolveSend: (v: unknown) => void = () => { /* replaced below */ };
-    sendMock.mockImplementationOnce(
-      () => new Promise((resolve) => { resolveSend = resolve; }),
-    );
-
-    const pending = session.sendMessage('hello', [], null, ConfigType.USER);
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(true);
-
-    resolveSend(null);
-    await pending;
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(false);
-  });
-
-  it('stays busy after the POST resolves with a turn_id, until that turn\'s first execution frame releases the hold', async () => {
-    const { session } = await freshSession();
-    sendMock.mockResolvedValueOnce({ turn_id: 42, type: ConfigType.USER });
-
-    await session.sendMessage('hello', [], null, ConfigType.USER);
-    // POST resolved, but execution runs in the background — no WS 'working'
-    // frame has been observed yet, so the surface must still gate sends.
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(true);
-
-    session._releasePendingSend(42, ConfigType.USER);
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(false);
-  });
-
-  it('treats offline-snapshotted turns (and an offline spine) as busy so drafts queue instead of dropping', async () => {
-    const { session, turnDom, queue } = await freshSession();
-    session.init();
-
-    const spineContainer = document.body.appendChild(document.createElement('div'));
-    turnDom.registerSurface({
-      id: turnDom.SPINE_SURFACE_ID,
-      type: ConfigType.USER,
-      container: spineContainer,
-      component: {},
-    });
-    spineContainer.innerHTML = '<div data-working data-turn-id="7" data-type="user"></div>';
-
-    wsCallbacks.onDisconnect();
-
-    // Visual markers are cleared, but the backend may still be mid-turn
-    // behind the dead socket — both the thread and the spine stay busy.
-    expect(turnDom.isTurnWorking(7, ConfigType.USER)).toBe(false);
-    expect(session.isSurfaceBusy(7, ConfigType.USER)).toBe(true);
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(true);
-
-    // A send while offline into the mid-turn thread queues rather than
-    // hitting the dead transport and losing the draft.
-    await session.sendMessage('typed while offline', [], 7, ConfigType.USER);
-    expect(sendMock).not.toHaveBeenCalled();
-    expect(queue.queuedFor(7)).toEqual([{ text: 'typed while offline', files: [] }]);
-
-    // Reconcile settles the turn on reconnect and drops the blanket flags.
-    threadMock.mockResolvedValue(stubBlock(7, false));
-    sendMock.mockResolvedValue({ turn_id: 7, type: ConfigType.USER });
-    await session._reconcileWorking();
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(false);
-  });
-
-  it('the main spine reads busy off its registered SPINE_SURFACE_ID container, not a stable turn_id', async () => {
-    const { session, turnDom } = await freshSession();
-    const spineContainer = document.body.appendChild(document.createElement('div'));
-    turnDom.registerSurface({
-      id: turnDom.SPINE_SURFACE_ID,
-      type: ConfigType.USER,
-      container: spineContainer,
-      component: {},
-    });
-
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(false);
-
-    spineContainer.innerHTML = '<div data-working></div>';
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(true);
-  });
-});
-
-describe('sendMessage — surface-scoped busy gate', () => {
-  it('enqueues onto a busy surface instead of posting, while a different idle surface still sends over the wire', async () => {
-    const { session, queue } = await freshSession();
-
-    // First send on the main spine never settles during this test — the
-    // surface stays busy for its whole duration.
-    let resolveFirst: (v: unknown) => void = () => { /* replaced below */ };
-    sendMock.mockImplementationOnce(
-      () => new Promise((resolve) => { resolveFirst = resolve; }),
-    );
-    const p1 = session.sendMessage('first message', [], null, ConfigType.USER);
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(true); // registered synchronously before the await
-
-    // A second send on the SAME (main) surface while it's busy must defer to
-    // the queue, not touch the network again.
-    await session.sendMessage('second message while busy', [], null, ConfigType.USER);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    expect(queue.queuedFor(null)).toEqual([{ text: 'second message while busy', files: [] }]);
-
-    // A send on a DIFFERENT scope (a thread, not busy) must post immediately.
-    sendMock.mockResolvedValueOnce({ turn_id: 909, type: ConfigType.USER });
-    await session.sendMessage('thread message', [], 555, ConfigType.USER);
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(sendMock).toHaveBeenLastCalledWith(
-      'thread message', expect.any(Function), [], 555, ConfigType.USER, false,
-    );
-    expect(queue.queuedFor(555)).toEqual([]);
-
-    // Cleanup: settle the still-pending first send so no dangling promise
-    // leaks across tests.
-    resolveFirst({ turn_id: 42, type: ConfigType.USER });
-    await p1;
-  });
-
-  it('leaves the spine and every other thread free to post while one thread works', async () => {
-    const { session, turnDom, queue } = await freshSession();
-
-    const spineContainer = document.body.appendChild(document.createElement('div'));
-    turnDom.registerSurface({
-      id: turnDom.SPINE_SURFACE_ID,
-      type: ConfigType.USER,
-      container: spineContainer,
-      component: {},
-    });
-    // Both threads' openers render on the spine — a thread reply continues the
-    // SAME turn_id as its opener, so its work shows up here as well as in the
-    // panel. That shared rendering is what used to freeze the spine.
-    spineContainer.innerHTML =
-      '<div data-turn-id="42" data-type="user"></div><div data-turn-id="43" data-type="user"></div>';
-
-    // Reply into thread 42, then let its first turn_execution frame land.
-    sendMock.mockResolvedValueOnce({ turn_id: 42, type: ConfigType.USER });
-    await session.sendMessage('reply in thread 42', [], 42, ConfigType.USER);
-    turnDom.setTurnWorking(42, ConfigType.USER, true);
-    session._releasePendingSend(42, ConfigType.USER);
-
-    expect(session.isSurfaceBusy(42, ConfigType.USER)).toBe(true);
-    expect(session.isSurfaceBusy(null, ConfigType.USER)).toBe(false);
-    expect(session.isSurfaceBusy(43, ConfigType.USER)).toBe(false);
-
-    // The spine posts over the wire rather than queueing behind thread 42.
-    sendMock.mockResolvedValueOnce({ turn_id: 44, type: ConfigType.USER });
-    await session.sendMessage('a new top-level message', [], null, ConfigType.USER);
-    expect(queue.queuedFor(null)).toEqual([]);
-    expect(sendMock).toHaveBeenLastCalledWith(
-      'a new top-level message', expect.any(Function), [], null, ConfigType.USER, false,
-    );
-
-    // ...and so does a second thread, in parallel with the first.
-    sendMock.mockResolvedValueOnce({ turn_id: 43, type: ConfigType.USER });
-    await session.sendMessage('reply in thread 43', [], 43, ConfigType.USER);
-    expect(queue.queuedFor(43)).toEqual([]);
-    expect(sendMock).toHaveBeenCalledTimes(3);
-
-    // A second reply into the STILL-working thread 42 posts to that thread
-    // too — a text sent while its lane's turn works joins the turn.
-    await session.sendMessage('second reply in thread 42', [], 42, ConfigType.USER);
-    expect(sendMock).toHaveBeenCalledTimes(4);
-    expect(sendMock).toHaveBeenLastCalledWith(
-      'second reply in thread 42', expect.any(Function), [], 42, ConfigType.USER, false,
-    );
-    expect(queue.queuedFor(42)).toEqual([]);
-
-    spineContainer.remove();
-  });
-});
-
-describe('sendMessage — a text sent while the lane\'s turn works joins it', () => {
+describe('sendMessage', () => {
   /** A registered spine whose rendered DOM is exactly `html`. */
   async function spineWith(html: string) {
     const ctx = await freshSession();
@@ -338,207 +164,97 @@ describe('sendMessage — a text sent while the lane\'s turn works joins it', ()
     return { ...ctx, spine };
   }
 
-  const WORKING_7 = '<div data-working data-turn-id="7" data-type="user"></div>';
-  const JOINED_OK = { turn_id: 7, type: ConfigType.USER };
+  const OPENED = {
+    queued: false,
+    thread_id: 20,
+    execution: null,
+  };
 
-  it('a spine follow-up is sent as a join of the unclaimed working turn: no lane claim, no echo, nothing queued', async () => {
-    // Turn 5 is a forked thread's work rendered on the spine (lane-claimed);
-    // turn 7 is the spine's own working turn. The join must pick 7.
-    const { session, queue, spine } = await spineWith(
-      '<div data-working data-turn-id="5" data-type="user" data-lane-type="user" data-lane-turn-id="5"></div>'
-      + WORKING_7,
-    );
-    sendMock.mockResolvedValue(JOINED_OK);
+  it('posts a spine send as a new thread, with no join, and mounts its echo', async () => {
+    const { session, spine } = await spineWith('');
+    sendMock.mockResolvedValue(OPENED);
 
-    await session.sendMessage('and add the chart too', [], null, ConfigType.USER);
+    await session.sendMessage('hello there');
 
     expect(sendMock).toHaveBeenCalledTimes(1);
-    expect(sendMock).toHaveBeenCalledWith(
-      'and add the chart too', expect.any(Function), [], 7, ConfigType.USER, true,
-    );
-    expect(queue.queuedFor(null)).toEqual([]);
-    // The joined turn stays the spine's: only the pre-existing claim on 5.
-    expect(Array.from(spine.querySelectorAll('[data-lane-turn-id]')).map((e) => e.getAttribute('data-turn-id')))
-      .toEqual(['5']);
-    // No echo — the real row paints with the `updated` refetch the join triggers.
+    expect(sendMock.mock.calls[0]).toEqual(['hello there', expect.any(Function), [], null, ConfigType.USER]);
+    expect(spine.querySelector('[data-send-echo]')?.textContent).toContain('hello there');
+  });
+
+  it('sends the placeholder text when only files are attached', async () => {
+    const { session } = await spineWith('');
+    sendMock.mockResolvedValue(OPENED);
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+
+    await session.sendMessage('', [file]);
+
+    expect(sendMock.mock.calls[0]).toEqual(['[File attached]', expect.any(Function), [file], null, ConfigType.USER]);
+  });
+
+  it('sends nothing for an empty message', async () => {
+    const { session } = await spineWith('');
+
+    await session.sendMessage('');
+
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('a reply into an idle thread claims the turn for its thread lane at once', async () => {
+    const { session, spine } = await spineWith('<div data-turn-id="42" data-type="user"></div>');
+    sendMock.mockResolvedValue({ ...OPENED, thread_id: 42 });
+
+    await session.sendMessage('a reply', [], 42, ConfigType.USER);
+
+    expect(sendMock.mock.calls[0]).toEqual(['a reply', expect.any(Function), [], 42, ConfigType.USER]);
+    expect(spine.querySelector('[data-turn-id="42"]')?.getAttribute('data-lane-turn-id')).toBe('42');
+  });
+
+  it('a reply into a working thread leaves its lane claim as it is', async () => {
+    const { session, spine } = await spineWith('<div data-working data-turn-id="42" data-type="user"></div>');
+    sendMock.mockResolvedValue({ queued: true, thread_id: 42, execution: null });
+    queueMock.mockResolvedValue([]);
+
+    await session.sendMessage('a reply while it works', [], 42, ConfigType.USER);
+
+    expect(spine.querySelector('[data-turn-id="42"]')?.hasAttribute('data-lane-turn-id')).toBe(false);
+  });
+
+  it('a send the server kept queued shows as the lane\'s waiting row and drops its echo', async () => {
+    const { session, spine } = await spineWith('<div data-working data-turn-id="7" data-type="user"></div>');
+    const { usePendingStore } = await import('./pending');
+    sendMock.mockResolvedValue({ queued: true, thread_id: 0, execution: null });
+    queueMock.mockResolvedValue([
+      { thread_id: 0, role: 'user', message: 'second message', attachments: [], time: '2026-01-01T00:00:00Z' },
+    ]);
+
+    await session.sendMessage('second message');
+
+    expect(queueMock).toHaveBeenCalledWith(ConfigType.USER);
+    expect(usePendingStore().laneFor(ConfigType.USER, 0).map((r) => r.message)).toEqual(['second message']);
     expect(spine.querySelector('[data-send-echo]')).toBeNull();
   });
 
-  it('a failed join POST surfaces the error and leaves the lane free to join again (no stuck hold, nothing queued)', async () => {
-    const { session, queue } = await spineWith(WORKING_7);
-    sendMock.mockImplementationOnce((_text: string, onSendFailure: (m: string) => void) => {
-      onSendFailure('Chat request failed.');
-      return Promise.resolve(null);
-    });
+  it('a send that opened a turn keeps its echo for the turn\'s own content to replace, and reads no queue', async () => {
+    const { session, spine } = await spineWith('');
+    sendMock.mockResolvedValue(OPENED);
 
-    await session.sendMessage('lost in transit', [], null, ConfigType.USER);
+    await session.sendMessage('hello');
 
-    expect(session.errorMessage).toBe('Chat request failed.');
-    expect(queue.queuedFor(null)).toEqual([]);
-
-    sendMock.mockResolvedValue(JOINED_OK);
-    await session.sendMessage('try again', [], null, ConfigType.USER);
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(sendMock).toHaveBeenLastCalledWith(
-      'try again', expect.any(Function), [], 7, ConfigType.USER, true,
-    );
-    expect(queue.queuedFor(null)).toEqual([]);
-  });
-
-  it('two texts sent one after the other both join the working turn — the first join does not hold the lane', async () => {
-    const { session, queue } = await spineWith(WORKING_7);
-    sendMock.mockResolvedValue(JOINED_OK);
-
-    await session.sendMessage('first follow-up', [], null, ConfigType.USER);
-    await session.sendMessage('second follow-up', [], null, ConfigType.USER);
-
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(sendMock).toHaveBeenLastCalledWith(
-      'second follow-up', expect.any(Function), [], 7, ConfigType.USER, true,
-    );
-    expect(queue.queuedFor(null)).toEqual([]);
-  });
-
-  it('a text typed while the lane\'s own join POST is still in flight queues, even though a working turn is on screen', async () => {
-    const { session, queue } = await spineWith(WORKING_7);
-    let resolveFirst: (v: unknown) => void = () => { /* replaced below */ };
-    sendMock.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
-
-    const first = session.sendMessage('first follow-up', [], null, ConfigType.USER);
-    await session.sendMessage('typed before the first POST resolved', [], null, ConfigType.USER);
-
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    expect(queue.queuedFor(null)).toEqual([
-      { text: 'typed before the first POST resolved', files: [] },
-    ]);
-
-    resolveFirst(JOINED_OK);
-    await first;
-  });
-
-  it('a spine text sent offline queues, even if a refetch repainted the working turn before the reconnect reconcile', async () => {
-    const { session, queue, spine } = await spineWith(WORKING_7);
-    session.init();
-    wsCallbacks.onDisconnect();
-    // The reconnect's first `updated` refetch re-renders the still-working
-    // turn before `_reconcileWorking` has dropped the offline flags.
-    spine.querySelector('[data-turn-id="7"]')?.setAttribute('data-working', 'true');
-
-    await session.sendMessage('typed while offline', [], null, ConfigType.USER);
-
-    expect(sendMock).not.toHaveBeenCalled();
-    expect(queue.queuedFor(null)).toEqual([{ text: 'typed while offline', files: [] }]);
-  });
-
-  it('a busy lane queues a message with files — a join refuses attachments — on the spine and in a thread alike', async () => {
-    const { session, queue } = await spineWith(
-      WORKING_7 + '<div data-working data-turn-id="42" data-type="user" data-lane-turn-id="42"></div>',
-    );
-    const file = new File(['bytes'], 'chart.png', { type: 'image/png' });
-
-    await session.sendMessage('see attached', [file], null, ConfigType.USER);
-    await session.sendMessage('and here, in the thread', [file], 42, ConfigType.USER);
-
-    expect(sendMock).not.toHaveBeenCalled();
-    expect(queue.queuedFor(null)).toEqual([{ text: 'see attached', files: [file] }]);
-    expect(queue.queuedFor(42)).toEqual([{ text: 'and here, in the thread', files: [file] }]);
-  });
-
-  it('a spine whose only working marker names no turn has nothing to join, so the text queues', async () => {
-    const { session, queue } = await spineWith('<div data-working></div>');
-
-    await session.sendMessage('nothing to join yet', [], null, ConfigType.USER);
-
-    expect(sendMock).not.toHaveBeenCalled();
-    expect(queue.queuedFor(null)).toEqual([{ text: 'nothing to join yet', files: [] }]);
-  });
-
-  /** A thread panel registered over the spine, rendering turn 42 as `html`. */
-  async function panelOver(spineHtml: string, panelHtml: string) {
-    const ctx = await spineWith(spineHtml);
-    const panel = document.body.appendChild(document.createElement('div'));
-    panel.innerHTML = panelHtml;
-    ctx.turnDom.registerSurface({
-      id: 'panel', type: ConfigType.USER, container: panel, component: {}, accepts: (id) => id === 42,
-    });
-    return { ...ctx, panel };
-  }
-
-  it('a reply into a working thread goes to that thread over the wire — never a spine join, no echo, nothing queued', async () => {
-    const claimed = '<div data-working data-turn-id="42" data-type="user" data-lane-type="user" data-lane-turn-id="42"></div>';
-    const { session, queue, panel } = await panelOver(claimed, claimed);
-    sendMock.mockResolvedValueOnce({ turn_id: 42, type: ConfigType.USER });
-
-    await session.sendMessage('one more thing for the thread', [], 42, ConfigType.USER);
-
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    expect(sendMock).toHaveBeenCalledWith(
-      'one more thing for the thread', expect.any(Function), [], 42, ConfigType.USER, false,
-    );
-    expect(queue.queuedFor(42)).toEqual([]);
-    expect(panel.querySelector('[data-send-echo]')).toBeNull();
-  });
-
-  it('a reply into a turn still working its opener joins that exchange: no lane claim, so the spine still reads the work as its own', async () => {
-    const working = '<div data-working data-turn-id="42" data-type="user"></div>';
-    const { session, turnDom, spine, panel } = await panelOver(working, working);
-    sendMock.mockResolvedValueOnce({ turn_id: 42, type: ConfigType.USER });
-
-    await session.sendMessage('a reply typed in the panel', [], 42, ConfigType.USER);
-
-    expect(sendMock).toHaveBeenCalledWith(
-      'a reply typed in the panel', expect.any(Function), [], 42, ConfigType.USER, false,
-    );
-    expect(panel.querySelector('[data-send-echo]')).toBeNull();
-    // A join is no fork: neither copy is claimed for a thread lane.
-    expect(spine.querySelector('[data-turn-id="42"]')?.hasAttribute('data-lane-turn-id')).toBe(false);
-    expect(panel.querySelector('[data-turn-id="42"]')?.hasAttribute('data-lane-turn-id')).toBe(false);
-    expect(turnDom.isLaneWorking(turnDom.SPINE_LANE_TYPE, turnDom.SPINE_LANE_TURN_ID)).toBe(true);
-  });
-
-  it('idle lanes start as before — a new spine turn and a thread reply go over the wire with an echo, never as a join', async () => {
-    const { session, queue, turnDom, spine } = await spineWith('');
-    const panel = document.body.appendChild(document.createElement('div'));
-    turnDom.registerSurface({
-      id: 'panel', type: ConfigType.USER, container: panel, component: {}, accepts: (id) => id === 555,
-    });
-    sendMock.mockResolvedValue({ turn_id: 20, type: ConfigType.USER });
-
-    await session.sendMessage('a fresh question', [], null, ConfigType.USER);
-    await session.sendMessage('reply into a settled thread', [], 555, ConfigType.USER);
-
-    expect(sendMock).toHaveBeenNthCalledWith(
-      1, 'a fresh question', expect.any(Function), [], null, ConfigType.USER, false,
-    );
-    expect(sendMock).toHaveBeenNthCalledWith(
-      2, 'reply into a settled thread', expect.any(Function), [], 555, ConfigType.USER, false,
-    );
-    expect(queue.queuedFor(null)).toEqual([]);
-    expect(queue.queuedFor(555)).toEqual([]);
+    expect(queueMock).not.toHaveBeenCalled();
     expect(spine.querySelector('[data-send-echo]')).not.toBeNull();
-    expect(panel.querySelector('[data-send-echo]')).not.toBeNull();
   });
-});
 
-describe('_drainLane — queued sends replay their files, not just their text', () => {
-  it('replays a queued message\'s text AND its attached files into the resumed send call', async () => {
-    const { session, queue } = await freshSession();
+  it('a failed POST clears the echo and shows the error', async () => {
+    const { session, spine } = await spineWith('');
+    sendMock.mockImplementationOnce(async (_text: string, onSendFailure: (m: string) => void) => {
+      onSendFailure('Chat request failed.');
+      return null;
+    });
 
-    const file = new File(['contents'], 'photo.png', { type: 'image/png' });
-    queue.enqueue(77, 'queued while the thread was busy', ConfigType.USER, [file]);
+    await session.sendMessage('hello');
 
-    sendMock.mockResolvedValueOnce({ turn_id: 77, type: ConfigType.USER });
-    session._drainQueues();
-    // sendMessage's own network call is fire-and-forget from _drainLane
-    // (`void`) — flush microtasks so the underlying send() call has
-    // actually happened.
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    expect(sendMock).toHaveBeenCalledWith(
-      'queued while the thread was busy', expect.any(Function), [file], 77, ConfigType.USER, false,
-    );
+    expect(spine.querySelector('[data-send-echo]')).toBeNull();
+    expect(session.errorMessage).toBe('Chat request failed.');
   });
 });
 
@@ -953,6 +669,21 @@ describe('reconnect reconcile', () => {
     expect(asks.queue).toEqual([]);
   });
 
+  it('onConnect re-reads every type\'s waiting rows, so a schedule\'s fire waiting in its thread shows on a device that only just connected', async () => {
+    const { session } = await freshSession();
+    const { usePendingStore } = await import('./pending');
+    const fire = { thread_id: 12, role: 'schedule', message: 'Daily brief', attachments: [], time: '2026-11-28T08:00:00Z' };
+    queueMock.mockImplementation(async (type: string) => (type === ConfigType.SCHEDULED ? [fire] : []));
+
+    session.init();
+    wsCallbacks.onConnect();
+    await flushPromises();
+
+    expect(queueMock.mock.calls.map((call) => call[0]).sort()).toEqual(Object.values(ConfigType).sort());
+    expect(usePendingStore().laneFor(ConfigType.SCHEDULED, 12)).toEqual([fire]);
+    expect(usePendingStore().laneFor(ConfigType.USER, 0)).toEqual([]);
+  });
+
   it('onDisconnect snapshots every in-flight turn (rendered AND live-only) into _offlineWorking, then clears all visual working state', async () => {
     const { session, turnDom } = await freshSession();
     session.init();
@@ -1001,8 +732,8 @@ describe('reconnect reconcile', () => {
     expect(voice.stateFor(60)).toBe('failed');
   });
 
-  it('_reconcileWorking settles a snapshotted turn whose refetch says it is no longer working (drains queues), and restores the spinner for one still working', async () => {
-    const { session, turnDom, threadPhase, queue } = await freshSession();
+  it('_reconcileWorking settles a snapshotted turn whose refetch says it is no longer working and restores the spinner for one still working', async () => {
+    const { session, turnDom, threadPhase } = await freshSession();
     session._offlineWorking.add('user:5'); // will refetch as settled
     session._offlineWorking.add('user:6'); // will refetch as still working
     threadMock.mockImplementation(async (turnId: number) => {
@@ -1011,13 +742,7 @@ describe('reconnect reconcile', () => {
       throw new Error(`unexpected turnId ${turnId}`);
     });
 
-    // A queued send on an unrelated, idle scope proves _finishTurn's
-    // _drainQueues actually ran as part of settling turn 5.
-    sendMock.mockResolvedValueOnce({ turn_id: 909, type: ConfigType.USER });
-    queue.enqueue(909, 'queued while offline', ConfigType.USER, []);
-
     await session._reconcileWorking();
-    await Promise.resolve(); // flush _finishTurn's fire-and-forget _drainQueues -> sendMessage
 
     expect(session._offlineWorking.size).toBe(0);
     expect(turnDom.isTurnWorking(5, ConfigType.USER)).toBe(false); // settled, no longer working
@@ -1028,9 +753,6 @@ describe('reconnect reconcile', () => {
     expect(threadPhase(5, ConfigType.USER)).toBe('done');
     expect(turnDom.isTurnWorking(6, ConfigType.USER)).toBe(true); // restored
     expect(threadPhase(6, ConfigType.USER)).toBe('working');
-    expect(sendMock).toHaveBeenCalledWith(
-      'queued while offline', expect.any(Function), [], 909, ConfigType.USER, false,
-    );
   });
 
   it('keeps a key snapshotted when its refetch fails, so the next reconnect retries it', async () => {

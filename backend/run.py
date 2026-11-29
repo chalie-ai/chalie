@@ -496,8 +496,8 @@ def main() -> None:
     # A message queued behind a turn the restart cut off has no turn end left
     # to open it, so each channel holding one opens its oldest now. After the
     # services, as the notices below are, and ahead of them: it waited longer.
-    from models.queued_message import QueuedMessage
-    for channel in QueuedMessage.channels():
+    from models.message_queue import MessageQueue
+    for channel in MessageQueue.channels():
         MessageProcessor.drain(channel)
 
     # Only now, after the services, not at the sweep: each notice writes a row

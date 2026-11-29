@@ -20,6 +20,8 @@ DB. The only substitution is the LLM network boundary
 import asyncio
 import re
 import sqlite3
+import threading
+import time
 from collections.abc import Callable
 from typing import cast
 
@@ -33,6 +35,7 @@ from abilities._result import ToolResult
 from abilities.message_parent import SPAWN_CONTEXT
 from abilities.email import EmailAbility
 from configs.channels.discovery import DiscoveryConfig
+from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel
@@ -41,9 +44,11 @@ from controllers.message_processor import MessageProcessor
 from mcp_server.server import create_mcp_server
 from models.provider_response import ProviderResponse
 from models.turn_execution import TurnExecution
+from services.message_queue_service import MessageQueueService
 from services.processor_config import ProcessorConfig
 from tests._delegates import (
     USER,
+    WAIT_S,
     ChannelProvider,
     Entry,
     Held,
@@ -78,6 +83,7 @@ _ANSWER = "Paris is the capital of France."
 _NO_MAIL = "I could not read the mail."
 _AGENT = "atlas-reviewer"
 _PROJECT = "lighthouse-migration"
+_AGENT_CHANNEL = f"external-agent:{_AGENT}"
 
 
 def _error_code(result: str) -> str | None:
@@ -515,3 +521,208 @@ def test_an_outside_agent_starts_pim_but_its_mail_call_is_refused_and_its_web_se
     assert nested["state"] == "error"
     assert _error_code(nested["result"]) == "subtask-nested"
     assert _kind_executions(db, _SUBTASK) == 0
+
+
+# ── an outside agent's calls take turns ──────────────────────────────────────
+
+
+def _talk_apart(message: str) -> tuple[threading.Thread, list[str]]:
+    """One ``talk_to_chalie`` call made on a thread of its own, so a test can
+    make another while it waits: the thread, and what the call gets back
+    (filled in once it returns)."""
+    got: list[str] = []
+    thread = threading.Thread(target=lambda: got.extend(_talk(message)), name="outside-agent-call")
+    thread.start()
+    return thread, got
+
+
+def _waiting_for(db: sqlite3.Connection, said: str) -> str:
+    """The message the outside agent's channel holds once it holds *said*."""
+    deadline = time.monotonic() + WAIT_S
+    while time.monotonic() < deadline:
+        rows = db.execute("SELECT message FROM message_queue WHERE channel = ?", (_AGENT_CHANNEL,)).fetchall()
+        if rows and said in rows[0]["message"]:
+            assert len(rows) == 1
+            return cast("str", rows[0]["message"])
+        time.sleep(0.02)
+    raise AssertionError(f"nothing holding {said!r} waited on the agent's channel in {WAIT_S:.0f}s")
+
+
+def _agent_turns(db: sqlite3.Connection) -> list[str]:
+    """The input text of every turn the outside agent's channel opened, oldest first."""
+    rows = db.execute(
+        "SELECT t.content FROM turn_executions e JOIN transcript t ON t.id = e.input_id "
+        "WHERE e.channel = ? AND t.role = ? ORDER BY e.id",
+        (_AGENT_CHANNEL, EAMPConfig(agent_name=_AGENT, project=_PROJECT, loop_in_human=False).role),
+    ).fetchall()
+    return [str(r["content"]) for r in rows]
+
+
+def test_a_second_call_from_an_outside_agent_waits_for_the_first_and_gets_its_own_answer(
+    db: sqlite3.Connection,
+) -> None:
+    """The outside agent asks again while its first call is still being
+    answered. The second call opens no turn while the first works; once the
+    first turn ends, the second call's own message opens its turn, and the
+    call returns that turn's answer — not the first call's."""
+    first_turn = Held(text("First answer."))
+    provider = ChannelProvider(chat=[first_turn, text("Second answer.")])
+
+    with patched(provider):
+        first, first_got = _talk_apart("first question")
+        wait(first_turn.entered, "the first call's turn to reach the provider")
+        second, second_got = _talk_apart("second question")
+        _waiting_for(db, "second question")
+
+        assert _agent_turns(db) == ["first question"]
+        assert second_got == []
+
+        first_turn.gate.set()
+        first.join(WAIT_S)
+        second.join(WAIT_S)
+        drain()
+
+    assert provider.unused() == {}
+    assert (first_got, second_got) == (["First answer."], ["Second answer."])
+    [opened_first, opened_second] = _agent_turns(db)
+    assert "first question" in opened_first and "second question" not in opened_first
+    assert "second question" in opened_second and "first question" not in opened_second
+
+
+def test_calls_made_while_one_works_merge_into_one_waiting_message_and_share_one_answer(
+    db: sqlite3.Connection,
+) -> None:
+    """Two more calls arrive while the outside agent's first call works. They
+    merge into one waiting message, so one turn opens for both once the first
+    ends: its input holds both texts, and both callers get that turn's
+    answer."""
+    first_turn = Held(text("First answer."))
+    provider = ChannelProvider(chat=[first_turn, text("Merged answer.")])
+
+    with patched(provider):
+        first, first_got = _talk_apart("first question")
+        wait(first_turn.entered, "the first call's turn to reach the provider")
+        second, second_got = _talk_apart("second question")
+        _waiting_for(db, "second question")
+        third, third_got = _talk_apart("third question")
+        merged = _waiting_for(db, "third question")
+
+        assert "second question" in merged
+        first_turn.gate.set()
+        for caller in (first, second, third):
+            caller.join(WAIT_S)
+        drain()
+
+    assert provider.unused() == {}
+    assert (first_got, second_got, third_got) == (["First answer."], ["Merged answer."], ["Merged answer."])
+    [_, opened] = _agent_turns(db)
+    assert "second question" in opened and "third question" in opened
+
+
+def test_a_leftover_outside_agent_message_stays_queued_at_boot_and_the_next_call_opens_it_at_once(
+    db: sqlite3.Connection,
+) -> None:
+    """The outside agent's caller died in a restart, leaving its message
+    waiting with nobody to return an answer to. The boot pass keeps it, since
+    no config opens it without a caller. The agent's next call joins it and,
+    with no turn working, opens the turn at once: that turn's input holds both
+    texts, and nothing is left queued."""
+    left = "a question whose caller is gone"
+    role = EAMPConfig(agent_name=_AGENT, project=_PROJECT, loop_in_human=False).role
+    MessageQueueService.enqueue(_AGENT_CHANNEL, role, 0, left)
+    provider = ChannelProvider(chat=[text("Fresh answer.")])
+
+    with patched(provider):
+        assert MessageProcessor.drain(_AGENT_CHANNEL) is None
+        assert db.execute("SELECT COUNT(*) FROM message_queue").fetchone()[0] == 1
+        assert _agent_turns(db) == []
+
+        call, answered = _talk_apart("a question from a live caller")
+        call.join(Held._GATE_TIMEOUT_S / 2)
+        assert answered == ["Fresh answer."]
+        drain()
+
+    assert provider.unused() == {}
+    [opened] = _agent_turns(db)
+    assert left in opened and "a question from a live caller" in opened
+    assert db.execute("SELECT COUNT(*) FROM message_queue").fetchone()[0] == 0
+
+
+def test_the_memory_step_after_an_outside_agents_turn_does_not_hold_its_next_call_back(
+    db: sqlite3.Connection, real_memory_step: None,
+) -> None:
+    """The memory step that follows a turn runs on the outside agent's own
+    channel while the agent asks again. It is not the agent's call, so the
+    next call opens its turn at once and is answered while the memory step is
+    still working."""
+    memory = Held(text("nothing new"))
+    provider = ChannelProvider(chat=[text("First answer."), text("Second answer.")], background=[memory])
+
+    with patched(provider):
+        assert _talk("first question") == ["First answer."]
+        wait(memory.entered, "the memory step to reach the provider")
+        second, second_got = _talk_apart("second question")
+        second.join(Held._GATE_TIMEOUT_S / 2)
+        assert second_got == ["Second answer."]
+        memory.gate.set()
+        drain()
+
+    assert provider.unused() == {}
+    assert len(_agent_turns(db)) == 2
+
+
+def _hidden_on_the_chat(db: sqlite3.Connection, said: str) -> list[sqlite3.Row]:
+    """Every message the person's chat holds once one holds *said*."""
+    deadline = time.monotonic() + WAIT_S
+    while time.monotonic() < deadline:
+        rows = db.execute(
+            "SELECT role, thread_id, hidden, message FROM message_queue WHERE channel = ?", (USER,),
+        ).fetchall()
+        if any(said in r["message"] for r in rows):
+            return cast("list[sqlite3.Row]", rows)
+        time.sleep(0.02)
+    raise AssertionError(f"nothing holding {said!r} waited on the person's chat in {WAIT_S:.0f}s")
+
+
+def test_a_loop_in_disclosure_waits_hidden_behind_the_persons_working_turn_and_opens_after_it(
+    authed_client: tuple[FlaskClient, sqlite3.Connection, object],
+) -> None:
+    """The person's chat is answering when an outside agent that loops the
+    person in gets its own answer. The turn that tells the person about the
+    exchange does not run beside the person's: it waits on the chat's main
+    lane as a hidden message the person never sees waiting, and opens once
+    the person's turn ends — with no input row of its own, as a turn that
+    tells the person something always has — and its answer lands in the
+    chat. Nothing is left waiting."""
+    client, db, _store = authed_client
+    asked = "what is the capital of France"
+    persons_turn = Held(text("Your answer."))
+    provider = ChannelProvider(chat=[persons_turn, text("Paris."), text("Told the person.")])
+
+    with patched(provider):
+        person = MessageProcessor.deliver(UserConfig(), "plan my week", role="user")
+        assert person is not None
+        wait(persons_turn.entered, "the person's turn to reach the provider")
+        answered = _talk(asked, loop_in_human=True)
+        [waiting] = _hidden_on_the_chat(db, asked)
+
+        assert answered == ["Paris."]
+        agent_role = EAMPConfig(agent_name=_AGENT, project=_PROJECT, loop_in_human=True).role
+        assert (waiting["role"], waiting["thread_id"], waiting["hidden"]) == (agent_role, 0, 1)
+        shown = client.get("/api/threads/queue", query_string={"type": "user"})
+        assert shown.status_code == 200, shown.get_data(as_text=True)
+        assert cast("dict[str, dict[str, object]]", shown.get_json())["result"]["messages"] == []
+        assert _executions(db, USER) == 1
+
+        persons_turn.gate.set()
+        person.result()
+        drain()
+
+    assert provider.unused() == {}
+    opened = db.execute(
+        "SELECT turn_id, input_id FROM turn_executions WHERE channel = ? ORDER BY id", (USER,),
+    ).fetchall()
+    assert [r["input_id"] is None for r in opened] == [False, True]
+    assert assistant_texts(db, USER, opened[1]["turn_id"]) == ["Told the person."]
+    assert asked in [r for r in provider.requests if r.route == "chat"][-1].text
+    assert db.execute("SELECT COUNT(*) FROM message_queue").fetchone()[0] == 0

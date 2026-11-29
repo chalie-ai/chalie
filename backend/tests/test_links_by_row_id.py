@@ -4,8 +4,8 @@ id, and a spine checkpoint never hides an exchange it did not fold.
 A turn's execution records its input row, a thread's label is stored against
 its opening row, a thread checkpoint is scoped to its opening row, and a spine
 checkpoint records the last row it folded. These tests prove each link with
-more than one thread on the channel: a follow-up joins the execution opened
-for its own thread's opening row and never a reply running in a thread, each
+more than one thread on the channel: the main lane is held by the execution
+opened for a thread's opening row and never by a reply running in a thread, each
 label shows on its own thread only, each thread checkpoint stays with its own
 thread, and a spine checkpoint hides only the rows it folded, so an older
 thread's answer written after it still shows.
@@ -43,6 +43,8 @@ from tests.test_turn_join import (
     _drain,
     _executions,
     _finished_thread,
+    _label_thread,
+    _opened,
     _post,
     _Provider,
     _result,
@@ -87,7 +89,7 @@ def _labelled_thread(client: FlaskClient, provider: _Provider, question: str, la
     """Open a thread through the send endpoint and run it to the end, then run
     the real label step on it, the model writing ``label``."""
     provider.script(_say("Happy to help."))
-    turn_id = cast("int", _result(_post(client, -1, question))["turn_id"])
+    turn_id = cast("int", _opened(_post(client, -1, question))["turn_id"])
     _drain()
     provider.script(_say(label))
     maybe_ingest_gist(_CHANNEL, turn_id, UserConfig().type_value())
@@ -107,35 +109,61 @@ def _history(mp: MessageProcessor) -> list[str]:
     return [r.content for r in mp.transcript_service.read()]
 
 
-def test_a_follow_up_joins_the_execution_opened_for_its_threads_opening_row(
+def test_the_main_lane_is_busy_only_for_the_execution_opened_for_a_threads_opening_row(
     authed_client: AuthedClient, provider: _Provider,
 ) -> None:
     """Two executions are working at once: a reply into a finished first
-    thread, and a second thread's opening exchange. The second thread's own
-    follow-up (``join=1``) joins the execution opened for that thread's opening
-    row. The first thread's follow-up finds only the execution opened for the
-    reply's row, so it starts a new thread and the reply is left holding no
-    joined message."""
+    thread, and a second thread's opening exchange. The reply's execution was
+    opened for a later row of its thread, so it did not hold the main lane —
+    the second thread opened at once beside it. The second thread's opening
+    execution does hold it: a new thread, a reply into the second thread and a
+    reply into the first all wait in the queue, none joins either execution,
+    and each opens its own turn once its lane frees up."""
     client, db, _store = authed_client
     first = cast("int", _finished_thread(client, provider, "first question", "First answer.")["turn_id"])
     provider.script(_say("Reply answer."), _say("Second answer."))
     provider.hold_next()
-    _result(_post(client, first, "reply into the first thread"))
+    reply = _opened(_post(client, first, "reply into the first thread"))
     assert provider.entered.wait(10), "the reply never reached its provider call"
     opened = _start_working_turn(client, provider, "second question")
     second = cast("int", opened["turn_id"])
+    assert second != first
+    _label_thread(second)
 
-    joined = _result(_post(client, second, "and another", join="1"))
-    side = _result(_post(client, first, "side question", join="1"))
+    waiting = [
+        _result(_post(client, -1, "brand new question")),
+        _result(_post(client, second, "and another")),
+        _result(_post(client, first, "side question")),
+    ]
 
-    assert joined["id"] == opened["id"]
+    assert [w["queued"] for w in waiting] == [True, True, True]
+    assert [w["thread_id"] for w in waiting] == [0, second, first]
     assert _executions(db, second) == [(cast("int", opened["id"]), "working")]
-    assert ("user", "and another", 0, 1) in _rows(second)
-    assert side["turn_id"] not in (first, second)
     assert [state for _, state in _executions(db, first)] == ["completed", "working"]
+    assert _executions(db, first)[-1][0] == reply["id"]
+    queue = cast("dict[str, object]", client.get("/api/threads/queue?type=user").get_json())
+    queued = cast("list[dict[str, object]]", cast("dict[str, object]", queue["result"])["messages"])
+    assert [(m["thread_id"], m["message"]) for m in queued] == [
+        (0, "brand new question"), (second, "and another"), (first, "side question"),
+    ]
     assert all(flag == 0 for _, _, _, flag in _rows(first))
+    assert ("user", "and another", 0, 1) not in _rows(second)
+
     provider.release.set()
     _drain()
+
+    queue = cast("dict[str, object]", client.get("/api/threads/queue?type=user").get_json())
+    assert cast("dict[str, object]", queue["result"])["messages"] == []
+    assert [state for _, state in _executions(db, second)] == ["completed", "completed"]
+    assert [state for _, state in _executions(db, first)] == ["completed"] * 3
+    assert ("user", "and another", 0, 0) in _rows(second)
+    assert ("user", "side question", 0, 0) in _rows(first)
+    brand_new = db.execute(
+        "SELECT DISTINCT turn_id FROM transcript WHERE channel = ? AND role = 'user' AND content = ?",
+        (_CHANNEL, "brand new question"),
+    ).fetchall()
+    assert len(brand_new) == 1
+    assert brand_new[0]["turn_id"] not in (first, second)
 
 
 def test_each_thread_label_belongs_to_its_own_opening_row(

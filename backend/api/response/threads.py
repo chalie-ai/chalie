@@ -18,7 +18,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from api.dto.message import Message
+from api.dto.attachment import Attachment
+from api.dto.message import Message, ReplyFrom
 
 from .response import Response
 
@@ -102,6 +103,53 @@ class TurnExecution(Response):
     state: str
     stop_reason: str | None
     input_id: int | None
+
+
+class TurnSendResult(Response):
+    """What ``POST /api/threads/<turn_id>`` did with the message.
+
+    A lane (the main lane ``0``, or thread ``X``) with nothing working opens
+    the message as a turn at once: ``queued`` is False, ``thread_id`` is the
+    turn it opened and ``execution`` is that turn's lifecycle row, written
+    before the response so the surface holds the handle with no websocket
+    round-trip. A lane with a turn working, or with a message already
+    waiting, keeps the message in the queue instead: ``queued`` is True,
+    ``thread_id`` names the lane it waits in and ``execution`` is null — the
+    message opens its own turn when the lane frees up.
+    """
+
+    queued: bool
+    thread_id: int
+    execution: TurnExecution | None = None
+
+
+class QueuedMessage(Response):
+    """One message waiting on its lane (channel + thread) while it is busy —
+    a row of the ``message_queue`` table. ``thread_id`` 0 is the main lane
+    (a fresh message); X is a reply into thread X. ``role`` is who sent it:
+    ``"user"`` for the person, ``"schedule"`` for a schedule's fire,
+    otherwise the sending subagent's channel.
+    ``attachments`` are the documents-relative files it carries, each the
+    shape the thread feed renders. ``reply_from`` names the subagent a
+    waiting reply or message came from, as on a stored row; ``None`` for
+    the person's own rows. ``time`` is the row's enqueue instant —
+    stamped by SQLite ``datetime('now')`` as UTC without a zone suffix —
+    which the base re-emits as ISO-8601 UTC with its offset, like
+    :class:`TurnExecution`'s ``started_at``."""
+
+    thread_id: int
+    role: str
+    message: str
+    attachments: list[Attachment]
+    time: datetime
+    reply_from: ReplyFrom | None = None
+
+
+class ThreadQueue(Response):
+    """``GET /api/threads/queue`` body — every message waiting on the
+    channel's lanes, oldest first."""
+
+    messages: list[QueuedMessage]
 
 
 class TurnStopResult(Response):

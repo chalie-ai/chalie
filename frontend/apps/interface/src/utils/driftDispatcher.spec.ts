@@ -83,18 +83,14 @@ const { dispatchDrift, registerSessionHooks } = await import('./driftDispatcher'
 // `getPanelThreadId`/`getPanelType` — the D16 gate is the FULL (turn_id,
 // type) pair (see `isOpenPanelTurn`'s own doc comment), so both must be
 // independently controllable per test, not just the turn id.
-const releasePendingSendMock = vi.fn();
 const setErrorMessageMock = vi.fn();
 const finishTurnMock = vi.fn();
-const drainQueuesMock = vi.fn();
 const hooksState = { panelThreadId: null as number | null, panelType: 'user' };
 registerSessionHooks({
-  releasePendingSend: releasePendingSendMock,
   getPanelThreadId: () => hooksState.panelThreadId,
   getPanelType: () => hooksState.panelType,
   setErrorMessage: setErrorMessageMock,
   finishTurn: finishTurnMock,
-  drainQueues: drainQueuesMock,
 });
 
 function frame(data: Record<string, unknown>): WsPushEvent {
@@ -190,30 +186,11 @@ describe('dispatchDrift — turn_signal frame', () => {
     expect(upsertTurnToSurfacesMock).toHaveBeenCalledTimes(1);
   });
 
-  // The send's POST-scoped busy hold is released on ANY signal that proves the
-  // turn is now tracked by its own frames — an 'updated' signal is such proof,
-  // exactly like a turn_execution frame. This is the recovery path for a turn
-  // whose `turn_execution` frame is dropped or arrives before the turn is in
-  // the DOM (unresolvable type): the turn renders and settles from 'updated'
-  // frames alone. Without it, the SOLE releaser is the execution path and
-  // `_reconcileWorking` never touches the hold, so the spine's `isSurfaceBusy`
-  // gate strands forever and every later send silently queues.
-  it('status=updated releases the send\'s POST-scoped busy hold only AFTER the refetch settles — releasing sooner would let a second queued send slip through against stale state', async () => {
-    dispatchDrift(frame({ status: 'updated', turn_id: 11, type: 'user' }));
-    expect(releasePendingSendMock).not.toHaveBeenCalled();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(releasePendingSendMock).toHaveBeenCalledWith(11, 'user');
-  });
-
-  it('status=updated for an unresolvable-type frame drops WITHOUT releasing the hold — a wrong-channel release could free a different send', () => {
+  it('status=updated for an unresolvable-type frame is dropped without a refetch', () => {
     // No `type` on the frame, nothing rendered, no matching open panel — the
-    // channel can't be named, so the frame is dropped. Releasing here would
-    // key off a guessed type and could clear a hold for a same-numbered turn
-    // in another channel.
+    // channel can't be named, so the frame is dropped.
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { /* silence */ });
     dispatchDrift(frame({ status: 'updated', turn_id: 12 }));
-    expect(releasePendingSendMock).not.toHaveBeenCalled();
     expect(threadMock).not.toHaveBeenCalled();
     warnSpy.mockRestore();
   });
@@ -324,7 +301,7 @@ describe('dispatchDrift — turn_execution frame', () => {
     warnSpy.mockRestore();
   });
 
-  it('state=cancelled with a non-empty fetched block re-renders with force and clears working (version can shrink), then drains queues', async () => {
+  it('state=cancelled with a non-empty fetched block re-renders with force and clears working (version can shrink)', async () => {
     threadMock.mockResolvedValue({
       turn_id: 33, gist: null, preview: 'x', last_activity_at: null, working: false, duration_ms: 0, type: 'user',
       messages: [{ id: '1', role: 'user', content: 'hi', timestamp: '2026-01-01 00:00:00', turn_id: 33 }],
@@ -336,10 +313,9 @@ describe('dispatchDrift — turn_execution frame', () => {
     );
     expect(setTurnWorkingMock).toHaveBeenCalledWith(33, 'user', false);
     expect(removeTurnMock).not.toHaveBeenCalled();
-    expect(drainQueuesMock).toHaveBeenCalled();
   });
 
-  it('state=cancelled with an empty fetched block removes the turn nodes, then drains queues', async () => {
+  it('state=cancelled with an empty fetched block removes the turn nodes', async () => {
     threadMock.mockResolvedValue({
       turn_id: 34, gist: null, preview: '', last_activity_at: null, working: false, duration_ms: 0, messages: [], type: 'user',
     });
@@ -352,14 +328,6 @@ describe('dispatchDrift — turn_execution frame', () => {
     // working record, or the thread's send gate stays wedged for the tab's
     // lifetime.
     expect(setTurnWorkingMock).toHaveBeenCalledWith(34, 'user', false);
-    expect(drainQueuesMock).toHaveBeenCalled();
-  });
-
-  it('completed/cancelled/crashed release the send\'s POST-scoped busy hold synchronously', () => {
-    for (const [i, state] of (['completed', 'cancelled', 'crashed'] as const).entries()) {
-      dispatchDrift(frame({ state, turn_id: 50 + i, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
-      expect(releasePendingSendMock).toHaveBeenCalledWith(50 + i, 'user');
-    }
   });
 
   // A crash is the ONLY terminal state with nothing behind it: the backend
@@ -409,32 +377,17 @@ describe('dispatchDrift — turn_execution frame', () => {
     threadMock.mockRejectedValue(new Error('network down'));
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { /* silence */ });
     dispatchDrift(frame({ state: 'crashed', turn_id: 42, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
-    expect(releasePendingSendMock).toHaveBeenCalledWith(42, 'user');
     expect(setTurnWorkingMock).toHaveBeenCalledWith(42, 'user', false);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(warnSpy).toHaveBeenCalled();
     warnSpy.mockRestore();
   });
 
-  // 'working' is the one state with an in-flight refetch — releasing the hold
-  // synchronously here would reopen the spine's busy gate before that refetch
-  // resolves, letting a second queued send slip through against stale
-  // (pre-refetch) state. The release must wait for the refetch to
-  // settle.
-  it('state=working releases the send\'s POST-scoped busy hold only AFTER the refetch settles', async () => {
-    dispatchDrift(frame({ state: 'working', turn_id: 60, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
-    expect(releasePendingSendMock).not.toHaveBeenCalled();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(releasePendingSendMock).toHaveBeenCalledWith(60, 'user');
-  });
-
-  it('state=cancelled still clears data-working and drains queues when the refetch rejects', async () => {
+  it('state=cancelled still clears data-working when the refetch rejects', async () => {
     threadMock.mockRejectedValue(new Error('network down'));
     dispatchDrift(frame({ state: 'cancelled', turn_id: 35, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(setTurnWorkingMock).toHaveBeenCalledWith(35, 'user', false);
-    expect(drainQueuesMock).toHaveBeenCalled();
   });
 });
 

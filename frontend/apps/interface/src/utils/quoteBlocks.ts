@@ -1,6 +1,7 @@
 /**
  * Quote blocks — a piece of Chalie's reply the user quoted, with their reply
- * to it, carried at the head of an ordinary user message:
+ * to it, carried at the head of an ordinary user message (a merged, queued
+ * message can carry more, one at the head of each message it merged):
  *
  *   [quote_block]{"quote": "<quoted text>", "reply": "<reply>"}[/quote_block]
  *   [quote_block]{"quote": "<quoted text 2>", "reply": "<reply 2>"}[/quote_block]
@@ -52,23 +53,35 @@ function decodeLine(line: string): QuoteBlock | null {
   }
 }
 
-/** Split a message into its leading blocks and the text after them. A message
+/** Split a message into its blocks and the text around them. A queued message
+ *  is several sent messages merged with a blank line between, so a block can
+ *  open any of them, not only the first: every encoded block line is lifted
+ *  out, and the single blank line after a run of them goes with it. A message
  *  with no blocks comes back whole as its text. A browser sends a form field's
- *  line breaks as CR LF, so a stored message reads back with either. */
+ *  line breaks as CR LF, so a stored message reads back with either, and the
+ *  text keeps the line breaks it came with. */
 export function parseQuoteBlocks(content: string): { blocks: QuoteBlock[]; text: string } {
   const blocks: QuoteBlock[] = [];
-  let rest = content;
-  while (rest.startsWith(OPEN)) {
-    const end = rest.indexOf('\n');
-    const line = end === -1 ? rest : rest.slice(0, end);
-    const block = decodeLine(line.endsWith('\r') ? line.slice(0, -1) : line);
-    if (!block) break;
-    blocks.push(block);
-    rest = end === -1 ? '' : rest.slice(end + 1);
+  const kept: string[] = [];
+  let inRun = false;
+  let lastWasBlock = false;
+  for (const raw of content.match(/[^\n]*\n|[^\n]+/g) ?? []) {
+    const line = raw.replace(/\r?\n$/, '');
+    const block = decodeLine(line);
+    if (block) {
+      blocks.push(block);
+      inRun = true;
+      lastWasBlock = true;
+      continue;
+    }
+    lastWasBlock = false;
+    const blankAfterRun = inRun && line === '' && raw !== line;
+    inRun = false;
+    if (!blankAfterRun) kept.push(raw);
   }
   if (!blocks.length) return { blocks, text: content };
-  const blank = /^\r?\n/.exec(rest)?.[0].length ?? 0;
-  return { blocks, text: rest.slice(blank) };
+  const text = kept.join('');
+  return { blocks, text: lastWasBlock ? text.replace(/\r?\n$/, '') : text };
 }
 
 /** The quoted text of a block cut off part-way, as a message preview is: the

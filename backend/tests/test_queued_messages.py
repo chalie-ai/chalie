@@ -1,12 +1,16 @@
-"""Feature tests: a message delivered to the chat while a turn there is still
-working waits its turn, and each turn's end opens the one that waited longest.
+"""Feature tests: what the message queue guarantees between senders.
 
-An agent's message to the person's chat is a turn of its own — it never joins
-the one working. ``MessageProcessor.deliver`` opens it at once on an idle chat
-and otherwise queues it; every turn's end (``_drive``'s last step) and the boot
-pass open the oldest waiting message through ``MessageProcessor.drain``. These
-tests drive the real ``MessageProcessor`` ACT loop, the real ``transcript`` /
-``turn_executions`` / ``queued_messages`` tables and the real transactions
+Every message an agent sends to the person's chat — or to another agent — is a
+turn of its own; it never joins the one working. ``MessageProcessor.deliver``
+opens it at once on an idle lane and otherwise queues it, one waiting row per
+sender (``role``) per lane: the same sender's next message is appended to its
+waiting row, different senders wait as separate rows. Every turn's end
+(``_drive``'s last step) and the boot pass open the oldest waiting row through
+``MessageProcessor.drain``, one per turn end. The person's own sends — merging,
+identical repeats, replies, files, stopping — are covered by
+``test_turn_join.py``; these tests cover the senders that are agents. They
+drive the real ``MessageProcessor`` ACT loop, the real ``transcript`` /
+``turn_executions`` / ``message_queue`` tables and the real transactions
 against the real migrated SQLite database.
 
 The only substitution is the LLM network boundary
@@ -26,19 +30,27 @@ from typing import cast
 import pytest
 
 import services.provider_service as provider_service
+from abilities._delegate import agent_config
+from abilities.web_search import WebSearchAbility
 from configs.channels.user import UserConfig
 from controllers.message_processor import MessageProcessor
+from exceptions import AgentStopped
+from models.agent import Agent
+from models.message_queue import MessageQueue
 from models.provider_response import ProviderResponse
-from models.queued_message import QueuedMessage
+from services.database import Database
 from services.provider_api import ProviderApiRequest
 from tests.helpers import NO_PLAN, is_planning_request
 
 pytestmark = pytest.mark.unit
 
 _CHANNEL = "user"
-# A channel no config opens a waiting message on: only the chat's are opened.
-_UNOPENED_CHANNEL = "schedule"
+# A channel no config declares, so no turn can open a message waiting on it.
+_UNOPENED_CHANNEL = "no-such-channel"
 _BUSY_QUESTION = "plan my week"
+# Two subagents, as the ``role`` their messages to the chat carry.
+_SEARCH = "delegate:web_search:1"
+_BROWSE = "delegate:web_browse:2"
 _TURN_THREAD_NAMES = ("skill-suggest", "thread-gist")
 _TURN_THREAD_PREFIXES = ("turn-", "memory-step-")
 
@@ -139,12 +151,18 @@ def _start_busy_chat(provider: _Provider) -> tuple[MessageProcessor, _Gate]:
 
 
 def _queued(db: sqlite3.Connection, channel: str = _CHANNEL) -> list[tuple[str, int | None]]:
-    """The messages waiting on ``channel`` as ``(text, tool_call_id)``, in the
-    order they arrived."""
+    """The messages waiting on ``channel`` as ``(message, tool_call_id)``, in
+    the order they arrived."""
     rows = db.execute(
-        "SELECT text, tool_call_id FROM queued_messages WHERE channel = ? ORDER BY id", (channel,),
+        "SELECT message, tool_call_id FROM message_queue WHERE channel = ? ORDER BY id", (channel,),
     ).fetchall()
-    return [(str(r["text"]), cast("int | None", r["tool_call_id"])) for r in rows]
+    return [(str(r["message"]), cast("int | None", r["tool_call_id"])) for r in rows]
+
+
+def _senders(db: sqlite3.Connection, channel: str = _CHANNEL) -> list[str]:
+    """Who each message waiting on ``channel`` is from, in arrival order."""
+    rows = db.execute("SELECT role FROM message_queue WHERE channel = ? ORDER BY id", (channel,)).fetchall()
+    return [str(r["role"]) for r in rows]
 
 
 def _input_row(db: sqlite3.Connection, row_id: int | None) -> tuple[str, str | None]:
@@ -195,6 +213,8 @@ def _open_inputs(db: sqlite3.Connection) -> list[int | None]:
     return [cast("int | None", r["input_id"]) for r in rows]
 
 
+
+
 # ── 1. an idle chat ──────────────────────────────────────────────────────────
 
 
@@ -208,7 +228,7 @@ def test_a_message_delivered_to_an_idle_chat_opens_its_own_turn_before_deliver_r
     completion."""
     gate = provider.hold_next()
 
-    opened = MessageProcessor.deliver(UserConfig(), "x", 7)
+    opened = MessageProcessor.deliver(UserConfig(), "x", role=_SEARCH, tool_call_id=7)
 
     assert opened is not None
     assert _input_row(db, opened.uid) == ("x", "7")
@@ -221,22 +241,24 @@ def test_a_message_delivered_to_an_idle_chat_opens_its_own_turn_before_deliver_r
     assert _executions(db) == [(opened.turn_id, "x", "7", "completed")]
 
 
-# ── 2. a busy chat: one waiting message per turn end, oldest first ───────────
+# ── 2. a busy chat: one waiting row per sender, one turn per turn end ────────
 
 
-def test_messages_delivered_while_the_chat_works_wait_and_its_end_opens_only_the_oldest(
+def test_two_senders_messages_wait_as_two_rows_and_the_chats_end_opens_only_the_oldest(
     db: sqlite3.Connection, provider: _Provider,
 ) -> None:
     """The person's question is still being answered when two agents report
     back. Neither message joins the working turn and neither opens a second
-    one: both wait, in arrival order. When the question's turn ends, exactly
-    one new turn opens — the FIRST message's, carrying its own tool call —
-    and the second message is still waiting behind it."""
+    one: each waits as a row of its own, in arrival order. When the question's
+    turn ends, exactly one new turn opens — the FIRST sender's, carrying its
+    own tool call — and the second sender's message is still waiting behind
+    it."""
     chat, first = _start_busy_chat(provider)
 
-    assert MessageProcessor.deliver(UserConfig(), "the search finished", 11) is None
-    assert MessageProcessor.deliver(UserConfig(), "the browse finished", 12) is None
+    assert MessageProcessor.deliver(UserConfig(), "the search finished", role=_SEARCH, tool_call_id=11) is None
+    assert MessageProcessor.deliver(UserConfig(), "the browse finished", role=_BROWSE, tool_call_id=12) is None
     assert _queued(db) == [("the search finished", 11), ("the browse finished", 12)]
+    assert _senders(db) == [_SEARCH, _BROWSE]
     assert _open_inputs(db) == [chat.uid]
 
     second = provider.hold_next()
@@ -248,22 +270,20 @@ def test_messages_delivered_while_the_chat_works_wait_and_its_end_opens_only_the
         ("the search finished", "11", "working"),
     ]
     assert _queued(db) == [("the browse finished", 12)]
+    assert _senders(db) == [_BROWSE]
     second.release.set()
 
 
-# ── 3. a queue of two runs out, in order ─────────────────────────────────────
-
-
-def test_two_waiting_messages_become_two_consecutive_turns_in_arrival_order(
+def test_two_senders_waiting_messages_become_two_consecutive_turns_in_arrival_order(
     db: sqlite3.Connection, provider: _Provider,
 ) -> None:
-    """Two messages wait behind the person's question. Once everything has
-    settled, each became a turn of its own, after the question and in the order
-    it arrived; every turn completed, nothing was lost or answered twice, and
-    nothing is left waiting."""
+    """Two senders' messages wait behind the person's question. Once
+    everything has settled, each became a turn of its own, after the question
+    and in the order it arrived; every turn completed, nothing was lost or
+    answered twice, and nothing is left waiting."""
     _, gate = _start_busy_chat(provider)
-    assert MessageProcessor.deliver(UserConfig(), "the search finished", 21) is None
-    assert MessageProcessor.deliver(UserConfig(), "the browse finished", 22) is None
+    assert MessageProcessor.deliver(UserConfig(), "the search finished", role=_SEARCH, tool_call_id=21) is None
+    assert MessageProcessor.deliver(UserConfig(), "the browse finished", role=_BROWSE, tool_call_id=22) is None
 
     gate.release.set()
     _settle()
@@ -280,7 +300,79 @@ def test_two_waiting_messages_become_two_consecutive_turns_in_arrival_order(
     assert _queued(db) == []
 
 
-# ── 4. the boot pass ─────────────────────────────────────────────────────────
+# ── 3. one sender's waiting messages merge ───────────────────────────────────
+
+
+def test_one_senders_replies_while_the_chat_works_merge_into_one_row_and_one_turn(
+    db: sqlite3.Connection, provider: _Provider,
+) -> None:
+    """A subagent reports back twice while the person's question is still
+    being answered. Its second message is appended to the row already waiting
+    — one row, ``\\n\\n``-separated — taking over the newer tool call, and an
+    identical repeat of it changes nothing. Another sender's message stays a
+    row of its own. When the question's turn ends the
+    merged row opens ONE turn carrying both messages and the newer tool call,
+    and the other sender's opens the next."""
+    _, gate = _start_busy_chat(provider)
+
+    assert MessageProcessor.deliver(UserConfig(), "found the bridge news", role=_SEARCH, tool_call_id=41) is None
+    assert MessageProcessor.deliver(UserConfig(), "the browse finished", role=_BROWSE, tool_call_id=43) is None
+    assert MessageProcessor.deliver(UserConfig(), "and the tram news", role=_SEARCH, tool_call_id=42) is None
+    assert MessageProcessor.deliver(UserConfig(), "and the tram news", role=_SEARCH, tool_call_id=44) is None
+
+    assert _senders(db) == [_SEARCH, _BROWSE]
+    merged = MessageQueue.waiting(_CHANNEL, _SEARCH, 0)
+    assert merged is not None
+    assert (merged.message, merged.tool_call_id) == ("found the bridge news\n\nand the tram news", 42)
+
+    gate.release.set()
+    _settle()
+
+    assert [(text, call, state) for _, text, call, state in _executions(db)] == [
+        (_BUSY_QUESTION, None, "completed"),
+        ("found the bridge news\n\nand the tram news", "42", "completed"),
+        ("the browse finished", "43", "completed"),
+    ]
+    assert _queued(db) == []
+
+
+# ── 4. a stopped subagent takes nothing and drops what waits ─────────────────
+
+
+@pytest.mark.parametrize("ending", [Agent.CANCELLED, Agent.FAILED])
+def test_a_subagent_that_ended_cancelled_or_failed_drops_its_waiting_messages_and_takes_no_more(
+    db: sqlite3.Connection, ending: str,
+) -> None:
+    """Messages wait on a subagent's own channel from two senders. Once the
+    subagent ended cancelled or failed it can open no turn again: the next
+    drain deletes every message waiting for it — and only for it, the chat's
+    stay — and opens nothing; a message delivered to it afterwards is refused
+    rather than queued."""
+    with Database.transaction():
+        agent = Agent(
+            type=WebSearchAbility.NAME, prompt="find the bridge news", spawned_by_channel=_CHANNEL,
+            spawned_in_turn=1, turn_id=1, context_id=None,
+        ).insert()
+        MessageQueue(channel=agent.channel, role=_CHANNEL, thread_id=0, message="any news?", tool_call_id=51).save()
+        MessageQueue(channel=agent.channel, role=_BROWSE, thread_id=0, message="one more thing", tool_call_id=None).save()
+        MessageQueue(channel=_CHANNEL, role=_SEARCH, thread_id=0, message="for the chat", tool_call_id=52).save()
+    assert len(_queued(db, agent.channel)) == 2
+    if ending == Agent.CANCELLED:
+        assert Agent.cancel(agent.agent_id)
+    else:
+        assert Agent.end(agent.agent_id, agent.turn_id, Agent.FAILED, None)
+
+    assert MessageProcessor.drain(agent.channel) is None
+
+    assert _queued(db, agent.channel) == []
+    assert _queued(db) == [("for the chat", 52)]
+    with pytest.raises(AgentStopped):
+        MessageProcessor.deliver(agent_config(agent), "still there?", role=_CHANNEL, tool_call_id=53)
+    assert _queued(db, agent.channel) == []
+    assert db.execute("SELECT COUNT(*) FROM turn_executions WHERE channel = ?", (agent.channel,)).fetchone()[0] == 0
+
+
+# ── 5. the boot pass ─────────────────────────────────────────────────────────
 
 
 def test_at_boot_a_message_left_waiting_opens_and_a_drain_while_the_chat_works_opens_nothing(
@@ -292,11 +384,11 @@ def test_at_boot_a_message_left_waiting_opens_and_a_drain_while_the_chat_works_o
     stays where it is, and the boot pass carries on rather than failing. While
     the reopened turn works, a further drain opens nothing — a second message
     keeps waiting — and that turn's own end opens it."""
-    QueuedMessage(channel=_CHANNEL, text="left waiting before the restart", tool_call_id=31).save()
-    QueuedMessage(channel=_UNOPENED_CHANNEL, text="a reminder", tool_call_id=None).save()
+    MessageQueue(channel=_CHANNEL, role=_SEARCH, thread_id=0, message="left waiting before the restart", tool_call_id=31).save()
+    MessageQueue(channel=_UNOPENED_CHANNEL, role=_SEARCH, thread_id=0, message="a reminder", tool_call_id=None).save()
     gate = provider.hold_next()
 
-    opened = {channel: MessageProcessor.drain(channel) for channel in QueuedMessage.channels()}
+    opened = {channel: MessageProcessor.drain(channel) for channel in MessageQueue.channels()}
 
     chat_turn = opened[_CHANNEL]
     assert chat_turn is not None
@@ -306,7 +398,7 @@ def test_at_boot_a_message_left_waiting_opens_and_a_drain_while_the_chat_works_o
     assert opened[_UNOPENED_CHANNEL] is None
     assert _queued(db, _UNOPENED_CHANNEL) == [("a reminder", None)]
 
-    assert MessageProcessor.deliver(UserConfig(), "a second message", 32) is None
+    assert MessageProcessor.deliver(UserConfig(), "a second message", role=_BROWSE, tool_call_id=32) is None
     assert MessageProcessor.drain(_CHANNEL) is None
     assert _open_inputs(db) == [chat_turn.uid]
     assert _queued(db) == [("a second message", 32)]
@@ -318,7 +410,7 @@ def test_at_boot_a_message_left_waiting_opens_and_a_drain_while_the_chat_works_o
     assert _queued(db) == []
 
 
-# ── 5. delivering while a turn ends ──────────────────────────────────────────
+# ── 6. delivering while a turn ends ──────────────────────────────────────────
 
 
 _SENDERS = 4
@@ -332,11 +424,12 @@ def test_messages_delivered_as_the_chats_turn_ends_are_each_answered_exactly_onc
     """Several agents report back at the very moment the person's question is
     answered, and keep reporting while its turn closes. Whichever side of the
     turn's end each message lands on — opened at once on an idle chat, or
-    queued and opened by a later turn's end — once everything settles every
-    message was answered exactly once, by a turn of its own carrying its own
-    tool call; one agent's messages were answered in the order it sent them;
-    no two turns ever ran at once (no turn's rows interleave with another's);
-    and nothing is left waiting."""
+    queued (merged with its sender's earlier waiting messages) and opened by a
+    later turn's end — once everything settles every message was answered
+    exactly once, inside one turn of one sender's, carrying that sender's
+    newest tool call; one agent's messages were answered in the order it sent
+    them; no two turns ever ran at once (no turn's rows interleave with
+    another's); and nothing is left waiting."""
     chat, gate = _start_busy_chat(provider)
     start = threading.Barrier(_SENDERS + 1)
     chat_ended = threading.Event()
@@ -352,7 +445,9 @@ def test_messages_delivered_as_the_chats_turn_ends_are_each_answered_exactly_onc
             for k in range(_MAX_REPORTS_PER_SENDER):
                 after_the_end = chat_ended.is_set()
                 text, call_id = f"agent {sender} report {k}", 100 * (sender + 1) + k
-                opened = MessageProcessor.deliver(UserConfig(), text, call_id)
+                opened = MessageProcessor.deliver(
+                    UserConfig(), text, role=f"delegate:web_search:{sender + 1}", tool_call_id=call_id,
+                )
                 with lock:
                     sent.append((sender, text, call_id, None if opened is None else opened.uid))
                 if after_the_end:
@@ -377,15 +472,24 @@ def test_messages_delivered_as_the_chats_turn_ends_are_each_answered_exactly_onc
 
     assert errors == []
     inputs = _inputs(db)
-    assert sorted(text for _, _, text, _ in inputs) == sorted([_BUSY_QUESTION, *(text for _, text, _, _ in sent)])
-    by_text = {text: (row_id, turn_id, call) for row_id, turn_id, text, call in inputs}
-    for _, text, call_id, opened_uid in sent:
-        assert by_text[text][2] == str(call_id), f"{text!r} carries another message's tool call"
+    # Every report sits in exactly one input row: a row holds one sender's
+    # reports, ``\n\n``-separated in the order that sender sent them.
+    pieces = [(row_id, turn_id, piece, call) for row_id, turn_id, text, call in inputs[1:] for piece in text.split("\n\n")]
+    assert sorted(piece for _, _, piece, _ in pieces) == sorted(text for _, text, _, _ in sent)
+    assert inputs[0][2] == _BUSY_QUESTION
+    where = {piece: (row_id, turn_id, call) for row_id, turn_id, piece, call in pieces}
+    call_of = {text: call_id for _, text, call_id, _ in sent}
+    for row_id in {row_id for row_id, _, _, _ in pieces}:
+        in_row = [piece for r, _, piece, _ in pieces if r == row_id]
+        owners = {piece.split(" report ")[0] for piece in in_row}
+        assert len(owners) == 1, f"one turn mixed senders: {in_row}"
+        assert where[in_row[-1]][2] == str(call_of[in_row[-1]]), f"{in_row} lost its newest tool call"
+    for _, text, _, opened_uid in sent:
         if opened_uid is not None:
-            assert by_text[text][0] == opened_uid, f"the turn opened for {text!r} carries another message"
+            assert where[text][0] == opened_uid, f"the turn opened for {text!r} carries another message"
     assert len({turn_id for _, turn_id, _, _ in inputs}) == len(inputs), "two messages shared one turn"
     for sender in range(_SENDERS):
-        own = [by_text[text][1] for n, text, _, _ in sent if n == sender]
+        own = [(where[text][1], k) for k, (n, text, _, _) in enumerate(sent) if n == sender]
         assert own == sorted(own), f"agent {sender}'s reports were answered out of order: {own}"
 
     turn_order = [int(r["turn_id"]) for r in db.execute(
@@ -395,3 +499,20 @@ def test_messages_delivered_as_the_chats_turn_ends_are_each_answered_exactly_onc
     assert {state for _, _, _, state in _executions(db)} == {"completed"}
     assert len(_executions(db)) == len(inputs)
     assert _queued(db) == []
+
+
+def test_a_message_delivered_while_one_waits_on_an_idle_chat_opens_a_turn_at_once(
+    db: sqlite3.Connection, provider: _Provider,
+) -> None:
+    """A restart left a message waiting on a chat that works on nothing, so no
+    turn end is coming to open it. The next message from the same sender joins
+    it and opens the turn at once rather than queueing behind it: the turn's
+    input holds both texts and nothing is left queued."""
+    MessageQueue(channel=_CHANNEL, role=_SEARCH, thread_id=0, message="left waiting before the restart", tool_call_id=None).save()
+
+    assert MessageProcessor.deliver(UserConfig(), "and one more", role=_SEARCH) is None
+    _settle()
+
+    assert _queued(db) == []
+    [(_, _, content, _)] = _inputs(db)
+    assert "left waiting before the restart" in content and "and one more" in content

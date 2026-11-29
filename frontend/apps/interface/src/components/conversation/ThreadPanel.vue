@@ -8,6 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, Bot } from '@lucide/vue';
 import type { DelegateRef } from '@chalie/shared';
 import { useSessionStore } from '../../stores/session';
+import { usePendingStore } from '../../stores/pending';
 import { conversation as convoApi } from '../../api/conversation';
 import {
   registerSurface,
@@ -20,6 +21,7 @@ import {
 import { delegateName, subagentKind } from '../../utils/delegateChannel';
 import { quotePreview } from '../../utils/quoteBlocks';
 import TurnView from './TurnView.vue';
+import PendingMessages from './PendingMessages.vue';
 import InputDock from '../layout/InputDock.vue';
 import DockError from '../layout/DockError.vue';
 
@@ -29,6 +31,15 @@ const session = useSessionStore();
 
 const delegateMode = computed(() => session.panelDelegate != null);
 const open = computed(() => session.panelThreadId != null || delegateMode.value);
+
+/** The open thread's lane, or none: the rows waiting at the thread's bottom
+ *  are the person's own replies into it. A delegate transcript is not a
+ *  typed thread — it has no lane of its own (and no dock to reply from). */
+const pendingLane = computed(() =>
+  session.panelThreadId == null
+    ? null
+    : { type: session.panelType, threadId: session.panelThreadId },
+);
 
 const heading = ref('Thread');
 const hydrated = ref(false);
@@ -188,6 +199,20 @@ function onTurnUpserted(e: Event): void {
   });
 }
 
+// A waiting row appears or is taken off as the backend's queue changes —
+// follow it the way the open turn's growth is followed: pin the body to its
+// bottom once the row has landed (or the space it freed has closed).
+const pending = usePendingStore();
+watch(
+  () => (pendingLane.value ? pending.laneFor(pendingLane.value.type, pendingLane.value.threadId).length : 0),
+  () => {
+    nextTick(() => {
+      const el = bodyRef.value;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  },
+);
+
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && open.value) close();
 }
@@ -263,6 +288,11 @@ onBeforeUnmount(() => {
           <p class="thread-panel__expired-note">This subagent's transcript is no longer kept.</p>
         </div>
         <div ref="turnsRef" class="thread-panel__turns" />
+
+        <!-- The person's own rows waiting on this thread's lane, at the very
+             bottom of it — a running turn keeps growing above them. A delegate
+             transcript has no lane, so nothing here. -->
+        <PendingMessages v-if="pendingLane" :type="pendingLane.type" :thread-id="pendingLane.threadId" />
       </div>
 
       <!-- A delegate transcript has no dock of its own, and the main dock sits

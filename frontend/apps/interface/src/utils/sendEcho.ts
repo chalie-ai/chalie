@@ -13,7 +13,7 @@
  * Governing constraint (DOM is the render substrate, REST is
  * the sole data source, client state is visual-only): the echo is NEVER
  * registered as a turn (no `data-turn-id`/`data-type`), never read back as
- * data, and invisible to `isSurfaceBusy` (no `data-working`). It reuses
+ * data, and invisible to the lane's busy read (no `data-working`). It reuses
  * `UserBubble.vue` directly for its content so the text/attachment styling
  * (global, unscoped — see conversation.scss) is pixel-identical to the real
  * bubble; the surrounding row layout lives in TurnView.vue's OWN scoped
@@ -41,8 +41,10 @@ function scopeKey(threadId: number | null, type: string): string {
 
 // Mirrors TurnView's `.msg-row` + `.msg-row--lead` (dock width, new-speaker
 // spacing) via the SAME global tokens TurnView itself reads — see module doc
-// comment for why the scoped rule itself can't be reused here.
-const ECHO_ROW_STYLE = [
+// comment for why the scoped rule itself can't be reused here. Exported so
+// `components/conversation/PendingMessages.vue`'s row wrappers take the same
+// layout through the same one rule.
+export const ECHO_ROW_STYLE = [
   'width: 100%',
   'max-width: var(--dock-width)',
   'margin: 30px auto 0',
