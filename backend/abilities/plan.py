@@ -2,7 +2,7 @@
 
 Each message gets one plan, stored against its input transcript row
 (``mp.uid``): ``create`` writes 1 to 10 tasks once, ``add`` appends tasks for
-work the plan missed (a message joined mid-work, a discovery), ``update`` moves
+work the plan missed (a message joined mid-work, a finding), ``update`` moves
 one task's status. The current plan is shown back to the model by the prompt
 on every step until the message's exchange settles, so the result here is a
 short acknowledgement — the prompt is the one display of state.
@@ -37,8 +37,8 @@ def plans(config: ProcessorConfig) -> bool:
     ``plan`` tool, the plan section of its prompt and the nudge to finish an
     open plan. The one rule the processor and the prompt builder both read.
     Each kind of turn declares it in code by pinning ``plan`` among its ready
-    tools: the person's chat, a discovery pass, an outside agent's message, a
-    subagent's own turn and a scheduled task do; housekeeping turns do not."""
+    tools: the person's chat, an outside agent's message, a subagent's own
+    turn and a scheduled task do; housekeeping turns do not."""
     return PlanAbility.NAME in config.always_available
 
 

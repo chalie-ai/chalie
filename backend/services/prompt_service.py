@@ -5,7 +5,7 @@ property; this service wraps them with runtime data on the two dynamic channels.
 Channel dispatch (public methods take zero params — §2.4) is keyed off
 :meth:`_channel` — ``self.mp.config.prompt_channel or self.mp.config.channel`` —
 so a config whose ``channel`` is dynamic (EAMP's ``external-agent:{name}``) or
-that reuses another channel's assembly (Discovery ⇒ ``user``) routes on its
+that reuses another channel's assembly (a subtask ⇒ its caller's) routes on its
 declarative ``prompt_channel`` override. Every per-channel prompt body that used
 to live on a frozen config side-car (its ``get_system_prompt`` /
 ``get_user_prompt`` / ``get_user_definition`` / ``get_image``) is relocated here
@@ -228,8 +228,8 @@ class PromptService:
     def system_prompt(self) -> str:
         """The turn's system instruction block: the per-channel body, the
         hand-off section on a turn whose subagent calls are answered later
-        (``replies_late``: the person's chat, never a discovery pass or a
-        subtask though they share its body), the shared response-format
+        (``replies_late``: the person's chat, never a subtask though it
+        shares its body), the shared response-format
         contract on any channel that renders to a human (``RENDERS_HTML``) —
         a subagent's own turn is told to reply in plain text instead — then
         the user's locale line on every channel — the one place all
@@ -275,7 +275,7 @@ class PromptService:
 
         Static channels carry their prompt as the ``system_prompt`` property on
         their ProcessorConfig (pure declarative data). The two dynamic channels
-        — ``UserConfig`` (and its subclasses: discovery and a user subtask) and
+        — ``UserConfig`` (and its subclass, a user subtask) and
         ``EAMPConfig`` — wrap that base literal with runtime data (voice line,
         provider content-field, resolved names) here. Branching is on the config
         class, never the channel string, so subclass routing is automatic; what
@@ -612,8 +612,8 @@ class PromptService:
 
     def _user_system_prompt(self) -> str:
         """``UserConfig``: the voice line (cache-warm prefix) over the config's
-        ``system_prompt`` base literal. Runs for ``UserConfig`` and every
-        subclass (discovery, a user subtask), so nothing here is the chat's
+        ``system_prompt`` base literal. Runs for ``UserConfig`` and its
+        subclass (a user subtask), so nothing here is the chat's
         alone: the chat's hand-off section is added by :meth:`system_prompt`."""
         try:
             voice_line = f"When responding; {personality_service.get_voice()}"

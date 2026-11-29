@@ -6,8 +6,8 @@ section on keeping the chat moving, which names the five subagent tools
 (``code_agent``, ``web_browse``, ``web_search``, ``pim``, ``subtask``). Every
 other turn waits for its subagents, so none is sent that section: not a
 subtask the chat starts, not the own turn of a subagent the chat starts, not a
-scheduled task or the subtask it starts, not a discovery pass — even though a
-subtask the chat starts and a discovery pass share the chat's prompt body.
+scheduled task or the subtask it starts — even though a subtask the chat starts
+shares the chat's prompt body.
 
 What each model is sent is read off the provider requests of real turns,
 driven through the real production entry point against the real,
@@ -30,7 +30,6 @@ from abilities.recall import Recall
 from abilities.subtask import SubtaskAbility
 from abilities.web_browse import WebBrowseAbility
 from abilities.web_search import WebSearchAbility
-from configs.channels.discovery import DiscoveryConfig
 from configs.channels.scheduled import ScheduledConfig
 from configs.channels.user import UserConfig
 from services.processor_config import ProcessorConfig
@@ -85,15 +84,13 @@ def _start(name: str) -> dict[str, object]:
     return tool(name, instructions=_INSTRUCTIONS)
 
 
-def _provider(caller: Callable[[], ProcessorConfig], starts: str | None) -> ChannelProvider:
-    """The model of every turn one case runs. A caller that starts nothing
-    answers at once. A caller that starts the subagent *starts* says so; the
+def _provider(caller: Callable[[], ProcessorConfig], starts: str) -> ChannelProvider:
+    """The model of every turn one case runs. The caller starts the subagent
+    *starts* and says so; the
     chat's subagent answers once the chat's turn has ended (held until then)
     and the chat answers its reply, while a scheduled task waits for the
     answer and closes on it. A subagent's own turn is answered from the route
     named after its tool."""
-    if starts is None:
-        return ChannelProvider(chat=[text("Nothing new.")])
     if caller is UserConfig:
         late: list[Entry] = [Held(text(_ANSWER))]
         return ChannelProvider(chat=[calls(_start(starts)), text(_STARTED), text(_ANSWERED)], **{starts: late})
@@ -101,7 +98,7 @@ def _provider(caller: Callable[[], ProcessorConfig], starts: str | None) -> Chan
     return ChannelProvider(chat=[calls(_start(starts)), text("Noted.")], **{starts: waited})
 
 
-def _mailbox(client: FlaskClient, starts: str | None) -> AbstractContextManager[None]:
+def _mailbox(client: FlaskClient, starts: str) -> AbstractContextManager[None]:
     """A connected mailbox for ``pim``, which refuses without one; nothing for
     any other case."""
     return connected_mail(client) if starts == PimAbility.NAME else nullcontext()
@@ -140,19 +137,18 @@ def test_the_persons_chat_is_told_to_hand_longer_work_to_a_subagent(db: sqlite3.
             ScheduledConfig, _SCHEDULE_ID, SubtaskAbility.NAME, ("chat", SubtaskAbility.NAME),
             id="scheduled_task_and_its_subtask",
         ),
-        pytest.param(DiscoveryConfig, -1, None, ("chat",), id="discovery"),
     ],
 )
 def test_no_turn_but_the_chat_is_told_to_hand_work_to_a_subagent(
     authed_client: tuple[FlaskClient, sqlite3.Connection, object],
     caller: Callable[[], ProcessorConfig],
     turn_id: int,
-    starts: str | None,
+    starts: str,
     under_test: tuple[str, ...],
 ) -> None:
     """The turns under test — a subtask or a subagent the chat started, a
-    scheduled task and the subtask it started, a discovery pass — each make at
-    least one request, and none of them is sent the hand-off section."""
+    scheduled task and the subtask it started — each make at least one
+    request, and none of them is sent the hand-off section."""
     client, _db, _store = authed_client
     provider = _provider(caller, starts)
 

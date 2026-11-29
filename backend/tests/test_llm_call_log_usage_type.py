@@ -15,13 +15,11 @@ back with raw SQL, so a column the model no longer declares fails loud. The only
 substitution is the LLM network boundary: ``services.provider_service.build_client``
 (the same seam ``test_context_usage_signal.py`` uses).
 
-Three claims, one per way the constant resolves:
+Two claims, one per way the constant resolves:
 
 1. a user turn bills 'foreground' — the only spend the user actually asked for;
 2. a delegate bills 'background' EVEN WHEN its ``policy_channel`` is CHAT — the
-   divergence that proves the two axes are now genuinely independent;
-3. DiscoveryConfig bills 'background' despite subclassing UserConfig — the
-   inheritance trap, guarded.
+   divergence that proves the two axes are now genuinely independent.
 """
 
 import sqlite3
@@ -29,7 +27,6 @@ from unittest.mock import patch
 
 import pytest
 
-from configs.channels.discovery import DiscoveryConfig
 from configs.channels.user import UserConfig
 from configs.channels.web_search import WebSearchConfig
 from configs.enums.policy_channel import PolicyChannel
@@ -119,17 +116,4 @@ def test_delegate_with_chat_policy_still_bills_background(db: sqlite3.Connection
     provider = _run(WebSearchConfig(PolicyChannel.CHAT), "who won the match")
 
     assert provider.sends >= 1, "delegate never reached the provider"
-    assert _logged_types(db) == ["background"] * provider.sends
-
-
-def test_discovery_bills_background_not_foreground(db: sqlite3.Connection) -> None:
-    """DiscoveryConfig subclasses UserConfig — and so would INHERIT
-    ``USAGE_TYPE = "foreground"`` unless it re-declares it. It is a background
-    research loop the user never asked for and never sees, so its spend is
-    Chalie's, not theirs. This is the regression guard on that inheritance trap:
-    it fails the moment the override in ``configs/channels/discovery.py`` is
-    dropped."""
-    provider = _run(DiscoveryConfig(), "quietly research something")
-
-    assert provider.sends >= 1, "discovery turn never reached the provider"
     assert _logged_types(db) == ["background"] * provider.sends

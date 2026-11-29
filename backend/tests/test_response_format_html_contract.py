@@ -39,7 +39,6 @@ from collections.abc import Callable
 import pytest
 
 from configs.channels import (
-    DiscoveryConfig,
     ScheduledConfig,
     ScheduledSubtaskConfig,
     UserConfig,
@@ -49,6 +48,7 @@ from configs.channels import (
     WebSearchConfig,
 )
 from configs.channels.code_agent import CodeAgentConfig
+from configs.channels.memory_hygiene import MemoryHygieneConfig
 from configs.channels.pim import PimConfig
 from configs.enums.policy_channel import PolicyChannel
 from controllers.message_processor import MessageProcessor
@@ -108,10 +108,10 @@ def test_response_format_present_on_user_channel(db: sqlite3.Connection) -> None
 
 
 def test_response_format_absent_on_silent_non_html_channel(db: sqlite3.Connection) -> None:
-    """Discovery is a genuinely silent background channel (``RENDERS_HTML``
-    re-declared False) whose output is never rendered to a human — it must
-    never be told to emit HTML."""
-    system = _assembled_system(DiscoveryConfig())
+    """Memory hygiene is a genuinely silent background channel
+    (``RENDERS_HTML`` False) whose output is never rendered to a human — it
+    must never be told to emit HTML."""
+    system = _assembled_system(MemoryHygieneConfig())
 
     assert _RESPONSE_FORMAT not in system
     assert "## Response format" not in system

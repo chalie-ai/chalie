@@ -159,16 +159,12 @@ def test_subagent_that_finishes_without_an_answer_still_reports_no_answer_with_i
     assert provider.unused() == {}
 
 
-@pytest.mark.parametrize(
-    ("config_type", "broadcasts"),
-    [("user", True), ("scheduled", True), ("discovery", False)],
-)
+@pytest.mark.parametrize("config_type", ["user", "scheduled"])
 def test_stopping_a_typed_turn_broadcasts_as_that_turn_always_did(
-    authed_client: tuple[FlaskClient, sqlite3.Connection, object], config_type: str, broadcasts: bool,
+    authed_client: tuple[FlaskClient, sqlite3.Connection, object], config_type: str,
 ) -> None:
     """A chat or scheduled turn's stop sends one cancelled frame addressed by its
-    type, so the surface showing that thread sees it end; a background
-    (discovery) turn, which never broadcasts its state, stays silent."""
+    type, so the surface showing that thread sees it end."""
     client, _db, _store = authed_client
     config = config_for(config_type)
     assert MessageProcessor(config, 5).turn_execution_service.open() is not None
@@ -179,12 +175,9 @@ def test_stopping_a_typed_turn_broadcasts_as_that_turn_always_did(
     assert (response.get_json() or {})["result"]["cancelled"] is True
     stopped = TurnExecution.latest(config.channel, 5)
     assert stopped is not None and stopped.state == TurnExecution.CANCELLED
-    if broadcasts:
-        assert [(f["type"], f["turn_id"], f["state"]) for f in listener.frames] == [
-            (config_type, 5, TurnExecution.CANCELLED),
-        ]
-    else:
-        assert listener.frames == []
+    assert [(f["type"], f["turn_id"], f["state"]) for f in listener.frames] == [
+        (config_type, 5, TurnExecution.CANCELLED),
+    ]
 
 
 def test_stopping_a_turn_whose_type_no_longer_resolves_warns_and_sends_no_frame(

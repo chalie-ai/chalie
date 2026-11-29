@@ -7,7 +7,7 @@ fully determines a turn's render. Internal recency/row-count keys from the
 query layer are never exposed.
 
 Both shapes carry ``type`` — the ConfigType identity
-(``user``/``scheduled``/``discovery``) they were resolved under. ``turn_id`` is
+(``user``/``scheduled``) they were resolved under. ``turn_id`` is
 only unique PER TYPE, so a client that learns of a thread from the feed must
 carry this forward rather than fall back to the ``user`` default and resolve
 to the wrong channel. A delegate turn has no type: its block carries ``type``

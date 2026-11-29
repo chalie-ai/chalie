@@ -2,16 +2,16 @@
 
 Only the person's chat is answered later by a reply. Any other caller of a
 subagent that runs a turn of its own — a subtask's turn, a subagent's own turn, a
-scheduled task (including the person's reply inside its thread), discovery,
-an external agent — waits for the subagent to end and gets its answer as
+scheduled task (including the person's reply inside its thread), an external
+agent — waits for the subagent to end and gets its answer as
 the call's result, read on its very next step; nothing is ever sent back to
 it, or to the person's chat, as a reply. The next step the subagent
 suggests rides on that result. A subagent the person stopped comes back to a waiting scheduled task as
 stopped, without retry advice; a subagent that ends with nothing to say comes
 back as no answer, with the tool's retry advice.
 
-Drives the real production entry points (a chat turn, a scheduled run and a
-discovery run, each through ``MessageProcessor``; the external agents' MCP tool;
+Drives the real production entry points (a chat turn and a scheduled run,
+each through ``MessageProcessor``; the external agents' MCP tool;
 the Flask thread send and stop routes) against the real, fully-migrated SQLite
 DB. The only substitution is the LLM network boundary
 (``services.provider_service.build_client``).
@@ -22,7 +22,6 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
 from typing import cast
 
 import pytest
@@ -34,7 +33,6 @@ from abilities._registry import AbilityRegistry
 from abilities._result import ToolResult
 from abilities.message_parent import SPAWN_CONTEXT
 from abilities.email import EmailAbility
-from configs.channels.discovery import DiscoveryConfig
 from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
 from configs.channels.user import UserConfig
@@ -214,32 +212,23 @@ def test_a_subtask_and_a_subagent_inside_it_wait_for_the_subagents_they_call(db:
     assert assistant_texts(db, USER, reply["turn_id"]) == ["The subtask is done."]
 
 
-@pytest.mark.parametrize(
-    ("make_caller", "turn_id", "delegate"),
-    [
-        (ScheduledConfig, _SCHEDULE_ID, "web_search"),
-        (ScheduledConfig, _SCHEDULE_ID, "web_browse"),
-        (ScheduledConfig, _SCHEDULE_ID, "code_agent"),
-        (DiscoveryConfig, -1, "web_search"),
-    ],
-    ids=["scheduled-web_search", "scheduled-web_browse", "scheduled-code_agent", "discovery-web_search"],
-)
-def test_a_scheduled_task_or_discovery_waits_for_its_subagent_and_reads_the_answer(
-    db: sqlite3.Connection, make_caller: Callable[[], ProcessorConfig], turn_id: int, delegate: str,
+@pytest.mark.parametrize("delegate", ["web_search", "web_browse", "code_agent"])
+def test_a_scheduled_task_waits_for_its_subagent_and_reads_the_answer(
+    db: sqlite3.Connection, delegate: str,
 ) -> None:
-    """A scheduled task, or a discovery run, that calls a subagent waits for it:
+    """A scheduled task that calls a subagent waits for it:
     the call's result is the subagent's answer, stored bare, and the caller's
     model reads it on its next step together with the suggested next step the
     subagent carries. Nothing is sent back as a reply — not to the
     caller's own channel, not to the person's chat — and the caller's turn runs
     once and completes."""
-    caller = make_caller()
+    caller = ScheduledConfig()
     ability = cast("DelegateAbility[DelegateParamsBag]", AbilityRegistry.get(delegate))
     nudge = ability.get_follow_up(ToolResult.ok(_ANSWER))
     answers: list[Entry] = [text(_ANSWER)]
     provider = ChannelProvider(chat=[calls(_delegate_call(delegate)), text("Noted.")], **{delegate: answers})
 
-    mp = _run_waiting(provider, caller, turn_id)
+    mp = _run_waiting(provider, caller, _SCHEDULE_ID)
 
     assert provider.unused() == {}
     [call] = calls_of(db, delegate)

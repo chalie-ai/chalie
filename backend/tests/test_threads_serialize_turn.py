@@ -397,7 +397,7 @@ def test_same_tool_rich_cards_in_one_turn_resolve_per_cycle(db: sqlite3.Connecti
 # ── ``type`` stamping — the ConfigType identity carried on every read ──
 #
 # ``ThreadSummary`` and ``TurnBlock`` both carry a required ``type: str`` — the
-# ConfigType identity string (``user``/``scheduled``/``discovery``) the caller
+# ConfigType identity string (``user``/``scheduled``) the caller
 # resolved ``channel`` from. A client that discovers a thread via the feed or a
 # WS ``updated`` signal has no other way to recover which channel a turn_id
 # lives on, so it must carry ``type`` forward on any refetch. Before the fix,

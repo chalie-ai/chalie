@@ -42,7 +42,6 @@ DELEGATE_CHANNEL_SPAN: tuple[str, str] = (
 class Channel(str, Enum):
     # ── User-facing spines ───────────────────────────────────────────────────
     USER          = "user"
-    DISCOVERY     = "discovery"
     SCHEDULE      = "schedule"
 
     # ── Reflection / subconscious ────────────────────────────────────────────

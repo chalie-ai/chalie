@@ -1,6 +1,6 @@
 """ThreadScope — the ``type`` → ProcessorConfig/channel resolution every threads route shares.
 
-``type`` (the ConfigType identity — ``user``/``scheduled``/``discovery``) is the
+``type`` (the ConfigType identity — ``user``/``scheduled``) is the
 only routing surface the frontend speaks; it resolves to a transcript channel
 server-side so a client can address other configs (e.g. the scheduler) without
 knowing channel names. ``turn_id`` is only unique PER CHANNEL, so every threads

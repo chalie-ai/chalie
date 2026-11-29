@@ -21,7 +21,6 @@ describe('isDelegateChannel', () => {
   it.each([
     ['the user channel', 'user'],
     ['a scheduled channel', 'scheduled'],
-    ['the discovery channel', 'discovery'],
     ['a differently-cased prefix', 'Delegate:web_search'],
     ['the prefix with no colon', 'delegate'],
     ['a name that merely contains the prefix', 'not-a-delegate:web_search'],

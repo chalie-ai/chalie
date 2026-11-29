@@ -14,12 +14,12 @@ never selectable on ANY channel; they reach the model only by being pinned into 
 delegate config's ``always_available`` (``WebBrowseConfig`` / ``WebSearchConfig``).
 The delegate wrappers (``web_browse`` / ``web_search`` / ``vision``) are
 ``DISCOVERABLE=True`` and stay selectable on every channel that carries
-find_tools — the user channel AND the discovery background channel.
+find_tools — the user channel AND a background subtask.
 
 These run against the REAL production stack:
 - Real ``FindToolsAbility.run()`` — the same call ToolDispatcher makes.
 - Real ``MessageProcessor`` instances carrying the REAL channel configs
-  (``UserConfig`` / ``DiscoveryConfig`` / ``WebBrowseConfig``).
+  (``UserConfig`` / ``UserSubtaskConfig`` / ``WebBrowseConfig``).
 - Real ``AbilityRegistry.build_tools()`` resolution against the real registry.
 - Exact-match lookup against ``AbilityRegistry.discovery_aliases()`` (canonical names + ``SEARCHABLE_AS`` aliases, normalized).
 
@@ -35,7 +35,7 @@ from abilities._registry import AbilityRegistry
 from abilities.find_tools import FindToolsAbility
 from abilities.message_parent import MessageParentAbility
 from contracts.params.find_tools_params_bag import FindToolsParamsBag
-from configs.channels import DiscoveryConfig, UserConfig
+from configs.channels import UserConfig, UserSubtaskConfig
 from configs.channels.web_browse import WebBrowseConfig
 from configs.enums.policy_channel import PolicyChannel
 from controllers.message_processor import MessageProcessor
@@ -116,18 +116,18 @@ class TestUserChannelCannotReachRawWebTools:
 
 
 # ---------------------------------------------------------------------------
-# Background channel — raw web tools are still non-discoverable, but the
-# discovery loop CAN discover the delegate wrappers (global discovery; it
-# carries find_tools).
+# Background subtask — raw web tools are still non-discoverable, but a
+# subtask CAN find the delegate wrappers (the roster is global; it carries
+# find_tools).
 # ---------------------------------------------------------------------------
 
-class TestBackgroundChannelDiscovery:
+class TestBackgroundSubtaskFindTools:
 
     def test_background_channel_cannot_reach_raw_web_or_pattern_tools(self, db: object) -> None:
         """The raw, non-discoverable tools (browser/search/news/save_graph)
         are absent from the global roster, so a background-channel query
         naming them can never inject them either."""
-        mp = _mp_for(DiscoveryConfig())
+        mp = _mp_for(UserSubtaskConfig())
         non_discoverable = ["browser", "search", "news", "save_graph"]
 
         _find_tools_on(mp, {"query": non_discoverable})
@@ -138,11 +138,11 @@ class TestBackgroundChannelDiscovery:
         )
 
     def test_background_channel_can_discover_the_delegate_wrappers(self, db: object) -> None:
-        """Discovery is global: the research loop carries find_tools and the
-        delegate wrappers are DISCOVERABLE=True, so the background loop can
-        discover and spawn web_browse / web_search / vision. Whether a channel
-        may RUN them is the policy gate's job, NOT a discovery block."""
-        mp = _mp_for(DiscoveryConfig())
+        """The roster is global: a background subtask carries find_tools and
+        the delegate wrappers are DISCOVERABLE=True, so it can find and spawn
+        web_browse / web_search / vision. Whether a channel may RUN them is the
+        policy gate's job, NOT a find_tools block."""
+        mp = _mp_for(UserSubtaskConfig())
 
         result = _find_tools_on(mp, {"query": ["web_browse", "web_search", "vision"]})
 

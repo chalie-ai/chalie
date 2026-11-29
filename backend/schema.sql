@@ -801,9 +801,3 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     outcome    TEXT NOT NULL CHECK (outcome IN ('applied', 'noop', 'sentinel')),
     applied_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
-
--- ============================================================================
--- (The standalone discovery_runs table was removed: the Auto Research loop now
--- writes its output to the transcript on the `discovery` channel. No bespoke
--- run table remains.)
--- ============================================================================

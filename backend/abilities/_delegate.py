@@ -20,7 +20,7 @@ alone (:func:`replies_late`): the person's chat never waits — the call returns
 the child's number, and the outcome of each of the child's turns arrives
 later in the chat as a message of its own (:func:`reply_to_caller`), sent at
 the end of that turn however it ended; every other caller — a scheduled task, a subagent's own
-turn, discovery, an outside agent — waits for the answer and gets it as the
+turn, an outside agent — waits for the answer and gets it as the
 call's result (:meth:`DelegateAbility.wait_for`). A DelegateAbility's call is
 exactly one whose child turn can be watched. Each ``run()`` still owns its pre-flight
 (``pim`` checks the mail connection, ``code_agent`` creates its workspace).

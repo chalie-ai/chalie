@@ -11,8 +11,8 @@
 A subtask is an ordinary turn on its own ``delegate:subtask:{agent_id}``
 channel, one turn per subtask. It thinks as the turn that started it: the same
 system prompt, tools, permissions and provider, because each config here IS its
-caller's config with only the routing and the background posture changed
-(``DiscoveryConfig``'s shape). The one part of the chat's system prompt a
+caller's config with only the routing and the background posture changed.
+The one part of the chat's system prompt a
 subtask is not given is its section on handing work to subagents: a subtask
 waits for its own subagents' answers. They must stay subclasses: the prompt
 builder picks the user persona by ``isinstance(config, UserConfig)`` and the
@@ -41,7 +41,6 @@ def _as_subtask(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
     schedule's ids; a subtask never does)."""
     object.__setattr__(config, "prompt_channel", config.prompt_channel or config.channel)
     object.__setattr__(config, "channel", Channel.DELEGATE_SUBTASK.value)
-    object.__setattr__(config, "read_channel", None)
     object.__setattr__(config, "external_turn_id", False)
 
 
@@ -49,7 +48,7 @@ class UserSubtaskConfig(UserConfig):
     """A subtask started from the user's conversation: the user turn's settings
     on the subtask channel.
 
-    Re-declared, not inherited (discovery's rule), because each is a user-facing
+    Re-declared, not inherited, because each is a user-facing
     trait the subtask must not carry: it has no live-state surface of its own
     (a watched delegate streams by channel instead), it pairs no rich-media
     cards (its reply goes to its caller, whose ordinals a card would collide

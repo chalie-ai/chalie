@@ -47,9 +47,7 @@ class ProcessorConfig(ABC):
     (WebSearchConfig, WebBrowseConfig, PimConfig, CodeAgentConfig) set it, the
     subagent channels because the subagent panel renders their transcript as
     HTML; a subtask inherits it from the chat or schedule it was started from.
-    DiscoveryConfig deliberately does not: it inherits UserConfig's *thinking*,
-    never its user-facing identity. VisionConfig does not either: its output is
-    indexed text, never displayed."""
+    VisionConfig does not: its output is indexed text, never displayed."""
 
     RENDERS_CARDS: ClassVar[bool] = False
     """True → ``DispatchService`` assigns rich-media card ordinals on this
@@ -93,8 +91,7 @@ class ProcessorConfig(ABC):
     than silently inflating their conversation's cost. ``LlmLogService.record``
     reads this class constant directly; there is nothing to thread through a
     constructor or a delegate. Distinct from ``policy_channel``, which gates
-    tools: a channel can be policy-gated as CHAT while billing as background (see
-    DiscoveryConfig)."""
+    tools: a channel can be policy-gated as CHAT while billing as background."""
 
     uses_vision_provider: ClassVar[bool] = False
     """True -> ProviderService._resolve reads the brain's Vision Provider from the DB
@@ -110,7 +107,7 @@ class ProcessorConfig(ABC):
     # ── Identity ──────────────────────────────────────────────────────────────
 
     channel: str
-    """Transcript / telemetry channel.  E.g. 'user', 'discovery',
+    """Transcript / telemetry channel.  E.g. 'user', 'schedule',
     'external-agent:mybot', 'delegate:web_search:12'. A subagent's config
     declares its kind's bare ``delegate:<type>``; the turn that spawns the
     subagent rebinds it to the subagent's own channel (:meth:`on_channel`)."""
@@ -157,30 +154,14 @@ class ProcessorConfig(ABC):
     then on turn zero each is indexed and dispatched as ``vision`` (images)
     or ``read`` (everything else)."""
 
-    # ── Split-channel routing (cross-turn history read channel) ───────────────
-
-    read_channel: str | None = None
-    """Cross-turn history read channel; ``None`` ⇒ read on ``channel`` (every
-    existing config). Only split-channel configs set this — writes and
-    current-turn identity stay on ``channel`` while the model's cross-turn
-    history is read from ``read_channel``. Applies to the MAIN view only: a
-    FORK is a reply into this config's OWN thread, so the FORK history read
-    and its compaction keying always use ``channel`` — turn ids are
-    per-channel, and resolving ``read_channel`` on a fork would cross
-    namespaces into another channel's unrelated turn. Today only
-    DiscoveryConfig sets it (``= "user"``); its fires ≥2 fork into the stable
-    research turn and read the research log, while fire 1 (MAIN) reads the
-    user spine."""
-
     # ── PromptService dispatch override ───────────────────────────────────────
 
     prompt_channel: str | None = None
     """Overrides the PromptService dispatch key; ``None`` ⇒ dispatch on
-    ``channel``. Only configs whose ``channel`` is dynamic or channel-specific
-    yet share another channel's prompt assembly set this — DiscoveryConfig
-    (``= "user"``) reuses the user prompts; EAMPConfig (``= "external_agent"``)
+    ``channel``. Only configs whose ``channel`` is dynamic yet share another
+    channel's prompt assembly set this: EAMPConfig (``= "external_agent"``)
     and each subagent's config (``= "delegate:<type>"``, or a subtask's
-    caller's) have a dynamic ``channel``."""
+    caller's)."""
 
     # ── External turn-id ownership ────────────────────────────────────────────
 

@@ -159,7 +159,7 @@ export interface ConversationThread {
   /** Per-thread one-sentence gist (from thread_gist), null when not yet generated. */
   gist?: string | null;
   /**
-   * The ConfigType identity (`user`/`scheduled`/`discovery`) this summary was
+   * The ConfigType identity (`user`/`scheduled`) this summary was
    * resolved under. turn_id is only unique PER TYPE, so a caller that opens a
    * thread from this list must carry this forward rather than assume `user`.
    */
@@ -215,7 +215,7 @@ export interface ConversationTurnBlock {
   duration_ms: number;
   messages: ConversationMessage[];
   /**
-   * The ConfigType identity (`user`/`scheduled`/`discovery`) this block was
+   * The ConfigType identity (`user`/`scheduled`) this block was
    * resolved under — turn_id is only unique PER TYPE, so a refetch must trust
    * this over whatever type it requested with. Required on the backend DTO,
    * so required here: a missing stamp is a contract violation, not a case to

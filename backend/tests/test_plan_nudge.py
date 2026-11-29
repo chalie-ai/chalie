@@ -2,8 +2,8 @@
 sent the plan nudge as a message, the way a person's message joins a working
 turn, and carries on from it.
 
-* The chat, an outside agent, a discovery pass, a scheduled task, a subtask and
-  a ``web_search`` subagent each plan their message. One that answers with a
+* The chat, an outside agent, a scheduled task, a subtask and a ``web_search``
+  subagent each plan their message. One that answers with a
   task still open keeps that answer unsettled, gets the nudge written into the
   turn after it as a joined message — the chat shows it as one — and reads it
   on its next step as a message like any other.
@@ -41,7 +41,6 @@ from abilities.message_subagent import MessageSubagentAbility
 from abilities.plan import PlanAbility
 from abilities.recall import Recall
 from abilities.web_search import WebSearchAbility
-from configs.channels.discovery import DiscoveryConfig
 from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
 from configs.channels.subtask import UserSubtaskConfig
@@ -270,7 +269,6 @@ def test_a_chat_turn_left_with_its_plan_open_is_sent_the_nudge_as_a_message_and_
 
 _SURFACES = [
     pytest.param(lambda: EAMPConfig("reviewer", "sample-project", False), -1, id="outside-agent"),
-    pytest.param(DiscoveryConfig, -1, id="discovery"),
     pytest.param(ScheduledConfig, 7, id="scheduled-task"),
     pytest.param(UserSubtaskConfig, -1, id="subtask"),
     pytest.param(lambda: WebSearchConfig(PolicyChannel.CHAT), -1, id="web-search-subagent"),

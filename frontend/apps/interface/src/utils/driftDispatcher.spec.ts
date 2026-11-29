@@ -26,7 +26,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WsPushEvent } from '@chalie/shared';
 
 vi.mock('@chalie/shared', () => ({
-  ConfigType: { USER: 'user', SCHEDULED: 'scheduled', DISCOVERY: 'discovery' },
+  ConfigType: { USER: 'user', SCHEDULED: 'scheduled' },
 }));
 
 const { threadMock } = vi.hoisted(() => ({ threadMock: vi.fn() }));

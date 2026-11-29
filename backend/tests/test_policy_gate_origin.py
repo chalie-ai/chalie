@@ -11,8 +11,9 @@ reply route makes — and proves:
   * a user turn's ask carries that turn as its ``origin`` and the call's
     ``act_summary`` as its ``summary`` — the wire contract — and an
     ``ask_closed`` frame follows once it is answered;
-  * a turn with no origin (discovery) still asks — the ask's origin is null —
-    and a denial comes back AS the tool result, audited as ``user_denied``;
+  * an outside agent's turn, which has no origin, still asks — the ask's
+    origin is null — and a denial comes back AS the tool result, audited as
+    ``user_denied``;
   * a nested delegate turn handed ``metadata={"origin": …}`` asks on the
     CALLER's origin, not on its own turn.
 """
@@ -31,7 +32,8 @@ import pytest
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
-from configs.channels.discovery import DiscoveryConfig
+from configs.channels.external_agent import EAMPConfig
+from configs.channels.subtask import UserSubtaskConfig
 from configs.channels.user import UserConfig
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.policy_channel import PolicyChannel
@@ -67,7 +69,7 @@ class _RecordingClient:
     def send(self, data: str) -> None:
         frame = json.loads(data)
         self.frames.append(frame)
-        if frame["type"] == "ask_opened":
+        if frame.get("type") == "ask_opened":
             self.opened.put(cast(str, frame["ask_id"]))
 
     def of_type(self, kind: str) -> list[dict[str, object]]:
@@ -194,8 +196,8 @@ class gate_probe(Ability):
         return ToolResult.ok("gate probe done")
 
 
-def _gate_probe_asks() -> None:
-    Policy.upsert(PolicyChannel.CHAT.value, "gate_probe", "ask")
+def _gate_probe_asks(channel: PolicyChannel = PolicyChannel.CHAT) -> None:
+    Policy.upsert(channel.value, "gate_probe", "ask")
 
 
 # ── Tests ──────────────────────────────────────────────────────────────────────
@@ -245,11 +247,12 @@ def test_user_turn_ask_prompts_on_that_turn_with_summary(
 def test_turn_with_no_origin_still_asks_and_a_denial_blocks_the_tool(
     chat_provider: sqlite3.Connection, recorder: _RecordingClient,
 ) -> None:
-    """A discovery turn belongs to no conversation, yet the user is still asked —
-    the ask's origin is null. Denying it makes the block message the tool's
-    result, audits it as user_denied, and the turn still completes."""
-    _gate_probe_asks()
-    mp = MessageProcessor(DiscoveryConfig(), raw_input="probe the gate")
+    """An outside agent's turn over MCP streams nothing to the interface, so
+    it has no origin, yet the user is still asked — the ask's origin is null.
+    Denying it makes the block message the tool's result, audits it as
+    user_denied, and the turn still completes."""
+    _gate_probe_asks(PolicyChannel.EXTERNAL_AGENT)
+    mp = MessageProcessor(EAMPConfig("probe-agent", "probe", loop_in_human=False), raw_input="probe the gate")
     answerer = _Answerer(recorder, allow=False)
     _run(mp, _probe_call())
     answerer.join()
@@ -262,7 +265,7 @@ def test_turn_with_no_origin_still_asks_and_a_denial_blocks_the_tool(
     assert len(rows) == 1
     assert rows[0].result == "The gate_probe action is not allowed. Do NOT retry."
     blocked = chat_provider.execute("SELECT action_id, context, reason FROM policy_blocked_log").fetchall()
-    assert [tuple(r) for r in blocked] == [("gate_probe", "chat", "user_denied")]
+    assert [tuple(r) for r in blocked] == [("gate_probe", "external_agent", "user_denied")]
     execution = mp.turn_execution_service.latest_for_turn()
     assert execution is not None
     assert execution.state == TurnExecution.COMPLETED
@@ -276,7 +279,7 @@ def test_nested_turn_inherits_callers_origin(
     turn."""
     _gate_probe_asks()
     callers_origin: dict[str, object] = {"type": "scheduled", "turn_id": 42, "forked": True}
-    mp = MessageProcessor(DiscoveryConfig(), raw_input="probe the gate", metadata={"origin": callers_origin})
+    mp = MessageProcessor(UserSubtaskConfig(), raw_input="probe the gate", metadata={"origin": callers_origin})
     answerer = _Answerer(recorder, allow=True)
     _run(mp, _probe_call())
     answerer.join()

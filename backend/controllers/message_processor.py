@@ -1255,11 +1255,9 @@ class MessageProcessor:
     def _post_turn(self, response_text: str) -> None:
         """Dispatch this config's post-turn handler (§4.2), keyed on its stable
         transcript ``role``. The proactive-suggestion handler additionally
-        requires the genuine ``user`` channel: DiscoveryConfig and
-        ScheduledConfig also carry ``role='user'`` but write to their own
-        channels, and neither takes the proactive-suggestion path (discovery is
-        a silent loop — ``RENDERS_HTML`` is False, so a suggestion would have
-        nowhere to surface; scheduled self-surfaces in its own thread and the
+        requires the genuine ``user`` channel: ScheduledConfig also carries
+        ``role='user'`` but writes to its own channel and does not take the
+        proactive-suggestion path (it self-surfaces in its own thread and the
         scheduler dock, with no user-channel relay, §13.9). Every handler is
         isolated — a failure is logged, never propagated, so post-turn work can
         never fail an otherwise-complete turn."""

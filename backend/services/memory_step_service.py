@@ -16,7 +16,7 @@ window, single-flight per channel with trailing coalesce.
 It runs on :class:`~configs.channels.memory_step.MemoryStepConfig` — one config
 for every in-scope channel, carrying its own system prompt rather than the
 settling channel's. Only what must follow the channel is carried across:
-read_channel, policy_channel and external_turn_id.
+channel, policy_channel and external_turn_id.
 """
 from __future__ import annotations
 
@@ -38,15 +38,11 @@ logger = logging.getLogger(__name__)
 def _in_scope(channel: str) -> bool:
     """Return True when *channel* is in-scope for memory stepping.
 
-    Covers the three fixed channels (user, schedule, discovery) and two
+    Covers the two fixed channels (user, schedule) and two
     dynamic prefixes: each subtask's own ``delegate:subtask:<agent_id>`` and
     each outside agent's ``external-agent:<name>``.
     """
-    if channel in (
-        Channel.USER.value,
-        Channel.SCHEDULE.value,
-        Channel.DISCOVERY.value,
-    ):
+    if channel in (Channel.USER.value, Channel.SCHEDULE.value):
         return True
     return channel.startswith((Channel.DELEGATE_SUBTASK.value + ":", Channel.EXTERNAL_AGENT.value + ":"))
 
@@ -60,14 +56,13 @@ def memory_step_config(
     The step no longer clones the settling config: it declares its own system
     prompt, tools and history window, so only the fields that must follow the
     channel are read off *cfg* — where rows are written and read
-    (``channel``/``read_channel``), which policy gates the tool calls, and who
+    (``channel``), which policy gates the tool calls, and who
     owns the turn id. Everything else is
     :class:`~configs.channels.memory_step.MemoryStepConfig`'s declaration.
     """
     return MemoryStepConfig(
         channel=cfg.channel,
         policy_channel=cfg.policy_channel,
-        read_channel=cfg.read_channel,
         external_turn_id=cfg.external_turn_id,
         source_transcript_ids=source_transcript_ids,
     )

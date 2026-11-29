@@ -216,8 +216,8 @@ class ChannelProvider:
     config, so a reworded prompt moves the route with it); a request that
     offers no ``find_tools`` is background work a finished turn spawns (the
     memory step among it); a subtask's conversation opens with its "Task from
-    Chalie" row; anything else is a chat-shaped turn — the person's chat, a
-    thread reply, or discovery.
+    Chalie" row; anything else is a chat-shaped turn — the person's chat or a
+    thread reply.
 
     Each script is consumed in order under a lock; past its end a chat-shaped
     or subagent route gets an empty answer and background work gets "nothing

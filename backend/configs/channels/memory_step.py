@@ -14,7 +14,7 @@ prompt, persona and response-format contract were whichever channel happened to
 trigger it. It now declares its own: the same instruction on every channel, with
 the transcript window arriving as the user body rather than an instruction
 riding it. Only the fields that must follow the channel are carried over —
-where rows are written and read (``channel``, ``read_channel``), which policy
+where rows are written and read (``channel``), which policy
 gates the tool calls (``policy_channel``), and who owns the turn id
 (``external_turn_id``).
 """
@@ -65,7 +65,7 @@ class MemoryStepConfig(ProcessorConfig):
     asked for this pass and must not be billed for it as conversation.
     """
 
-    # Re-declared, not inherited (discovery's rule): background posture is a
+    # Re-declared, not inherited: background posture is a
     # deliberate declaration, never an accident of the base class.
     BROADCASTS_STATE = False
     RENDERS_HTML = False
@@ -76,7 +76,6 @@ class MemoryStepConfig(ProcessorConfig):
         *,
         channel: str,
         policy_channel: PolicyChannel,
-        read_channel: str | None = None,
         external_turn_id: bool = False,
         source_transcript_ids: list[int] | None = None,
     ) -> None:
@@ -94,7 +93,6 @@ class MemoryStepConfig(ProcessorConfig):
             skip_input_row=False,
             suppress_history=False,
             memory_seed=False,
-            read_channel=read_channel,
             prompt_channel=PROMPT_CHANNEL,
             external_turn_id=external_turn_id,
             recall_k=10,

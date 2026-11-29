@@ -5,8 +5,7 @@ read/write; no raw SQL, no WS emit (a checkpoint is prose folded into the next
 prompt, never a wire frame). The MAIN/FORK axis is never a parameter — it is
 the view the CURRENT turn is on, read straight off ``self.mp``
 (``mp.fork_view`` selects the axis; the FORK scope is the current thread's
-opening transcript row id; ``mp.config`` supplies the channel, split read/write
-aware) exactly as ``chat_history_compactor`` and ``TranscriptService.read`` key
+opening transcript row id; ``mp.channel`` supplies the channel) exactly as ``chat_history_compactor`` and ``TranscriptService.read`` key
 theirs. The watermark is a transcript row id on both axes.
 """
 
@@ -28,18 +27,6 @@ class CompactionService:
     def __init__(self, mp: MessageProcessor) -> None:
         self.mp = mp
 
-    def _channel(self) -> str:
-        """The channel this view's checkpoint is keyed on. MAIN: the READ
-        channel when the config splits read/write (e.g. ``DiscoveryConfig``) —
-        its cross-turn view is the read channel's spine, so that is the
-        watermark that must advance. FORK: always the write channel — a fork
-        is its own thread, and ``TranscriptService.read()`` scopes its FORK
-        view the same way, so the id floor and the rows it cuts stay on one
-        channel. Matches ``chat_history_compactor``'s own keying."""
-        if self.mp.fork_view:
-            return self.mp.config.channel
-        return self.mp.config.read_channel or self.mp.config.channel
-
     def _opening_id(self) -> int | None:
         """The FORK scope: the current thread's opening transcript row id,
         ``None`` when the thread has no rows yet."""
@@ -49,11 +36,10 @@ class CompactionService:
         """Latest checkpoint for the current view, or ``None``. MAIN reads
         ``Compaction.latest_main``; FORK reads ``Compaction.latest_fork`` for
         the current thread, and a thread with no rows has none."""
-        channel = self._channel()
         if not self.mp.fork_view:
-            return Compaction.latest_main(channel)
+            return Compaction.latest_main(self.mp.channel)
         opening_id = self._opening_id()
-        return Compaction.latest_fork(channel, opening_id) if opening_id is not None else None
+        return Compaction.latest_fork(self.mp.channel, opening_id) if opening_id is not None else None
 
     def watermark(self) -> int:
         """``compacted_up_to_id`` for the current view, or ``0`` when no
@@ -70,21 +56,19 @@ class CompactionService:
         genuinely external, never mp-reachable. A FORK thread with no rows has
         nothing to scope the checkpoint to, which is a caller bug: it raises.
 
-        The MAIN read of the turn's own channel skips the turn in flight, so
+        The MAIN read skips the turn in flight, so
         none of its rows were folded: the cut-off stays below its first row
         above the current watermark, even when another thread wrote rows after
         it."""
         if not self.mp.fork_view:
-            channel = self._channel()
-            if channel == self.mp.channel:
-                live = Transcript.first_id(channel, self.mp.turn_id, above=self.watermark())
-                if live is not None:
-                    compacted_up_to_id = min(compacted_up_to_id, live - 1)
-            return Compaction.write(channel, None, compacted_up_to_id, content)
+            live = Transcript.first_id(self.mp.channel, self.mp.turn_id, above=self.watermark())
+            if live is not None:
+                compacted_up_to_id = min(compacted_up_to_id, live - 1)
+            return Compaction.write(self.mp.channel, None, compacted_up_to_id, content)
         opening_id = self._opening_id()
         if opening_id is None:
             raise ValueError(f"no opening row for {self.mp.channel} turn {self.mp.turn_id}; nothing to compact")
-        return Compaction.write(self._channel(), opening_id, compacted_up_to_id, content)
+        return Compaction.write(self.mp.channel, opening_id, compacted_up_to_id, content)
 
     def checkpoint(self, user_body: str) -> str:
         """Wrap ``user_body`` in the ``### Checkpoint`` envelope when a

@@ -24,7 +24,7 @@ import pytest
 from flask.testing import FlaskClient
 
 import services.provider_service as provider_service
-from configs.channels.discovery import DiscoveryConfig
+from configs.channels.scheduled import ScheduledConfig
 from configs.channels.user import UserConfig
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
@@ -178,7 +178,7 @@ def test_a_new_thread_copies_the_settings_of_the_channel_latest_thread(
 def test_a_new_thread_on_another_channel_does_not_copy_the_chat_settings(
     authed_client: AuthedClient, recorder: _Recorder, models: tuple[int, int],
 ) -> None:
-    """Copying stays within a channel: a background loop's first thread runs
+    """Copying stays within a channel: a scheduled task's first thread runs
     on the default at ``auto`` whatever the chat's latest thread runs on."""
     client, _db, _store = authed_client
     default, other = models
@@ -186,12 +186,12 @@ def test_a_new_thread_on_another_channel_does_not_copy_the_chat_settings(
     _change(client, -1, other, "high")
 
     mark = len(recorder.calls)
-    loop = MessageProcessor(DiscoveryConfig(), raw_input="look around")
+    loop = MessageProcessor(ScheduledConfig(), raw_input="look around")
     loop.begin()
     loop.result()
     _drain()
 
-    assert _stored(loop.turn_id, DiscoveryConfig().channel) == (default, "auto")
+    assert _stored(loop.turn_id, ScheduledConfig().channel) == (default, "auto")
     assert {provider for provider, _level in recorder.since(mark)} == {default}
 
 

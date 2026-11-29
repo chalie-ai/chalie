@@ -19,9 +19,9 @@ Three claims, one per branch the emit site actually carries:
 
 1. a ``user`` turn emits ``context_usage`` carrying ``tokens_input`` +
    ``context_window`` (and the ``turn_id``/``type`` the store keys off);
-2. a background turn (``DiscoveryConfig`` — a thin split of UserConfig whose ONLY
-   relevant difference is ``BROADCASTS_STATE = False``) emits NONE, while its CHAT
-   call demonstrably still happened — proving the silence is the
+2. a background turn (``MemoryHygieneConfig`` — the daily memory pass, a model
+   turn on its own channel with ``BROADCASTS_STATE = False``) emits NONE, while
+   its CHAT call demonstrably still happened — proving the silence is the
    ``push_websocket`` gate, not a turn that never ran;
 3. a provider that reports no token count is SILENT rather than emitting a
    fabricated 0, which would render as a real, empty context.
@@ -33,7 +33,7 @@ from unittest.mock import patch
 
 import pytest
 
-from configs.channels.discovery import DiscoveryConfig
+from configs.channels.memory_hygiene import MemoryHygieneConfig
 from configs.channels.user import UserConfig
 from controllers.message_processor import MessageProcessor
 from models.provider_response import ProviderResponse
@@ -202,16 +202,16 @@ def test_background_turn_emits_no_context_usage(db: sqlite3.Connection) -> None:
     """A background turn stays silent — the ``push_websocket`` gate
     (``BROADCASTS_STATE``) is the only thing between it and the wire.
 
-    ``DiscoveryConfig`` is a thin split of UserConfig: same prompt assembly, same
-    CHAT provider call, and its ``type_value()`` is a real addressable type
-    (``discovery``) — so ``BROADCASTS_STATE = False`` is the ONE difference from
-    the emitting case above. The call demonstrably happened (``sends``), which is
-    what makes this silence the gate rather than a turn that never reached a
+    ``MemoryHygieneConfig`` runs a real model turn — the same CHAT provider
+    call a chat turn makes — on its own channel, with ``BROADCASTS_STATE =
+    False``. A subtask would not do: its channel streams to the subagent's own
+    transcript view by design. The call demonstrably happened (``sends``), which
+    is what makes this silence the gate rather than a turn that never reached a
     provider."""
     assert db is not None
     provider = _TokenReportingProvider()
 
-    _mp, client = _run(DiscoveryConfig(), provider, "quietly research something")
+    _mp, client = _run(MemoryHygieneConfig(), provider, "tidy yesterday's memories")
 
     assert provider.sends >= 1, "background turn never reached the provider — silence proves nothing"
     assert client.usage_frames() == []

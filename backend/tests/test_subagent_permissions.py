@@ -2,8 +2,8 @@
 checked as the agent at the top of the chain.
 
 Starting a subagent — any of the five kinds — runs without a permission check
-for every caller that can start one: the person's chat, a scheduled task, an
-outside agent and the background discovery pass. (The housekeeping runs on the
+for every caller that can start one: the person's chat, a scheduled task and an
+outside agent. (The housekeeping runs on the
 subconscious policy channel hold no spawn tool.) Even a ``deny`` left behind for
 a spawn tool is not read.
 
@@ -44,7 +44,6 @@ from abilities.subtask import SubtaskAbility
 from abilities.web_browse import WebBrowseAbility
 from abilities.web_search import WebSearchAbility
 from abilities.write_file import WriteFileAbility
-from configs.channels.discovery import DiscoveryConfig
 from configs.channels.scheduled import ScheduledConfig
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel
@@ -94,12 +93,8 @@ _OUTSIDE = PolicyChannel.EXTERNAL_AGENT.value
 _SPAWNS = (
     SubtaskAbility.NAME, CodeAgentAbility.NAME, WebSearchAbility.NAME, WebBrowseAbility.NAME, PimAbility.NAME,
 )
-_CALLERS = ("chat", "schedule", "outside agent", "discovery")
-_CASES = [
-    (caller, spawn) for caller in _CALLERS for spawn in _SPAWNS
-    # The background discovery pass may not start a subtask at all.
-    if spawn != SubtaskAbility.NAME or caller != "discovery"
-]
+_CALLERS = ("chat", "schedule", "outside agent")
+_CASES = [(caller, spawn) for caller in _CALLERS for spawn in _SPAWNS]
 
 Ask = dict[str, object]
 
@@ -187,8 +182,6 @@ def test_starting_a_subagent_never_asks_on_any_channel(
             _mp, frames = run_turn(provider, UserConfig(), "what is the capital of France?")
         elif caller == "schedule":
             _mp, frames = run_turn(provider, ScheduledConfig(), "what is the capital of France?", turn_id=_SCHEDULE_ID)
-        elif caller == "discovery":
-            _mp, frames = run_turn(provider, DiscoveryConfig(), "what is the capital of France?")
         else:
             with listening() as listener, patched(provider):
                 assert _talk("what is the capital of France?") == ["Got the answer."]

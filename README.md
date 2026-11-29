@@ -36,7 +36,6 @@ Most AI tools forget you the moment you close the tab. Chalie runs on your own m
 | | |
 |---|---|
 | **Self-managing memory** | A background pass distills conversation into durable facts and remembered moments — recalled automatically, never something you save by hand. |
-| **Goals & proactive research** | Spots goals from casual mentions; researches topics in the background before you ask. |
 | **Vision** | Reads photos, screenshots, and scans — and indexes them so you can find an image by what's in it. |
 | **Real web browsing** | Drives a live browser: clicks, fills forms, scrolls, and inspects its own screenshots. |
 | **MCP, in and out** | Connects to remote MCP servers and exposes its own tools to other agents. |

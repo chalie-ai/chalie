@@ -15,13 +15,6 @@ both, the watermark is the max transcript.id of the folded rows — exactly what
 matching ``transcript_service.read()`` cuts on, so the next read returns nothing
 through the watermark.
 
-The checkpoint is KEYED on the channel the parent READS cross-turn history from —
-``config.read_channel`` when the config splits read/write (DiscoveryConfig reads the
-``user`` spine), else the write ``config.channel``. A split config thus folds and
-advances the READ channel's watermark, so its post-compaction continuation actually
-sees fewer rows; keying on the write channel would leave the read watermark pinned
-and re-read the same rows (livelock).
-
 No tags, no parser: whatever the model writes IS the new checkpoint. The watermark
 ALWAYS advances on a non-empty history, so compaction can never silently no-op into
 an infinite loop."""
@@ -66,7 +59,6 @@ if TYPE_CHECKING:
 
         class _Config(Protocol):
             channel: str
-            read_channel: "str | None"
             system_prompt: str
 
         config: _Config
@@ -142,19 +134,9 @@ class ChatHistoryCompactor(Ability[ChatHistoryCompactorParamsBag]):
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
         mp = cast("_CompactionParent", self.mp)
-        # The checkpoint is keyed on the channel the parent READS its view
-        # from. MAIN: ``read_channel`` when the config splits read/write, else
-        # the write ``channel`` — a split config (DiscoveryConfig) reads the
-        # user spine, so its compaction must fold those user rows and advance
-        # the USER watermark; keying it on the write channel would leave the
-        # read channel's watermark pinned and the post-compaction continuation
-        # would re-read the same rows (no progression / livelock). FORK: always
-        # the write ``channel`` — a fork is its own thread and
-        # ``transcript_service.read()`` scopes its FORK view the same way, so
-        # the id-axis watermark and the rows it cuts stay on one channel.
-        # ``mp.compaction_service`` keys the checkpoint the same way; ``channel``
-        # names it in the log and the user-synthesis handoff.
-        channel = mp.config.channel if mp.fork_view else (mp.config.read_channel or mp.config.channel)
+        # ``channel`` names the checkpoint in the log and the user-synthesis
+        # handoff; ``mp.compaction_service`` keys it on the same channel.
+        channel = mp.config.channel
 
         # Carry forward the prior checkpoint so continuity chains across
         # compactions instead of restarting from the recent tail each time.

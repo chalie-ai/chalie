@@ -1,6 +1,6 @@
 """Feature test: leaked markdown in the LLM's final response is rewritten to
 Chalie's HTML subset on user-facing channels — background channel output
-(discovery, encoders, compaction) is not mangled."""
+(encoders, compaction) is not mangled."""
 
 import sqlite3
 from typing import cast
@@ -10,7 +10,6 @@ import pytest
 
 from abilities.web_search import WebSearchAbility
 from configs.channels import (
-    DiscoveryConfig,
     ScheduledConfig,
     UserConfig,
     WebSearchConfig,
@@ -159,24 +158,6 @@ def test_subagent_channel_markdown_is_converted_and_script_stripped(
     assert content == expected
     assert "<script" not in content
     assert "**" not in content
-
-
-def test_discovery_channel_markdown_is_left_verbatim(db: sqlite3.Connection) -> None:
-    leaked = "**bold** and _under_ and `code`"
-
-    result = _run_turn(DiscoveryConfig(), "run a research pass", leaked)
-
-    # Gated off: returned text is the raw markdown, untouched.
-    assert result == leaked
-
-    history = _recent("discovery", limit=10)
-    assistant = [r for r in history if r["role"] == "assistant"]
-    assert assistant, "no assistant row persisted"
-    content = assistant[-1]["content"]
-    assert content == leaked
-    assert "<b>" not in content
-    assert "<u>" not in content
-    assert "<code>" not in content
 
 
 def test_inline_code_protects_emphasis_markers(db: sqlite3.Connection) -> None:

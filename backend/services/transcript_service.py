@@ -70,12 +70,8 @@ class TranscriptService:
         construction rather than by coincidence. Only the turn IN FLIGHT is
         skipped while not yet settled, and it is named by its own id rather than
         inferred from a missing settle0 — the conflation that used to swallow
-        crashed turns with it. A FORK always
-        reads ``self.mp.channel`` — a fork IS the thread, its view is its own
-        turn's rows; the split-channel read (``read_channel``, e.g.
-        DiscoveryConfig) applies to the MAIN cross-turn view only. Turn ids
-        are per-channel, so resolving ``read_channel`` on a FORK would cross
-        namespaces and return another channel's unrelated turn.
+        crashed turns with it. A FORK reads ``self.mp.channel`` too — a fork
+        IS the thread, its view is its own turn's rows.
 
         Finally, an assistant row with no text (a provider call that only made
         tool calls) is dropped, and a config declaring ``history_limit`` keeps
@@ -98,13 +94,10 @@ class TranscriptService:
                 .get()
             )
         else:
-            channel = self.mp.config.read_channel or self.mp.channel
+            channel = self.mp.channel
             # The turn in flight, named by identity rather than inferred from a
-            # missing settle0. Only when this view reads the channel the turn
-            # actually writes to: turn ids are per-channel, so on a split read
-            # (``read_channel``) the same number is a stranger's turn — and the
-            # current turn writes no rows there to exclude anyway.
-            in_flight = self.mp.turn_id if channel == self.mp.channel else None
+            # missing settle0.
+            in_flight = self.mp.turn_id
             by_turn: dict[int, list[Transcript]] = {}
             for row in (
                 Transcript.filter("channel", channel)

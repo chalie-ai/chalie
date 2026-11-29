@@ -43,8 +43,8 @@ class UserConfig(ProcessorConfig):
 
     @property
     def system_prompt(self) -> str:
-        """The prompt body the chat shares with every subclass (discovery, a
-        user subtask). The section only the chat is given — handing longer work
+        """The prompt body the chat shares with its subclass (a user
+        subtask). The section only the chat is given — handing longer work
         to its subagents — is added by ``PromptService.system_prompt``."""
         return (
             f"""## Identity

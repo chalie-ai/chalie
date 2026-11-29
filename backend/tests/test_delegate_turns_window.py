@@ -118,7 +118,7 @@ def test_each_call_is_credited_only_with_the_child_stamped_with_its_own_id(db: s
     }
 
 
-@pytest.mark.parametrize("channel", ["user", "compaction", "discovery", "external-agent:bot"])
+@pytest.mark.parametrize("channel", ["user", "compaction", "external-agent:bot"])
 def test_a_row_off_the_delegate_channels_is_not_credited_as_a_child(db: sqlite3.Connection, channel: str) -> None:
     """Only a delegate channel holds a child turn. A row on any other channel —
     the chat's own, or one sorting just before or after the delegate channels —

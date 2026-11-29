@@ -21,7 +21,7 @@ const { queueGetMock } = vi.hoisted(() => ({ queueGetMock: vi.fn() }));
 vi.mock('@chalie/shared', () => ({
   api: { get: queueGetMock, post: vi.fn() },
   getWebSocket: () => ({}),
-  ConfigType: { USER: 'user', SCHEDULED: 'scheduled', DISCOVERY: 'discovery' },
+  ConfigType: { USER: 'user', SCHEDULED: 'scheduled' },
   AuthError: class extends Error {},
 }));
 

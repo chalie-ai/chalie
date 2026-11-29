@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 from configs.channels._common import DEFAULT_ALWAYS_AVAILABLE
-from configs.channels.discovery import DiscoveryConfig
 from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
 from configs.channels.skill_suggestion import SkillSuggestionConfig
@@ -42,14 +41,11 @@ def config_for(config_type: "ConfigTypeEnum | str") -> ProcessorConfig:
         return UserConfig()
     if config_type == ConfigTypeEnum.SCHEDULED:
         return ScheduledConfig()
-    if config_type == ConfigTypeEnum.DISCOVERY:
-        return DiscoveryConfig()
     raise ValueError("Invalid type provided")
 
 
 __all__ = [
     "DEFAULT_ALWAYS_AVAILABLE",
-    "DiscoveryConfig",
     "EAMPConfig",
     "ExternalAgentSubtaskConfig",
     "ProcessorConfig",
