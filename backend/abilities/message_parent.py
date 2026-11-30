@@ -52,7 +52,7 @@ from __future__ import annotations
 import json
 from typing import ClassVar
 
-from abilities._ability import UNKNOWN_TOOL, Ability
+from abilities._ability import Ability
 from abilities._agents import label
 from abilities._result import ToolResult
 from abilities.message_subagent import MessageSubagentAbility
@@ -116,8 +116,8 @@ class MessageParentAbility(Ability[MessageParentParams]):
         mp = self.mp
         if mp is None:
             raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-        if mp.agent is None or not holds(mp.agent):
-            return ToolResult.err(UNKNOWN_TOOL.format(tool_name=self.NAME), code="unknown-tool")
+        if mp.agent is None:
+            raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it on a turn that is not a subagent's")
         if self.tool_call_id is None:
             raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it without a tool_calls row")
         MessageProcessor.deliver(

@@ -50,6 +50,7 @@ from tests._delegates import (
     calls_of,
     execution,
     listening,
+    loads,
     patched,
     tool,
     wait,
@@ -187,7 +188,7 @@ def listing_devices() -> Iterator[Turn]:
     """Start a turn whose model lists the UniFi devices; on leaving, wait for it and the work after it to end."""
     frames = Frames()
     provider = ChannelProvider(
-        chat=[calls(tool(UbiquitiAbility.NAME, action=UbiquitiAbility.DEFAULT_ACTION))]
+        chat=[calls(loads(UbiquitiAbility.NAME), tool(UbiquitiAbility.NAME, action=UbiquitiAbility.DEFAULT_ACTION))]
     )
     with listening(frames.on_frame) as ui, patched(provider):
         yield Turn(begin(UserConfig(), "what is on my network"), ui, frames, provider)

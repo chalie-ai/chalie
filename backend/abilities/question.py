@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
-from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.question_params_bag import QuestionParamsBag
@@ -36,9 +35,8 @@ _PARK_POLL = 0.25  # seconds between stop checks while the question waits
 class QuestionAbility(Ability[QuestionParamsBag]):
     NAME: ClassVar[str] = "question"
     PARAMS: ClassVar[type[ParamBag] | None] = QuestionParamsBag
-    CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.CONVERSATION
+    DISCOVERABLE: ClassVar[bool] = False  # the user's own chat only; pinned on UserConfig
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.question, Keys.answers)}
-    SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("ask user", "multiple choice", "clarifying question", "pick an option")
 
     _PARAMETERS: ClassVar[dict[str, object]] = {
         "type": "object",

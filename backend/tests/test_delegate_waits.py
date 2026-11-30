@@ -62,6 +62,7 @@ from tests._delegates import (
     drain,
     execution,
     linked_rows,
+    loads,
     patched,
     replies,
     run_turn,
@@ -178,13 +179,13 @@ def test_a_subtask_and_a_subagent_inside_it_wait_for_the_subagents_they_call(db:
     subtask's own, which the chat answers in the thread that started it."""
     provider = ChannelProvider(
         chat=[
-            calls(tool("subtask", action="start", instructions="find the capital of France and script it")),
+            calls(loads("subtask"), tool("subtask", action="start", instructions="find the capital of France and script it")),
             text("I have started a subtask."),
             text("The subtask is done."),
         ],
         subtask=[
-            Held(calls(tool("web_search", instructions="capital of France"))),
-            calls(tool("code_agent", instructions="write a script that prints the capital")),
+            Held(calls(loads("web_search"), tool("web_search", instructions="capital of France"))),
+            calls(loads("code_agent"), tool("code_agent", instructions="write a script that prints the capital")),
             text("Paris, and the script prints it."),
         ],
         code_agent=[calls(tool("web_search", instructions="how to print in Python")), text("print('Paris')")],
@@ -226,7 +227,7 @@ def test_a_scheduled_task_waits_for_its_subagent_and_reads_the_answer(
     ability = cast("DelegateAbility[DelegateParamsBag]", AbilityRegistry.get(delegate))
     nudge = ability.get_follow_up(ToolResult.ok(_ANSWER))
     answers: list[Entry] = [text(_ANSWER)]
-    provider = ChannelProvider(chat=[calls(_delegate_call(delegate)), text("Noted.")], **{delegate: answers})
+    provider = ChannelProvider(chat=[calls(loads(delegate), _delegate_call(delegate)), text("Noted.")], **{delegate: answers})
 
     mp = _run_waiting(provider, caller, _SCHEDULE_ID)
 
@@ -255,7 +256,7 @@ def test_a_subagent_the_person_stops_comes_back_to_the_scheduled_task_as_stopped
     client, db, _store = authed_client
     held = Held(text(_ANSWER))
     script: list[Entry] = [held]
-    provider = ChannelProvider(chat=[calls(_delegate_call(delegate)), text("Done.")], **{_delegate_route(delegate): script})
+    provider = ChannelProvider(chat=[calls(loads(delegate), _delegate_call(delegate)), text("Done.")], **{_delegate_route(delegate): script})
 
     with patched(provider):
         schedule = MessageProcessor.process(ScheduledConfig(), raw_input="write a note", turn_id=_SCHEDULE_ID)
@@ -294,7 +295,7 @@ def test_an_external_agent_waits_for_its_subagent_and_reads_the_answer_in_the_ca
     _client, db, _store = authed_client
     channel = Channel.for_external_agent("reviewer")
     answers: list[Entry] = [text(_ANSWER)]
-    provider = ChannelProvider(chat=[calls(_delegate_call(delegate)), text("Paris.")], **{delegate: answers})
+    provider = ChannelProvider(chat=[calls(loads(delegate), _delegate_call(delegate)), text("Paris.")], **{delegate: answers})
 
     with patched(provider):
         result = asyncio.run(create_mcp_server().call_tool("talk_to_chalie", {
@@ -330,7 +331,7 @@ def test_a_persons_reply_in_a_scheduled_tasks_thread_waits_for_its_subagent(
     client, db, _store = authed_client
     schedule = ScheduledConfig().channel
     provider = ChannelProvider(
-        chat=[text("Noted."), calls(_delegate_call("web_search")), text("Paris.")],
+        chat=[text("Noted."), calls(loads("web_search"), _delegate_call("web_search")), text("Paris.")],
         web_search=[text(_ANSWER)],
     )
 
@@ -364,7 +365,7 @@ def test_a_subagent_with_nothing_to_say_comes_back_to_the_scheduled_task_as_no_a
     advice, nothing is sent back as a reply, and the scheduled task completes
     with its own answer."""
     script: list[Entry] = [calls(tool("recall", query="capital of France")), text("")]
-    provider = ChannelProvider(chat=[calls(_delegate_call(delegate)), text("Done.")], **{_delegate_route(delegate): script})
+    provider = ChannelProvider(chat=[calls(loads(delegate), _delegate_call(delegate)), text("Done.")], **{_delegate_route(delegate): script})
 
     _run_waiting(provider, ScheduledConfig(), _SCHEDULE_ID)
 
@@ -415,7 +416,7 @@ def test_an_outside_agents_subtask_runs_as_that_agent_with_a_clean_context_and_a
         calls(tool("find_tools", query=["subtask"])),
         calls(tool("subtask", action="start", instructions=work)),
         answering_the_subtask(
-            calls(tool("user_device"), tool("subtask", action="start", instructions="double-check it")),
+            calls(loads("user_device", "subtask"), tool("user_device"), tool("subtask", action="start", instructions="double-check it")),
         ),
         answering_the_subtask(text(_ANSWER)),
         text("Paris."),
@@ -481,8 +482,8 @@ def test_an_outside_agent_starts_pim_but_its_mail_call_is_refused_and_its_web_se
     client, db, _store = authed_client
     provider = ChannelProvider(
         chat=[
-            calls(tool("pim", instructions="read the latest email")),
-            calls(_delegate_call("web_search")),
+            calls(loads("pim"), tool("pim", instructions="read the latest email")),
+            calls(loads("web_search"), _delegate_call("web_search")),
             text("Done."),
         ],
         pim=[calls(tool(EmailAbility.NAME, action="search", keyword="invoice")), text(_NO_MAIL)],
@@ -507,8 +508,7 @@ def test_an_outside_agent_starts_pim_but_its_mail_call_is_refused_and_its_web_se
     assert search["state"] == "done", search["result"]
     assert _ANSWER in search["result"]
     [nested] = calls_of(db, "subtask")
-    assert nested["state"] == "error"
-    assert _error_code(nested["result"]) == "subtask-nested"
+    assert (nested["state"], nested["result"]) == ("error", "Unknown tool: subtask")
     assert _kind_executions(db, _SUBTASK) == 0
 
 

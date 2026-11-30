@@ -59,6 +59,7 @@ from tests._delegates import (
     dies,
     drain,
     execution,
+    loads,
     patched,
     process_deaths_expected,
     raises,
@@ -184,7 +185,7 @@ def test_each_subagent_the_chat_spawns_is_one_row_running_while_it_runs_and_done
     held = Held(text(_ANSWER))
     script: list[Entry] = [held]
     provider = ChannelProvider(
-        chat=[calls(_spawn(name, act_summary=_SUMMARY)), text(_STARTED), text(_ANSWERED)],
+        chat=[calls(loads(name), _spawn(name, act_summary=_SUMMARY)), text(_STARTED), text(_ANSWERED)],
         **{_route(name): script},
     )
 
@@ -219,7 +220,7 @@ def test_a_subagent_a_scheduled_task_spawns_names_the_schedule_and_its_turn(auth
     summary since the call gave none, and ends ``done`` with its answer."""
     _client, db, _store = authed_client
     held = Held(text(_ANSWER))
-    provider = ChannelProvider(chat=[calls(_spawn(WebSearchAbility.NAME)), text("Done.")], web_search=[held])
+    provider = ChannelProvider(chat=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text("Done.")], web_search=[held])
     schedule_channel = ScheduledConfig().channel
 
     with patched(provider):
@@ -252,8 +253,8 @@ def test_a_subagent_another_subagent_spawns_names_that_subagent_and_its_turn(aut
     _client, db, _store = authed_client
     held = Held(text("Paris."))
     provider = ChannelProvider(
-        chat=[calls(_spawn(SubtaskAbility.NAME, "find out the capital of France")), text(_STARTED), text(_ANSWERED)],
-        subtask=[calls(_spawn(WebSearchAbility.NAME)), text(_ANSWER)],
+        chat=[calls(loads(SubtaskAbility.NAME), _spawn(SubtaskAbility.NAME, "find out the capital of France")), text(_STARTED), text(_ANSWERED)],
+        subtask=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text(_ANSWER)],
         web_search=[held],
     )
 
@@ -294,7 +295,7 @@ def test_a_subagent_the_person_stops_is_cancelled_with_no_answer(authed_client: 
     client, db, _store = authed_client
     held = Held(text(_ANSWER))
     provider = ChannelProvider(
-        chat=[calls(_spawn(WebSearchAbility.NAME)), text(_STARTED), text("It was stopped.")], web_search=[held],
+        chat=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text(_STARTED), text("It was stopped.")], web_search=[held],
     )
 
     with patched(provider):
@@ -324,7 +325,7 @@ def test_stopping_the_caller_cancels_the_subtask_it_started(authed_client: _Clie
     client, db, _store = authed_client
     caller_held = Held(text("Done for now."))
     subtask_held = Held(text(_ANSWER))
-    provider = ChannelProvider(chat=[calls(_spawn(SubtaskAbility.NAME)), caller_held], subtask=[subtask_held])
+    provider = ChannelProvider(chat=[calls(loads(SubtaskAbility.NAME), _spawn(SubtaskAbility.NAME)), caller_held], subtask=[subtask_held])
 
     with patched(provider):
         parent = begin(UserConfig(), "find the capital of France in the background")
@@ -356,7 +357,7 @@ def test_a_subagent_whose_provider_keeps_failing_ends_failed(authed_client: _Cli
     boom = RuntimeError("boom")
     script: list[Entry] = [Held(boom), *(raises(boom) for _ in range(_MAX_PROVIDER_ATTEMPTS - 1))]
     provider = ChannelProvider(
-        chat=[calls(_spawn(WebSearchAbility.NAME)), text(_STARTED), text("It failed.")], web_search=script,
+        chat=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text(_STARTED), text("It failed.")], web_search=script,
     )
 
     parent, _frames = run_turn(provider, UserConfig(), _QUESTION)
@@ -380,7 +381,7 @@ def test_a_subagent_a_restart_cut_off_stays_running_until_boot_ends_it_failed(au
     _client, db, _store = authed_client
     script: list[Entry] = [dies]
     provider = ChannelProvider(
-        chat=[calls(_spawn(WebSearchAbility.NAME)), text(_STARTED), text("It was cut off.")], web_search=script,
+        chat=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text(_STARTED), text("It was cut off.")], web_search=script,
     )
 
     with process_deaths_expected():

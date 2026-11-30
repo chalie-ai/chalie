@@ -39,9 +39,19 @@ from configs.channels.external_agent import EAMPConfig
 from configs.channels.skill_suggestion import SkillSuggestionConfig
 from configs.channels.user import UserConfig
 from controllers.message_processor import MessageProcessor
+from models.tool_call import ToolCall
 from services.memory_store import MemoryStore
 from services.processor_config import ProcessorConfig
 from services.vault_service import _vault_state, get_vault_service
+from tests._delegates import (
+    ChannelProvider,
+    calls,
+    calls_of,
+    loads,
+    run_turn,
+    text,
+    tool,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -467,6 +477,7 @@ def test_on_a_mac_find_tools_offers_imessage() -> None:
 
 
 @_not_on_a_mac
+@pytest.mark.usefixtures("chat_provider")
 def test_away_from_a_mac_imessage_is_shown_as_apple_only_and_never_reaches_messages(
     client: FlaskClient, db: sqlite3.Connection, osascript: _Osascript,
 ) -> None:
@@ -490,7 +501,13 @@ def test_away_from_a_mac_imessage_is_shown_as_apple_only_and_never_reaches_messa
     assert ImessageAbility.NAME not in AbilityRegistry.discovery_aliases().values()
     assert ImessageAbility.NAME not in FindToolsAbility.tools_index()
 
-    result = _send("Sent anyway")
-    assert "status=error" in _head(result) and "code=apple-only" in _head(result), result
-    assert reason in result
+    provider = ChannelProvider(chat=[
+        calls(loads(ImessageAbility.NAME), tool(ImessageAbility.NAME, message="Sent anyway")),
+        text("Done."),
+    ])
+    run_turn(provider, UserConfig(), "text me on iMessage")
+    [search] = calls_of(db, FindToolsAbility.NAME)
+    assert search["state"] == ToolCall.ERROR, search["result"]
+    [sent] = calls_of(db, ImessageAbility.NAME)
+    assert (sent["state"], sent["result"]) == (ToolCall.ERROR, f"Unknown tool: {ImessageAbility.NAME}")
     assert osascript.calls() == []

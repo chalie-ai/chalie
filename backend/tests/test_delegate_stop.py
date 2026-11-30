@@ -44,6 +44,7 @@ from tests._delegates import (
     drain,
     execution,
     listening,
+    loads,
     messages,
     patched,
     text,
@@ -76,11 +77,11 @@ def _provider(search: list[Entry], subtask_answer: str) -> ChannelProvider:
     subtask's reply."""
     return ChannelProvider(
         chat=[
-            calls(tool("subtask", action="start", instructions=_TASK)),
+            calls(loads("subtask"), tool("subtask", action="start", instructions=_TASK)),
             text("I have started a subtask."),
             text("The subtask is done."),
         ],
-        subtask=[calls(tool("web_search", instructions=_INSTRUCTIONS)), text(subtask_answer)],
+        subtask=[calls(loads("web_search"), tool("web_search", instructions=_INSTRUCTIONS)), text(subtask_answer)],
         web_search=search,
     )
 

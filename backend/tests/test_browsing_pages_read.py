@@ -44,11 +44,14 @@ from tests._delegates import (
     Entry,
     Held,
     agent_number,
+    calls,
     calls_of,
     child,
     delegate_channel,
+    loads,
     replies,
     run_turn,
+    tool,
 )
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("chat_provider", "earlier_agents")]
@@ -84,7 +87,8 @@ def _browse(
     first = Held(run[0])
     steps: list[Entry] = [first, *run[1:]]
     provider = ChannelProvider(
-        chat=[_calls(WebBrowseAbility.NAME, instructions=instructions), _says("I have started browsing."),
+        chat=[calls(loads(WebBrowseAbility.NAME), tool(WebBrowseAbility.NAME, instructions=instructions)),
+              _says("I have started browsing."),
               _says(answer)],
         web_browse=steps,
     )

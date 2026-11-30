@@ -112,6 +112,7 @@ from tests._delegates import (
     drain,
     execution,
     listening,
+    loads,
     patched,
     process_deaths_expected,
     replies,
@@ -171,7 +172,7 @@ _STILL_NOT = "I still was not allowed to write it."
 
 
 def _spawn() -> ProviderResponse:
-    return calls(tool(_WEB, instructions=_TASK, act_summary=_SUMMARY))
+    return calls(loads(_WEB), tool(_WEB, instructions=_TASK, act_summary=_SUMMARY))
 
 
 def _working_search() -> ProviderResponse:
@@ -365,7 +366,7 @@ def test_two_searches_each_messaged_again_read_only_their_own_turns(db: sqlite3.
         chat=[
             _spawn(),
             text("Started."),
-            calls(tool(_WEB, instructions=_FERRY_TASK, act_summary=_FERRY_SUMMARY)),
+            calls(loads(_WEB), tool(_WEB, instructions=_FERRY_TASK, act_summary=_FERRY_SUMMARY)),
             text("Started the ferry search."),
             _find_agent_tools(),
             message_both,
@@ -847,7 +848,7 @@ def test_a_reply_waiting_on_a_chat_turn_the_person_stops_still_opens_a_chat_turn
 
     provider = ChannelProvider(
         chat=[
-            calls(tool(_WEB, instructions=_FERRY_TASK, act_summary=_FERRY_SUMMARY)),
+            calls(loads(_WEB), tool(_WEB, instructions=_FERRY_TASK, act_summary=_FERRY_SUMMARY)),
             find_while_it_works,
             message_it,
             _spawn(),
@@ -1182,7 +1183,7 @@ def test_a_code_agents_turns_two_messages_open_each_ask_the_person_before_a_file
 
     provider = ChannelProvider(
         chat=[
-            calls(tool(_CODE, instructions=_CODE_TASK)),
+            calls(loads(_CODE), tool(_CODE, instructions=_CODE_TASK)),
             text("Started."),
             _find_agent_tools(),
             message_twice,
@@ -1253,7 +1254,7 @@ def test_a_chat_turn_a_subagents_question_opens_asks_the_person_before_a_file_wr
     prompts = _Prompts()
     asking = Held(_ask())
     provider = ChannelProvider(
-        chat=[_spawn(), text("Started."), calls(_write()), prompts.after_write(_NOT_WRITTEN)],
+        chat=[_spawn(), text("Started."), calls(loads(WriteFileAbility.NAME), _write()), prompts.after_write(_NOT_WRITTEN)],
         web_search=[asking, text(_WAITS)],
     )
 
@@ -1533,7 +1534,7 @@ def test_a_stop_of_a_finished_subtask_drops_the_message_waiting_on_its_memory_st
     the login's."""
     starting = ChannelProvider(
         chat=[
-            calls(tool(SubtaskAbility.NAME, action="start", instructions=_TASK)),
+            calls(loads(SubtaskAbility.NAME), tool(SubtaskAbility.NAME, action="start", instructions=_TASK)),
             text("Started it."),
             text("Got the reply."),
         ],

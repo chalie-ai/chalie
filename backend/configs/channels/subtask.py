@@ -11,7 +11,8 @@
 A subtask is an ordinary turn on its own ``delegate:subtask:{agent_id}``
 channel, one turn per subtask. It thinks as the turn that started it: the same
 system prompt, tools, permissions and provider, because each config here IS its
-caller's config with only the routing and the background posture changed.
+caller's config with only the routing and the background posture changed, and
+``question`` dropped.
 The one part of the chat's system prompt a
 subtask is not given is its section on handing work to subagents: a subtask
 waits for its own subagents' answers. They must stay subclasses: the prompt
@@ -25,6 +26,7 @@ and none of another subtask's work, only its own turns.
 
 from __future__ import annotations
 
+from abilities.question import QuestionAbility
 from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
 from configs.channels.user import UserConfig
@@ -38,10 +40,14 @@ def _as_subtask(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
     go to the subtask's own channel (the spawning turn rebinds the bare
     kind channel set here), the history is that channel's, and the turn id is
     always allocated here (a scheduled caller owns its
-    schedule's ids; a subtask never does)."""
+    schedule's ids; a subtask never does). It drops ``question``: only the
+    user's own chat asks the user."""
     object.__setattr__(config, "prompt_channel", config.prompt_channel or config.channel)
     object.__setattr__(config, "channel", Channel.DELEGATE_SUBTASK.value)
     object.__setattr__(config, "external_turn_id", False)
+    object.__setattr__(
+        config, "always_available", [name for name in config.always_available if name != QuestionAbility.NAME],
+    )
 
 
 class UserSubtaskConfig(UserConfig):

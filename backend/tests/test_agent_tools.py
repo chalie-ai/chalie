@@ -94,6 +94,7 @@ from tests._delegates import (
     drain,
     execution,
     listening,
+    loads,
     messages,
     patched,
     process_deaths_expected,
@@ -221,7 +222,7 @@ def test_the_chat_lists_checks_and_messages_its_working_subagent_then_reads_how_
 
     provider = ChannelProvider(
         chat=[
-            calls(tool(_WEB, instructions=_TASK, act_summary=_SUMMARY)),
+            calls(loads(_WEB), tool(_WEB, instructions=_TASK, act_summary=_SUMMARY)),
             find_while_it_works,
             manage,
             text("I asked it to keep to this year."),
@@ -331,7 +332,7 @@ def test_a_message_to_a_working_subtask_opens_its_next_turn_and_both_replies_go_
 
     provider = ChannelProvider(
         chat=[
-            calls(tool(SubtaskAbility.NAME, action="start", instructions=_TASK, act_summary=_SUMMARY)),
+            calls(loads(SubtaskAbility.NAME), tool(SubtaskAbility.NAME, action="start", instructions=_TASK, act_summary=_SUMMARY)),
             find_while_it_works,
             message_it,
             text("I asked it to keep to this year."),
@@ -407,7 +408,7 @@ def test_stopping_a_subtask_stops_it_and_its_own_search_and_sends_nothing_back(d
 
     provider = ChannelProvider(
         chat=[
-            calls(tool(SubtaskAbility.NAME, action="start", instructions=_TASK, act_summary=_SUMMARY)),
+            calls(loads(SubtaskAbility.NAME), tool(SubtaskAbility.NAME, action="start", instructions=_TASK, act_summary=_SUMMARY)),
             _find_agent_tools(),
             stop_it,
             again,
@@ -587,6 +588,7 @@ def test_no_caller_but_the_chat_reaches_the_chats_working_subagent_even_by_its_r
     if caller == "subtask":
         # The chat reads the subtask's reply, then the search's.
         spawn = calls(
+            loads(_WEB, SubtaskAbility.NAME),
             tool(_WEB, instructions=_TASK),
             tool(SubtaskAbility.NAME, action="start", instructions="check on the bridge search"),
         )
@@ -597,7 +599,7 @@ def test_no_caller_but_the_chat_reaches_the_chats_working_subagent_even_by_its_r
         # The caller shares the chat-shaped route, between the chat's own turn
         # and the search's reply.
         provider = ChannelProvider(
-            chat=[calls(tool(_WEB, instructions=_TASK)), text("Started."), *reach, text("Noted.")],
+            chat=[calls(loads(_WEB), tool(_WEB, instructions=_TASK)), text("Started."), *reach, text("Noted.")],
             web_search=[held],
         )
 
@@ -654,7 +656,7 @@ def test_a_subagent_a_restart_cut_off_reads_as_failed_and_a_stop_ends_it_cancell
 
     provider = ChannelProvider(
         chat=[
-            calls(tool(_WEB, instructions=_TASK)),
+            calls(loads(_WEB), tool(_WEB, instructions=_TASK)),
             text("Started."),
             text("It was cut off."),
             _find_agent_tools(),
@@ -710,7 +712,7 @@ def _two_searches(first: Held, second: Held, then: Entry) -> list[Entry]:
         wait(second.entered, "the second search's held step")
         return _find_agent_tools()
 
-    return [calls(tool(_WEB, instructions=_TASK, act_summary=_SUMMARY)), spawn_the_second, find_while_both_work, then]
+    return [calls(loads(_WEB), tool(_WEB, instructions=_TASK, act_summary=_SUMMARY)), spawn_the_second, find_while_both_work, then]
 
 
 def _own_channels(db: sqlite3.Connection) -> list[tuple[int, str, int]]:

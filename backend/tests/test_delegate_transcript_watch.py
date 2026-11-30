@@ -53,6 +53,7 @@ from tests._delegates import (
     chip,
     child,
     execution,
+    loads,
     messages,
     replies,
     run_turn,
@@ -96,7 +97,7 @@ def delegate_run(db: sqlite3.Connection) -> _DelegateRun:
     held = Held(calls(tool("recall", query="capital of France")))
     provider = ChannelProvider(
         chat=[
-            calls(tool("find_tools", query=["weather"]), tool("web_search", instructions=_INSTRUCTIONS)),
+            calls(tool("find_tools", query=["weather", "web_search"]), tool("web_search", instructions=_INSTRUCTIONS)),
             text(_STARTED_ANSWER),
             text(_REPLY_ANSWER),
         ],
@@ -272,7 +273,7 @@ def _late_web_search_provider() -> tuple[ChannelProvider, Held]:
     answers at once."""
     held = Held(text(_CHILD_ANSWER))
     provider = ChannelProvider(
-        chat=[calls(tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED_ANSWER), text(_REPLY_ANSWER)],
+        chat=[calls(loads("web_search"), tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED_ANSWER), text(_REPLY_ANSWER)],
         web_search=[held],
     )
     return provider, held

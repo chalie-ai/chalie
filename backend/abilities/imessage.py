@@ -6,7 +6,7 @@ made from an audio file, or both. There is no recipient parameter, so this
 tool cannot message anyone else.
 
 iMessage works only on a Mac: elsewhere the tool is left out of what Chalie
-is told about, and a call that arrives anyway is refused with the reason.
+is told about, so a call to it is refused as an unknown tool.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import ClassVar
 
 from abilities._capability import CapabilityAbility
 from abilities._result import ToolResult
-from capabilities.imessage_capability.availability import APPLE_ONLY, AVAILABLE
+from capabilities.imessage_capability.availability import AVAILABLE
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.capability_params_bag import CapabilityParamsBag
@@ -95,8 +95,6 @@ class ImessageAbility(CapabilityAbility):
     }
 
     def run(self, params: CapabilityParamsBag) -> ToolResult:
-        if not AVAILABLE:
-            return ToolResult.err(APPLE_ONLY, code="apple-only", action=self.DEFAULT_ACTION)
         message = ParamBag.opt_str(params.extra, Keys.message)
         if isinstance(message, ToolResult):
             return message

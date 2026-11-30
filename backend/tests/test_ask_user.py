@@ -43,6 +43,7 @@ from tests._delegates import (
     calls_of,
     execution,
     listening,
+    loads,
     patched,
     tool,
     wait,
@@ -265,7 +266,7 @@ def test_a_run_stopped_while_it_waits_on_the_user_closes_the_ask_and_does_not_ru
         elif frame["type"] == "ask_closed":
             closed.set()
 
-    provider = ChannelProvider(chat=[calls(tool(gate_probe.NAME, q="x", act_summary="Probe the gate"))])
+    provider = ChannelProvider(chat=[calls(loads(gate_probe.NAME), tool(gate_probe.NAME, q="x", act_summary="Probe the gate"))])
     with listening(on_frame) as ui, patched(provider):
         run = begin(UserConfig(), "probe the gate")
         wait(asked, "the run to ask the user")

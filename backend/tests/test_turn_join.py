@@ -488,7 +488,7 @@ def test_a_message_sent_while_a_tool_runs_is_never_read_by_that_turn(
     model."""
     client, db, _store = authed_client
     tool_entered, tool_release = threading.Event(), threading.Event()
-    real_dispatch = DispatchService.dispatch
+    real_dispatch = DispatchService.dispatch_model_call
 
     def held_dispatch(self: DispatchService, tool_name: str, params: dict[str, object]) -> str:
         if tool_name == "noop_probe":
@@ -496,7 +496,7 @@ def test_a_message_sent_while_a_tool_runs_is_never_read_by_that_turn(
             assert tool_release.wait(10), "the held tool was never released"
         return real_dispatch(self, tool_name, params)
 
-    monkeypatch.setattr(DispatchService, "dispatch", held_dispatch)
+    monkeypatch.setattr(DispatchService, "dispatch_model_call", held_dispatch)
     provider.script(
         ProviderResponse(text="Looking.", model="scripted", tool_calls=[{"name": "noop_probe", "input": {"q": 1}}]),
         _say("Done, and noted."),

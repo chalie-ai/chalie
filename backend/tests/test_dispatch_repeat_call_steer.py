@@ -30,7 +30,8 @@ production grant path through the real gate.
 
 The registered ability ``steer_probe`` is a real ``Ability`` subclass at module
 level — ``DISCOVERABLE`` is its default (``True``), so it is permanently visible
-to ``Ability.__subclasses__()`` for the rest of the process once collected. No
+to ``Ability.__subclasses__()`` for the rest of the process once collected, and
+each test's first step loads it with ``find_tools``, as the chat must. No
 custom ``__init__``: ``DispatchService._bind()`` always builds a FRESH instance
 via ``type(template)(mp=...)`` for the real dispatch-by-name seam. The ability
 returns a deterministic ``ToolResult.ok("steer probe done")`` so the stored
@@ -52,6 +53,7 @@ from controllers.message_processor import (
 )
 from models.policy import Policy
 from models.provider_response import ProviderResponse
+from models.tool_call import ToolCall
 from services.provider_api import ProviderApiRequest
 from models.turn_execution import TurnExecution
 from services.dispatch_service import _REPEAT_CALL_STEER
@@ -110,6 +112,10 @@ def _run(provider: _ScriptedProvider, raw_input: str) -> MessageProcessor:
         mp.result()
         drain_background_turns()
     return mp
+
+
+#: The chat loads ``steer_probe`` before it calls it; a tool not loaded is refused as unknown.
+_LOAD = _tool("find_tools", query=["steer_probe"])
 
 
 def _allow_steer_probe() -> None:
@@ -186,7 +192,7 @@ def test_second_identical_call_gets_steer(db: sqlite3.Connection) -> None:
     assert db is not None
     _allow_steer_probe()
     provider = _ScriptedProvider(
-        ProviderResponse(text="", model="scripted", tool_calls=[_tool("steer_probe", q="x")]),
+        ProviderResponse(text="", model="scripted", tool_calls=[_LOAD, _tool("steer_probe", q="x")]),
         ProviderResponse(text="", model="scripted", tool_calls=[_tool("steer_probe", q="x")]),
         ProviderResponse(text="All done.", model="scripted", tool_calls=None),
     )
@@ -199,6 +205,7 @@ def test_second_identical_call_gets_steer(db: sqlite3.Connection) -> None:
 
     rows = [c for c in mp.tool_call_service.by_turn() if c.tool_name == "steer_probe"]
     assert len(rows) == 2
+    assert all(row.state == ToolCall.DONE for row in rows), [row.result for row in rows]
     assert all("[loop-guard]" not in row.result for row in rows)
     # bodies[k] is step k+1's prompt: step 2 follows the first call, step 3 the second.
     assert "[loop-guard]" not in provider.bodies[1]
@@ -219,6 +226,7 @@ def test_four_identical_calls_across_steps_all_steer_below_kill(db: sqlite3.Conn
         ProviderResponse(text="", model="scripted", tool_calls=[_tool("steer_probe", q="x")])
         for _ in range(4)
     ]
+    steps[0] = ProviderResponse(text="", model="scripted", tool_calls=[_LOAD, _tool("steer_probe", q="x")])
     steps.append(ProviderResponse(text="All done.", model="scripted", tool_calls=None))
     provider = _ScriptedProvider(*steps)
 
@@ -230,6 +238,7 @@ def test_four_identical_calls_across_steps_all_steer_below_kill(db: sqlite3.Conn
 
     rows = [c for c in mp.tool_call_service.by_turn() if c.tool_name == "steer_probe"]
     assert len(rows) == 4
+    assert all(row.state == ToolCall.DONE for row in rows), [row.result for row in rows]
     assert all("[loop-guard]" not in row.result for row in rows)
     # The closing step (the 5th prompt) shows all four calls: the first at
     # tally=1 carries no steer, calls 2-4 at tally>=2 each carry one.
@@ -279,7 +288,7 @@ def test_different_params_do_not_steer(db: sqlite3.Connection) -> None:
     assert db is not None
     _allow_steer_probe()
     provider = _ScriptedProvider(
-        ProviderResponse(text="", model="scripted", tool_calls=[_tool("steer_probe", q="a")]),
+        ProviderResponse(text="", model="scripted", tool_calls=[_LOAD, _tool("steer_probe", q="a")]),
         ProviderResponse(text="", model="scripted", tool_calls=[_tool("steer_probe", q="b")]),
         ProviderResponse(text="All done.", model="scripted", tool_calls=None),
     )
@@ -292,6 +301,7 @@ def test_different_params_do_not_steer(db: sqlite3.Connection) -> None:
 
     rows = [c for c in mp.tool_call_service.by_turn() if c.tool_name == "steer_probe"]
     assert len(rows) == 2
+    assert all(row.state == ToolCall.DONE for row in rows), [row.result for row in rows]
     assert all("[loop-guard]" not in body for body in provider.bodies[:3])
 
 

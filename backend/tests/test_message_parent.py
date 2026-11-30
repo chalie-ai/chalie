@@ -101,6 +101,7 @@ from tests._delegates import (
     execution,
     execution_states,
     listening,
+    loads,
     messages,
     patched,
     process_deaths_expected,
@@ -194,8 +195,8 @@ def _sent_to(n: int) -> str:
 def _start(tool_name: str) -> ProviderResponse:
     """The call that spawns a *tool_name* subagent on :data:`_TASK`."""
     if tool_name == SubtaskAbility.NAME:
-        return calls(tool(tool_name, action="start", instructions=_TASK))
-    return calls(tool(tool_name, instructions=_TASK))
+        return calls(loads(tool_name), tool(tool_name, action="start", instructions=_TASK))
+    return calls(loads(tool_name), tool(tool_name, instructions=_TASK))
 
 
 def _route(tool_name: str) -> str:
@@ -208,7 +209,7 @@ def _ask() -> ProviderResponse:
 
 
 def _spawn() -> ProviderResponse:
-    return calls(tool(_WEB, instructions=_TASK, act_summary=_SUMMARY))
+    return calls(loads(_WEB), tool(_WEB, instructions=_TASK, act_summary=_SUMMARY))
 
 
 def _the_search() -> Agent:
@@ -221,7 +222,7 @@ def _reply_to_it(seen: dict[str, int]) -> ProviderResponse:
     """The chat's reply to the one subagent it spawned, whose number it notes."""
     agent = _the_search()
     seen["n"] = agent.agent_id
-    return calls(tool(MessageSubagentAbility.NAME, agent_id=agent.agent_id, message=_REPLY))
+    return calls(loads(MessageSubagentAbility.NAME), tool(MessageSubagentAbility.NAME, agent_id=agent.agent_id, message=_REPLY))
 
 
 def _stop_it(seen: dict[str, int]) -> ProviderResponse:
@@ -918,7 +919,7 @@ def test_a_subagent_its_caller_waits_for_holds_no_message_parent(
     assert _first_turn(_TASK, "check the bridge news", asks=False) in provider.read(route)[first]
     assert MessageParentAbility.NAME not in provider.offered(route)[first]
     [asked] = calls_of(db, MessageParentAbility.NAME)
-    assert _answer(asked) == ("error", "unknown-tool", f"Unknown tool: {MessageParentAbility.NAME}")
+    assert (asked["state"], asked["result"]) == (ToolCall.ERROR, f"Unknown tool: {MessageParentAbility.NAME}")
     assert _carrying(db, cast("int", asked["id"])) == 0
     assert db.execute("SELECT COUNT(*) FROM turn_executions WHERE channel = ?", (_USER,)).fetchone()[0] == 0
     assert _ANSWER in cast("str", spawn["result"])

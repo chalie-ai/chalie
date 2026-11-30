@@ -40,6 +40,7 @@ from unittest.mock import patch
 from flask.testing import FlaskClient
 
 import services.vault_service as _vault_mod
+from abilities.find_tools import FindToolsAbility
 from configs.channels.code_agent import CodeAgentConfig
 from configs.channels.pim import PimConfig
 from configs.channels.web_browse import WebBrowseConfig
@@ -89,6 +90,12 @@ def delegate_channel(tool_name: str) -> str:
 def tool(name: str, **params: object) -> dict[str, object]:
     """A provider-shaped tool call: ``{"name": ..., "input": {...}}``."""
     return {"name": name, "input": params}
+
+
+def loads(*names: str) -> dict[str, object]:
+    """The ``find_tools`` call that loads *names*: a turn runs a tool it does
+    not pin only once it has loaded it."""
+    return tool(FindToolsAbility.NAME, query=list(names))
 
 
 def calls(*tools: dict[str, object]) -> ProviderResponse:

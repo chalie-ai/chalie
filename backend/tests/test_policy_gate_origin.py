@@ -119,7 +119,9 @@ class _ScriptedProvider:
 
 def _probe_call() -> _ScriptedProvider:
     return _ScriptedProvider(
-        ProviderResponse(text="", model="scripted", tool_calls=[_tool("gate_probe", q="x", act_summary=_SUMMARY)]),
+        ProviderResponse(text="", model="scripted", tool_calls=[
+            _tool("find_tools", query=["gate_probe"]), _tool("gate_probe", q="x", act_summary=_SUMMARY),
+        ]),
         ProviderResponse(text="All done.", model="scripted", tool_calls=None),
     )
 

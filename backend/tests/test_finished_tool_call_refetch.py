@@ -159,7 +159,10 @@ def refetch_run(authed_client: tuple[FlaskClient, sqlite3.Connection, object]) -
 
     provider = ChannelProvider(
         chat=[
-            calls(tool(FindToolsAbility.NAME, query=[MessageSubagentAbility.NAME])),
+            calls(tool(
+                FindToolsAbility.NAME,
+                query=[ChalieDocsAbility.NAME, WebSearchAbility.NAME, MessageSubagentAbility.NAME],
+            )),
             *waiting["user"],
             text("The search found nothing either."),
         ],

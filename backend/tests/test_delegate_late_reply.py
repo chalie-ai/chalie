@@ -77,6 +77,7 @@ from tests._delegates import (
     dies,
     drain,
     execution,
+    loads,
     messages,
     patched,
     process_deaths_expected,
@@ -187,7 +188,7 @@ def test_a_subagent_called_from_the_chat_returns_at_once_and_its_answer_comes_ba
     held = Held(text(_ANSWER))
     script: list[Entry] = [held]
     provider = ChannelProvider(
-        chat=[calls(tool(delegate, instructions=_INSTRUCTIONS)), text(_STARTED), text(_ANSWERED), text("Noon.")],
+        chat=[calls(loads(delegate), tool(delegate, instructions=_INSTRUCTIONS)), text(_STARTED), text(_ANSWERED), text("Noon.")],
         **{delegate: script},
     )
 
@@ -249,7 +250,7 @@ def test_a_plain_text_answer_reaches_the_chats_reply_exactly_as_the_subagent_wro
     client, db, _store = authed_client
     answer = "Opens at 9 & closes at 5.\nIf a < b and c > d, see <div> or *notes* and _hours_.\n\nSee you."
     provider = ChannelProvider(
-        chat=[calls(tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED), text(_ANSWERED)],
+        chat=[calls(loads("web_search"), tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED), text(_ANSWERED)],
         web_search=[Held(text(answer))],
     )
 
@@ -269,7 +270,7 @@ def test_a_subagent_called_from_a_thread_reply_answers_in_that_thread(db: sqlite
     provider = ChannelProvider(
         chat=[
             text("Paris."),
-            calls(tool("web_search", instructions=_INSTRUCTIONS)),
+            calls(loads("web_search"), tool("web_search", instructions=_INSTRUCTIONS)),
             text(_STARTED),
             text(_ANSWERED),
         ],
@@ -303,7 +304,7 @@ def test_a_subagent_that_finishes_without_an_answer_says_so_in_its_reply(db: sql
     held = Held(calls(tool(Recall.NAME, query="capital of France")))
     provider = ChannelProvider(
         chat=[
-            calls(tool(WebBrowseAbility.NAME, instructions=_INSTRUCTIONS)),
+            calls(loads(WebBrowseAbility.NAME), tool(WebBrowseAbility.NAME, instructions=_INSTRUCTIONS)),
             text(_STARTED),
             text("It found nothing."),
         ],
@@ -341,6 +342,7 @@ def test_two_subagents_that_answer_while_their_caller_works_are_each_answered_on
     provider = ChannelProvider(
         chat=[
             calls(
+                loads(WebBrowseAbility.NAME, CodeAgentAbility.NAME),
                 tool(WebBrowseAbility.NAME, instructions=_INSTRUCTIONS),
                 tool(CodeAgentAbility.NAME, instructions="write a script that prints the capital of France"),
             ),
@@ -414,7 +416,7 @@ def _answer_then_steer(first: Held) -> list[Entry]:
         [agent] = Agent.filter("type", WebBrowseAbility.NAME).get()
         return calls(tool(MessageSubagentAbility.NAME, agent_id=agent.agent_id, message=_STEER))
 
-    return [calls(tool(WebBrowseAbility.NAME, instructions=_INSTRUCTIONS)), answer_meanwhile, steer]
+    return [calls(loads(WebBrowseAbility.NAME), tool(WebBrowseAbility.NAME, instructions=_INSTRUCTIONS)), answer_meanwhile, steer]
 
 
 def test_a_waiting_reply_keeps_its_next_step_while_the_subagent_works_on_a_later_message(
@@ -523,7 +525,7 @@ def test_a_reply_lands_in_the_thread_that_spawned_it_and_never_in_another_that_i
     other = Held(text("Here is the weather."))
     held = Held(text(_ANSWER))
     provider = ChannelProvider(
-        chat=[calls(tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED), other, text(_ANSWERED)],
+        chat=[calls(loads("web_search"), tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED), other, text(_ANSWERED)],
         web_search=[held],
     )
 
@@ -560,7 +562,7 @@ def test_a_subagent_the_person_stops_tells_the_chat_it_was_stopped(authed_client
     held = Held(text(_ANSWER))
     provider = ChannelProvider(
         chat=[
-            calls(tool(WebBrowseAbility.NAME, instructions=_INSTRUCTIONS)),
+            calls(loads(WebBrowseAbility.NAME), tool(WebBrowseAbility.NAME, instructions=_INSTRUCTIONS)),
             text(_STARTED),
             text("It was stopped."),
         ],
@@ -600,7 +602,7 @@ def test_a_subagent_whose_provider_keeps_failing_tells_the_chat_it_crashed(db: s
     first = Held(boom)
     script: list[Entry] = [first, *(raises(boom) for _ in range(_MAX_PROVIDER_ATTEMPTS - 1))]
     provider = ChannelProvider(
-        chat=[calls(tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED), text("It failed.")],
+        chat=[calls(loads("web_search"), tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED), text("It failed.")],
         web_search=script,
     )
 
@@ -626,7 +628,7 @@ def test_boot_tells_the_chat_a_subagent_was_cut_off_by_a_restart(db: sqlite3.Con
     with no follow-up block — which the chat answers."""
     script: list[Entry] = [dies]
     provider = ChannelProvider(
-        chat=[calls(tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED), text("It was cut off.")],
+        chat=[calls(loads("web_search"), tool("web_search", instructions=_INSTRUCTIONS)), text(_STARTED), text("It was cut off.")],
         web_search=script,
     )
 
@@ -667,7 +669,7 @@ def test_a_subagents_own_turn_is_never_offered_itself(authed_client: _Client, de
         else tool(delegate, instructions=_INSTRUCTIONS)
     )
     own: list[Entry] = [Held(text(_ANSWER))]
-    provider = ChannelProvider(chat=[calls(start), text(_STARTED), text(_ANSWERED)], **{route: own})
+    provider = ChannelProvider(chat=[calls(loads(delegate), start), text(_STARTED), text(_ANSWERED)], **{route: own})
 
     with _mailbox(client, delegate):
         run_turn(provider, UserConfig(), _QUESTION)

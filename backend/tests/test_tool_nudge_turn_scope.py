@@ -36,6 +36,7 @@ from abilities._ability import FOLLOW_UP_BLOCK, Ability
 from abilities._result import ToolResult
 from abilities._turn_handover_config import TurnHandoverConfig
 from abilities.chat_history_compactor import ChatHistoryCompactionConfig
+from abilities.find_tools import FindToolsAbility
 from configs.channels.user import UserConfig
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.policy_channel import PolicyChannel
@@ -132,6 +133,14 @@ def _step(name: str, **params: object) -> ProviderResponse:
     return ProviderResponse(text="", model="scripted", tool_calls=[{"name": name, "input": params}])
 
 
+def _load_and_probe() -> ProviderResponse:
+    """The step that loads ``nudge_probe`` and calls it."""
+    return ProviderResponse(text="", model="scripted", tool_calls=[
+        {"name": FindToolsAbility.NAME, "input": {"query": [nudge_probe.NAME]}},
+        {"name": nudge_probe.NAME, "input": {"q": "first"}},
+    ])
+
+
 def _answer(text: str) -> ProviderResponse:
     return ProviderResponse(text=text, model="scripted", tool_calls=None)
 
@@ -148,11 +157,11 @@ def _run(provider: _ScriptedProvider, raw_input: str, *, turn_id: int = -1) -> M
 
 
 def _nudged_turn() -> tuple[MessageProcessor, _ScriptedProvider]:
-    """A completed three-step turn: step 1 calls ``nudge_probe``, step 2 calls an
+    """A completed three-step turn: step 1 loads and calls ``nudge_probe``, step 2 calls an
     unregistered tool (no nudge of its own), step 3 answers."""
     Policy.upsert(PolicyChannel.CHAT.value, nudge_probe.NAME, "allow")
     provider = _ScriptedProvider(
-        _step(nudge_probe.NAME, q="first"),
+        _load_and_probe(),
         _step("noop_probe", q="second"),
         _answer("All done."),
     )
@@ -246,7 +255,7 @@ class _RunsOutOfRoomProvider:
             return _answer("## Now\nthe compacted checkpoint")
         self.main_sends += 1
         if self.main_sends == 1:
-            return _step(nudge_probe.NAME, q="first")
+            return _load_and_probe()
         if self.main_sends == 2:
             raise ContextLimit("payload exceeds the model's maximum context length")
         return _answer("All done.")

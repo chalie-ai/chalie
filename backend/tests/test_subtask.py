@@ -69,6 +69,7 @@ from tests._delegates import (
     execution,
     execution_states,
     listening,
+    loads,
     messages,
     patched,
     process_deaths_expected,
@@ -88,7 +89,7 @@ _TASK = "list the primes below 6"
 _ANSWER = "2, 3, 5"
 _EXHAUSTED = "The AI provider failed to respond after several attempts. Please try again in a moment."
 
-_START = calls(tool("subtask", action="start", instructions=_TASK))
+_START = calls(loads("subtask"), tool("subtask", action="start", instructions=_TASK))
 
 
 def _all_replies(db: sqlite3.Connection) -> list[str]:
@@ -145,7 +146,7 @@ def test_reply_after_the_caller_finished_opens_a_new_run_of_its_thread(
     client, _db, _store = authed_client
     held = Held(text(_ANSWER))
     summary = "Listing the primes below 6"
-    start = calls(tool("subtask", action="start", instructions=_TASK, act_summary=summary))
+    start = calls(loads("subtask"), tool("subtask", action="start", instructions=_TASK, act_summary=summary))
     provider = ChannelProvider(chat=[start, text("Started it."), text("Got the reply.")], subtask=[held])
 
     with patched(provider):
@@ -250,7 +251,7 @@ def test_a_subtask_cannot_start_a_subtask(db: sqlite3.Connection) -> None:
     """A subtask's own ``subtask`` call is refused: no second subtask opens,
     the refusal is what the subtask sees next, and it still answers its
     caller."""
-    nested = Held(calls(tool("subtask", action="start", instructions="count to three")))
+    nested = Held(calls(loads("subtask"), tool("subtask", action="start", instructions="count to three")))
     provider = ChannelProvider(
         chat=[_START, text("Started it."), text("Got the reply.")],
         subtask=[nested, text("I did it myself.")],
@@ -408,7 +409,9 @@ def test_boot_tells_a_cut_off_subtask_s_caller_once_and_a_cut_off_memory_step_no
     trying to send one."""
     first = Held(text(_ANSWER))
     subtask: list[Entry] = [first, dies]
-    background: list[Entry] = [dies]
+    # The first thread's tool calls set off the skill-suggestion pass, which
+    # saves nothing; then the memory step dies.
+    background: list[Entry] = [text("Not reusable."), dies]
     provider = ChannelProvider(
         chat=[
             _START, text("Started it."), text("Got the reply."),

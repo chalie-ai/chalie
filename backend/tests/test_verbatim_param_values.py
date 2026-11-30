@@ -32,7 +32,7 @@ Cases 1-4 use the real production entry point: a real ``MessageProcessor`` turn
 against the real SQLite DB (``db`` fixture), the real ``DispatchService``, the
 real abilities, and real files under ``tmp_path``. The only substitution is the
 LLM network boundary (``services.provider_service.build_client``), scripted to
-replay one tool call per step. ``edit_file`` and ``write_file`` both carry a
+replay one step per call; the chat loads each file tool before it calls it. ``edit_file`` and ``write_file`` both carry a
 seeded ``allow`` policy row on the ``chat`` channel
 (``abilities/assets/policy_defaults.json``), so no policy seeding is needed.
 """
@@ -133,7 +133,7 @@ def test_edit_file_deletes_a_whole_line_including_its_newline(
         # refuses an edit the model has not read for on this turn.
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[_tool("find_tools", query=["read", "edit_file"]), _tool("read", source=str(target))],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -166,7 +166,7 @@ def test_edit_file_can_indent_a_line(db: sqlite3.Connection, tmp_path: Path) -> 
         # refuses an edit the model has not read for on this turn.
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[_tool("find_tools", query=["read", "edit_file"]), _tool("read", source=str(target))],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -201,7 +201,7 @@ def test_edit_file_can_clear_a_file_to_zero_bytes(
         # refuses an edit the model has not read for on this turn.
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[_tool("find_tools", query=["read", "edit_file"]), _tool("read", source=str(target))],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -234,7 +234,10 @@ def test_write_file_keeps_the_trailing_newline(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("write_file", path=str(target), contents="alpha\nomega\n")],
+            tool_calls=[
+                _tool("find_tools", query=["write_file"]),
+                _tool("write_file", path=str(target), contents="alpha\nomega\n"),
+            ],
         ),
         ProviderResponse(text="Written.", model="scripted", tool_calls=None),
     )

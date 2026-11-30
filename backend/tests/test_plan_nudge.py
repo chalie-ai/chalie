@@ -72,6 +72,7 @@ from tests._delegates import (
     delegate_channel,
     drain,
     execution,
+    loads,
     patched,
     replies,
     text,
@@ -463,7 +464,7 @@ def test_a_subagent_waiting_on_its_question_to_the_chat_holds_back_both_nudges_u
         [_BRIDGE],
         frozenset({3, 4}),
         chat=[
-            calls(tool(_WEB, instructions="find this week's bridge news", act_summary="Searching the bridge news")),
+            calls(loads(_WEB), tool(_WEB, instructions="find this week's bridge news", act_summary="Searching the bridge news")),
             text("Started."),
             text("I'll ask which bridge they mean."),
             text("The search is still waiting on which bridge."),
@@ -521,7 +522,7 @@ def test_a_spawned_subagent_nudged_to_close_its_plan_reports_the_answer_it_close
     provider = _Plans(
         [_FLIGHT, _ANSWER],
         chat=[
-            calls(tool(_WEB, instructions="find when my flight leaves", act_summary="Searching for the flight")),
+            calls(loads(_WEB), tool(_WEB, instructions="find when my flight leaves", act_summary="Searching for the flight")),
             text("Started."),
             text("It leaves at 9."),
         ],
@@ -573,7 +574,7 @@ def test_a_chat_turn_whose_subagent_is_still_running_is_not_nudged(db: sqlite3.C
         [],
         frozenset({1, 2}),
         chat=[
-            calls(tool(_WEB, instructions="find this week's bridge news", act_summary="Searching the bridge news")),
+            calls(loads(_WEB), tool(_WEB, instructions="find this week's bridge news", act_summary="Searching the bridge news")),
             text("Started."),
             calls(tool(FindToolsAbility.NAME, query=[MessageSubagentAbility.NAME])),
             calls(tool(MessageSubagentAbility.NAME, agent_id=EARLIER_AGENTS + 1, message="Only this morning's news.")),

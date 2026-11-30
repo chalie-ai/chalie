@@ -182,7 +182,7 @@ def test_a_subagent_call_from_the_chat_names_its_turn_while_it_works_and_after_a
     provider = ChannelProvider(
         chat=[
             ProviderResponse(text="", model="m", tool_calls=[
-                {"name": FindToolsAbility.NAME, "input": {"query": ["weather"]}},
+                {"name": FindToolsAbility.NAME, "input": {"query": ["weather", WebSearchAbility.NAME]}},
                 {"name": WebSearchAbility.NAME, "input": {"instructions": "find the capital of France"}},
             ]),
             _says("I have started a search."),
@@ -292,7 +292,10 @@ def test_a_web_browse_call_refused_before_it_starts_opens_no_run_and_lists_no_pa
     """The call names a parameter web_browse does not declare, so dispatch
     refuses it whole before any subagent turn opens."""
     provider = ChannelProvider(chat=[
-        _calls(WebBrowseAbility.NAME, instructions="read the front page", url="https://example.com/"),
+        ProviderResponse(text="", model="m", tool_calls=[
+            {"name": FindToolsAbility.NAME, "input": {"query": [WebBrowseAbility.NAME]}},
+            {"name": WebBrowseAbility.NAME, "input": {"instructions": "read the front page", "url": "https://example.com/"}},
+        ]),
         _says("I could not browse."),
     ])
 

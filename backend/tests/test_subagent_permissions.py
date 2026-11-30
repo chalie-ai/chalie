@@ -68,6 +68,7 @@ from tests._delegates import (
     drain,
     execution,
     listening,
+    loads,
     patched,
     replies,
     run_turn,
@@ -156,7 +157,7 @@ def test_starting_a_subagent_never_asks_on_any_channel(
     authed_client: tuple[FlaskClient, sqlite3.Connection, object], caller: str, spawn: str,
 ) -> None:
     """The caller starts one subagent with a ``deny`` stored for every spawn
-    tool; a caller that does not hold the spawn tool finds it first. No prompt
+    tool; every caller finds the spawn tool first. No prompt
     is raised, nothing is refused, and the subagent's own turn opens and
     completes. The chat reads its answer as a late reply; every other caller
     waits for it."""
@@ -164,9 +165,9 @@ def test_starting_a_subagent_never_asks_on_any_channel(
     _deny_every_spawn_tool()
     answers: list[Entry] = [text(_ANSWER)]
     if caller == "chat":
-        script: list[Entry] = [calls(_spawn_call(spawn)), text("Started."), text("Got the answer.")]
+        script: list[Entry] = [calls(loads(spawn), _spawn_call(spawn)), text("Started."), text("Got the answer.")]
     else:
-        script = [calls(tool(FindToolsAbility.NAME, query=[spawn])), calls(_spawn_call(spawn)), text("Got the answer.")]
+        script = [calls(loads(spawn)), calls(_spawn_call(spawn)), text("Got the answer.")]
     if caller == "outside agent" and spawn == SubtaskAbility.NAME:
         # An outside agent's subtask runs on a config of the agent's own kind,
         # so it answers on the same route, while the agent's turn waits.
@@ -208,7 +209,7 @@ def test_each_mail_search_a_chat_spawned_pim_makes_asks_on_the_chat_after_the_ch
     asks = _Asks()
     held = Held(calls(tool(EmailAbility.NAME, action="search", keyword="invoice")))
     provider = ChannelProvider(
-        chat=[calls(tool(PimAbility.NAME, instructions="read the latest invoice")), text("Asked."), text("pim answered.")],
+        chat=[calls(loads(PimAbility.NAME), tool(PimAbility.NAME, instructions="read the latest invoice")), text("Asked."), text("pim answered.")],
         pim=[held, calls(tool(EmailAbility.NAME, action="search", keyword="receipt")), text(_NO_MAIL)],
     )
 
@@ -281,10 +282,10 @@ def test_a_file_write_three_subagents_down_asks_on_the_chat_that_started_the_cha
     client, db, _store = authed_client
     assert Policy.upsert(_CHAT, _FILE_WRITE, "ask") == 1
     asks = _Asks()
-    held = Held(calls(tool(CodeAgentAbility.NAME, instructions="create a notes file")))
+    held = Held(calls(loads(CodeAgentAbility.NAME), tool(CodeAgentAbility.NAME, instructions="create a notes file")))
     provider = ChannelProvider(
         chat=[
-            calls(tool(SubtaskAbility.NAME, action="start", instructions="make a notes file")),
+            calls(loads(SubtaskAbility.NAME), tool(SubtaskAbility.NAME, action="start", instructions="make a notes file")),
             text("I have started a subtask."),
             text("The subtask answered."),
         ],
@@ -365,7 +366,7 @@ def test_a_script_a_chat_spawned_code_agent_runs_asks_on_the_chat(
     asks = _Asks()
     provider = ChannelProvider(
         chat=[
-            calls(tool(CodeAgentAbility.NAME, instructions="print hello")),
+            calls(loads(CodeAgentAbility.NAME), tool(CodeAgentAbility.NAME, instructions="print hello")),
             text("I have started a coding agent."),
             text("The coding agent answered."),
         ],

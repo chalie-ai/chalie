@@ -19,9 +19,11 @@ Every case drives the REAL production entry point end to end, like
 ``test_edit_file_empty_replace.py``: a real ``MessageProcessor`` turn against
 the real SQLite DB (``db`` fixture), the real ``DispatchService``, and the real
 abilities. The only substitution is the LLM network boundary
-(``services.provider_service.build_client``), scripted to replay one tool call
-per step. ``schedule.create``, ``user_device`` and ``home.list_devices`` carry
-seeded ``allow`` rows on the ``chat`` channel; ``read`` bypasses the gate; the
+(``services.provider_service.build_client``), scripted to replay one step per
+call; the chat loads each tool it calls, and ``calendar`` runs on the
+personal-information subagent's turn, the one turn that offers it.
+``schedule.create``, ``user_device`` and ``home.list_devices`` carry seeded
+``allow`` rows on the ``chat`` channel; ``read`` bypasses the gate; the
 calendar case allows ``calendar.create_event`` first, as the person would.
 """
 
@@ -32,12 +34,15 @@ from unittest.mock import patch
 import pytest
 
 from abilities.calendar import CalendarAbility
+from abilities.find_tools import FindToolsAbility
+from configs.channels.pim import PimConfig
 from configs.channels.user import UserConfig
 from configs.enums.policy_channel import PolicyChannel
 from controllers.message_processor import MessageProcessor
 from models.policy import Policy
 from models.provider_response import ProviderResponse
 from models.tool_call import ToolCall
+from services.processor_config import ProcessorConfig
 from tests.helpers import NO_PLAN, drain_background_turns, is_planning_request
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider")]
@@ -52,6 +57,11 @@ def _tool(name: str, **params: object) -> dict[str, object]:
 
 def _step(*calls: dict[str, object]) -> ProviderResponse:
     return ProviderResponse(text="", model="scripted", tool_calls=list(calls))
+
+
+def _loads(*names: str) -> dict[str, object]:
+    """The ``find_tools`` call that loads *names* for the rest of the turn."""
+    return _tool(FindToolsAbility.NAME, query=list(names))
 
 
 _DONE = ProviderResponse(text="Done.", model="scripted", tool_calls=None)
@@ -81,10 +91,10 @@ class _ScriptedProvider:
         return response
 
 
-def _run(provider: _ScriptedProvider, raw_input: str) -> MessageProcessor:
-    """Drive a real user turn to termination against *provider*, then quiesce any
-    post-turn daemon turns inside the patch so the test stays hermetic."""
-    mp = MessageProcessor(UserConfig(), raw_input=raw_input)
+def _run(provider: _ScriptedProvider, raw_input: str, config: ProcessorConfig) -> MessageProcessor:
+    """Drive a real *config* turn to termination against *provider*, then quiesce
+    any post-turn daemon turns inside the patch so the test stays hermetic."""
+    mp = MessageProcessor(config, raw_input=raw_input)
     with patch(_BUILD_CLIENT, return_value=provider):
         mp.begin()
         mp.result()
@@ -113,12 +123,12 @@ def test_schedule_sent_cron_is_refused_and_creates_nothing(db: sqlite3.Connectio
     schedule row is written, and the model's corrected call (the cron spelled as
     the declared fields) then creates exactly the schedule that was asked for."""
     provider = _ScriptedProvider(
-        _step(_tool("schedule", action="create", message="Water the plants", cron="0 4 * * *")),
+        _step(_loads("schedule"), _tool("schedule", action="create", message="Water the plants", cron="0 4 * * *")),
         _step(_tool("schedule", action="create", message="Water the plants", minute="0", hour="4")),
         _DONE,
     )
 
-    mp = _run(provider, "remind me to water the plants every day at 4am")
+    mp = _run(provider, "remind me to water the plants every day at 4am", UserConfig())
 
     refused, created = _calls(mp, "schedule")
     assert refused.state == ToolCall.ERROR
@@ -149,9 +159,9 @@ def test_alias_healed_to_a_declared_name_still_runs(db: sqlite3.Connection, tmp_
     target = tmp_path / "note.txt"
     target.write_text("the alias reached the file\n", encoding="utf-8")
 
-    provider = _ScriptedProvider(_step(_tool("read", url=str(target))), _DONE)
+    provider = _ScriptedProvider(_step(_loads("read"), _tool("read", url=str(target))), _DONE)
 
-    mp = _run(provider, "read my note")
+    mp = _run(provider, "read my note", UserConfig())
 
     (read,) = _calls(mp, "read")
     assert read.state == ToolCall.DONE, read.result
@@ -166,9 +176,9 @@ def test_tool_with_no_parameters_refuses_any_key(db: sqlite3.Connection) -> None
     """``user_device`` declares no parameters, so any key it is sent is unknown;
     the refusal carries no ``valid:`` line because there is nothing to list."""
     assert db is not None
-    provider = _ScriptedProvider(_step(_tool("user_device", detail="full")), _DONE)
+    provider = _ScriptedProvider(_step(_loads("user_device"), _tool("user_device", detail="full")), _DONE)
 
-    mp = _run(provider, "what device am I on")
+    mp = _run(provider, "what device am I on", UserConfig())
 
     (call,) = _calls(mp, "user_device")
     assert call.state == ToolCall.ERROR
@@ -188,20 +198,18 @@ def test_newly_declared_calendar_and_home_params_reach_the_tool(db: sqlite3.Conn
     passes the refusal and the pre-gate and reaches the tool, which answers that
     the service is not connected (none is, in the test database)."""
     Policy.upsert(PolicyChannel.CHAT.value, f"{CalendarAbility.NAME}.create_event", "allow")
-    provider = _ScriptedProvider(
+    booking = _ScriptedProvider(
         _step(_tool(
             "calendar", action="create_event", summary="Dentist",
             dtstart="2026-12-01T10:00:00Z", dtend="2026-12-01T11:00:00Z",
             location="Main St", description="Check-up", calendar_name="Personal",
         )),
-        _step(_tool("home", action="list_devices", limit=5)),
         _DONE,
     )
+    listing = _ScriptedProvider(_step(_loads("home"), _tool("home", action="list_devices", limit=5)), _DONE)
 
-    mp = _run(provider, "book the dentist and list my devices")
-
-    (calendar,) = _calls(mp, "calendar")
-    (home,) = _calls(mp, "home")
+    (calendar,) = _calls(_run(booking, "book the dentist", PimConfig(PolicyChannel.CHAT)), "calendar")
+    (home,) = _calls(_run(listing, "list my devices", UserConfig()), "home")
     for call in (calendar, home):
         first_line = call.result.split("\n", 1)[0]
         assert "code=not-connected" in first_line, call.result

@@ -58,6 +58,7 @@ from tests._delegates import (
     drain,
     execution,
     linked_rows,
+    loads,
     patched,
     replies,
     text,
@@ -147,7 +148,7 @@ def test_a_browsing_run_started_from_the_chat_answers_later_and_its_tab_closes_w
     held = Held(calls(tool(BrowserAbility.NAME, action="open", url=f"{site.url}/a")))
     provider = ChannelProvider(
         chat=[
-            calls(tool(WebBrowseAbility.NAME, instructions="read the title of page A")),
+            calls(loads(WebBrowseAbility.NAME), tool(WebBrowseAbility.NAME, instructions="read the title of page A")),
             text(_STARTED),
             text("Page A is called Page A."),
         ],
@@ -191,7 +192,7 @@ def test_the_person_stops_a_browsing_run_waiting_on_them_from_its_panel_and_the_
     run = _RunTab()
     provider = ChannelProvider(
         chat=[
-            calls(tool(WebBrowseAbility.NAME, instructions="sign in to the site")),
+            calls(loads(WebBrowseAbility.NAME), tool(WebBrowseAbility.NAME, instructions="sign in to the site")),
             text(_STARTED),
             text("It was stopped before signing in."),
         ],
@@ -241,7 +242,7 @@ def test_stopping_a_scheduled_task_stops_the_browsing_run_it_waits_on_and_nobody
     client, token = signed_in(app)
     run = _RunTab()
     provider = ChannelProvider(
-        chat=[calls(tool(WebBrowseAbility.NAME, instructions="sign in to the site"))],
+        chat=[calls(loads(WebBrowseAbility.NAME), tool(WebBrowseAbility.NAME, instructions="sign in to the site"))],
         web_browse=_signs_in(site, run),
     )
     schedule = ScheduledConfig().channel

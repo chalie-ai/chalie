@@ -131,7 +131,7 @@ def _read_then_edit(target: Path, search: str, replace: str, raw_input: str) -> 
         # refuses an edit the model has not read for on this turn.
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[_tool("find_tools", query=["read", "edit_file"]), _tool("read", source=str(target))],
         ),
         ProviderResponse(
             text="", model="scripted",

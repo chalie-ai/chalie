@@ -8,13 +8,14 @@
 
 """DispatchService — the single chokepoint every ACT-loop tool call takes.
 
-Every tool call enters through ``self.mp.dispatch_service.dispatch()``: match
-the handler (``_bind``) → heal argument keys → ACTION_REQUIRED pre-gate →
-policy-gate the call → run it (``_execute``) → render the sealed wire envelope
-(``_render``) → persist + emit the outcome through ``self.mp.tool_call_service``
-→ return a STRING. This is the ONLY path from the ACT loop to ability
-execution, and the ONLY place the ``[<tool>(status=…)]\\n…\\n[end:<tool>]``
-envelope is formatted.
+Every tool call enters through ``self.mp.dispatch_service.dispatch()``; a call
+the model made comes through ``dispatch_model_call()`` first, which refuses a
+tool the turn did not offer as unknown. Then: match the handler (``_bind``) →
+heal argument keys → ACTION_REQUIRED pre-gate → policy-gate the call → run it
+(``_execute``) → render the sealed wire envelope (``_render``) → persist + emit
+the outcome through ``self.mp.tool_call_service`` → return a STRING. This is
+the ONLY path from the ACT loop to ability execution, and the ONLY place the
+``[<tool>(status=…)]\\n…\\n[end:<tool>]`` envelope is formatted.
 
 ``run()`` MUST return an :class:`abilities._result.ToolResult`. Anything else is
 a hard error: this service renders ``status=error, code=non-canonical-result``
@@ -102,13 +103,7 @@ class DispatchService:
         value is the shown text, so callers see what the model will see."""
         params, act_summary, ability = self._prepare(tool_name, params)
         if ability is None:
-            result_text = UNKNOWN_TOOL.format(tool_name=tool_name)
-            steer = self._repeat_error_steer(tool_name, result_text) or self._repeat_call_steer(tool_name, params)
-            self.mp.tool_call_service.record(
-                tool_name=tool_name, params=params, result=result_text, shown=result_text + steer,
-                summary=act_summary, state=ToolCall.ERROR, emit=False,
-            )
-            return result_text + steer
+            return self._unknown(tool_name, params, act_summary)
 
         result_text, shown, call_id, state = self._dispatch_bound(tool_name, ability, params, act_summary)
         steer = self._repeat_error_steer(tool_name, result_text) or self._repeat_call_steer(tool_name, params)
@@ -122,6 +117,28 @@ class DispatchService:
                 summary=act_summary, state=state, emit=True,
             )
         return shown + steer
+
+    def dispatch_model_call(self, tool_name: str, params: dict[str, object]) -> str:
+        """Run a tool call the model made. A tool the turn does not offer it —
+        not in ``mp.active_tools`` — is unknown to the model, so it gets the
+        unknown-tool refusal; any other call goes through :meth:`dispatch`. The
+        framework's own dispatches (the turn-zero recall, attachment uploads,
+        compaction) call :meth:`dispatch` directly."""
+        if tool_name in self.mp.active_tools:
+            return self.dispatch(tool_name, params)
+        params, act_summary, _ = self._prepare(tool_name, params)
+        return self._unknown(tool_name, params, act_summary)
+
+    def _unknown(self, tool_name: str, params: dict[str, object], act_summary: str | None) -> str:
+        """Record and return the unknown-tool refusal for ``tool_name``, with
+        the repeat steer when the model keeps making the same call."""
+        result_text = UNKNOWN_TOOL.format(tool_name=tool_name)
+        steer = self._repeat_error_steer(tool_name, result_text) or self._repeat_call_steer(tool_name, params)
+        self.mp.tool_call_service.record(
+            tool_name=tool_name, params=params, result=result_text, shown=result_text + steer,
+            summary=act_summary, state=ToolCall.ERROR, emit=False,
+        )
+        return result_text + steer
 
     def _prepare(
         self, tool_name: str, params: dict[str, object],

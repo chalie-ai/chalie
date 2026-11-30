@@ -1256,7 +1256,7 @@ class MessageProcessor:
         for call in tool_calls:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
-            self.dispatch_service.dispatch(
+            self.dispatch_service.dispatch_model_call(
                 cast("str", call["name"]), cast("dict[str, object]", call["input"]),
             )
 
@@ -1433,9 +1433,9 @@ class MessageProcessor:
 
         Writes no assistant row and no thinking trace and leaves the runaway
         tallies alone: its calls anchor to the input row, where the act trail
-        shows them to the loop. A call to any other tool is logged, not run —
-        dispatch itself runs any registered tool — and, with nothing run, the
-        next send would repeat this one, so planning ends there."""
+        shows them to the loop. A call to any other tool is logged, not run, and,
+        with nothing run, the next send would repeat this one, so planning ends
+        there."""
         message_id = self.uid
         if not plans(self.config) or message_id is None:
             return

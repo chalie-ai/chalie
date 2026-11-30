@@ -71,6 +71,7 @@ from tests._delegates import (
     child,
     drain,
     execution,
+    loads,
     patched,
     raises,
     replies,
@@ -349,7 +350,7 @@ def test_the_reminder_names_oldest_first_the_waiting_subagents_whose_message_rea
     provider = ChannelProvider(
         chat=[
             _spawn(),
-            calls(tool(SubtaskAbility.NAME, action="start", instructions="find the ferry times")),
+            calls(loads(SubtaskAbility.NAME), tool(SubtaskAbility.NAME, action="start", instructions="find the ferry times")),
             text("Started both."),
             reading,
             text("Hello."),

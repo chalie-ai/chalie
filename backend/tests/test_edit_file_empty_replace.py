@@ -150,7 +150,7 @@ def test_empty_replace_deletes_the_matched_text(
         # refuses an edit the model has not read for on this turn.
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[_tool("find_tools", query=["read", "edit_file"]), _tool("read", source=str(target))],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -188,7 +188,10 @@ def test_absent_replace_is_still_missing_params(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("edit_file", path=str(target), search="[DELETE-ME]")],
+            tool_calls=[
+                _tool("find_tools", query=["edit_file"]),
+                _tool("edit_file", path=str(target), search="[DELETE-ME]"),
+            ],
         ),
         ProviderResponse(text="I need a replacement.", model="scripted", tool_calls=None),
     )
@@ -223,7 +226,10 @@ def test_empty_search_is_still_missing_params(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("edit_file", path=str(target), search="", replace="anything")],
+            tool_calls=[
+                _tool("find_tools", query=["edit_file"]),
+                _tool("edit_file", path=str(target), search="", replace="anything"),
+            ],
         ),
         ProviderResponse(text="I need something to search for.", model="scripted", tool_calls=None),
     )

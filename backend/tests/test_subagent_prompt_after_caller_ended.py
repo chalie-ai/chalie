@@ -48,6 +48,7 @@ from tests._delegates import (
     child,
     execution,
     listening,
+    loads,
     patched,
     replies,
     text,
@@ -123,10 +124,10 @@ def _answer_the_subtasks_prompt(app: Flask, approved: bool) -> _Answered:
     _gate_probe_asks()
     client, _token = signed_in(app)
     asked = threading.Event()
-    held = Held(calls(tool(gate_probe.NAME, q="x", act_summary=_SUMMARY)))
+    held = Held(calls(loads(gate_probe.NAME), tool(gate_probe.NAME, q="x", act_summary=_SUMMARY)))
     provider = ChannelProvider(
         chat=[
-            calls(tool(SubtaskAbility.NAME, action="start", instructions=_TASK)),
+            calls(loads(SubtaskAbility.NAME), tool(SubtaskAbility.NAME, action="start", instructions=_TASK)),
             text("I have started a subtask."),
             text("The subtask answered."),
         ],

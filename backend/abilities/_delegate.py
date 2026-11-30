@@ -109,8 +109,7 @@ class DelegateAbility(Ability[B], ABC):
         if mp is None:
             raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
 
-        # A gated tool inside the delegate prompts on the CALLER's turn — the
-        # delegate's own turn has no surface a human could answer from.
+        # The child carries the caller's origin, so an ask it opens names the caller's turn.
         child = MessageProcessor.process(
             config,
             raw_input=instructions,

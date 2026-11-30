@@ -41,6 +41,7 @@ from tests._delegates import (
     assistant_texts,
     calls,
     connected_mail,
+    loads,
     run_turn,
     text,
     tool,
@@ -93,9 +94,9 @@ def _provider(caller: Callable[[], ProcessorConfig], starts: str) -> ChannelProv
     named after its tool."""
     if caller is UserConfig:
         late: list[Entry] = [Held(text(_ANSWER))]
-        return ChannelProvider(chat=[calls(_start(starts)), text(_STARTED), text(_ANSWERED)], **{starts: late})
+        return ChannelProvider(chat=[calls(loads(starts), _start(starts)), text(_STARTED), text(_ANSWERED)], **{starts: late})
     waited: list[Entry] = [text(_ANSWER)]
-    return ChannelProvider(chat=[calls(_start(starts)), text("Noted.")], **{starts: waited})
+    return ChannelProvider(chat=[calls(loads(starts), _start(starts)), text("Noted.")], **{starts: waited})
 
 
 def _mailbox(client: FlaskClient, starts: str) -> AbstractContextManager[None]:

@@ -161,7 +161,10 @@ def test_partial_read_blocks_overwrite_file_unchanged(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target), start_line=1, end_line=1)],
+            tool_calls=[
+                _tool("find_tools", query=["read", "write_file"]),
+                _tool("read", source=str(target), start_line=1, end_line=1),
+            ],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -202,7 +205,10 @@ def test_fresh_full_read_after_partial_read_allows_overwrite(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target), start_line=1, end_line=1)],  # partial
+            tool_calls=[
+                _tool("find_tools", query=["read", "write_file"]),
+                _tool("read", source=str(target), start_line=1, end_line=1),  # partial
+            ],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -253,7 +259,10 @@ def test_write_without_prior_read_this_turn_is_refused(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("write_file", path=str(target), contents="no-read-content")],
+            tool_calls=[
+                _tool("find_tools", query=["write_file"]),
+                _tool("write_file", path=str(target), contents="no-read-content"),
+            ],
         ),
         ProviderResponse(text="All done.", model="scripted", tool_calls=None),
     )
@@ -285,7 +294,10 @@ def test_edit_without_prior_read_this_turn_is_refused(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("edit_file", path=str(target), search="beta", replace="BETA")],
+            tool_calls=[
+                _tool("find_tools", query=["edit_file"]),
+                _tool("edit_file", path=str(target), search="beta", replace="BETA"),
+            ],
         ),
         ProviderResponse(text="I should read it first.", model="scripted", tool_calls=None),
     )
@@ -308,7 +320,10 @@ def test_read_then_edit_is_allowed(db: sqlite3.Connection, tmp_path: Path) -> No
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[
+                _tool("find_tools", query=["read", "edit_file"]),
+                _tool("read", source=str(target)),
+            ],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -340,7 +355,10 @@ def test_second_edit_behind_one_read_is_refused_as_stale(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[
+                _tool("find_tools", query=["read", "edit_file"]),
+                _tool("read", source=str(target)),
+            ],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -379,7 +397,10 @@ def test_reread_between_edits_allows_the_second_edit(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[
+                _tool("find_tools", query=["read", "edit_file"]),
+                _tool("read", source=str(target)),
+            ],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -419,7 +440,10 @@ def test_failed_edit_does_not_invalidate_the_read(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[
+                _tool("find_tools", query=["read", "edit_file"]),
+                _tool("read", source=str(target)),
+            ],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -453,7 +477,10 @@ def test_second_write_behind_one_read_is_refused_as_stale(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[
+                _tool("find_tools", query=["read", "write_file"]),
+                _tool("read", source=str(target)),
+            ],
         ),
         ProviderResponse(
             text="", model="scripted",
@@ -517,7 +544,10 @@ def test_too_large_read_error_does_not_satisfy_the_guard(
     provider = _ScriptedProvider(
         ProviderResponse(
             text="", model="scripted",
-            tool_calls=[_tool("read", source=str(target))],
+            tool_calls=[
+                _tool("find_tools", query=["read", "write_file"]),
+                _tool("read", source=str(target)),
+            ],
         ),
         ProviderResponse(
             text="", model="scripted",

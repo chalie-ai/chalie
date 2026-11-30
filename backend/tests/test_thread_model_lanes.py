@@ -48,6 +48,7 @@ from tests._delegates import (
     child,
     delegate_channel,
     drain,
+    loads,
     text,
     tool,
     wait,
@@ -182,6 +183,7 @@ def test_a_subtask_runs_on_its_caller_model_while_a_browse_keeps_the_delegate_mo
     provider = ChannelProvider(
         chat=[
             calls(
+                loads(SubtaskAbility.NAME, WebBrowseAbility.NAME),
                 tool(SubtaskAbility.NAME, action="start", instructions="count to three"),
                 tool(WebBrowseAbility.NAME, instructions="read the title of the page"),
             ),
@@ -218,7 +220,7 @@ def test_a_coding_agent_messaged_again_keeps_the_model_it_was_spawned_on(
 
     provider = ChannelProvider(
         chat=[
-            calls(tool(CodeAgentAbility.NAME, instructions="make a notes file")),
+            calls(loads(CodeAgentAbility.NAME), tool(CodeAgentAbility.NAME, instructions="make a notes file")),
             text("Started."),
             _find_agent_tools(),
             message_it,
@@ -274,7 +276,7 @@ def test_a_subtask_spawned_after_its_caller_model_was_deleted_heals_to_the_defau
     client, db, _store = authed_client
     default, other = models
     _first_thread(client, other, "high")
-    held = Held(calls(tool(SubtaskAbility.NAME, action="start", instructions="count to three")))
+    held = Held(calls(loads(SubtaskAbility.NAME), tool(SubtaskAbility.NAME, action="start", instructions="count to three")))
     provider = ChannelProvider(chat=[held, text("Started.")], subtask=[text("One, two, three.")])
     lanes = _channel_lanes(provider)
 

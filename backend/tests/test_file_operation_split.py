@@ -128,7 +128,10 @@ def test_the_four_file_tools_run_end_to_end_in_one_turn(
     target = folder / "summary.md"
 
     provider = _ScriptedProvider(
-        _step(_tool("make_dir", path=str(folder))),
+        _step(
+            _tool("find_tools", query=["make_dir", "write_file", "set_permissions", "delete"]),
+            _tool("make_dir", path=str(folder)),
+        ),
         _step(_tool("write_file", path=str(target), contents="# Summary\n")),
         _step(_tool("set_permissions", path=str(target), permission_code="0600")),
         _step(_tool("delete", path=str(folder))),
@@ -165,7 +168,7 @@ def test_make_dir_makes_a_directory_without_a_trailing_slash(
     folder = tmp_path / "logs"
 
     provider = _ScriptedProvider(
-        _step(_tool("make_dir", path=str(folder))),
+        _step(_tool("find_tools", query=["make_dir"]), _tool("make_dir", path=str(folder))),
         ProviderResponse(text="Created it.", model="scripted", tool_calls=None),
     )
 
@@ -194,7 +197,7 @@ def test_the_new_tools_refuse_a_missing_path_at_the_pre_gate(
     stray.write_text("untouched", encoding="utf-8")
 
     provider = _ScriptedProvider(
-        _step(_tool("make_dir")),
+        _step(_tool("find_tools", query=["make_dir", "delete", "set_permissions"]), _tool("make_dir")),
         _step(_tool("delete")),
         _step(_tool("set_permissions", path=str(stray))),  # permission_code missing
         ProviderResponse(text="I need a path.", model="scripted", tool_calls=None),
