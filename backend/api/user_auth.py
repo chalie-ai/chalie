@@ -9,6 +9,7 @@ from flask_restx import Namespace, Resource
 from werkzeug.security import generate_password_hash
 
 from services.auth_service import AuthService
+from .auth import require_auth
 from contracts.constants.auth import LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_SECONDS
 from .dto import Error, expects, responds, register_dto
 from .dto.auth import AuthStatus, LoginRequest, RegisterRequest, VaultResult
@@ -54,8 +55,6 @@ class AuthStatusResource(Resource):
 
             has_session = validate_session(request)
             vault_state = AuthService().vault_state()
-            if has_session and vault_state == "locked":
-                has_session = False
 
             try:
                 from services.provider_db_service import ProviderDbService
@@ -148,14 +147,16 @@ class LoginResource(Resource):
     @user_auth_ns.response(401, "Invalid credentials", _m["Error"])
     @user_auth_ns.response(422, "Validation failed", _m["Error"])
     @user_auth_ns.response(429, "Too many login attempts", _m["Error"])
-    @user_auth_ns.response(500, "Failed to authenticate", _m["Error"])
+    @user_auth_ns.response(500, "Failed to authenticate, or the vault could not be opened", _m["Error"])
     @expects(LoginRequest)
     def post(self, dto: LoginRequest) -> ResponseReturnValue:
         """Verify credentials and set session cookie. Returns 401 on invalid credentials.
 
-        The master password is verified against the account hash, the vault is opened
-        with the supplied password, and a session cookie is issued on success. The
-        resulting vault state is returned in the response body.
+        The master password is verified against the account hash and the vault is
+        opened with the supplied password. A session cookie is issued only when the
+        vault actually opens; a right password that still leaves the vault sealed is
+        a server fault (500), never a successful login. The resulting vault state is
+        returned in the response body.
         """
         try:
             from services.auth_session_service import create_session
@@ -174,6 +175,9 @@ class LoginResource(Resource):
             if vault_state is None:
                 return {"error": "Invalid credentials"}, 401
 
+            if vault_state == "locked":
+                return {"error": "The vault could not be opened"}, 500
+
             resp = make_response(
                 jsonify({"ok": True, "vault_state": vault_state}),
                 200,
@@ -187,11 +191,14 @@ class LoginResource(Resource):
 
 @user_auth_ns.route('/logout')
 class LogoutResource(Resource):
+    @require_auth
     @user_auth_ns.response(200, "Logged out", _m["VaultResult"])
+    @user_auth_ns.response(401, "Authentication required", _m["Error"])
     @user_auth_ns.response(500, "Failed to logout", _m["Error"])
     def post(self) -> ResponseReturnValue:
         """Invalidate the current session and clear the cookie.
 
+        Requires a live session — no unauthenticated request can seal the vault.
         Seals the vault by clearing the in-memory DEK before destroying the session
         so that no subsequent request can access encrypted data after the user has
         logged out.  Vault errors are caught and logged without preventing the

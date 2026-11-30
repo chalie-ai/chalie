@@ -310,7 +310,7 @@ def test_every_minute_schedule_queues_one_fire_while_its_run_is_still_going(
                 r.message for r in caplog.records
                 if r.message.startswith(f"[SCHEDULER] Queued schedule {item_id}:")
             ] == [
-                f"[SCHEDULER] Queued schedule {item_id}: a run on its thread is still going"
+                f"[SCHEDULER] Queued schedule {item_id}: its thread is busy or Chalie is locked"
             ] * 3, "each queued fire logs exactly one line"
             assert [e.id for e in _schedule_executions(item_id)] == [first.id], (
                 "a waiting fire must open no second run while the first is going"
@@ -346,13 +346,13 @@ class _DyingProvider:
         raise ProcessDeath
 
 
-def test_a_fire_waiting_behind_a_run_a_restart_cut_off_opens_at_the_boot_drain(
+def test_a_fire_waiting_behind_a_run_a_restart_cut_off_opens_at_the_login_drain(
     db: sqlite3.Connection, caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A run whose process died leaves its execution open. Until the next boot
     sweeps it, that run is never assumed finished, so a match waits in the
-    queue behind it; once the boot sweep stamps it crashed, the boot drain
-    opens the waiting fire as a run on the same thread."""
+    queue behind it; once the boot sweep stamps it crashed, the drain at
+    login opens the waiting fire as a run on the same thread."""
     _seed_timezone(db, "UTC")
     item_id = insert_scheduled_item(db, message="Daily bloat check")
     _label_the_first_fire(db, item_id, "Bloat check")
@@ -377,7 +377,7 @@ def test_a_fire_waiting_behind_a_run_a_restart_cut_off_opens_at_the_boot_drain(
     )
     assert [
         r.message for r in caplog.records if r.message.startswith("[SCHEDULER] Queued")
-    ] == [f"[SCHEDULER] Queued schedule {item_id}: a run on its thread is still going"]
+    ] == [f"[SCHEDULER] Queued schedule {item_id}: its thread is busy or Chalie is locked"]
     assert [e.id for e in _schedule_executions(item_id)] == [cut.id]
 
     swept = MessageProcessor(config_for(ConfigTypeEnum.USER)).turn_execution_service.sweep_orphaned()

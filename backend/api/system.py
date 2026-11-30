@@ -29,7 +29,7 @@ from services.llm_log_service import LlmLogService, VALID_WINDOWS
 from services.locale_service import format_date
 from services.time_utils import utc_now
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH  # Written exclusively by utils/logger.py in the same process
-from .auth import require_session
+from .auth import require_auth, require_session
 from .dto import Error, expects, register_dto, responds
 from .dto.boundary import error
 from .dto.health import ClientTelemetry, Health
@@ -138,12 +138,14 @@ class HealthResource(Resource):
         """Health check endpoint (no auth required)."""
         return _health().model_dump(mode="json"), 200
 
+    @require_auth
     @health_ns.expect(_H["ClientTelemetry"])
     @health_ns.response(200, "OK", model=_H["Health"])
+    @health_ns.response(401, "Authentication required", model=_H["Error"])
     @responds(Health, code=200)
     @expects(ClientTelemetry)
     def post(self, dto: ClientTelemetry) -> Health:
-        """Health check endpoint (no auth required). POST saves client context (best-effort)."""
+        """Health check endpoint (requires a session). POST saves client context (best-effort)."""
         data = dto.model_dump(mode="json")
         try:
             if data:

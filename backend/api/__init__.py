@@ -7,7 +7,9 @@ import importlib
 import logging
 import mimetypes
 import pkgutil
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 from flask import Flask, Blueprint, Response, g, redirect, send_from_directory
 from flask.typing import ResponseReturnValue
@@ -16,6 +18,7 @@ from flask_restx import Api, Namespace
 
 from models.setting import Setting
 from services.file_mapper_service import FileMapperService
+from .auth import require_auth
 from .response.response import Response as ApiResponse
 
 logger = logging.getLogger(__name__)
@@ -134,10 +137,11 @@ def _configure_app(app: Flask) -> None:
 def _register_preflight_login(app: Flask) -> None:
     """Log the request in from ``credentials.json`` before the route runs.
 
-    Order, per request: an unlocked vault is checked first — with a live
-    session on top of it there is nothing to do, and that pair is the whole
-    cost of the hook on every authenticated request. Only when the vault is
-    locked or the request carries no user does
+    Order, per request: ``validate_session`` is checked first — it counts a
+    session only while the vault is unlocked, so a live session on top of an
+    unlocked vault is the only case with nothing to do, and that check is the
+    whole cost of the hook on every authenticated request. Only when there is
+    no live session does
     :meth:`~services.auth_service.AuthService.try_login` run: read
     ``credentials.json``, attempt the login, and on any miss — no file, wrong
     credentials, vault that will not open — the request simply proceeds
@@ -155,10 +159,8 @@ def _register_preflight_login(app: Flask) -> None:
         from flask import request
         from services.auth_service import AuthService
         from services.auth_session_service import validate_session
-        from services.vault_service import get_vault_service
-
         g.preflight_login = False
-        if get_vault_service().is_unlocked() and validate_session(request):
+        if validate_session(request):
             return
         if AuthService().try_login():
             g.preflight_login = not validate_session(request)
@@ -302,6 +304,13 @@ def create_app() -> Flask:
     # Flush RESTx namespaces onto the app LAST so its root '/' route is added
     # after the SPA '/' handler — the SPA must win the '/' match (see above).
     api.init_app(app)
+
+    # Gate the Swagger docs: /swagger.json and /swagger/ require a live session.
+    # Both RESTx views are synchronous, so the async half of Flask's view type
+    # never applies to them.
+    for endpoint in ("specs", "doc"):
+        view = cast("Callable[..., ResponseReturnValue]", app.view_functions[endpoint])
+        app.view_functions[endpoint] = require_auth(view)
 
     logger.info("[REST API] All namespaces + WebSocket + static serving registered")
     return app

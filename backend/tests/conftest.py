@@ -117,6 +117,11 @@ def db(_db_template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     # one test's pings must never leak into the next.
     from services.mcp_client_service import McpClientService
     McpClientService._connected = {}
+    # And the provider cache: it fills only while the vault is unlocked, which
+    # is every test, so one test's providers would answer in the next.
+    from services.provider_cache_service import ProviderCacheService
+    ProviderCacheService._providers = {}
+    ProviderCacheService._version = None
 
     conn = _newdb.Database.conn()
     try:
@@ -125,6 +130,8 @@ def db(_db_template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
         _newdb.Database.close()
         TelemetryService._cache = None
         McpClientService._connected = {}
+        ProviderCacheService._providers = {}
+        ProviderCacheService._version = None
 
 
 #: Deliberately below MAX_CONTEXT_WINDOW (200_000) so a test asserting this
@@ -213,6 +220,23 @@ def earlier_agents(db: sqlite3.Connection) -> None:
 def _isolate_vault_backups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from services.file_mapper_service import FileMapperService
     monkeypatch.setattr(FileMapperService, "_SECURE_DIR", tmp_path / "secure")
+
+
+# ── Logged in ─────────────────────────────────────────────────────
+# Logged in means the vault is unlocked: while it is sealed no route answers
+# and no turn opens. Every test starts as the owner after a login — the vault
+# key in memory — and ends sealed. A test of the sealed state seals it itself.
+# The key is random rather than password-derived, which would cost a full key
+# derivation per test.
+
+@pytest.fixture(autouse=True)
+def _logged_in() -> Iterator[None]:
+    import os
+
+    from services.vault_service import _vault_state
+    _vault_state.dek = os.urandom(32)
+    yield
+    _vault_state.dek = None
 
 
 # Every settled turn on an in-scope channel offers itself to the memory-step

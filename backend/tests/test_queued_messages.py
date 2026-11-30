@@ -5,7 +5,7 @@ turn of its own; it never joins the one working. ``MessageProcessor.deliver``
 opens it at once on an idle lane and otherwise queues it, one waiting row per
 sender (``role``) per lane: the same sender's next message is appended to its
 waiting row, different senders wait as separate rows. Every turn's end
-(``_drive``'s last step) and the boot pass open the oldest waiting row through
+(``_drive``'s last step) and login open the oldest waiting row through
 ``MessageProcessor.drain``, one per turn end. The person's own sends — merging,
 identical repeats, replies, files, stopping — are covered by
 ``test_turn_join.py``; these tests cover the senders that are agents. They
@@ -372,16 +372,16 @@ def test_a_subagent_that_ended_cancelled_or_failed_drops_its_waiting_messages_an
     assert db.execute("SELECT COUNT(*) FROM turn_executions WHERE channel = ?", (agent.channel,)).fetchone()[0] == 0
 
 
-# ── 5. the boot pass ─────────────────────────────────────────────────────────
+# ── 5. the drain at login ────────────────────────────────────────────────────
 
 
-def test_at_boot_a_message_left_waiting_opens_and_a_drain_while_the_chat_works_opens_nothing(
+def test_at_login_a_message_left_waiting_opens_and_a_drain_while_the_chat_works_opens_nothing(
     db: sqlite3.Connection, provider: _Provider,
 ) -> None:
     """A restart cut off the turn a message was waiting behind, so no turn end
-    is left to open it. The boot pass opens it on the now-idle chat and removes
+    is left to open it. The drain at login opens it on the now-idle chat and removes
     it from the queue. A message waiting on a channel the queue cannot open
-    stays where it is, and the boot pass carries on rather than failing. While
+    stays where it is, and the drain carries on rather than failing. While
     the reopened turn works, a further drain opens nothing — a second message
     keeps waiting — and that turn's own end opens it."""
     MessageQueue(channel=_CHANNEL, role=_SEARCH, thread_id=0, message="left waiting before the restart", tool_call_id=31).save()

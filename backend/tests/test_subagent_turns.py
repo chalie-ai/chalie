@@ -1539,7 +1539,7 @@ def test_a_stop_of_a_finished_subtask_drops_the_message_waiting_on_its_memory_st
     subtask — the message waits behind that turn — and then stops it. The stop
     drops the message and ends the subtask cancelled: no turn of its opens
     for the message, neither as the memory step ends nor at a later drain or
-    the boot's."""
+    the login's."""
     starting = ChannelProvider(
         chat=[
             calls(tool(SubtaskAbility.NAME, action="start", instructions=_TASK)),

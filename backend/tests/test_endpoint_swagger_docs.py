@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import sqlite3
 from typing import cast
+from unittest.mock import patch
 
 import pytest
 from flask.testing import FlaskClient
@@ -67,15 +68,19 @@ for documenting."""
 
 @pytest.fixture
 def swagger_spec(db: sqlite3.Connection) -> dict[str, object]:
-    """The real, fully-built OpenAPI spec served by a real app instance."""
+    """The real, fully-built OpenAPI spec served by a real app instance.
+
+    ``/swagger.json`` needs a session, bypassed the way ``authed_client`` does.
+    """
     from api import create_app
-    app = create_app()
-    app.config["TESTING"] = True
-    client: FlaskClient = app.test_client()
-    resp = client.get("/swagger.json")
-    assert resp.status_code == 200
-    spec = resp.get_json()
-    assert spec is not None
+    with patch("services.auth_session_service.validate_session", return_value=True):
+        app = create_app()
+        app.config["TESTING"] = True
+        client: FlaskClient = app.test_client()
+        resp = client.get("/swagger.json")
+        assert resp.status_code == 200
+        spec = resp.get_json()
+        assert spec is not None
     return cast("dict[str, object]", spec)
 
 
@@ -332,3 +337,21 @@ class TestOpenAsksRouteDocumentsListingEnvelope:
 
         origin = _at(swagger_spec, "definitions", "PermissionOriginResponse")
         assert set(_strs(origin, "required")) == {"type", "turn_id", "forked"}
+
+
+class TestSwaggerDocsAreGated:
+    """The docs routes are not public: an anonymous visitor is refused by
+    ``require_auth`` before any spec is served."""
+
+    @pytest.mark.unit
+    def test_swagger_routes_reject_anonymous_visitors(self, db: sqlite3.Connection) -> None:
+        # No auth patch: require_auth runs its real check — vault sealed in
+        # the test environment, no session cookie, no bearer token — so both
+        # docs routes must answer the bare 401 it emits.
+        from api import create_app
+
+        app = create_app()
+        app.config["TESTING"] = True
+        client: FlaskClient = app.test_client()
+        assert client.get("/swagger.json").status_code == 401
+        assert client.get("/swagger/").status_code == 401

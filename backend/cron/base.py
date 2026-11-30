@@ -24,7 +24,9 @@ logger = logging.getLogger(__name__)
 
 
 def llm_provider_configured() -> bool:
-    """True when at least one LLM provider is available for CHAT turns.
+    """True when the vault is unlocked and at least one LLM provider is
+    available for CHAT turns. While the vault is sealed no turn may open, so
+    this is False however many providers are stored.
 
     Mirrors the selection fallback chain the CHAT path uses in
     :meth:`provider_service.ProviderService._select`: ``get_selected_provider``
@@ -34,7 +36,10 @@ def llm_provider_configured() -> bool:
     the job's own work starts, so a skipped tick never stamps ``last_fired``.
     """
     from services.provider_cache_service import ProviderCacheService  # noqa: PLC0415
+    from services.vault_service import get_vault_service  # noqa: PLC0415
 
+    if not get_vault_service().is_unlocked():
+        return False
     return (
         bool(ProviderCacheService.get_selected_provider())
         or bool(ProviderCacheService.get_providers())

@@ -608,11 +608,11 @@ def test_calls_made_while_one_works_merge_into_one_waiting_message_and_share_one
     assert "second question" in opened and "third question" in opened
 
 
-def test_a_leftover_outside_agent_message_stays_queued_at_boot_and_the_next_call_opens_it_at_once(
+def test_a_leftover_outside_agent_message_stays_queued_at_login_and_the_next_call_opens_it_at_once(
     db: sqlite3.Connection,
 ) -> None:
     """The outside agent's caller died in a restart, leaving its message
-    waiting with nobody to return an answer to. The boot pass keeps it, since
+    waiting with nobody to return an answer to. The drain at login keeps it, since
     no config opens it without a caller. The agent's next call joins it and,
     with no turn working, opens the turn at once: that turn's input holds both
     texts, and nothing is left queued."""

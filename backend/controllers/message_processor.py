@@ -96,6 +96,7 @@ from exceptions import (
     ProviderResponseError,
     ProviderRetriesExhaustedError,
     RunAwayLoop,
+    VaultLockedError,
 )
 from models.agent import Agent
 from models.plan_task import PlanTask
@@ -549,7 +550,10 @@ class MessageProcessor:
         a restart or a failed drain left waiting — opens that lane's oldest
         message at once after commit, since no turn end is coming to do it.
         A message from a config that writes no input row (a hidden-input
-        turn) waits as a hidden row and opens hidden."""
+        turn) waits as a hidden row and opens hidden. While the vault is
+        sealed, every message queues and none opens until login."""
+        from services.vault_service import get_vault_service
+
         mp = cls(
             config, turn_id=thread_id if thread_id > 0 else -1, raw_input=text,
             metadata={"tool_call_id": tool_call_id, "origin": origin, "response_id": response_id},
@@ -557,11 +561,14 @@ class MessageProcessor:
         waiter: _Waiter | None = None
         queued = idle = False
         with mp._atomic():
+            # Read under the write lock: login drains under it too, after the
+            # unlock, so it always sees a message queued here while sealed.
+            sealed = not get_vault_service().is_unlocked()
             agent = AgentService.of_channel(mp.channel)
             if agent is not None and agent.status in (Agent.CANCELLED, Agent.FAILED):
                 raise AgentStopped(agent)
             busy = _lane_busy(mp.channel, thread_id, config.type_value(), agent, role)
-            if busy or MessageQueue.oldest(mp.channel, thread_id) is not None:
+            if busy or sealed or MessageQueue.oldest(mp.channel, thread_id) is not None:
                 queued, idle = True, not busy
                 if MessageQueueService.enqueue(
                     mp.channel, role, thread_id, text, files=files,
@@ -590,7 +597,7 @@ class MessageProcessor:
         """Open the turn of the oldest message waiting on each lane of
         ``channel`` — per lane, the oldest waiting message opens its turn
         when that lane is idle, one per lane per call: the turn it opens
-        drains the next as it ends. Run as every turn ends and, at boot, for
+        drains the next as it ends. Run as every turn ends and, at login, for
         every channel holding one. Each lane's check, its row's removal and
         the new turn's rows share one ``BEGIN IMMEDIATE`` transaction with
         :meth:`deliver`; the opened turn prompts on the origin the row kept
@@ -598,7 +605,7 @@ class MessageProcessor:
         once. A subagent that ended cancelled or failed opens no turn again,
         so every message waiting for it is deleted instead. Never raises: a
         failure is logged and rolled back, and the message waits for the
-        next turn end or the next boot. Returns the last turn it opened, or
+        next turn end or the next login. Returns the last turn it opened, or
         ``None``."""
         mp: MessageProcessor | None = None
         for lane in MessageQueue.lanes(channel):
@@ -620,9 +627,15 @@ class MessageProcessor:
         Never raises: a failure is logged and rolled back, the caller waiting
         on the message gets the error instead of waiting forever, and the
         message stays queued for the next turn end, the next message or the
-        next boot. A ``message_queue`` signal for the lane goes out after
-        commit when its waiting message is taken off to open the turn.
+        next login. While the vault is sealed, it opens nothing, so the
+        message waits for login. A ``message_queue`` signal for the lane
+        goes out after commit when its waiting message is taken off to open
+        the turn.
         Returns the opened turn, or ``None``."""
+        from services.vault_service import get_vault_service
+
+        if not get_vault_service().is_unlocked():
+            return None
         peeked: MessageQueue | None = None
         try:
             peeked = MessageQueue.oldest(channel, lane)
@@ -677,7 +690,14 @@ class MessageProcessor:
         starts. A message that carries files opens through :meth:`deliver`
         or :meth:`drain` instead, which link them inside the same open.
         ``begin()`` never joins — it returns the instant the daemon is
-        running."""
+        running. While the vault is sealed, it raises ``VaultLockedError``
+        and opens nothing."""
+        from services.vault_service import get_vault_service
+
+        if not get_vault_service().is_unlocked():
+            raise VaultLockedError(
+                "Vault is locked — a turn may not open while the vault is sealed"
+            )
         with self.db.transaction():
             self._open_turn()
         self.turn_execution_service.open()

@@ -22,7 +22,8 @@ A match that arrives while a run on the schedule's thread is still going — a
 run a fire started or one a person's reply started — waits there and opens its
 own run once that one ends. The queue keeps one waiting copy: a later match
 with the same message adds nothing. A run a restart cut off still counts until
-the boot sweep stamps it crashed; the boot drain then opens the waiting fire.
+the boot sweep stamps it crashed; the drain at login then opens the waiting
+fire. While the vault is sealed every fire waits, and login opens it.
 """
 
 from __future__ import annotations
@@ -136,6 +137,6 @@ class ScheduledItemsDispatcherJob(ScheduledJob):
             ScheduledConfig(), message, role=Channel.SCHEDULE.value, thread_id=item_id,
         )
         if opened is None:
-            logger.info(f"{LOG_PREFIX} Queued schedule {item_id}: a run on its thread is still going")
+            logger.info(f"{LOG_PREFIX} Queued schedule {item_id}: its thread is busy or Chalie is locked")
             return
         logger.info(f"{LOG_PREFIX} Fired scheduled prompt on turn {item_id}: {message[:80]}")
