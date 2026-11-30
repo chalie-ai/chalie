@@ -55,6 +55,7 @@ from .actions.skills.copy import SkillCopy
 from .actions.skills.toggle import SkillToggle
 from .actions.snapshot.export import SnapshotExportAction
 from .actions.snapshot.import_ import SnapshotImportAction
+from .actions.threads.archive import ThreadsArchive
 from .actions.threads.batch import ThreadsBatch
 from .actions.threads.queue import ThreadsQueue
 from .actions.threads.settings import ThreadsSettings
@@ -62,7 +63,6 @@ from .actions.voice.health import VoiceHealthAction
 from .actions.voice.transcribe import VoiceTranscribeAction
 from .actions.voice.transcript import VoiceTranscriptAction
 from .endpoint import Endpoint
-from .endpoints.agents import AgentsEndpoint
 from .endpoints.capabilities import CapabilitiesEndpoint
 from .endpoints.lists import Lists
 from .endpoints.mcp_clients import McpClients
@@ -76,8 +76,6 @@ from .endpoints.tool_calls import ToolCallsEndpoint
 from .endpoints.wrappers import WrappersEndpoint
 
 ROUTES: tuple[Endpoint, ...] = (
-    AgentsEndpoint("agents"),
-
     AsksDismiss("asks", "dismiss"),
     AsksOpen("asks", "open"),
     AsksReply("asks", "reply"),
@@ -132,6 +130,7 @@ ROUTES: tuple[Endpoint, ...] = (
     SnapshotImportAction("snapshot", "import"),
 
     ThreadsEndpoint("threads"),
+    ThreadsArchive("threads", "archive"),
     ThreadsBatch("threads", "batch"),
     ThreadsSettings("threads", "settings"),
     ThreadsQueue("threads", "queue"),

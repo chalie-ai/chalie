@@ -108,10 +108,11 @@ def test_scheduled_channel_markdown_is_converted_to_html(db: sqlite3.Connection)
     # The real request this turn actually sent to the provider carries the HTML
     # contract — proof RENDERS_HTML reaches the schedule channel's real system
     # prompt on the live request-assembly path, not just a directly-built one.
-    # A fresh schedule thread also fires a sibling ThreadGistConfig delegate call
-    # (channel-labeling) through this same patched transport, so the schedule
-    # turn's own request is picked out by its CHAT type — ThreadGistConfig sets
-    # ``uses_delegate_provider``, so its send carries DELEGATE instead.
+    # A schedule turn that completes on an unlabelled thread also fires a
+    # sibling ThreadGistConfig delegate call (channel-labeling) through this
+    # same patched transport, so the schedule turn's own request is picked out
+    # by its CHAT type — ThreadGistConfig sets ``uses_delegate_provider``, so
+    # its send carries DELEGATE instead.
     sends = [cast("ProviderRequest", s) for s in recorder.sends]
     chat_sends = [s for s in sends if s.type == ProviderType.CHAT]
     assert chat_sends, f"no CHAT-type request was sent for the scheduled turn (saw types: {[s.type for s in sends]})"

@@ -87,7 +87,7 @@ const saidStep = (id: number, calls: ToolCallChip[]) => row(TURN, id, 'assistant
 let mounted: VueWrapper[] = [];
 
 function mountTurn(b: ConversationTurnBlock): VueWrapper {
-  const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+  const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
   mounted.push(wrapper);
   return wrapper;
 }
@@ -489,7 +489,7 @@ async function makeWorld() {
       panels.push(panel);
       turnDom.registerSurface({
         id: 'panel', type: 'user', container: panel, component: View,
-        props: { canReply: false, fullThread: true }, accepts: (id) => id === LIVE_TURN,
+        accepts: (id) => id === LIVE_TURN,
       });
       return panel;
     },

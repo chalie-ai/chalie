@@ -11,7 +11,8 @@
 After a turn settles on an in-scope channel, a background MessageProcessor on
 the SAME channel reconciles memories using only the four memory tools (Recall,
 SaveGraph, SaveMap, DeleteGraph). The step is ephemeral: it runs once per settle
-window, single-flight per channel with trailing coalesce.
+window, single-flight per channel; settles that land mid-run are held per
+thread and the oldest runs next.
 
 It runs on :class:`~configs.channels.memory_step.MemoryStepConfig` — one config
 for every in-scope channel, carrying its own system prompt rather than the
@@ -70,7 +71,7 @@ def memory_step_config(
 
 @dataclass
 class _Pending:
-    """Accumulated pending memory step for a channel."""
+    """Accumulated pending memory step for one thread of a channel."""
 
     config: ProcessorConfig
     turn_id: int
@@ -78,12 +79,15 @@ class _Pending:
 
 
 class MemoryStepService:
-    """Per-channel single-flight memory step service with trailing coalesce.
+    """Per-channel single-flight memory step service with trailing coalesce
+    per thread.
 
-    At most one step per channel runs at a time. If a settle arrives while a
-    step runs, the pending entry is updated (latest config + turn_id + union
-    of transcript ids). When the current run finishes, if a pending entry
-    exists, a trailing run is scheduled to absorb all accumulated settles.
+    At most one step per channel runs at a time. A settle that arrives while a
+    step runs is held per thread: a second settle of a thread already waiting
+    updates its entry (latest config + union of transcript ids). When the
+    current run finishes, the oldest waiting thread runs next, so every
+    thread's rows get a step that reads that thread — a step reads one
+    thread's history, so a coalesced run could not cover two.
     """
 
     _instance: "MemoryStepService | None" = None
@@ -92,7 +96,7 @@ class MemoryStepService:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._running: set[str] = set()
-        self._pending: dict[str, _Pending] = {}
+        self._pending: dict[str, dict[int, _Pending]] = {}
 
     @classmethod
     def instance(cls) -> "MemoryStepService":
@@ -124,13 +128,13 @@ class MemoryStepService:
 
         with self._lock:
             if channel in self._running:
-                if channel in self._pending:
-                    pending = self._pending[channel]
+                waiting = self._pending.setdefault(channel, {})
+                if mp.turn_id in waiting:
+                    pending = waiting[mp.turn_id]
                     pending.config = mp.config
-                    pending.turn_id = mp.turn_id
                     pending.ids.update(ids)
                 else:
-                    self._pending[channel] = _Pending(
+                    waiting[mp.turn_id] = _Pending(
                         config=mp.config,
                         turn_id=mp.turn_id,
                         ids=set(ids),
@@ -151,7 +155,8 @@ class MemoryStepService:
         turn_id: int,
         ids: list[int],
     ) -> None:
-        """Run one memory step for *channel*, then release and check pending.
+        """Run one memory step for thread *turn_id* of *channel*, then run
+        the oldest waiting thread's, or release the channel.
 
         No raw input: the instruction is the config's system prompt and the body
         is the transcript window PromptService reads, so there is nothing for a
@@ -166,6 +171,7 @@ class MemoryStepService:
                 step_config,
                 raw_input="",
                 turn_id=turn_id if step_config.external_turn_id else -1,
+                metadata={"trigger_channel": channel, "trigger_turn_id": turn_id},
             )
             mp.result()
         except Exception as exc:  # noqa: BLE001
@@ -177,8 +183,11 @@ class MemoryStepService:
             )
         finally:
             with self._lock:
-                if channel in self._pending:
-                    next_pending = self._pending.pop(channel)
+                waiting = self._pending.get(channel)
+                if waiting:
+                    next_pending = waiting.pop(next(iter(waiting)))
+                    if not waiting:
+                        del self._pending[channel]
                     # channel stays in _running; start a new watcher.
                     threading.Thread(
                         target=self._run,

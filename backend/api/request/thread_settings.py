@@ -13,3 +13,10 @@ class ThreadSettingsChange(Request):
 
     provider_id: int
     thinking_level: Literal["auto", "medium", "high"]
+
+
+class ThreadArchiveChange(Request):
+    """Body for POST /api/threads/archive/<turn_id> — archive the thread, or
+    bring it back to the thread list."""
+
+    archived: bool

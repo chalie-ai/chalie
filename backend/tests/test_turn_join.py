@@ -189,9 +189,9 @@ def _executions(db: sqlite3.Connection, turn_id: int) -> list[tuple[int, str]]:
 
 
 def _label_thread(turn_id: int) -> None:
-    """Give a thread its label up front. A reply into an unlabelled thread
-    launches a label-writing call of its own at the same provider, which would
-    race the reply's own call for the scripted responses."""
+    """Give a thread its label up front. A completed turn on an unlabelled
+    thread launches a label-writing call of its own at the same provider,
+    which would race the next turn's call for the scripted responses."""
     assert Thread.set_summary(_CHANNEL, turn_id, "seeded label")
 
 
@@ -341,10 +341,9 @@ def test_a_reply_into_a_finished_thread_opens_at_once_and_the_join_field_is_not_
 def test_a_new_thread_opens_at_once_while_only_a_reply_is_running(
     authed_client: AuthedClient, provider: _Provider,
 ) -> None:
-    """The main lane is held by a thread's opening exchange only. While just a
-    later reply into a finished thread runs, a new thread is not queued behind
-    it: it opens its own thread and execution, and the running reply is left
-    exactly as it was."""
+    """While a later reply into a finished thread runs, a new thread is not
+    queued behind it: it opens its own thread and execution, and the running
+    reply is left exactly as it was."""
     client, db, _store = authed_client
     opener = _finished_thread(client, provider, "question", "A1")
     turn_id = cast("int", opener["turn_id"])
@@ -385,42 +384,59 @@ def test_a_reply_opens_at_once_while_only_another_threads_opening_exchange_runs(
     assert ("user", "reply into the first", 0, 0) in _rows(finished)
 
 
-def test_a_new_thread_sent_while_another_threads_opening_runs_waits_then_opens_its_own_thread(
+def test_a_new_thread_sent_while_another_threads_opening_runs_opens_its_own_turn_at_once(
     authed_client: AuthedClient, provider: _Provider,
 ) -> None:
-    """The main lane is busy while a thread's opening exchange runs. A new
-    thread sent then waits on lane 0 — nothing is written for it — and when
-    the opening exchange ends it opens a thread of its own, not a reply into
-    the first."""
+    """The main lane never waits. A new thread sent while another thread's
+    opening exchange is still running is not queued: it opens a thread and an
+    execution of its own at once, with its input row written, while the first
+    keeps working untouched."""
     client, db, _store = authed_client
     provider.script(_say("First answer."))
     opened = _start_working_turn(client, provider, "first question")
     first = cast("int", opened["turn_id"])
 
-    waiting = _result(_post(client, -1, "second question"))
+    second = _opened(_post(client, -1, "second question"))
 
-    assert waiting["queued"] is True
-    assert waiting["thread_id"] == 0
-    assert waiting["execution"] is None
-    assert _queued_texts(client) == [(0, "second question")]
-    assert db.execute(
-        "SELECT COUNT(*) FROM transcript WHERE channel = ? AND content = ?", (_CHANNEL, "second question"),
-    ).fetchone()[0] == 0
+    assert second["turn_id"] != first
+    assert _queue(client) == []
+    assert _executions(db, first) == [(cast("int", opened["id"]), "working")]
+    assert _texts(cast("int", second["turn_id"])) == ["second question"]
+    assert _texts(first) == ["first question"]
 
     provider.release.set()
     _drain()
 
-    rows = db.execute(
-        "SELECT DISTINCT turn_id FROM transcript WHERE channel = ? AND role = 'user' AND content = ?",
-        (_CHANNEL, "second question"),
-    ).fetchall()
-    assert len(rows) == 1
-    second = cast("int", rows[0]["turn_id"])
-    assert second != first
-    assert _texts(first) == ["first question"]
     assert [state for _, state in _executions(db, first)] == ["completed"]
-    assert [state for _, state in _executions(db, second)] == ["completed"]
+    assert [state for _, state in _executions(db, cast("int", second["turn_id"]))] == ["completed"]
     assert _queue(client) == []
+
+
+def test_a_new_thread_starts_clean_and_a_reply_reads_only_its_own_thread(
+    authed_client: AuthedClient, provider: _Provider,
+) -> None:
+    """Every thread is its own conversation. A new thread's first model call
+    reads nothing of the threads that came before it, and a reply into a
+    thread reads that thread's exchange and no other's."""
+    client, _db, _store = authed_client
+    alpha = _finished_thread(client, provider, "alpha question", "alpha answer")
+    _finished_thread(client, provider, "beta question", "beta answer")
+
+    provider.script(_say("gamma answer"))
+    seen = len(provider.bodies)
+    _opened(_post(client, -1, "gamma question"))
+    _drain()
+    fresh = provider.bodies[seen]
+    assert "gamma question" in fresh
+    assert "alpha" not in fresh and "beta" not in fresh, fresh
+
+    provider.script(_say("alpha reply"))
+    seen = len(provider.bodies)
+    _opened(_post(client, cast("int", alpha["turn_id"]), "alpha follow up"))
+    _drain()
+    reply = provider.bodies[seen]
+    assert "alpha question" in reply and "alpha answer" in reply and "alpha follow up" in reply
+    assert "beta" not in reply and "gamma" not in reply, reply
 
 
 # ── 3. stopping ──────────────────────────────────────────────────────────────
@@ -564,38 +580,6 @@ def test_a_file_sent_to_a_busy_thread_waits_and_is_linked_only_when_its_turn_ope
 
 
 # ── 6. what the user sees: the serialized thread ─────────────────────────────
-
-
-@pytest.mark.usefixtures("db")
-def test_a_joined_message_is_part_of_the_opener_not_the_start_of_a_reply() -> None:
-    """A thread is the opener plus everything from the SECOND real user message
-    on. A joined message was read by the opener's own exchange, so it must not
-    count as that second message: the opener's answer stays an opener row, and
-    only the genuine reply and its answer are tagged as thread replies."""
-    turn_id = 7101
-    opener = MessageProcessor(UserConfig(), turn_id, "question")  # only writes rows; never run
-    opener_uid = opener.transcript_service.append_input(opener.raw_input)
-    opener.uid = opener_uid
-    opener.current_transcript_id = opener_uid
-    joined_id = opener.transcript_service.append_input("one more thing", joined=True)
-    answer_id = opener.transcript_service.append_assistant("Answer to both.", settled=True)
-
-    reply = MessageProcessor(UserConfig(), turn_id, "a real reply")  # only writes rows; never run
-    reply_uid = reply.transcript_service.append_input(reply.raw_input)
-    reply.uid = reply_uid
-    reply.current_transcript_id = reply_uid
-    reply_answer_id = reply.transcript_service.append_assistant("Reply answer.", settled=True)
-
-    messages = cast("list[dict[str, object]]", _serializer().serialize(_CHANNEL, turn_id)["messages"])
-    tagged = {m["id"]: m.get("thread_message", False) for m in messages}
-
-    assert tagged == {
-        str(opener_uid): False,
-        str(joined_id): False,
-        str(answer_id): False,
-        str(reply_uid): True,
-        str(reply_answer_id): True,
-    }
 
 
 @pytest.mark.usefixtures("db")

@@ -388,16 +388,19 @@ CREATE TABLE IF NOT EXISTS threads (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     channel  TEXT NOT NULL,
     turn_id  INTEGER NOT NULL,
-    -- The thread's terse topical label, written once its first reply is past
-    -- the opening exchange. NULL until then. Shown on the collapsed thread;
-    -- no embedding, no search index.
+    -- The thread's terse topical label, written once its first reply lands.
+    -- NULL until then. Shown on the collapsed thread; no embedding, no
+    -- search index.
     summary  TEXT,
     -- The model this thread's turns run on. NULL = the default model; a turn
     -- that falls back to the default (NULL, or a model no longer configured)
     -- stores the default's id here.
     provider_id    INTEGER,
     -- The thinking level this thread's turns run at: auto|medium|high.
-    thinking_level TEXT NOT NULL DEFAULT 'auto'
+    thinking_level TEXT NOT NULL DEFAULT 'auto',
+    -- 1 = the user archived it: hidden from the thread list and listed only
+    -- under Archived. Archiving stops nothing. The thread's next row brings it back.
+    archived       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_threads_channel_turn ON threads(channel, turn_id);

@@ -46,7 +46,7 @@ const HEADING = 'UniFi sign-in needs your 2FA code';
 
 /** The chat turn whose UniFi call asked for the code. */
 const TURN = 7;
-const ON_TURN: AskOrigin = { type: 'user', turn_id: TURN, forked: false };
+const ON_TURN: AskOrigin = { type: 'user', turn_id: TURN };
 
 const backend = {
   open: [] as object[],
@@ -110,7 +110,7 @@ async function mountTurn(): Promise<VueWrapper> {
     turn_id: TURN, gist: null, preview: USER_ROW.content, last_activity_at: null,
     working: true, duration_ms: 0, messages: [USER_ROW], type: 'user',
   };
-  const wrapper = mount(TurnView, { props: { block, type: ConfigType.USER, fullThread: false } });
+  const wrapper = mount(TurnView, { props: { block, type: ConfigType.USER } });
   mounted.push(wrapper);
   await flushPromises();
   return wrapper;
@@ -237,7 +237,7 @@ describe('a sign-in that waits on a code', () => {
   });
 
   it("on the asking turn's live line, it is named with its field and Sign in beside Stop, the dock leaves it alone, and Sign in hands the line back", async () => {
-    await connect(codeAsk('other-turn', { type: 'user', turn_id: TURN + 1, forked: false }), codeAsk('c1'));
+    await connect(codeAsk('other-turn', { type: 'user', turn_id: TURN + 1 }), codeAsk('c1'));
     const turn = await mountTurn();
     const dock = mount(OffScreenAsks);
     mounted.push(dock);
@@ -249,7 +249,7 @@ describe('a sign-in that waits on a code', () => {
     expect(live().find('label').text()).toBe('6-digit code');
     expect(buttons(live())).toEqual(['Sign in', 'Stop']);
     // Only the other turn's sign-in waits in the dock.
-    expect(rows(dock).map((r) => r.find('.activity__origin').text())).toEqual([`Chat · #${TURN + 1} ·`]);
+    expect(rows(dock).map((r) => r.find('.activity__origin').text())).toEqual([`Thread · #${TURN + 1} ·`]);
 
     await field(live()).setValue(CODE);
     await signIn(live()).trigger('click');
@@ -284,7 +284,7 @@ describe('a sign-in that waits on a code', () => {
 
     expect(rows(w).map((r) => [origin(r), buttons(r)])).toEqual([
       [null, ['Sign in']],
-      [`Chat · #${TURN} ·`, ['Sign in', 'Open']],
+      [`Thread · #${TURN} ·`, ['Sign in', 'Open']],
     ]);
 
     await rows(w)[1]!.find('.activity__stop').trigger('click');

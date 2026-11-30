@@ -2,8 +2,8 @@
  * Pending-message store — the backend's server-side queue, keyed per type.
  *
  * The backend keeps every message sent while its lane was busy in a queue —
- * a lane is (type, thread_id), thread_id 0 the main feed, X a reply into
- * thread X. One writer: `refresh`, fed by the `message_queue` turn signal
+ * a lane is (type, thread_id), thread_id 0 a message that starts a new
+ * thread, X a reply into thread X. One writer: `refresh`, fed by the `message_queue` turn signal
  * `utils/driftDispatcher.ts::_dispatchTurnSignal` routes here whenever a lane's
  * waiting messages change. A dock reads its lane's waiting rows through
  * `laneFor(type, threadId)` — oldest first, the person's and agents' alike.

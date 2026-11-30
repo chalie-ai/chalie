@@ -6,11 +6,11 @@
  * Drift routing itself lives in `utils/driftDispatcher.ts` (see `init()`
  * below) — this store no longer inspects WS payload shapes at all.
  *
- * D3 — busy/working state for every independent conversation lane (each
- * thread, plus the spine) lives as a DOM attribute (`data-working`, see
- * `utils/turnDom.ts`) rather than a store-held record. Lanes never block one
- * another. A message sent while its lane works is kept by the server, which
- * opens its turn when the lane frees (see `usePendingStore`).
+ * Busy/working state for every thread lives as a DOM attribute
+ * (`data-working`, see `utils/turnDom.ts`) rather than a store-held record.
+ * Threads never block one another. A reply sent while its thread works is
+ * kept by the server, which opens its turn when the thread frees (see
+ * `usePendingStore`).
  */
 import { defineStore } from 'pinia';
 import type { DelegateRef, WsPushEvent } from '@chalie/shared';
@@ -22,11 +22,11 @@ import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
 import { blockSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
+import { showToast } from '../utils/toast';
 import {
   getTurnEl,
   isTurnWorking,
   liveWorkingKeys,
-  markThreadLane,
   nextTicket,
   resolveScopeContainer,
   setTurnDone,
@@ -36,7 +36,6 @@ import {
 import { usePendingStore } from './pending';
 import { useNotificationsStore } from './notifications';
 import { registerPanelView, useBrowserStore } from './browser';
-import { useAgentsStore } from './agents';
 import { useVoiceTranscriptsStore } from './voiceTranscripts';
 
 /** Guard: init() must be idempotent (HMR / Vue StrictMode). */
@@ -59,7 +58,7 @@ export const useSessionStore = defineStore('session', {
      *  that ends behind the dead socket sends no frame anyone receives, so
      *  these turns are re-read on reconnect for their calls' `working` to
      *  decide again. Kept apart from `_offlineWorking`: such a turn may be
-     *  settled, so it holds no lane and has nothing to settle. */
+     *  settled, so it has nothing to settle. */
     _offlineSubtaskTurns: new Set<string>(),
 
     /** Turn-level provider/quota error, surfaced as a closable toast above the
@@ -71,8 +70,8 @@ export const useSessionStore = defineStore('session', {
      *  spinner on first open of a thread outside the loaded pages). */
     threadExpanding: false,
 
-    /** turn_id of the thread shown in the slide-over panel, or null when closed.
-     *  The opener button opens the panel; the main feed dims behind it. */
+    /** turn_id of the open thread, or null on the thread list. The open
+     *  thread takes over the main area; its back control returns to the list. */
     panelThreadId: null as number | null,
 
     /** ConfigType of the thread currently open in the panel (default user). */
@@ -85,6 +84,12 @@ export const useSessionStore = defineStore('session', {
     /** The panel's heading for `panelDelegate`: the one-line summary of the
      *  call that started it, or empty to name it by its subagent. */
     panelDelegateTitle: '',
+
+    /** True while the thread list shows the archived threads instead of the rest. */
+    listArchived: false,
+
+    /** How many threads are archived, for the Archived tab's label. */
+    archivedCount: 0,
 
     /** True while the thread-search overlay is open (Cmd/Ctrl-K or the top-bar
      *  search button). The overlay self-fetches; this is pure open/close state. */
@@ -99,13 +104,15 @@ export const useSessionStore = defineStore('session', {
     /**
      * Registered history-load callback (set by ConversationFeed.vue —
      * D17: the pagination cursor is UI-local, this store only owns the
-     * shared `historyLoading` flag + the AuthError/initial-load event
-     * semantics around it). Returns whether this call was the very first
-     * load and whether it actually loaded anything, so the initial-load
-     * event fires exactly once, only when there was something to show.
+     * shared `historyLoading` flag + the AuthError handling around it).
      */
-    _loadRecentCallback: null as (() => Promise<{ isInitialLoad: boolean; loadedAny: boolean }>) | null,
+    _loadRecentCallback: null as (() => Promise<void>) | null,
   }),
+
+  getters: {
+    /** A thread, or a subagent's transcript, is open in place of the thread list. */
+    threadOpen: (state): boolean => state.panelThreadId != null || state.panelDelegate != null,
+  },
 
   actions: {
     /** Wire the WebSocket singleton and connect. Idempotent (HMR / StrictMode). */
@@ -126,8 +133,8 @@ export const useSessionStore = defineStore('session', {
       ws.onConnect(() => {
         void this._reconcileWorking();
         void this._refreshRunningSubagents();
-        // And every lane's waiting rows, on every type — the main feed's,
-        // a reply's into any thread, a schedule's fire: a message that queued
+        // And every thread's waiting rows, on every type — a reply's into
+        // any thread, a schedule's fire: a message that queued
         // behind the dead socket — or before this client's first read, on
         // another device — changed the queue without a frame this client
         // received. The frame-driven refreshes (utils/driftDispatcher.ts)
@@ -145,10 +152,6 @@ export const useSessionStore = defineStore('session', {
         void useAsksStore()
           .refreshOpen()
           .then(() => useBrowserStore().refresh());
-        // And the running and waiting subagents the Activity drawer lists: an
-        // agent whose row changed behind the dead socket sent a frame nobody
-        // got.
-        void useAgentsStore().refresh();
         // An open delegate panel froze with the socket and lost its live pills
         // on disconnect, and only a frame for its turn would re-read it.
         const delegate = this.panelDelegate;
@@ -280,15 +283,18 @@ export const useSessionStore = defineStore('session', {
      * Send a user turn. The REAL user bubble still renders only from the API —
      * the `turn_execution` working refetch and the `updated` broadcast signal
      * remain the sole path for actual turn content (no optimistic write to any
-     * store). The send first mounts a transient, DOM-only echo of the submitted
-     * text (`utils/sendEcho.ts`) so the first paint after submit is never
-     * empty — cleared the moment real content lands, the dispatch fails
-     * (`_onSendFailure`), or the turn is interrupted (`requestStop`).
+     * store). A reply first mounts a transient, DOM-only echo of the submitted
+     * text in its open thread (`utils/sendEcho.ts`) so the first paint after
+     * submit is never empty — cleared the moment real content lands, the
+     * dispatch fails (`_onSendFailure`), or the turn is interrupted
+     * (`requestStop`).
      *
-     * An idle lane opens its own turn. A busy lane keeps the message waiting
-     * server-side, merged with any message already waiting there, and opens its
-     * turn when the lane frees: the pending store shows it at the bottom of the
-     * lane, and it replaces the echo.
+     * A reply into an idle thread opens its turn. A reply into a busy thread
+     * waits server-side, merged with any message already waiting there, and
+     * opens its turn when the thread frees: the pending store shows it at the
+     * bottom of the thread, and it replaces the echo. A send with no
+     * `threadId` starts a new thread, which has no row to echo into until its
+     * first refetch lands, so a toast confirms it instead.
      */
     async sendMessage(
       text: string,
@@ -298,16 +304,18 @@ export const useSessionStore = defineStore('session', {
     ): Promise<void> {
       if (!text && !files.length) return;
       const body = text || FILE_PLACEHOLDER;
-      // A reply into an idle thread opens its own execution: claim the turn
-      // for its thread lane now. A reply into a working thread waits in the
-      // queue, so the claim stays as it is.
-      if (threadId != null && !isTurnWorking(threadId, type)) markThreadLane(threadId, type);
-      mountSendEcho(body, threadId, type, files);
+      if (threadId != null) mountSendEcho(body, threadId, type, files);
       const onFailure = (m: string): void => this._onSendFailure(m, threadId, type);
       const result = await getWebSocket().send(body, onFailure, files, threadId, type);
+      if (threadId == null) {
+        if (!result) return;
+        this.listArchived = false; // the new thread files with the rest
+        showToast('New thread started.');
+        return;
+      }
       if (result?.queued) {
-        // The server kept it for the lane's next turn: show it as the lane's
-        // waiting row, then drop the echo it replaces.
+        // The server kept it for the thread's next turn: show it as the
+        // thread's waiting row, then drop the echo it replaces.
         await usePendingStore().refresh(type);
         clearSendEcho(threadId, type);
       }
@@ -317,7 +325,7 @@ export const useSessionStore = defineStore('session', {
      *  arrive for a turn that never got created; clear its echo
      *  and surface the message. */
     _onSendFailure(message: string, threadId: number | null, type: string): void {
-      clearSendEcho(threadId, type);
+      if (threadId != null) clearSendEcho(threadId, type);
       this.errorMessage = message;
     },
 
@@ -352,15 +360,14 @@ export const useSessionStore = defineStore('session', {
      * DELETE resolves the channel from it server-side, and turn_id alone is
      * only unique per channel, so a non-user thread's stop must carry its
      * own type through. `dockScope` (D6) is the dock's own identity — null
-     * for the main spine, the thread's root turn_id for a thread reply dock
-     * — read by the caller off the DOM's `data-dock-scope` marker (see
-     * ThreadPanel.vue), since there is no lane record any more to derive it
-     * from. `restoreText` is the exact text to hand back to that dock,
+     * for the thread list's composer, the thread's turn_id for a thread's
+     * dock — read by the caller off the DOM's `data-dock-scope` marker (see
+     * ThreadPanel.vue). `restoreText` is the exact text to hand back to that dock,
      * likewise read by the caller off the DOM (`data-user-text`, see
      * UserBubble.vue / turnDom's `lastUserText`) before this call.
      *
      * A delegate (subagent) turn is addressed by its DelegateRef instead of a
-     * turn_id. It has no type, dock, send echo or lane, and turnDom keeps no
+     * turn_id. It has no type, dock or send echo, and turnDom keeps no
      * working marker for it, so `type`/`dockScope`/`restoreText` don't apply
      * and nothing is undone: once the server accepts its DELETE, its stop is
      * the same live-trail clear and a forced re-read of its post-cancel block
@@ -402,7 +409,7 @@ export const useSessionStore = defineStore('session', {
       // answers, and that frame's refetch redraws the copy without those
       // rows. With no copy to read, hand it back as before rather than risk
       // losing it.
-      const dock = resolveScopeContainer(dockScope, type);
+      const dock = dockScope != null ? resolveScopeContainer(dockScope, type) : null;
       const copy = target != null && dock ? getTurnEl(target, type, dock) : null;
       const handBack = copy == null || copy.querySelector('[data-dropped-on-cancel]') != null;
 
@@ -428,7 +435,7 @@ export const useSessionStore = defineStore('session', {
       // A cancelled/failed dispatch must never leave a ghost echo
       // bubble behind; dockScope is this dock's own scope identity, the same
       // one `sendMessage` mounted the echo under.
-      clearSendEcho(dockScope, type);
+      if (dockScope != null) clearSendEcho(dockScope, type);
 
       if (stopId != null) {
         // Post-DELETE, the fetch reads authoritative post-cancel state — and
@@ -482,7 +489,7 @@ export const useSessionStore = defineStore('session', {
      * ConversationFeed.vue's own `_loadRecent` callback (registered via
      * `registerHistoryLoader`); this store keeps only what's genuinely
      * shared: the `historyLoading` flag (also gates scroll-pagination) and
-     * the AuthError / initial-load event semantics around it. Smaller diff
+     * the AuthError handling around it. Smaller diff
      * than moving `historyLoading` itself out — every other consumer
      * (InputDock, PresenceBar) reads it off this store already.
      */
@@ -491,10 +498,7 @@ export const useSessionStore = defineStore('session', {
       this.historyLoading = true;
 
       try {
-        const { isInitialLoad, loadedAny } = await this._loadRecentCallback();
-        if (isInitialLoad && loadedAny) {
-          document.dispatchEvent(new CustomEvent('session:history-initial-loaded'));
-        }
+        await this._loadRecentCallback();
       } catch (err) {
         if (err instanceof AuthError) {
           this._onAuthFailure?.();
@@ -507,7 +511,7 @@ export const useSessionStore = defineStore('session', {
     },
 
     /** Register the feed's history-load callback (called once, on mount). */
-    registerHistoryLoader(cb: () => Promise<{ isInitialLoad: boolean; loadedAny: boolean }>): void {
+    registerHistoryLoader(cb: () => Promise<void>): void {
       this._loadRecentCallback = cb;
     },
 
@@ -544,6 +548,63 @@ export const useSessionStore = defineStore('session', {
       this.panelThreadId = null;
       this.panelDelegate = null;
       this.panelDelegateTitle = '';
+    },
+
+    /** Show the archived threads (true) or the rest (false) in the thread list. */
+    showList(archived: boolean): void {
+      this.listArchived = archived;
+    },
+
+    /** Re-read how many threads are archived, for the Archived tab's label. */
+    async refreshArchivedCount(): Promise<void> {
+      try {
+        this.archivedCount = (await convoApi.threads(1, 0, undefined, ConfigType.USER, true)).total;
+      } catch (err) {
+        console.warn('[Session] Archived count read failed — the last one stays:', err);
+      }
+    },
+
+    /**
+     * Archive a thread — hide it from the list; it keeps working — or restore
+     * it. Archiving the open thread returns to the list, and offers Undo;
+     * restoring keeps an open thread open.
+     */
+    async setThreadArchived(turnId: number, type: string, archived: boolean): Promise<void> {
+      const working = isTurnWorking(turnId, type); // read before the list lets go of it
+      if (!(await this._fileThread(turnId, type, archived))) return;
+      if (!archived) {
+        showToast('Restored to your threads.', undefined, 4500);
+        return;
+      }
+      if (turnId === this.panelThreadId && type === this.panelType) {
+        this.closeThreadPanel();
+        this.listArchived = false;
+      }
+      const message = working ? 'Archived. It keeps working in the background.' : 'Thread archived.';
+      showToast(message, () => void this._fileThread(turnId, type, false), 4500);
+    },
+
+    /** Send one archive change, then re-read the thread so every surface
+     *  showing it files it afresh. False, with the dock's error banner up,
+     *  when the change was refused. */
+    async _fileThread(turnId: number, type: string, archived: boolean): Promise<boolean> {
+      const failure = archived ? "Couldn't archive the thread." : "Couldn't restore the thread.";
+      try {
+        await convoApi.archive(turnId, archived, type);
+      } catch (err) {
+        console.error('[Session] Archive change failed:', err);
+        this.errorMessage = failure;
+        return false;
+      }
+      if (this.errorMessage === failure) this.errorMessage = null;
+      void this.refreshArchivedCount();
+      const ticket = nextTicket();
+      try {
+        upsertTurnToSurfaces(await convoApi.thread(turnId, type), type, { ticket });
+      } catch (err) {
+        console.warn('[Session] Re-read after an archive change failed — the list catches up on its next read:', err);
+      }
+      return true;
     },
 
     /** Open / close the thread-search overlay. */

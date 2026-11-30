@@ -153,7 +153,7 @@ def test_the_live_surface_is_told_about_every_row_a_turn_stores(
     was updated; a row stored without that frame would sit in the database
     unseen until the next unrelated frame. One ``updated`` frame per stored
     assistant row — three for the three-call turn, none lost on the empty
-    tool-only step."""
+    tool-only step — and one more when the thread's label lands."""
     assert db is not None
     provider = _ScriptedProvider(
         _tool_step("", "first"),
@@ -173,14 +173,14 @@ def test_the_live_surface_is_told_about_every_row_a_turn_stores(
         f for f in client.frames
         if f.get("status") == "updated" and f.get("turn_id") == mp.turn_id
     ]
-    assert len(updated) == len(rows)
+    assert len(updated) == len(rows) + 1
 
 
 def test_replaying_history_skips_the_blank_step_row(db: sqlite3.Connection) -> None:
-    """The model reads the previous turn back as conversation. A tool-only step
+    """The model reads the thread back as conversation. A tool-only step
     stored an empty assistant row; replaying it would show the model a blank
     ``Assistant:`` line it never wrote. The stored turn keeps the blank step
-    row, but the next turn's history view holds only the rows that SAID
+    row, but the next reply's history view holds only the rows that SAID
     something — the question and the answer — one rendered line each."""
     assert db is not None
     first = _run(
@@ -190,7 +190,7 @@ def test_replaying_history_skips_the_blank_step_row(db: sqlite3.Connection) -> N
     assert [r["content"] for r in _assistant_rows(first)] == ["", "The sky is blue."], (
         "precondition: the stored turn holds the blank step row"
     )
-    second = MessageProcessor(UserConfig(), raw_input="and the sea?")  # inert (I2)
+    second = MessageProcessor(UserConfig(), turn_id=first.turn_id, raw_input="and the sea?")  # a reply into the thread
 
     history = second.transcript_service.read()
 
@@ -222,7 +222,9 @@ def test_a_capped_history_is_not_crowded_out_by_blank_step_rows(
     assert len(_assistant_rows(first)) == HISTORY_LIMIT + 1, (
         "precondition: one blank row per tool-only step, then the answer"
     )
-    reader = MessageProcessor(memory_step_config(UserConfig(), []), raw_input="")  # inert (I2)
+    reader = MessageProcessor(
+        memory_step_config(UserConfig(), []), raw_input="", metadata={"trigger_turn_id": first.turn_id},
+    )  # inert (I2)
 
     history = reader.transcript_service.read()
 

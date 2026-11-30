@@ -16,7 +16,7 @@ export function registerAppContext(app: App): void {
 
 /** Look up a turn element by its data-keyed identity, optionally scoped to
  *  one surface's container (multiple surfaces can render the same turn_id —
- *  e.g. the spine AND the thread panel — so an unscoped lookup would be
+ *  e.g. the thread list AND the thread panel — so an unscoped lookup would be
  *  ambiguous). */
 export function getTurnEl(
   turnId: number,
@@ -112,54 +112,18 @@ export function isTurnWorking(turnId: number, type: string): boolean {
   );
 }
 
-/** The spine's registered surface id — shared between ConversationFeed.vue
- *  (which registers it) and any code that needs to ask "is the main spine
- *  busy" without a stable turn_id to key off (D3/D5). */
-export const SPINE_SURFACE_ID = 'spine';
-
-// ── Lanes — the spine is a thread with a fixed identity ──────────────────────
-//
-// Every lane runs independently: work in one never blocks a send in another,
-// so five threads can be replied to in parallel while the spine stays free. A
-// lane is identified by the same `(type, turn_id)` pair a turn is, which makes
-// the busy check one keyed lookup for every lane alike. The spine has no
-// turn_id of its own — it allocates a NEW one per send — so it takes the
-// reserved pair below.
-//
-// A turn element claims its own thread lane (`data-lane-type` /
-// `data-lane-turn-id`) only once the turn is FORKED: a forked turn's work
-// belongs to its thread, an unforked one's belongs to the spine. Absence
-// therefore means "spine lane", which also covers the ACT-cycle markers that
-// carry no turn identity at all. Forked-ness is re-derived from the block on
-// every upsert, so the claim survives the re-mount a mid-turn refetch performs
-// (anything recorded only in JS, or stamped once at settle time, would not).
-export const SPINE_LANE_TYPE = 'main';
-export const SPINE_LANE_TURN_ID = -1;
-
-/** True if this lane has work in flight — the single busy authority behind
- *  the dock's busy visual. A thread keys off its
- *  own turn; the spine keys off the reserved pair and matches only working
- *  elements no thread lane has claimed. */
-export function isLaneWorking(laneType: string, laneTurnId: number): boolean {
-  if (laneType !== SPINE_LANE_TYPE || laneTurnId !== SPINE_LANE_TURN_ID) {
-    return isTurnWorking(laneTurnId, laneType);
+/** True if any turn of this type has work in flight — a live 'working'
+ *  signal or a rendered copy carrying `data-working`. */
+export function isAnyTurnWorking(type: string): boolean {
+  for (const key of _liveWorking) {
+    if (key.startsWith(`${type}:`)) return true;
   }
-  const spine = _surfaces.get(SPINE_SURFACE_ID);
-  if (!spine) return false;
-  return spine.container.querySelector('[data-working]:not([data-lane-turn-id])') != null;
+  return document.querySelector(`[data-working][data-type="${type}"]`) != null;
 }
 
-/** Claim a turn for its own thread lane on every rendered copy. Called when a
- *  reply is sent into it: the reply proves the fork immediately, whereas
- *  `stampWorking` can only re-derive it once the refetch carrying the new
- *  thread_message lands — a round-trip during which the spine would otherwise
- *  read the reply's work as its own. */
-export function markThreadLane(turnId: number, type: string): void {
-  for (const el of getAllTurnEls(turnId, type)) {
-    el.setAttribute('data-lane-type', type);
-    el.setAttribute('data-lane-turn-id', String(turnId));
-  }
-}
+/** The thread list's registered surface id — ConversationFeed.vue registers
+ *  it; a send echo never lands there (see `resolveScopeContainer`). */
+export const THREAD_LIST_SURFACE_ID = 'thread-list';
 
 /** `type:turnId` keys marked done (D16, "settled unseen") — the `done`
  *  counterpart to `_liveWorking`, and needed for the same reason: a settle
@@ -178,18 +142,11 @@ export function isTurnDone(turnId: number, type: string): boolean {
   );
 }
 
-/** A registered surface's own container element, or null if unregistered —
- *  used by `utils/threadActivity.ts` to scope its DOM scan to the spine only. */
-export function getSurfaceContainer(surfaceId: string): HTMLElement | null {
-  return _surfaces.get(surfaceId)?.container ?? null;
-}
-
 /** The raw text of the LAST user row inside a given turn host — used by
  *  `session.requestStop` (D6) to restore an interrupted turn's draft without
- *  a lane record. Deliberately scoped to a CALLER-SUPPLIED host rather than
+ *  a stored record. Deliberately scoped to a CALLER-SUPPLIED host rather than
  *  looked up document-wide: the same turn_id can render two different row
- *  sets on different surfaces (the spine hides thread-reply rows a
- *  full-thread panel copy would show), so only the copy the stop actually
+ *  sets on different surfaces, so only the copy the stop actually
  *  originated from is unambiguous. */
 export function lastUserText(turnHost: ParentNode): string {
   const rows = turnHost.querySelectorAll<HTMLElement>('[data-user-text]');
@@ -199,12 +156,20 @@ export function lastUserText(turnHost: ParentNode): string {
 
 // ── D14 — surface registry ───────────────────────────────────────────────────
 
+/** The direction a surface places NEW turn hosts in its container —
+ *  `'asc'` (the default): ascending turn_id; `'desc'`: newest first (the
+ *  thread list reads that way). An existing host never moves on a
+ *  re-upsert — the order only decides where a fresh host lands. */
+export type SurfaceOrder = 'asc' | 'desc';
+
 /**
- * A registered render target for a ConfigType — the spine mounts SpineTurn,
- * the thread panel mounts TurnView directly. `props` are extra STATIC props
- * merged with `{ block, type }` on every mount (event handlers included —
- * Vue resolves an `onX` prop to the matching `emit('x', ...)`). `accepts`
- * filters which turn_ids render here (default: every turn of this type).
+ * A registered render target for a ConfigType — the thread list mounts
+ * ThreadRow, the thread panel mounts TurnView. `accepts` filters which
+ * turn_ids render here (default: every turn of this type). `order` selects
+ * where a NEW host is placed (see `SurfaceOrder`, default 'asc' — every
+ * surface but the thread list). `keeps` reads the fetched block: when it
+ * says no, the turn leaves this surface (the thread list drops a thread that
+ * moved to the other side of the archive).
  *
  * A surface is addressed by EITHER a ConfigType or a delegate turn's full
  * channel, never both: typed fan-out skips channel surfaces and the delegate
@@ -215,8 +180,9 @@ interface SurfaceBase {
   id: string;
   container: HTMLElement;
   component: Component;
-  props?: Record<string, unknown>;
   accepts?: (turnId: number) => boolean;
+  keeps?: (block: ConversationTurnBlock) => boolean;
+  order?: SurfaceOrder;
 }
 export type Surface = SurfaceBase &
   ({ type: string; channel?: never } | { channel: string; type?: never });
@@ -231,6 +197,15 @@ export function unregisterSurface(id: string): void {
   _surfaces.delete(id);
 }
 
+/** Take one turn off one surface, leaving its other surfaces as they are. */
+function dropTurn(turnId: number, type: string, container: HTMLElement): void {
+  const host = getTurnEl(turnId, type, container)?.parentElement;
+  if (!host) return;
+  render(null, host);
+  host.remove();
+  notifyUpserted({ turnId, type });
+}
+
 /** Unmount and remove every rendered turn host from a surface's container —
  *  used when a surface tears down (e.g. the thread panel closes). */
 export function clearSurfaceContainer(container: HTMLElement): void {
@@ -240,20 +215,14 @@ export function clearSurfaceContainer(container: HTMLElement): void {
   }
 }
 
-/** Resolve the surface container that will host the UPCOMING turn for a send
- *  scope — the spine's own container for a new top-level send (`threadId`
- *  null), or the specific non-spine surface currently accepting that turn_id
- *  for a thread reply (the open thread panel). `getSurfaceContainer` above
- *  resolves by surface id; this resolves by SCOPE instead, since callers here
- *  (`utils/sendEcho.ts`) know only the scope, not a surface id.
- *  Null when nothing currently claims the scope — the caller no-ops. */
-export function resolveScopeContainer(threadId: number | null, type: string): HTMLElement | null {
-  if (threadId == null) {
-    const spine = _surfaces.get(SPINE_SURFACE_ID);
-    return spine && spine.type === type ? spine.container : null;
-  }
+/** Resolve the surface container that will host a thread's UPCOMING turn —
+ *  the surface currently accepting that turn_id (the open thread panel).
+ *  Resolves by SCOPE rather than surface id, since its callers
+ *  (`utils/sendEcho.ts`, `session.requestStop`) know only the scope. Null
+ *  when nothing currently claims the scope — the caller no-ops. */
+export function resolveScopeContainer(threadId: number, type: string): HTMLElement | null {
   for (const surface of _surfaces.values()) {
-    if (surface.id === SPINE_SURFACE_ID) continue;
+    if (surface.id === THREAD_LIST_SURFACE_ID) continue;
     if (surface.type !== type) continue;
     if (surface.accepts && !surface.accepts(threadId)) continue;
     return surface.container;
@@ -311,34 +280,38 @@ function blockVersion(block: Pick<ConversationTurnBlock, 'messages'>): number {
 }
 
 /** Insert or replace a turn block inside `container`, preserving numeric
- *  order. Guarded by a monotonic `data-version` stamp on the host element
- *  (the block's highest message id) unless `options.force` is set — an
- *  incoming block whose version is STRICTLY lower than what's already
+ *  order — ascending by default, or newest-first when `order` is 'desc'
+ *  (the surface's own placement direction, passed through by the surface
+ *  fan-out below). Guarded by a monotonic `data-version` stamp on the host
+ *  element (the block's highest message id) unless `options.force` is set —
+ *  an incoming block whose version is STRICTLY lower than what's already
  *  rendered is dropped; an equal version re-applies (idempotent self-heal). */
 export function upsertTurn(
   block: ConversationTurnBlock,
   type: string,
   container: HTMLElement,
   component: Component = TurnView,
-  extraProps: Record<string, unknown> = {},
   options: UpsertOptions = {},
+  order: SurfaceOrder = 'asc',
 ): HTMLElement | null {
-  const host = placeHost(getTurnEl(block.turn_id, type, container), container, block, options);
+  const host = placeHost(getTurnEl(block.turn_id, type, container), container, block, options, order);
   if (!host) return null;
-  mount(host, component, { block, type, ...extraProps });
+  mount(host, component, { block, type });
   stampWorking(host, block, type);
-  notifyUpserted({ turnId: block.turn_id, type });
+  notifyUpserted({ turnId: block.turn_id, type, block });
   return host;
 }
 
 /** The host a block renders into, version-guarded (see `upsertTurn`): the
- *  existing copy's wrapper, or a new one slotted into `container` in turn
- *  order. Null when the block is strictly older than what is rendered. */
+ *  existing copy's wrapper, or a new one slotted into `container` in the
+ *  surface's turn order (`order`). Null when the block is strictly older
+ *  than what is rendered. */
 function placeHost(
   existing: HTMLElement | null,
   container: HTMLElement,
   block: Pick<ConversationTurnBlock, 'turn_id' | 'messages'>,
   options: UpsertOptions,
+  order: SurfaceOrder = 'asc',
 ): HTMLElement | null {
   const version = blockVersion(block);
   if (existing) {
@@ -352,7 +325,7 @@ function placeHost(
   const host = document.createElement('div');
   host.dataset.version = String(version);
   stampDay(host, block);
-  insertInOrder(container, host, block.turn_id);
+  insertInOrder(container, host, block.turn_id, order);
   return host;
 }
 
@@ -375,29 +348,6 @@ function stampDay(host: HTMLElement, block: Pick<ConversationTurnBlock, 'message
 function stampWorking(host: HTMLElement, block: ConversationTurnBlock, type: string): void {
   const el = getTurnEl(block.turn_id, type, host);
   if (!el) return;
-  // Lane claim (see SPINE_LANE_* above): a forked turn owns its work, so the
-  // spine must stop counting it as its own. Re-derived from the block on every
-  // upsert rather than recorded once, so a surface mounting this turn for the
-  // FIRST time (the thread panel opening, or a surface re-registering) gets
-  // the claim too, not just the copy `markThreadLane` reached.
-  //
-  // Additive only, deliberately. Forked-ness is NOT monotonic server-side: a
-  // reply cancelled before it produces any output is stripped from the turn
-  // again, so a later block can legitimately arrive with no thread_message row.
-  // Clearing on that falsy read would still be wrong, because `markThreadLane`
-  // claims a turn the moment a reply is SENT and a refetch already in flight
-  // behind that send resolves with the pre-reply block — clearing would hand
-  // the reply's work straight back to the spine, which is the exact bug this
-  // claim exists to prevent. The cost is a claim that outlives the fork; that
-  // is safe only because turn_ids are never reissued, so the stale claim can
-  // only ever be re-read for this same turn's own future work, which is a
-  // further reply and therefore thread-owned anyway. Any future feature that
-  // runs SPINE-scoped work under an existing turn_id (a "regenerate the
-  // original answer", say) breaks that invariant and must revisit this.
-  if (block.messages.some((m) => m.thread_message)) {
-    el.setAttribute('data-lane-type', type);
-    el.setAttribute('data-lane-turn-id', String(block.turn_id));
-  }
   const working = block.working || _liveWorking.has(workingKey(block.turn_id, type));
   if (working) {
     el.setAttribute('data-working', 'true');
@@ -422,7 +372,7 @@ function stampWorking(host: HTMLElement, block: ConversationTurnBlock, type: str
  *  imports this module's surface registry (`resolveScopeContainer` above) to
  *  resolve where to mount its echo, so a reverse import here would cycle —
  *  same rationale as driftDispatcher's `registerSessionHooks`/`hooks()`. */
-type TurnLandedHook = (turnId: number, type: string, isNewTopLevelTurn: boolean) => void;
+type TurnLandedHook = (turnId: number, type: string) => void;
 let _turnLandedHook: TurnLandedHook | null = null;
 export function onTurnLanded(hook: TurnLandedHook): void {
   _turnLandedHook = hook;
@@ -431,7 +381,7 @@ export function onTurnLanded(hook: TurnLandedHook): void {
 /**
  * Fan a block out to EVERY registered surface of its type whose `accepts`
  * passes (default: all). The dispatcher fetches a block ONCE per signal and
- * reaches every surface (spine + an open thread panel, say) through this.
+ * reaches every surface (the thread list + an open thread panel, say) through this.
  */
 export function upsertTurnToSurfaces(
   block: ConversationTurnBlock,
@@ -454,19 +404,15 @@ export function upsertTurnToSurfaces(
     block.messages.some((m) => m.tool_calls?.length),
   );
 
-  // Captured BEFORE the loop below mutates the DOM: true only when
-  // this block's turn_id has never rendered on the spine before (a genuinely
-  // NEW top-level send, not a thread reply's refetch of an already-known
-  // turn — see onTurnLanded's doc comment above).
-  const spine = _surfaces.get(SPINE_SURFACE_ID);
-  const isNewTopLevelTurn =
-    spine != null && spine.type === type && !getTurnEl(block.turn_id, type, spine.container);
-
   let applied = false;
   for (const surface of _surfaces.values()) {
     if (surface.type !== type) continue;
     if (surface.accepts && !surface.accepts(block.turn_id)) continue;
-    if (upsertTurn(block, type, surface.container, surface.component, surface.props, options)) {
+    if (surface.keeps && !surface.keeps(block)) {
+      dropTurn(block.turn_id, type, surface.container);
+      continue;
+    }
+    if (upsertTurn(block, type, surface.container, surface.component, options, surface.order)) {
       applied = true;
     }
   }
@@ -475,7 +421,7 @@ export function upsertTurnToSurfaces(
   // (every surface dropped a strictly-stale block) wrote nothing, so it must
   // not fire the land hook that clears a live send echo — that would blank the
   // echoed text for content the DOM never received.
-  if (applied) _turnLandedHook?.(block.turn_id, type, isNewTopLevelTurn);
+  if (applied) _turnLandedHook?.(block.turn_id, type);
 }
 
 /** True if a surface is registered to render this exact delegate turn — the
@@ -491,7 +437,7 @@ export function hasDelegateSurface(channel: string, turnId: number): boolean {
 
 /**
  * Render a delegate turn's block on every surface registered for its exact
- * channel whose `accepts` passes. A delegate turn has no type, no lane and no
+ * channel whose `accepts` passes. A delegate turn has no type and no
  * send echo, so nothing here records working/done state or fires the land
  * hook; the block itself carries everything its render needs.
  */
@@ -507,9 +453,9 @@ export function upsertDelegateTurn(block: DelegateTurnBlock, options: UpsertOpti
     if (surface.channel !== channel) continue;
     if (surface.accepts && !surface.accepts(block.turn_id)) continue;
     const existing = getDelegateTurnEl(block.turn_id, channel, surface.container);
-    const host = placeHost(existing, surface.container, block, options);
+    const host = placeHost(existing, surface.container, block, options, surface.order);
     if (!host) continue;
-    mount(host, surface.component, { block, ...surface.props });
+    mount(host, surface.component, { block });
     notifyUpserted({ turnId: block.turn_id, channel });
   }
 }
@@ -520,20 +466,32 @@ function mount(host: HTMLElement, component: Component, props: Record<string, un
   render(vnode, host);
 }
 
-/** Tell listeners a turn re-rendered. A typed turn is named by `type`; a
- *  delegate turn by its `channel`. */
+/** Tell listeners a turn re-rendered. A typed turn is named by `type`, with
+ *  the block it rendered when it did not just leave a surface; a delegate
+ *  turn by its `channel`. */
 function notifyUpserted(
-  detail: { turnId: number; type: string } | { turnId: number; channel: string },
+  detail:
+    | { turnId: number; type: string; block?: ConversationTurnBlock }
+    | { turnId: number; channel: string },
 ): void {
   document.dispatchEvent(new CustomEvent('turn-upserted', { detail }));
 }
 
-/** Find the right slot in `container` so children stay sorted by turn_id. */
-function insertInOrder(container: HTMLElement, host: HTMLElement, turnId: number): void {
+/** Find the right slot in `container` so children stay sorted by turn_id —
+ *  ascending by default, or newest-first for a `desc` surface (the thread list).
+ *  The ascending branch is the original behaviour, unchanged. */
+function insertInOrder(
+  container: HTMLElement,
+  host: HTMLElement,
+  turnId: number,
+  order: SurfaceOrder = 'asc',
+): void {
+  // The first host that belongs after the new one: a higher id ascending,
+  // a lower one newest-first.
   const children = Array.from(container.children);
   const idx = children.findIndex((child) => {
     const id = readTurnId(child);
-    return id !== null && id > turnId;
+    return id !== null && (order === 'desc' ? id < turnId : id > turnId);
   });
   if (idx === -1) {
     container.appendChild(host);
@@ -590,7 +548,7 @@ export function setTurnWorking(turnId: number, type: string, working: boolean): 
   }
 
   // Dispatch even when no element is rendered yet: `isTurnWorking` derives
-  // from the `_liveWorking` record above, so consumers (useDockBusy) must be
+  // from the `_liveWorking` record above, so consumers (PresenceBar) must be
   // told the answer changed regardless of whether a DOM copy exists.
   for (const el of getAllTurnEls(turnId, type)) {
     if (working) {

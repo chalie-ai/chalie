@@ -1,43 +1,32 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Bot, Brain, CalendarClock, Globe, Moon, Search, Sun } from '@lucide/vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { Brain, CalendarClock, Globe, Moon, Search, Sun } from '@lucide/vue';
 import { useSessionStore } from '../../stores/session';
-import { useTasksStore } from '../../stores/tasks';
 import { useBrowserStore } from '../../stores/browser';
-import { useAgentsStore } from '../../stores/agents';
 import { ChalieMark, ConfigType, webPlatformAdapter, useTheme } from '@chalie/shared';
 import { emit } from '../../composables/useEventBus';
-import { useDockBusy } from '../../composables/useDockBusy';
-import { useThreadActivity } from '../../utils/threadActivity';
-import { hasDoneScheduled } from '../../utils/turnDom';
+import { hasDoneScheduled, isAnyTurnWorking } from '../../utils/turnDom';
 
 // Scheduler-dock activity cue: pink icon when any scheduled turn is
 // "done" (settled unseen). Mirrors SchedulerDock.vue's bumpActivity pattern.
 const hasSchedulerActivity = ref(hasDoneScheduled());
+// The mark's dot pulses while any thread has work in flight.
+const isSending = ref(isAnyTurnWorking(ConfigType.USER));
 
+// A turn's working state changes on a WS frame ('turn-state-changed') and on
+// a render that stamps it from the fetched block ('turn-upserted').
 function onTurnStateChanged(): void {
   hasSchedulerActivity.value = hasDoneScheduled();
+  isSending.value = isAnyTurnWorking(ConfigType.USER);
 }
 const session = useSessionStore();
-const agents = useAgentsStore();
 
-// Replaces the retired `session.isSending` store getter — the mark's dot
-// pulses while the main spine (no stable turn_id) has anything working.
-const isSending = useDockBusy(() => null, () => ConfigType.USER);
-
-const tasks = useTasksStore();
 const browser = useBrowserStore();
 
 function toggleBrowser(): void {
   if (browser.open) browser.closePanel();
   else browser.openPanel();
 }
-
-/** DOM-derived (no store) — see `utils/threadActivity.ts`. */
-const threadActivity = useThreadActivity();
-/** Rows the Activity drawer holds: unseen thread replies plus running and
- *  waiting subagents. The button shows only while there is one. */
-const activityCount = computed(() => threadActivity.value.length + agents.active.length);
 
 const { toggle, theme } = useTheme();
 
@@ -53,9 +42,11 @@ function handleSettings(): void {
 
 onMounted(() => {
   document.addEventListener('turn-state-changed', onTurnStateChanged);
+  document.addEventListener('turn-upserted', onTurnStateChanged);
 });
 onBeforeUnmount(() => {
   document.removeEventListener('turn-state-changed', onTurnStateChanged);
+  document.removeEventListener('turn-upserted', onTurnStateChanged);
 });
 </script>
 
@@ -81,16 +72,6 @@ onBeforeUnmount(() => {
         @click="session.openSchedulerDock()"
       >
         <CalendarClock :size="16" aria-hidden="true" />
-      </button>
-      <button
-        v-if="activityCount > 0"
-        id="taskDrawerBtn"
-        class="btn-icon task-drawer-trigger has-activity"
-        aria-label="Activity"
-        title="Activity"
-        @click="tasks.open()"
-      >
-        <Bot :size="16" aria-hidden="true" />
       </button>
       <button
         id="browserBtn"
@@ -121,17 +102,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
-.task-drawer-trigger {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-// Pink cue on a dock button: the scheduler dock's when any scheduled turn is
-// "done" (settled unseen), the Activity button's while it shows. The icon SVG
-// inherits this via currentColor, so setting it on the button cascades to the
-// icon.
+// Pink cue on a dock button: the scheduler's when any scheduled turn is
+// "done" (settled unseen), the browser's while a tab waits for the user. The
+// icon SVG inherits this via currentColor, so setting it on the button
+// cascades to the icon.
 .has-activity {
   color: var(--pink-text);
 }

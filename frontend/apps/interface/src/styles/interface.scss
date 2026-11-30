@@ -217,8 +217,7 @@ body {
 
 .loading-overlay__skip:hover { color: var(--text); }
 
-// Thread activity marker (blinker) — one definition shared by the Activity
-// drawer (TaskDrawer) and the scheduler dock. Working (pink)
+// Thread activity marker (blinker) on a scheduler dock row. Working (pink)
 // pulses while the reply streams; done is a steady standing marker until the
 // user opens the thread.
 .thread-activity-dot {
@@ -236,9 +235,8 @@ body {
   }
 }
 
-// A side drawer's list row, shared by the scheduler dock and the Activity
-// drawer's agents: a bold one-line label (with its activity dot, and a
-// subagent's type icon), and on a schedule a muted line under it.
+// A side drawer's list row in the scheduler dock: a bold one-line label (with
+// its activity dot), and a muted line under it.
 .drawer-empty {
   font-size: var(--fs-body);
   color: var(--muted);
@@ -268,11 +266,6 @@ body {
   gap: 8px;
 }
 
-.drawer-row__icon {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
 .drawer-row__label {
   flex: 1;
   min-width: 0;
@@ -292,8 +285,8 @@ body {
   text-overflow: ellipsis;
 }
 
-// Base layer (feed + footer dock) recedes behind an open thread panel — the
-// mockup's baseStyle when inThread. The top bar and the panel itself stay crisp.
+// Base layer (the thread list or the open thread, and its dock) recedes behind
+// the browser panel. The top bar and the panel itself stay crisp.
 .weave-dimmed {
   opacity: 0.5;
   pointer-events: none;

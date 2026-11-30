@@ -36,7 +36,7 @@ from tools.browser import session
 
 pytestmark = pytest.mark.e2e
 
-_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 1, "forked": False}
+_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 1}
 _HANDOFF_WAIT = 30.0  # seconds a dismissed hand-off gets to answer before the test fails
 
 

@@ -42,7 +42,7 @@ from models.turn_execution import TurnExecution
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
 from services.turn_serializer_service import get_service as _serializer
 from services.websocket import Websocket
-from tests.helpers import NO_PLAN, is_planning_request
+from tests.helpers import NO_PLAN, drain_background_turns, is_planning_request
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider")]
 
@@ -227,6 +227,9 @@ def test_uncancelled_turn_persists_the_same_response(db: sqlite3.Connection) -> 
     with patch(_BUILD_CLIENT, return_value=provider):
         mp.begin()
         result = mp.result()
+        # The finished turn names its thread in the background; let that call
+        # end on this double, not on the next test's database.
+        drain_background_turns()
 
     assert result == "Here is the full essay the model produced."
     rows = Transcript.by_turn(mp.channel, mp.turn_id)

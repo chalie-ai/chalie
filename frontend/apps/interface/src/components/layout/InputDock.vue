@@ -361,7 +361,7 @@ function focusAtEnd(): void {
 // its height to reserve space beneath the last message. The attachment strip
 // and queued-message chips grow the dock UPWARD, and a static reserve would let
 // that growth overlap the act-trail (the queued-messages defect). Publish the
-// dock's live height as --dock-height on :root so the spine's bottom padding
+// dock's live height as --dock-height on :root so the list's bottom padding
 // tracks it. Footer dock only — the inline thread reply dock is in-flow (static)
 // and needs no reserve.
 let _dockResizeObserver: ResizeObserver | null = null;
@@ -389,7 +389,7 @@ onMounted(() => {
   document.addEventListener('click', onDocumentClick);
   globalThis.addEventListener('beforeunload', onBeforeUnload);
 
-  // Reserve the spine's bottom space against this dock's LIVE height (footer only).
+  // Reserve the list's bottom space against this dock's LIVE height (footer only).
   if (props.turnId == null && footerRef.value) {
     _dockResizeObserver = new ResizeObserver((entries) => {
       const box = entries[0]?.borderBoxSize?.[0];
@@ -474,8 +474,8 @@ onBeforeUnmount(() => {
           ref="textareaRef"
           v-model="text"
           class="input-dock__textarea"
-          :aria-label="turnId != null ? 'Reply in thread' : 'Message Chalie'"
-          :placeholder="turnId != null ? 'Reply in this thread…' : 'Talk to Chalie…'"
+          :aria-label="turnId != null ? 'Reply in thread' : 'Start a new thread'"
+          :placeholder="turnId != null ? 'Reply in this thread…' : 'Send a message to start a new thread'"
           rows="1"
           @keydown="onTextareaKeydown"
         ></textarea>

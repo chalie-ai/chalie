@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * daymarks — feature spec for the conversation spine's date dividers.
+ * daymarks — feature spec for the thread list's date dividers.
  *
  * Real DOM (happy-dom), real upsertTurn mounting real hosts, real
  * syncDaymarks reconciliation — no mocks, no hand-built `data-day` stamps.
@@ -48,9 +48,13 @@ async function freshTurnDom() {
   return import('./turnDom');
 }
 
-async function mount(container: HTMLElement, blocks: ConversationTurnBlock[]) {
+async function mount(
+  container: HTMLElement,
+  blocks: ConversationTurnBlock[],
+  order?: 'asc' | 'desc',
+) {
   const { upsertTurn } = await freshTurnDom();
-  for (const b of blocks) upsertTurn(b, 'user', container, StubComponent);
+  for (const b of blocks) upsertTurn(b, 'user', container, StubComponent, {}, order);
 }
 
 describe('day stamping — the backend key is the only source', () => {
@@ -121,6 +125,33 @@ describe('syncDaymarks — divider rendering', () => {
     expect(marks.map((m) => m.dataset.daymark)).toEqual(['2026-07-27', '2026-07-29']);
     // The second divider sits immediately before turn 3, not after it.
     expect(marks[1].nextElementSibling?.getAttribute('data-version')).toBe('3');
+  });
+
+  it('on a NEWEST-FIRST (desc) list of two days, puts exactly one divider above each day\'s first (topmost) row', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    // Turns 1–2 are the older day, 3–4 the newer. Upserted in ascending
+    // order on a desc surface, so the DOM runs newest-first: 4, 3, 2, 1.
+    await mount(
+      container,
+      [
+        block(1, '2026-07-27'),
+        block(2, '2026-07-27'),
+        block(3, '2026-07-29'),
+        block(4, '2026-07-29'),
+      ],
+      'desc',
+    );
+    syncDaymarks(container);
+
+    const marks = Array.from(container.querySelectorAll('.daymark')) as HTMLElement[];
+    // Exactly one divider per day, in the list's own (newest-first) order.
+    expect(marks.map((m) => m.dataset.daymark)).toEqual(['2026-07-29', '2026-07-27']);
+    // Each sits immediately ABOVE the topmost host of its day's run: the
+    // newer day's above turn 4, the older day's above turn 2 — not below.
+    expect(marks[0].nextElementSibling?.getAttribute('data-version')).toBe('4');
+    expect(marks[1].nextElementSibling?.getAttribute('data-version')).toBe('2');
   });
 
   it('is idempotent — re-running does not accumulate duplicate dividers', async () => {

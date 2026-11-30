@@ -5,11 +5,12 @@ When the person's chat calls a subagent that runs a turn of its own
 keep the chat waiting: it returns at once with the subagent's number and the
 label its answer will arrive under. Once the subagent's turn ends, its outcome
 comes back to the chat as a reply under that label, and the chat answers it.
-The reply always opens a chat turn of its own: at once while the chat is idle,
-or queued until the chat turn working then ends — the caller's own turn
-included — and never joins a turn that is working, nor the thread the call
-was made from. Replies from one subagent that wait together become one
-message, opened as one chat turn.
+The reply lands in the thread the call was made from, and no other: it opens
+a turn there at once while that thread is idle, or queues until the turn
+working in it ends — the caller's own turn included — and never joins a turn
+that is working. A thread the person is working in elsewhere is never touched.
+Replies from one subagent that wait together become one message, opened as one
+turn.
 
 The reply holds exactly what the subagent said: its answer, or a one-line notice
 when it finished with nothing to say, was cancelled, or crashed (a restart
@@ -31,6 +32,7 @@ against an IMAP peer on loopback.
 """
 
 import sqlite3
+import time
 from contextlib import AbstractContextManager, nullcontext
 from typing import cast
 
@@ -108,6 +110,26 @@ def _user_turns(db: sqlite3.Connection) -> list[int]:
     return [r[0] for r in db.execute("SELECT DISTINCT turn_id FROM transcript WHERE channel = ? ORDER BY 1", (USER,))]
 
 
+def _said(db: sqlite3.Connection, turn_id: int) -> list[str]:
+    """What the chat said in one thread, oldest first, without the blank rows
+    its tool-only steps store."""
+    return [t for t in assistant_texts(db, USER, turn_id) if t]
+
+
+def _wait_said(db: sqlite3.Connection, turn_id: int, expected: list[str]) -> None:
+    """Wait until a thread has said *expected*, so a test can tell the thread
+    answered while another was still working."""
+    deadline = time.monotonic() + WAIT_S
+    while _said(db, turn_id) != expected and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert _said(db, turn_id) == expected
+
+
+def _reply_messages(client: FlaskClient, turn_id: int) -> list[dict[str, object]]:
+    """The reply messages of one thread as the person's feed shows them."""
+    return [m for m in messages(block(client, f"/api/threads/{turn_id}")) if m.get("reply_from")]
+
+
 def _held_threads_end(*held: Held) -> None:
     """Wait for each released subagent's own turn to end — the turn that sends
     its reply on the way out."""
@@ -149,14 +171,15 @@ def test_a_subagent_called_from_the_chat_returns_at_once_and_its_answer_comes_ba
 ) -> None:
     """The call ends at once saying the subagent was spawned, under its number
     and the label its answer will arrive under, with no answer in it. Once
-    the chat's turn has ended, the subagent finishes and its answer comes back as one
-    reply that opens a turn of its own, holding exactly the answer — which is
-    also all the person reads under that label. The model answering it reads
+    the chat's turn has ended, the subagent finishes and its answer comes back
+    as one reply into the thread the call was made from, opening a turn there
+    and holding exactly the answer — which is also all the person reads under that label. The model answering it reads
     the label, then the answer, then — directly after it — the suggested
     next step the subagent carries and nothing else (only ``web_browse``
     carries one), with the subagent and every tool its next step names on
-    offer, none of which the chat had before the call. A later, unrelated exchange still reads the label and
-    the answer in its history, without the next step."""
+    offer, none of which the chat had before the call. A later message into the
+    same thread still reads the label and the answer in its history, without
+    the next step."""
     client, db, _store = authed_client
     ability = cast("DelegateAbility[DelegateParamsBag]", AbilityRegistry.get(delegate))
     follow_up_tools = {delegate, *ability.FOLLOW_UP_TOOLS}
@@ -171,7 +194,7 @@ def test_a_subagent_called_from_the_chat_returns_at_once_and_its_answer_comes_ba
     with _mailbox(client, delegate):
         parent, _frames = run_turn(provider, UserConfig(), _QUESTION)
         with patched(provider):
-            later = begin(UserConfig(), "thanks, unrelated: what time is it?")
+            later = begin(UserConfig(), "thanks, what time is it?", turn_id=parent.turn_id)
             later.result()
             drain()
 
@@ -186,14 +209,13 @@ def test_a_subagent_called_from_the_chat_returns_at_once_and_its_answer_comes_ba
         "once it replies."
     ) in call["result"]
     assert _ANSWER not in call["result"] and _BLOCK_OPENER not in call["result"]
-    assert assistant_texts(db, USER, parent.turn_id)[-1] == _STARTED
 
     [reply] = replies(db, call["id"])
     assert reply["content"] == _ANSWER
-    assert (reply["turn_id"] != parent.turn_id, reply["joined"]) == (True, 0)
-    assert execution(USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, USER, reply["turn_id"]) == [_ANSWERED]
-    opener = messages(block(client, f"/api/threads/{reply['turn_id']}"))[0]
+    assert (reply["turn_id"], reply["joined"]) == (parent.turn_id, 0)
+    assert _user_turns(db) == [parent.turn_id]
+    assert _said(db, parent.turn_id) == [_STARTED, _ANSWERED, "Noon."]
+    [opener] = _reply_messages(client, parent.turn_id)
     assert (opener["role"], opener["content"]) == ("user", _ANSWER)
     # The reply carries plain data for the interface to word — the subagent's
     # tool, and no summary since the call carried none — and never the label
@@ -235,14 +257,14 @@ def test_a_plain_text_answer_reaches_the_chats_reply_exactly_as_the_subagent_wro
 
     [call] = calls_of(db, "web_search")
     [reply] = replies(db, call["id"])
-    opener = messages(block(client, f"/api/threads/{reply['turn_id']}"))[0]
+    [opener] = _reply_messages(client, reply["turn_id"])
     assert (opener["role"], opener["content"]) == ("user", answer)
 
 
-def test_a_subagent_called_from_a_thread_reply_answers_in_a_turn_of_its_own(db: sqlite3.Connection) -> None:
+def test_a_subagent_called_from_a_thread_reply_answers_in_that_thread(db: sqlite3.Connection) -> None:
     """A thread reply on a finished exchange calls ``web_search``; the search
-    ends after the thread reply has ended. Its answer opens a chat turn of its
-    own — never the thread the call was made from — which the chat answers."""
+    ends after the thread reply has ended. Its answer comes back into the thread
+    the call was made from, which the chat answers."""
     held = Held(text(_ANSWER))
     provider = ChannelProvider(
         chat=[
@@ -266,11 +288,10 @@ def test_a_subagent_called_from_a_thread_reply_answers_in_a_turn_of_its_own(db: 
     assert held.opened and provider.unused() == {}
     [call] = calls_of(db, "web_search")
     [reply] = replies(db, call["id"])
-    assert (reply["turn_id"] != opener.turn_id, reply["joined"]) == (True, 0)
-    assert _user_turns(db) == [opener.turn_id, reply["turn_id"]]
-    assert assistant_texts(db, USER, opener.turn_id)[-1] == _STARTED
-    assert execution(USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, USER, reply["turn_id"]) == [_ANSWERED]
+    assert (reply["turn_id"], reply["joined"]) == (opener.turn_id, 0)
+    assert _user_turns(db) == [opener.turn_id]
+    assert execution(USER, opener.turn_id).state == TurnExecution.COMPLETED
+    assert _said(db, opener.turn_id) == ["Paris.", _STARTED, _ANSWERED]
 
 
 def test_a_subagent_that_finishes_without_an_answer_says_so_in_its_reply(db: sqlite3.Connection) -> None:
@@ -278,7 +299,7 @@ def test_a_subagent_that_finishes_without_an_answer_says_so_in_its_reply(db: sql
     not left waiting on a promise: the reply says the browse finished without
     an answer, and the model answering it reads that notice with no
     next step after it — though a browse's answer carries one — then answers
-    it on its own turn."""
+    it in the thread."""
     held = Held(calls(tool(Recall.NAME, query="capital of France")))
     provider = ChannelProvider(
         chat=[
@@ -295,9 +316,9 @@ def test_a_subagent_that_finishes_without_an_answer_says_so_in_its_reply(db: sql
     [call] = calls_of(db, WebBrowseAbility.NAME)
     [reply] = replies(db, call["id"])
     assert reply["content"] == _NOTHING_TO_SAY
-    assert reply["turn_id"] != parent.turn_id
-    assert execution(USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, USER, reply["turn_id"]) == ["It found nothing."]
+    assert reply["turn_id"] == parent.turn_id
+    assert execution(USER, parent.turn_id).state == TurnExecution.COMPLETED
+    assert _said(db, parent.turn_id) == [_STARTED, "It found nothing."]
     answering = provider.read("chat")[-1]
     assert _NOTHING_TO_SAY in answering
     assert _BLOCK_OPENER not in answering
@@ -306,8 +327,8 @@ def test_a_subagent_that_finishes_without_an_answer_says_so_in_its_reply(db: sql
 def test_two_subagents_that_answer_while_their_caller_works_are_each_answered_once(db: sqlite3.Connection) -> None:
     """One chat turn calls ``web_browse`` and ``code_agent``; both finish,
     the browse first, while that turn is still working. Neither answer joins
-    the working turn: each waits for it to end, then opens a chat turn of its
-    own, the browse's first, so each answer is answered exactly once. The
+    the working turn: each waits for it to end, then opens a turn in the same
+    thread, the browse's first, so each answer is answered exactly once. The
     turn answering the browse reads its answer followed directly by its
     suggested next step and nothing else; the turn answering ``code_agent``,
     which carries none, reads no next step. Each turn answering a reply is
@@ -353,11 +374,10 @@ def test_two_subagents_that_answer_while_their_caller_works_are_each_answered_on
         assert reply["joined"] == 0, tool_name
         turns[tool_name] = reply["turn_id"]
         numbers[tool_name] = agent_number(child(db, delegate_channel(tool_name), call["id"]).channel)
-    assert _user_turns(db) == [parent.turn_id, turns[WebBrowseAbility.NAME], turns[CodeAgentAbility.NAME]]
-    assert assistant_texts(db, USER, parent.turn_id)[-1] == "Both started."
-    for tool_name, said in ((WebBrowseAbility.NAME, "Browse answered."), (CodeAgentAbility.NAME, "Code answered.")):
-        assert execution(USER, turns[tool_name]).state == TurnExecution.COMPLETED, tool_name
-        assert assistant_texts(db, USER, turns[tool_name]) == [said], tool_name
+    assert turns == {WebBrowseAbility.NAME: parent.turn_id, CodeAgentAbility.NAME: parent.turn_id}
+    assert _user_turns(db) == [parent.turn_id]
+    assert execution(USER, parent.turn_id).state == TurnExecution.COMPLETED
+    assert _said(db, parent.turn_id) == ["Both started.", "Browse answered.", "Code answered."]
     chat = provider.read("chat")
     assert len(chat) == 4
     answering_browse, answering_code = chat[2], chat[3]
@@ -434,7 +454,7 @@ def test_a_waiting_reply_keeps_its_next_step_while_the_subagent_works_on_a_later
     n = agent_number(child(db, delegate_channel(WebBrowseAbility.NAME), spawn["id"]).channel)
     reply, later_reply = replies(db, spawn["id"])
     assert (reply["content"], later_reply["content"]) == (_ANSWER, _LATER_ANSWER)
-    assert chat.turn_id < reply["turn_id"] < later_reply["turn_id"]
+    assert chat.turn_id == reply["turn_id"] == later_reply["turn_id"]
     chat_read = provider.read("chat")
     assert len(chat_read) == 6
     answering_reply = chat_read[4]
@@ -481,8 +501,8 @@ def test_a_waiting_reply_and_the_subagents_later_notice_open_one_turn_that_keeps
     both = f"{_ANSWER}\n\n{_NOTHING_TO_SAY}"
     [reply] = replies(db, spawn["id"])
     assert reply["content"] == both
-    assert chat.turn_id < reply["turn_id"]
-    assert assistant_texts(db, USER, reply["turn_id"]) == [_ANSWERED]
+    assert chat.turn_id == reply["turn_id"]
+    assert _said(db, chat.turn_id) == [_STARTED, _ANSWERED]
     chat_read = provider.read("chat")
     assert len(chat_read) == 5
     answering = chat_read[4]
@@ -492,11 +512,14 @@ def test_a_waiting_reply_and_the_subagents_later_notice_open_one_turn_that_keeps
     assert answering.count(_BLOCK_OPENER) == 1
 
 
-def test_a_reply_never_lands_in_another_turn_that_is_working(db: sqlite3.Connection) -> None:
+def test_a_reply_lands_in_the_thread_that_spawned_it_and_never_in_another_that_is_working(
+    db: sqlite3.Connection,
+) -> None:
     """The chat calls ``web_search`` and its turn ends; the person starts a
-    different conversation, and while that turn is working the search
-    finishes. The answer opens a turn of its own — it does not join the turn
-    that happens to be working — and both turns end with their own answers."""
+    different thread, and while that thread's turn is working the search
+    finishes. The answer comes back into the thread that spawned the search,
+    which is idle, and opens its turn at once — it neither waits for the other
+    thread nor joins it — and both threads end with their own answers."""
     other = Held(text("Here is the weather."))
     held = Held(text(_ANSWER))
     provider = ChannelProvider(
@@ -508,30 +531,31 @@ def test_a_reply_never_lands_in_another_turn_that_is_working(db: sqlite3.Connect
         parent = begin(UserConfig(), _QUESTION)
         parent.result()
         working = begin(UserConfig(), "what is the weather today?")
-        wait(other.entered, "the other turn's model call")
+        wait(other.entered, "the other thread's model call")
         wait(held.entered, "the search's model call")
         held.gate.set()
         _held_threads_end(held)
+        _wait_said(db, parent.turn_id, [_STARTED, _ANSWERED])
         other.gate.set()
         working.result()
         drain()
 
     assert held.opened and other.opened and provider.unused() == {}
+    assert working.turn_id != parent.turn_id
     [call] = calls_of(db, "web_search")
     [reply] = replies(db, call["id"])
-    assert reply["turn_id"] not in (parent.turn_id, working.turn_id)
-    assert reply["joined"] == 0
-    assert assistant_texts(db, USER, working.turn_id) == ["Here is the weather."]
-    assert execution(USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, USER, reply["turn_id"]) == [_ANSWERED]
+    assert (reply["turn_id"], reply["joined"]) == (parent.turn_id, 0)
+    assert _user_turns(db) == [parent.turn_id, working.turn_id]
+    assert _said(db, working.turn_id) == ["Here is the weather."]
+    assert execution(USER, parent.turn_id).state == TurnExecution.COMPLETED
+    assert _said(db, parent.turn_id) == [_STARTED, _ANSWERED]
 
 
 def test_a_subagent_the_person_stops_tells_the_chat_it_was_stopped(authed_client: _Client) -> None:
     """After the chat's turn has ended, the person stops the browse from its
     transcript panel while it is mid-call. The browse ends cancelled with its
-    late answer never stored, and the chat is told, in a reply that opens a
-    turn of its own, that the session was cancelled — with no next step
-    after it, though a browse's answer carries one — and answers it."""
+    late answer never stored, and the chat is told, in a reply into the
+    thread, that the session was cancelled — with no next step after it, though a browse's answer carries one — and answers it."""
     client, db, _store = authed_client
     held = Held(text(_ANSWER))
     provider = ChannelProvider(
@@ -559,9 +583,9 @@ def test_a_subagent_the_person_stops_tells_the_chat_it_was_stopped(authed_client
     assert _ANSWER not in assistant_texts(db, channel, n)
     [reply] = replies(db, call["id"])
     assert reply["content"] == CANCELLED_TEXT
-    assert (reply["turn_id"] != parent.turn_id, reply["joined"]) == (True, 0)
-    assert execution(USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, USER, reply["turn_id"]) == ["It was stopped."]
+    assert (reply["turn_id"], reply["joined"]) == (parent.turn_id, 0)
+    assert execution(USER, parent.turn_id).state == TurnExecution.COMPLETED
+    assert _said(db, parent.turn_id) == [_STARTED, "It was stopped."]
     answering = provider.read("chat")[-1]
     assert CANCELLED_TEXT in answering
     assert _BLOCK_OPENER not in answering
@@ -570,7 +594,7 @@ def test_a_subagent_the_person_stops_tells_the_chat_it_was_stopped(authed_client
 def test_a_subagent_whose_provider_keeps_failing_tells_the_chat_it_crashed(db: sqlite3.Connection) -> None:
     """The search's provider fails on every attempt after the chat's turn has
     ended. The search crashes, and the chat is told it crashed, in a reply
-    that opens a turn of its own — with no follow-up block — and answers
+    that opens a turn in the thread — with no follow-up block — and answers
     it."""
     boom = RuntimeError("boom")
     first = Held(boom)
@@ -589,16 +613,16 @@ def test_a_subagent_whose_provider_keeps_failing_tells_the_chat_it_crashed(db: s
     assert (search.state, search.stop_reason) == (TurnExecution.CRASHED, _EXHAUSTED)
     [reply] = replies(db, call["id"])
     assert reply["content"] == CRASHED_TEXT
-    assert (reply["turn_id"] != parent.turn_id, reply["joined"]) == (True, 0)
-    assert execution(USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, USER, reply["turn_id"]) == ["It failed."]
+    assert (reply["turn_id"], reply["joined"]) == (parent.turn_id, 0)
+    assert execution(USER, parent.turn_id).state == TurnExecution.COMPLETED
+    assert _said(db, parent.turn_id) == [_STARTED, "It failed."]
     assert _BLOCK_OPENER not in provider.read("chat")[-1]
 
 
 def test_boot_tells_the_chat_a_subagent_was_cut_off_by_a_restart(db: sqlite3.Connection) -> None:
     """The process dies while the search is mid-call, so nothing is sent back
     then. The next boot closes the search's turn as cut off by the restart and
-    tells the chat it crashed, once, in a reply that opens a turn of its own —
+    tells the chat it crashed, once, in a reply that opens a turn in the thread —
     with no follow-up block — which the chat answers."""
     script: list[Entry] = [dies]
     provider = ChannelProvider(
@@ -624,9 +648,9 @@ def test_boot_tells_the_chat_a_subagent_was_cut_off_by_a_restart(db: sqlite3.Con
     ]
     [reply] = replies(db, call["id"])
     assert reply["content"] == CRASHED_TEXT
-    assert (reply["turn_id"] != parent.turn_id, reply["joined"]) == (True, 0)
-    assert execution(USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, USER, reply["turn_id"]) == ["It was cut off."]
+    assert (reply["turn_id"], reply["joined"]) == (parent.turn_id, 0)
+    assert execution(USER, parent.turn_id).state == TurnExecution.COMPLETED
+    assert _said(db, parent.turn_id) == [_STARTED, "It was cut off."]
     assert _BLOCK_OPENER not in provider.read("chat")[-1]
     assert list(TurnExecution.open_rows()) == []
 

@@ -57,13 +57,11 @@ class Message(DTO):
     readable key the conversation spine groups its date dividers by; it exists
     so the client never has to parse ``timestamp``. ``created_at`` is the row's
     creation instant as ISO-8601 UTC with its offset — the raw time the client
-    needs to time one exchange (the turn-level ``duration_ms``
-    spans the whole turn, so it cannot). ``thread_message`` is set on
-    rows from the turn's second user row onward — the fork-reply continuation
-    (a turn that has any is a thread; the main spine renders only the opener).
-    ``settled`` projects the transcript column on assistant rows — set only on
-    each exchange's final reply, where the client places the speaker button,
-    and nowhere else. ``voice_state`` carries that row's speech pre-synthesis outcome
+    needs to time one exchange (the turn-level ``duration_ms`` spans the whole
+    turn, so it cannot). ``settled`` projects the transcript column on
+    assistant rows — set only on each exchange's final reply, where the client
+    places the speaker button, and nowhere else. ``voice_state`` carries that
+    row's speech pre-synthesis outcome
     (``ready`` once the audio is stored, ``failed`` once the pipeline gave up);
     ``None`` on a settled row means no outcome is recorded yet, so the first
     speaker press starts the pipeline through the playback route. ``thinking``
@@ -93,7 +91,6 @@ class Message(DTO):
     attachments: list[Attachment] | None = None
     tool_calls: list[Chip] | None = None
     segments: list[Segment] | None = None
-    thread_message: bool | None = None
     settled: bool | None = None
     joined: bool | None = None
     speaker: str | None = None

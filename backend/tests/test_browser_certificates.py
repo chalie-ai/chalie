@@ -66,7 +66,7 @@ from tools.browser.tabs import Tab
 pytestmark = pytest.mark.e2e
 
 _MARKER = "only a trusted connection ever reads this line"
-_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 1, "forked": False}
+_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 1}
 _RUN_WAIT = 60.0  # seconds a run parked on a hand-off gets to carry on once the person is done
 
 

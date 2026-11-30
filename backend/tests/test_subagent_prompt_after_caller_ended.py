@@ -151,20 +151,20 @@ def _assert_listed_under_the_chat_turn(run: _Answered) -> None:
     assert (ask["kind"], ask["data"]) == ("permission", {
         "action_id": gate_probe.NAME,
         "summary": _SUMMARY,
-        "origin": {"type": "user", "turn_id": run.chat_turn, "forked": False},
+        "origin": {"type": "user", "turn_id": run.chat_turn},
     })
     assert run.left == []
 
 
 def _assert_the_subtask_answered_the_chat(db: sqlite3.Connection, run: _Answered) -> None:
     """The subtask finished its own turn, and its answer arrived on the chat as
-    a reply opening a turn of its own, the chat's turn having ended."""
+    a reply landing in the chat's thread, its working run having ended."""
     [call] = calls_of(db, SubtaskAbility.NAME)
     channel, n = child(db, _SUBTASK, call["id"])
     assert execution(channel, n).state == TurnExecution.COMPLETED
     [reply] = replies(db, call["id"])
     assert reply["content"] == _ANSWER
-    assert reply["turn_id"] != run.chat_turn
+    assert reply["turn_id"] == run.chat_turn
     assert f"Reply from {SubtaskAbility.NAME} #{agent_number(channel)}" in run.provider.texts("chat")[-1]
 
 

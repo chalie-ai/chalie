@@ -175,7 +175,7 @@ def test_a_subtask_and_a_subagent_inside_it_wait_for_the_subagents_they_call(db:
     its result is the subagent's answer, bare, and the caller reads it on its
     next step.
     None of them is answered by a reply; the one reply the chat gets is the
-    subtask's own, which the chat answers."""
+    subtask's own, which the chat answers in the thread that started it."""
     provider = ChannelProvider(
         chat=[
             calls(tool("subtask", action="start", instructions="find the capital of France and script it")),
@@ -209,7 +209,7 @@ def test_a_subtask_and_a_subagent_inside_it_wait_for_the_subagents_they_call(db:
     [subtask] = calls_of(db, "subtask")
     assert [row["tool_call_id"] for row in linked_rows(db, USER) if row["role"] == "user"] == [str(subtask["id"])]
     [reply] = replies(db, subtask["id"])
-    assert assistant_texts(db, USER, reply["turn_id"]) == ["The subtask is done."]
+    assert assistant_texts(db, USER, reply["turn_id"]) == ["", "I have started a subtask.", "The subtask is done."]
 
 
 @pytest.mark.parametrize("delegate", ["web_search", "web_browse", "code_agent"])
@@ -660,30 +660,30 @@ def test_the_memory_step_after_an_outside_agents_turn_does_not_hold_its_next_cal
     assert len(_agent_turns(db)) == 2
 
 
-def _hidden_on_the_chat(db: sqlite3.Connection, said: str) -> list[sqlite3.Row]:
-    """Every message the person's chat holds once one holds *said*."""
+def _told_turns(db: sqlite3.Connection) -> list[sqlite3.Row]:
+    """The user-channel turns that tell the person something — the ones with
+    no input row of their own — once one has completed."""
     deadline = time.monotonic() + WAIT_S
     while time.monotonic() < deadline:
         rows = db.execute(
-            "SELECT role, thread_id, hidden, message FROM message_queue WHERE channel = ?", (USER,),
+            "SELECT turn_id FROM turn_executions WHERE channel = ? AND input_id IS NULL AND state = 'completed'",
+            (USER,),
         ).fetchall()
-        if any(said in r["message"] for r in rows):
+        if rows:
             return cast("list[sqlite3.Row]", rows)
         time.sleep(0.02)
-    raise AssertionError(f"nothing holding {said!r} waited on the person's chat in {WAIT_S:.0f}s")
+    raise AssertionError(f"no turn telling the person something completed in {WAIT_S:.0f}s")
 
 
-def test_a_loop_in_disclosure_waits_hidden_behind_the_persons_working_turn_and_opens_after_it(
-    authed_client: tuple[FlaskClient, sqlite3.Connection, object],
+def test_a_loop_in_disclosure_opens_its_own_thread_beside_the_persons_working_turn(
+    db: sqlite3.Connection,
 ) -> None:
     """The person's chat is answering when an outside agent that loops the
     person in gets its own answer. The turn that tells the person about the
-    exchange does not run beside the person's: it waits on the chat's main
-    lane as a hidden message the person never sees waiting, and opens once
-    the person's turn ends — with no input row of its own, as a turn that
-    tells the person something always has — and its answer lands in the
-    chat. Nothing is left waiting."""
-    client, db, _store = authed_client
+    exchange is a new thread, so it never waits on the person's: it opens at
+    once beside it — with no input row of its own, as a turn that tells the
+    person something always has — and its answer lands in a thread of its
+    own. Nothing is left waiting."""
     asked = "what is the capital of France"
     persons_turn = Held(text("Your answer."))
     provider = ChannelProvider(chat=[persons_turn, text("Paris."), text("Told the person.")])
@@ -693,25 +693,18 @@ def test_a_loop_in_disclosure_waits_hidden_behind_the_persons_working_turn_and_o
         assert person is not None
         wait(persons_turn.entered, "the person's turn to reach the provider")
         answered = _talk(asked, loop_in_human=True)
-        [waiting] = _hidden_on_the_chat(db, asked)
-
         assert answered == ["Paris."]
-        agent_role = EAMPConfig(agent_name=_AGENT, project=_PROJECT, loop_in_human=True).role
-        assert (waiting["role"], waiting["thread_id"], waiting["hidden"]) == (agent_role, 0, 1)
-        shown = client.get("/api/threads/queue", query_string={"type": "user"})
-        assert shown.status_code == 200, shown.get_data(as_text=True)
-        assert cast("dict[str, dict[str, object]]", shown.get_json())["result"]["messages"] == []
-        assert _executions(db, USER) == 1
+        [told] = _told_turns(db)
+        assert db.execute("SELECT COUNT(*) FROM message_queue").fetchone()[0] == 0
+        assert _executions(db, USER) == 2
 
         persons_turn.gate.set()
         person.result()
         drain()
 
     assert provider.unused() == {}
-    opened = db.execute(
-        "SELECT turn_id, input_id FROM turn_executions WHERE channel = ? ORDER BY id", (USER,),
-    ).fetchall()
-    assert [r["input_id"] is None for r in opened] == [False, True]
-    assert assistant_texts(db, USER, opened[1]["turn_id"]) == ["Told the person."]
+    assert told["turn_id"] != person.turn_id
+    assert assistant_texts(db, USER, told["turn_id"]) == ["Told the person."]
+    assert assistant_texts(db, USER, person.turn_id) == ["Your answer."]
     assert asked in [r for r in provider.requests if r.route == "chat"][-1].text
     assert db.execute("SELECT COUNT(*) FROM message_queue").fetchone()[0] == 0

@@ -613,5 +613,5 @@ def test_a_chat_turn_whose_subagent_is_still_running_is_not_nudged(db: sqlite3.C
     assert _searcher(db, cast("int", spawn["id"])).status == Agent.DONE
     [_first, second] = replies(db, cast("int", spawn["id"]))
     answered = cast("int", second["turn_id"])
-    assert answered not in (mp.turn_id, asked)
+    assert answered == mp.turn_id == asked
     assert _assistant_rows(USER, answered)[-1] == ("It reopened at 6am.", 1)

@@ -204,12 +204,13 @@ class Transcript(Model):
 
     @classmethod
     def count_turns(cls, channel: str, *, exclude_roles: tuple[str, ...] = (),
-                    query: str = "") -> int:
+                    query: str = "", archived: bool | None = None) -> int:
         """Distinct turn count for a channel (NULL-safe ``_TURN_KEY``) — the
         feed's pagination total. A non-empty ``query`` counts only threads
-        matching the search filter."""
+        matching the search filter; ``archived`` True counts only the archived
+        threads, False only the rest, None both."""
         role_filter = "".join(" AND role != ?" for _ in exclude_roles)
-        having, having_params = cls._thread_query_filter(query)
+        having, having_params = cls._thread_query_filter(query, archived=archived)
         row = cls._bound_connection().execute(
             f"SELECT COUNT(*) FROM (SELECT 1 FROM transcript "
             f"WHERE channel = ?{role_filter} GROUP BY {cls._TURN_KEY}{having})",
@@ -220,17 +221,20 @@ class Transcript(Model):
     @classmethod
     def recent_threads(cls, channel: str, *, exclude_roles: tuple[str, ...] = (),
                        limit: int = 20, offset: int = 0, query: str = "",
+                       archived: bool | None = None,
                        ) -> list[dict[str, object]]:
         """Thread-level metadata for the collapsed feed: one summary per thread
         (turn_id), ordered by last activity (``MAX(id)``). Each dict carries
         ``turn_id``, ``last_activity_at``, ``last_row_id``, ``row_count`` and
         ``preview`` (first row's content, truncated). Legacy NULL-turn_id rows
         each form their own singleton thread via ``_TURN_KEY``. A non-empty
-        ``query`` restricts the page to threads with a matching user-role row.
+        ``query`` restricts the page to threads with a matching user-role row;
+        ``archived`` True pages only the archived threads, False only the
+        rest, None both.
         Page-position facts (total, has-more) come from :meth:`count_turns` —
         the one authority — so this returns the page and nothing else."""
         role_filter = "".join(" AND role != ?" for _ in exclude_roles)
-        having, having_params = cls._thread_query_filter(query)
+        having, having_params = cls._thread_query_filter(query, archived=archived)
         conn = cls._bound_connection()
         page_keys = [
             int(r[0]) for r in conn.execute(
@@ -509,16 +513,31 @@ class Transcript(Model):
         "AND th.summary LIKE ?), 0)) = 1"
     )
 
+    # Asked for one side, a thread is listed either with the rest or under
+    # Archived, never both. Every row of a turn points at the same thread, so MAX(thread_id) names
+    # it; the archived set is worked out once per query, like the cancelled
+    # turns above. A legacy NULL-turn_id singleton has no thread and is never
+    # archived.
+    _ARCHIVED_HAVING: ClassVar[str] = (
+        "COALESCE(MAX(thread_id) IN (SELECT id FROM threads WHERE archived = 1), 0) = ?"
+    )
+
     @classmethod
-    def _thread_query_filter(cls, query: str) -> tuple[str, tuple[str, ...]]:
+    def _thread_query_filter(cls, query: str, *, archived: bool | None = None,
+                             ) -> tuple[str, tuple[str | int, ...]]:
         """The feed's HAVING clause over a per-turn GROUP: always drops a
-        cancelled reply-less orphan (``_CANCELLED_ORPHAN_HAVING``), and when
-        ``query`` is non-empty additionally keeps only threads carrying a
-        user-role row OR a thread label matching it (case-insensitive
-        substring). Shared by ``recent_threads`` (the page) and ``count_turns``
-        (its ``has_more``) so search and feed run one identical path."""
+        cancelled reply-less orphan (``_CANCELLED_ORPHAN_HAVING``), keeps only
+        the archived threads when ``archived`` is True and only the rest when
+        it is False (``_ARCHIVED_HAVING``; None keeps both), and when ``query`` is non-empty additionally
+        keeps only threads carrying a user-role row OR a thread label matching
+        it (case-insensitive substring). Shared by ``recent_threads`` (the
+        page) and ``count_turns`` (its ``has_more``) so search and feed run one
+        identical path."""
         conditions = [cls._CANCELLED_ORPHAN_HAVING]
-        params: list[str] = []
+        params: list[str | int] = []
+        if archived is not None:
+            conditions.append(cls._ARCHIVED_HAVING)
+            params.append(int(archived))
         query = (query or "").strip()
         if query:
             term = f"%{query}%"

@@ -31,9 +31,8 @@ export interface PanelView {
   type: string;
 }
 
-/** A main-chat turn is on screen; a scheduled task or a thread only while the thread panel shows it. */
+/** A thread or a scheduled task is on screen only while the thread panel shows it. */
 export function originOnScreen(origin: AskOrigin, panel: PanelView): boolean {
-  if (origin.type === ConfigType.USER && !origin.forked) return true;
   return panel.turnId === origin.turn_id && panel.type === origin.type;
 }
 
@@ -56,8 +55,8 @@ function isChalies(tab: BrowserTab): boolean {
 /**
  * What the thread panel shows now. The session store registers the reader
  * from its `init()`, as it does the drift dispatcher's hooks: it imports this
- * store, so this store cannot import it. Until then only the main chat is on
- * screen.
+ * store, so this store cannot import it. Until then the thread list shows and
+ * no turn is on screen.
  */
 let readPanelView: () => PanelView = () => ({ turnId: null, type: ConfigType.USER });
 

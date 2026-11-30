@@ -30,7 +30,7 @@ class CompactionService:
     def _opening_id(self) -> int | None:
         """The FORK scope: the current thread's opening transcript row id,
         ``None`` when the thread has no rows yet."""
-        return Transcript.first_id(self.mp.channel, self.mp.turn_id)
+        return Transcript.first_id(self.mp.channel, self.mp.history_turn_id)
 
     def get(self) -> Compaction | None:
         """Latest checkpoint for the current view, or ``None``. MAIN reads

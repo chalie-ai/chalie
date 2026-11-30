@@ -10,9 +10,9 @@
 
 Every one the chat can still manage, oldest first, whatever its status —
 running, waiting for the chat's reply, done, cancelled or failed — less an archived
-one (:meth:`AgentService.archived`). Each entry is drawn the way the
-interface's agent list draws it (:meth:`AgentService.view`): its number, its
-type, the one-line summary of the call that spawned it, and its status. With
+one (:meth:`AgentService.archived`). Each entry is the agent as a caller
+draws it (:meth:`AgentService.view`): its number, its type, the one-line
+summary of the call that spawned it, and its status. With
 none — always so for any caller other than the chat (:meth:`AgentAbility.mine`)
 — it says so in words.
 """

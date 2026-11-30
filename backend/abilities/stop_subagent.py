@@ -23,7 +23,7 @@ as when the caller's own stop reaches it: the chat asked for the stop, so no
 every subagent the stopped one spawned. One running with no turn open yet —
 its spawn before its execution opens — raises, and the whole stop rolls
 back. One that already ended is moved to cancelled
-(:meth:`AgentService.cancel`), and the panel is told once that commits.
+(:meth:`AgentService.cancel`).
 """
 
 from __future__ import annotations
@@ -85,7 +85,6 @@ class StopSubagentAbility(AgentAbility[AgentIdParams]):
         if isinstance(agent, ToolResult):
             return agent
         stamped: CancelledTurn | None = None
-        cancelled: Agent | None = None
         with Database.transaction():
             MessageQueue.filter("channel", agent.channel).delete()
             current = Agent.by_id(agent.agent_id)
@@ -100,9 +99,7 @@ class StopSubagentAbility(AgentAbility[AgentIdParams]):
                     # before its execution opens: the whole stop rolls back.
                     raise RuntimeError(f"{self.NAME}: subagent #{params.agent_id} is still running after its stop")
             else:
-                cancelled = AgentService.cancel(agent.agent_id)
+                AgentService.cancel(agent.agent_id)
         if stamped is not None:
             TurnExecutionService.propagate_cancel(stamped)
-        elif cancelled is not None:
-            self.bound().announce(AgentService.frame(cancelled))
         return ToolResult.ok(f"Subagent {label(agent)} stopped.")

@@ -174,7 +174,7 @@ def test_a_picked_answer_reaches_the_model_after_the_question_shows_on_every_scr
         "question": _QUESTION,
         "answers": _SENT,
         "multi_select": False,
-        "origin": {"type": "user", "turn_id": asked.turn_id, "forked": False},
+        "origin": {"type": "user", "turn_id": asked.turn_id},
     }
     # A screen that connected while it waited rebuilt the same ask.
     assert asked.listing == [{k: v for k, v in opened.items() if k != "type"}]

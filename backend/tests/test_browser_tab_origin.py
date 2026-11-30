@@ -37,7 +37,7 @@ from tools.browser import session, tabs
 pytestmark = pytest.mark.e2e
 
 # A thread's turn, so a tab can only list it by carrying the run's own origin.
-_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 7, "forked": True}
+_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 7}
 
 
 def test_each_tab_lists_the_conversation_of_the_run_that_opened_it_and_the_users_own_none(

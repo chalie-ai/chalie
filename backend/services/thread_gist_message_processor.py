@@ -4,7 +4,8 @@ Mirrors ``skill_suggestion_message_processor``: a fire-and-forget daemon thread
 that runs the gist delegate through the sanctioned entry
 (``MessageProcessor.process(...).result()``), tagging the run with the trigger
 thread's ``(channel, turn_id)`` via ``metadata`` so ``PromptService`` can read
-the thread's opening messages from the DB, then upserts the resulting gist.
+the thread's opening message and first reply from the DB, then upserts the
+resulting gist.
 No carried state across calls.
 
 After a successful upsert, broadcasts a ``turn_signal {status: 'updated'}``

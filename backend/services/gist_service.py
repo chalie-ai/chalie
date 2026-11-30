@@ -1,8 +1,8 @@
 """GistService — persist + batch-read per-thread topical labels.
 
 Coordinates each thread's ``summary``: one terse 3-5 word topical label per
-thread, written once on the first reply past settle0 and stored on the
-thread's own row. The label is a pure FE affordance shown
+thread, written once after its first answer and stored on the thread's own
+row. The label is a pure FE affordance shown
 on a collapsed thread pill — it carries no memory or retrieval significance
 (no embedding, no search index).
 

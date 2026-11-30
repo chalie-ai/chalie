@@ -10,6 +10,7 @@ export function showToast(
 
   const toast = document.createElement('div');
   toast.className = 'chalie-toast';
+  toast.setAttribute('role', 'status');
 
   const span = document.createElement('span');
   span.textContent = message;

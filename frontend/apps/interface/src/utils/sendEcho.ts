@@ -1,6 +1,6 @@
 /**
  * sendEcho — transient, DOM-only "I just sent this" preview of a user's own
- * submitted text.
+ * reply in an open thread.
  *
  * Today, the user bubble first mounts only after POST → WS `turn_execution`
  * 'working' frame → REST refetch → `upsertTurnToSurfaces`. When that frame is
@@ -13,7 +13,7 @@
  * Governing constraint (DOM is the render substrate, REST is
  * the sole data source, client state is visual-only): the echo is NEVER
  * registered as a turn (no `data-turn-id`/`data-type`), never read back as
- * data, and invisible to the lane's busy read (no `data-working`). It reuses
+ * data, and invisible to the thread's busy read (no `data-working`). It reuses
  * `UserBubble.vue` directly for its content so the text/attachment styling
  * (global, unscoped — see conversation.scss) is pixel-identical to the real
  * bubble; the surrounding row layout lives in TurnView.vue's OWN scoped
@@ -33,10 +33,9 @@ interface MountedEcho {
 /** One mounted echo per scope key — see `scopeKey`. */
 const _echoes = new Map<string, MountedEcho>();
 
-/** Scope identity: the spine (keyed by type alone — there is only ever one
- *  spine) or a specific thread reply (keyed by type + its root turn_id). */
-function scopeKey(threadId: number | null, type: string): string {
-  return threadId == null ? `spine:${type}` : `${type}:${threadId}`;
+/** Scope identity: a thread reply, keyed by type + the thread's turn_id. */
+function scopeKey(threadId: number, type: string): string {
+  return `${type}:${threadId}`;
 }
 
 // Mirrors TurnView's `.msg-row` + `.msg-row--lead` (dock width, new-speaker
@@ -65,10 +64,7 @@ let _registered = false;
 function _ensureRegistered(): void {
   if (_registered) return;
   _registered = true;
-  onTurnLanded((turnId, landedType, isNewTopLevelTurn) => {
-    if (isNewTopLevelTurn) clearSendEcho(null, landedType);
-    clearSendEcho(turnId, landedType);
-  });
+  onTurnLanded((turnId, landedType) => clearSendEcho(turnId, landedType));
 }
 
 /**
@@ -90,10 +86,9 @@ function echoAttachments(files: File[]): ConversationAttachment[] {
 }
 
 /**
- * Mount (or replace) the transient echo for a send scope into the surface
- * container that will host the upcoming turn — the spine for `threadId`
- * null, the open thread panel for a reply. No-op when no surface currently
- * claims the scope (e.g. a reply fired while its panel isn't registered).
+ * Mount (or replace) the transient echo for a thread reply into the open
+ * thread panel that will host it. No-op when no surface currently claims the
+ * scope (e.g. a reply fired while its panel isn't registered).
  * One echo per scope: calling this again for the same scope replaces the
  * previous element rather than stacking.
  *
@@ -105,7 +100,7 @@ function echoAttachments(files: File[]): ConversationAttachment[] {
  */
 export function mountSendEcho(
   text: string,
-  threadId: number | null,
+  threadId: number,
   type: string,
   files: File[] = [],
 ): void {
@@ -144,7 +139,7 @@ export function mountSendEcho(
 
 /** Unmount and clean up the echo for a send scope. No-op when none is
  *  mounted (including a scope that was never mounted at all). */
-export function clearSendEcho(threadId: number | null, type: string): void {
+export function clearSendEcho(threadId: number, type: string): void {
   const key = scopeKey(threadId, type);
   const echo = _echoes.get(key);
   if (!echo) return;

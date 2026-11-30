@@ -262,8 +262,8 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
     the turn itself, never the agent's ``response_id``, which its next turn
     overwrites — so the chat turn the reply opens follows it with that
     answer's follow-up block (:func:`reply_follow_up`); a notice hands over
-    none. It is sent through :meth:`MessageProcessor.deliver`: a chat turn
-    of its own, now or queued.
+    none. It is sent through :meth:`MessageProcessor.deliver` into the thread
+    that spawned the subagent: a turn of its own there, now or queued.
     """
     # Lazy: the turn-execution service imports the channel configs, which
     # import this module (through the abilities they pin or load); so do the
@@ -311,7 +311,10 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
     call_id = AgentService.spawn_call_id(agent)
     if call_id is None:
         raise RuntimeError(f"{name} #{agent.agent_id}: the call that spawned it no longer exists")
-    opened = MessageProcessor.deliver(UserConfig(), text, role=agent.channel, tool_call_id=call_id, response_id=response_id)
+    opened = MessageProcessor.deliver(
+        UserConfig(), text, role=agent.channel, thread_id=agent.spawned_in_turn,
+        tool_call_id=call_id, response_id=response_id,
+    )
     logger.info(
         "[DELEGATE] %s #%d turn %d: reply sent to %s (%s)", name, agent.agent_id, turn_id,
         agent.spawned_by_channel, f"turn {opened.turn_id}" if opened is not None else "queued",

@@ -101,7 +101,7 @@ async function makeWorld() {
   turnDom.registerSurface({ id: 'spine', type: 'user', container: spine, component: TurnView });
   turnDom.registerSurface({
     id: 'panel', channel: CH, container: panel, component: TurnView,
-    props: { canReply: false, fullThread: true }, accepts: (id) => id === TURN,
+    accepts: (id) => id === TURN,
   });
   turnDom.upsertTurnToSurfaces(userBlock(true, [QUESTION]), 'user');
   turnDom.setTurnWorking(TURN, 'user', true);

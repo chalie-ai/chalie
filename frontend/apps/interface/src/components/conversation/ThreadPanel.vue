@@ -1,13 +1,14 @@
-<!-- Slide-over thread panel: a focused, full-height view of one thread, or a
-     watch-only view of one delegate (subagent) turn's transcript (no reply,
-     only a stop while it runs).
+<!-- The open thread: one thread in full, in place of the thread list, with a
+     back control to the list — or a watch-only view of one delegate
+     (subagent) turn's transcript (no reply, only a stop while it runs).
      Registers its body as a DOM-contract surface (D14) and fetches its own
      turn via REST — no buffer read for rendering. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
-import { ArrowLeft, Bot } from '@lucide/vue';
+import { ArrowLeft } from '@lucide/vue';
 import type { DelegateRef } from '@chalie/shared';
+import type { ConversationTurnBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { usePendingStore } from '../../stores/pending';
 import { conversation as convoApi } from '../../api/conversation';
@@ -21,8 +22,10 @@ import {
 } from '../../utils/turnDom';
 import { delegateName, subagentKind } from '../../utils/delegateChannel';
 import { quotePreview } from '../../utils/quoteBlocks';
+import { preloadRichCards } from '../rich/richRegistry';
 import TurnView from './TurnView.vue';
 import PendingMessages from './PendingMessages.vue';
+import ArchiveButton from './ArchiveButton.vue';
 import InputDock from '../layout/InputDock.vue';
 import DockError from '../layout/DockError.vue';
 
@@ -31,7 +34,7 @@ const PANEL_SURFACE_ID = 'thread-panel';
 const session = useSessionStore();
 
 const delegateMode = computed(() => session.panelDelegate != null);
-const open = computed(() => session.panelThreadId != null || delegateMode.value);
+const open = computed(() => session.threadOpen);
 
 /** The open thread's lane, or none: the rows waiting at the thread's bottom
  *  are the person's own replies into it. A delegate transcript is not a
@@ -43,6 +46,9 @@ const pendingLane = computed(() =>
 );
 
 const heading = ref('Thread');
+/** Whether the open thread is archived: its head offers Restore then, and
+ *  back returns to the Archived tab. */
+const archived = ref(false);
 const hydrated = ref(false);
 /** The open delegate turn came back with no rows: its transcript is gone. */
 const expired = ref(false);
@@ -57,14 +63,24 @@ const backRef = ref<HTMLButtonElement | null>(null);
 /** What had focus when the panel opened; it gets focus back on close. */
 let opener: HTMLElement | null = null;
 
+/** Back to the list, on the tab the thread is filed under. */
 function close(): void {
+  if (!delegateMode.value) session.showList(archived.value);
   session.closeThreadPanel();
+}
+
+/** The head reads its label and archive state off the thread's latest block. */
+function applyBlock(block: ConversationTurnBlock): void {
+  heading.value = block.gist || quotePreview(block.preview) || 'Thread';
+  archived.value = !!block.archived;
 }
 
 /** Tear down the panel's surface registration and unmount its rendered turn. */
 function _teardownSurface(): void {
   unregisterSurface(PANEL_SURFACE_ID);
   if (turnsRef.value) clearSurfaceContainer(turnsRef.value);
+  heading.value = 'Thread';
+  archived.value = false;
   hydrated.value = false;
   expired.value = false;
 }
@@ -81,7 +97,6 @@ async function _openTurn(turnId: number, type: string): Promise<void> {
     type,
     container: turnsRef.value,
     component: TurnView,
-    props: { canReply: false, fullThread: true },
     accepts: (id) => id === turnId,
   });
 
@@ -101,7 +116,11 @@ async function _openTurn(turnId: number, type: string): Promise<void> {
         'but was requested as', type, '— trusting the fetched type',
       );
     }
-    heading.value = block.gist || quotePreview(block.preview) || 'Thread';
+    applyBlock(block);
+    // The thread's rich cards load before it renders, so they mount at their
+    // own height and the pin to the bottom below holds.
+    await preloadRichCards(block.messages.flatMap((m) => m.segments ?? []));
+    if (session.panelThreadId !== turnId || session.panelType !== type) return; // superseded
     upsertTurnToSurfaces(block, block.type, { ticket });
     hydrated.value = true;
   } catch {
@@ -135,7 +154,6 @@ async function _openDelegate(target: DelegateRef): Promise<void> {
     channel: target.channel,
     container: turnsRef.value,
     component: TurnView,
-    props: { canReply: false, fullThread: true },
     accepts: (id) => id === target.turn_id,
   });
 
@@ -191,8 +209,11 @@ function isPanelTurn(detail: { turnId: number; type?: string; channel?: string }
 // DOM write — replaces the old watch on the buffer's block).
 function onTurnUpserted(e: Event): void {
   if (!open.value) return;
-  const detail = (e as CustomEvent<{ turnId: number; type?: string; channel?: string }>).detail;
+  const detail = (
+    e as CustomEvent<{ turnId: number; type?: string; channel?: string; block?: ConversationTurnBlock }>
+  ).detail;
   if (!isPanelTurn(detail)) return;
+  if (detail.block) applyBlock(detail.block); // a label landed, or an archive change
   expired.value = false;
   nextTick(() => {
     const el = bodyRef.value;
@@ -233,12 +254,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside
+  <section
     v-if="open"
     class="thread-panel"
-    :class="{ 'thread-panel--delegate': delegateMode }"
-    role="dialog"
-    aria-modal="true"
     :aria-label="delegateMode ? `${heading} subagent transcript` : heading"
     :data-dock-scope="session.panelThreadId"
   >
@@ -247,31 +265,19 @@ onBeforeUnmount(() => {
         ref="backRef"
         class="thread-panel__back"
         type="button"
-        aria-label="Back to conversation"
+        aria-label="Back to threads"
         @click="close"
       >
         <ArrowLeft :size="16" />
-        <span>Chalie</span>
+        <span>Threads</span>
       </button>
-      <Bot v-if="delegateMode" class="thread-panel__fork-glyph thread-panel__bot-glyph" :size="16" aria-hidden="true" />
-      <svg
-        v-else
-        class="thread-panel__fork-glyph"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="var(--pink-text)"
-        stroke-width="2.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="6" cy="6" r="3" />
-        <circle cx="18" cy="18" r="3" />
-        <path d="M6 9c0 6 6 3 6 9" />
-      </svg>
       <span class="thread-panel__title">{{ heading }}</span>
+      <ArchiveButton
+        v-if="session.panelThreadId != null && hydrated"
+        :turn-id="session.panelThreadId"
+        :type="session.panelType"
+        :archived="archived"
+      />
     </header>
 
     <!-- Only a thread has a dock to quote a reply into; a delegate transcript has none. -->
@@ -293,8 +299,8 @@ onBeforeUnmount(() => {
       <PendingMessages v-if="pendingLane" :type="pendingLane.type" :thread-id="pendingLane.threadId" />
     </div>
 
-    <!-- A delegate transcript has no dock of its own, and the main dock sits
-         dimmed under this panel, so its errors (a failed stop, a failed
+    <!-- A delegate transcript has no dock of its own, and the main dock is
+         hidden while a thread is open, so its errors (a failed stop, a failed
          load) show here. A thread's own dock shows them itself. -->
     <DockError v-if="session.panelThreadId == null" class="thread-panel__error" />
 
@@ -308,16 +314,15 @@ onBeforeUnmount(() => {
       :turn-id="session.panelThreadId"
       :type="session.panelType"
     />
-  </aside>
+  </section>
 </template>
 
 <style scoped lang="scss">
+// The main area below the top bar, edge to edge: the thread list and its
+// dock are hidden while this is open.
 .thread-panel {
   position: fixed;
-  top: 56px;
-  right: 0;
-  bottom: 0;
-  width: 95%;
+  inset: 56px 0 0;
   z-index: 120;
   display: flex;
   flex-direction: column;
@@ -356,31 +361,12 @@ onBeforeUnmount(() => {
   translate: 0 1px;
 }
 
-.thread-panel__fork-glyph {
-  flex-shrink: 0;
-}
-
-.thread-panel__bot-glyph {
-  color: var(--pink-text);
-}
-
-// A delegate transcript is a side read, not a working thread: narrower, so the
-// conversation it came from stays in view, and full width on small screens.
-.thread-panel--delegate {
-  width: min(760px, 95%);
-}
-
-@media (max-width: 640px) {
-  .thread-panel--delegate {
-    width: 100%;
-  }
-}
-
 .thread-panel__title {
   font:
     600 var(--fs-title) var(--font-ui);
   letter-spacing: -0.01em;
   color: var(--text);
+  flex: 1;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;

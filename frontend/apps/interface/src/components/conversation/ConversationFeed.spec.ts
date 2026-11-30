@@ -1,20 +1,23 @@
 // @vitest-environment happy-dom
 /**
- * Conversation history paging — feature spec.
+ * The thread list — feature spec.
  *
- * Opening the chat loads the 10 most recent turns, lands at the bottom, and
- * reaching the top loads the next 10 older ones, keeping the reader's place,
- * until none are left. A turn on the page stays on it: new turns are added
- * and turns refresh, but none is ever taken off, however many there are.
+ * Opening the chat lists the 10 most recent threads, newest first, one row
+ * each, and reaching the bottom lists the next 10 older ones below them, until
+ * none are left. A thread stays on the list until it is archived: a new thread
+ * is added at the top and rows refresh, but only archiving takes one off. With
+ * no threads at all, the list says how to start one. Its tabs list the active
+ * threads or the archived ones, never both; archiving offers Undo, and an
+ * archived thread offers Restore.
  *
- * Real throughout: ConversationFeed, the SpineTurn it registers as its
- * surface, the turnDom surface registry, the real Pinia session store, the
- * real autoscroll, and the real REST wrappers and shared ApiClient. Two things
- * are stood in for. `fetch` is the network boundary, answered with a history of
- * `TOTAL` turns. The page's geometry is modelled, because happy-dom has no
- * layout: each rendered turn is `turnPx` tall, the viewport 800px, and
- * animation frames run when the test pumps them. A scroll moves the page and
- * fires `scroll` only when the position changes.
+ * Real throughout: ConversationFeed, the ThreadRow and archive control it
+ * renders, the turnDom surface registry, the real Pinia stores, the toast, and
+ * the real REST wrappers and shared ApiClient. Two things are stood in for.
+ * `fetch` is the network boundary, answered with `total` threads, of which
+ * `archivedIds` are archived. The page's geometry is
+ * modelled, because happy-dom has no layout: each rendered row is `rowPx`
+ * tall and the viewport 800px. A scroll moves the page and fires `scroll` only
+ * when the position changes.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -24,23 +27,34 @@ import { ConfigType } from '@chalie/shared';
 import ConversationFeed from './ConversationFeed.vue';
 import type { ConversationTurnBlock } from '../../api/conversation';
 import { upsertTurnToSurfaces } from '../../utils/turnDom';
+import { useSessionStore } from '../../stores/session';
 
 const VIEWPORT = 800;
-/** Height above the first turn (history skeleton / end-of-history pill). */
+/** Height above the first row (the list's heading). */
 const HEAD_PX = 100;
 
-/** One `GET /api/threads/all` the feed sent. */
+/** One page of `GET /api/threads/all` the feed sent, and which tab it was
+ *  for: `'0'` the active threads, `'1'` the archived ones. */
 interface ListRead {
   limit: number;
   page: number;
+  archived: string | null;
 }
 
+const active = (page: number): ListRead => ({ limit: 10, page, archived: '0' });
+const archivedTab = (page: number): ListRead => ({ limit: 10, page, archived: '1' });
+
 let total = 0;
-let turnPx = 400;
+let archivedIds = new Set<number>();
+let workingIds = new Set<number>();
+let rowPx = 400;
 let scrollY = 0;
 let lists: ListRead[] = [];
 let batches: number[][] = [];
-let frames: FrameRequestCallback[] = [];
+/** Archive changes the backend took, in order. */
+let archives: { turnId: number; archived: boolean }[] = [];
+/** While set, a page of the Archived tab waits on it before it answers. */
+let holdArchived: Promise<void> | null = null;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -50,7 +64,7 @@ function block(turnId: number): ConversationTurnBlock {
   const at = '2026-11-01T10:00:00Z';
   return {
     turn_id: turnId, gist: null, preview: `Question ${turnId}`, last_activity_at: at,
-    working: false, duration_ms: 1000, type: 'user',
+    working: workingIds.has(turnId), duration_ms: 1000, type: 'user', archived: archivedIds.has(turnId),
     messages: [
       { id: `${turnId}0`, role: 'user', content: `Question ${turnId}`, timestamp: at, day: '2026-11-01', created_at: at, turn_id: turnId },
       { id: `${turnId}1`, role: 'assistant', content: `Answer ${turnId}`, timestamp: at, day: '2026-11-01', created_at: at, turn_id: turnId },
@@ -58,19 +72,26 @@ function block(turnId: number): ConversationTurnBlock {
   };
 }
 
-/** The backend, at the network boundary: a history of `total` turns, newest
- *  first, listed a page at a time and read in batches. */
-async function fakeBackend(input: RequestInfo | URL): Promise<Response> {
+/** The backend, at the network boundary: `total` threads, newest first,
+ *  listed a page at a time — the active ones, the archived ones, or both —
+ *  read in batches or one at a time, and archived or restored one at a time. */
+async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input), 'http://chalie.test');
   if (url.pathname === '/api/threads/all') {
     const limit = Number(url.searchParams.get('limit'));
     const page = Number(url.searchParams.get('page'));
-    lists.push({ limit, page });
-    const ids = Array.from({ length: total }, (_, i) => total - i).slice((page - 1) * limit, page * limit);
+    const archived = url.searchParams.get('archived');
+    // The Archived tab's count reads one row for its total; only pages of
+    // rows are tallied.
+    if (limit !== 1) lists.push({ limit, page, archived });
+    if (archived === '1' && limit !== 1 && holdArchived) await holdArchived;
+    const all = Array.from({ length: total }, (_, i) => total - i);
+    const matching = archived === null ? all : all.filter((id) => archivedIds.has(id) === (archived === '1'));
     return json({
       success: true,
-      result: ids.map((turn_id) => ({ turn_id, last_activity_at: null, row_count: 2, preview: '', gist: null, type: 'user' })),
-      pagination: { page, limit, total },
+      result: matching.slice((page - 1) * limit, page * limit)
+        .map((turn_id) => ({ turn_id, last_activity_at: null, row_count: 2, preview: '', gist: null, type: 'user' })),
+      pagination: { page, limit, total: matching.length },
     });
   }
   if (url.pathname === '/api/threads/batch') {
@@ -78,27 +99,32 @@ async function fakeBackend(input: RequestInfo | URL): Promise<Response> {
     batches.push(ids);
     return json({ success: true, result: { blocks: ids.map(block) } });
   }
+  const archive = /^\/api\/threads\/archive\/(\d+)$/.exec(url.pathname);
+  if (archive && init?.method === 'POST') {
+    const turnId = Number(archive[1]);
+    const { archived } = JSON.parse(String(init.body)) as { archived: boolean };
+    archives.push({ turnId, archived });
+    if (archived) archivedIds.add(turnId);
+    else archivedIds.delete(turnId);
+    return json({ success: true, result: { turn_id: turnId, archived } });
+  }
+  const one = /^\/api\/threads\/(\d+)$/.exec(url.pathname);
+  if (one) return json({ success: true, result: block(Number(one[1])) });
   return json({ error: 'unrouted' }, 404);
 }
 
-/** Turn ids in the spine, top to bottom. */
-function renderedTurns(): number[] {
+/** Thread ids on the list, top to bottom. */
+function renderedRows(): number[] {
   return Array.from(document.querySelectorAll('.conversation-spine__turns > [data-version] [data-turn-id]'))
-    .map((el) => Number(el.getAttribute('data-turn-id')))
-    .filter((id, i, all) => all.indexOf(id) === i);
+    .map((el) => Number(el.getAttribute('data-turn-id')));
 }
 
 function pageHeight(): number {
-  return HEAD_PX + document.querySelectorAll('.conversation-spine__turns > [data-version]').length * turnPx;
+  return HEAD_PX + document.querySelectorAll('.conversation-spine__turns > [data-version]').length * rowPx;
 }
 
 function maxScroll(): number {
   return Math.max(0, pageHeight() - VIEWPORT);
-}
-
-/** Where a turn's top sits in the viewport. */
-function viewportTop(turnId: number): number {
-  return HEAD_PX + renderedTurns().indexOf(turnId) * turnPx - scrollY;
 }
 
 function moveTo(y: number): void {
@@ -108,53 +134,37 @@ function moveTo(y: number): void {
   window.dispatchEvent(new Event('scroll'));
 }
 
-function modelScrollTo(options?: ScrollToOptions | number): void {
-  if (typeof options !== 'object') throw new Error('the feed scrolls with an options object');
-  const target = options.top ?? scrollY;
-  moveTo(target);
-}
-
-/** Let fetches, renders and animation frames run until nothing is pending. */
-async function settle(): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await flushPromises();
-    if (!frames.length) return;
-    const due = frames;
-    frames = [];
-    for (const cb of due) cb(performance.now());
-  }
-  throw new Error('the feed never went quiet');
-}
-
-/** The reader scrolls to the very top, then waits for what that loads. */
-async function readerReachesTop(): Promise<void> {
-  moveTo(0);
-  await settle();
+/** The reader scrolls to the very bottom, then waits for what that loads. */
+async function readerReachesBottom(): Promise<void> {
+  moveTo(maxScroll());
+  await flushPromises();
 }
 
 let wrapper: VueWrapper | null = null;
 
 async function openChat(): Promise<VueWrapper> {
   wrapper = mount(ConversationFeed, { attachTo: document.body });
-  await settle();
+  await flushPromises();
   return wrapper;
 }
+
+const EMPTY_NOTE = 'No threads yet. Say something below to start one.';
 
 beforeEach(() => {
   setActivePinia(createPinia());
   total = 0;
-  turnPx = 400;
+  archivedIds = new Set();
+  workingIds = new Set();
+  rowPx = 400;
   scrollY = 0;
   lists = [];
   batches = [];
-  frames = [];
+  archives = [];
+  holdArchived = null;
   vi.stubGlobal('fetch', fakeBackend);
-  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
   vi.stubGlobal('innerHeight', VIEWPORT);
   vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scrollY);
-  vi.spyOn(window, 'scrollTo').mockImplementation(modelScrollTo as typeof window.scrollTo);
   vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockImplementation(pageHeight);
-  vi.spyOn(document.body, 'scrollHeight', 'get').mockImplementation(pageHeight);
 });
 
 afterEach(() => {
@@ -166,99 +176,236 @@ afterEach(() => {
 });
 
 describe('opening the chat', () => {
-  it('loads only the 10 most recent turns, renders exactly those, and lands at the bottom', async () => {
+  it('lists only the 10 most recent threads, newest first, each by its opening words', async () => {
     total = 60;
 
-    await openChat();
+    const list = await openChat();
 
-    expect(lists).toEqual([{ limit: 10, page: 1 }]);
+    expect(lists).toEqual([active(1)]);
     expect(batches).toEqual([[60, 59, 58, 57, 56, 55, 54, 53, 52, 51]]);
-    expect(renderedTurns()).toEqual([51, 52, 53, 54, 55, 56, 57, 58, 59, 60]);
-    expect(scrollY).toBe(maxScroll());
+    expect(renderedRows()).toEqual([60, 59, 58, 57, 56, 55, 54, 53, 52, 51]);
+    expect(list.text()).toContain('Question 60');
+    expect(scrollY).toBe(0);
+    expect(list.text()).not.toContain(EMPTY_NOTE);
   });
 
-  it('shows the end of history and asks for nothing more when the whole history fits in one page', async () => {
+  it('asks for nothing more when every thread fits in one page', async () => {
     total = 8;
 
-    const feed = await openChat();
+    await openChat();
 
-    expect(lists).toEqual([{ limit: 10, page: 1 }]);
-    expect(renderedTurns()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(feed.text()).toContain('End of thread history');
+    expect(lists).toEqual([active(1)]);
+    expect(renderedRows()).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
   });
 
-  it('keeps loading older pages while 10 short turns leave the top in view, since such a page cannot be scrolled', async () => {
-    // 10 turns of 30px leave the page shorter than the viewport.
+  it('keeps listing older pages while short rows leave the bottom in view, since such a page cannot be scrolled', async () => {
+    // Rows of 30px: 30 of them still leave the bottom within reach.
     total = 60;
-    turnPx = 30;
+    rowPx = 30;
 
     await openChat();
 
-    expect(lists).toEqual([{ limit: 10, page: 1 }, { limit: 10, page: 2 }, { limit: 10, page: 3 }]);
-    expect(renderedTurns()).toHaveLength(30);
-    expect(scrollY).toBeGreaterThanOrEqual(150);
+    expect(lists).toEqual([1, 2, 3, 4].map(active));
+    expect(renderedRows()).toHaveLength(40);
+  });
+
+  it('says how to start a thread when there are none, and stops saying it once one arrives', async () => {
+    total = 0;
+
+    const list = await openChat();
+
+    expect(renderedRows()).toEqual([]);
+    expect(list.text()).toContain(EMPTY_NOTE);
+
+    upsertTurnToSurfaces(block(1), ConfigType.USER);
+    await flushPromises();
+
+    expect(renderedRows()).toEqual([1]);
+    expect(list.text()).not.toContain(EMPTY_NOTE);
   });
 });
 
-describe('reaching the top', () => {
-  it('loads exactly the next 10 older turns each time, keeping the reader\'s place, until none are left', async () => {
+describe('reaching the bottom', () => {
+  it('lists exactly the next 10 older threads below each time, until none are left', async () => {
     total = 25;
-    const feed = await openChat();
+    await openChat();
 
-    const oldTop = renderedTurns()[0];
-    moveTo(0);
-    const before = viewportTop(oldTop);
-    await settle();
+    await readerReachesBottom();
 
-    expect(lists).toEqual([{ limit: 10, page: 1 }, { limit: 10, page: 2 }]);
+    expect(lists).toEqual([active(1), active(2)]);
     expect(batches[1]).toEqual([15, 14, 13, 12, 11, 10, 9, 8, 7, 6]);
-    expect(renderedTurns()).toEqual(Array.from({ length: 20 }, (_, i) => i + 6));
-    // The turn that was at the top has not moved on screen.
-    expect(viewportTop(oldTop)).toBe(before);
-    expect(feed.text()).not.toContain('End of thread history');
+    expect(renderedRows()).toEqual(Array.from({ length: 20 }, (_, i) => 25 - i));
 
-    await readerReachesTop();
+    await readerReachesBottom();
 
-    expect(lists.at(-1)).toEqual({ limit: 10, page: 3 });
-    expect(renderedTurns()).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
-    expect(feed.text()).toContain('End of thread history');
+    expect(lists.at(-1)).toEqual(active(3));
+    expect(renderedRows()).toEqual(Array.from({ length: 25 }, (_, i) => 25 - i));
 
-    await readerReachesTop();
+    await readerReachesBottom();
 
     expect(lists).toHaveLength(3);
   });
 
-  it('keeps every turn it has loaded on the page when the reader goes back down and a new turn arrives', async () => {
-    total = 60;
-    const feed = await openChat();
-    while (!feed.text().includes('End of thread history')) await readerReachesTop();
-    expect(renderedTurns()).toHaveLength(60);
-
-    // Each turn sits where the modelled page puts it, so the turns the reader
-    // left behind are off the top of the screen once they are back at the bottom.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const hosts = [...document.querySelectorAll('.conversation-spine__turns > [data-version]')];
-      const top = HEAD_PX + Math.max(0, hosts.indexOf(this)) * turnPx - scrollY;
-      return { top, bottom: top + turnPx, left: 0, right: 0, width: 0, height: turnPx, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
-    });
-    moveTo(maxScroll());
-    await settle();
-    upsertTurnToSurfaces(block(61), ConfigType.USER);
-    await settle();
-
-    expect(renderedTurns()).toEqual(Array.from({ length: 61 }, (_, i) => i + 1));
-    expect(feed.text()).toContain('End of thread history');
-  });
-
-  it('does not load anything while the reader is away from the top', async () => {
+  it('does not list anything while the reader is away from the bottom', async () => {
     total = 60;
     await openChat();
 
     moveTo(1000);
-    await settle();
+    await flushPromises();
     moveTo(150);
-    await settle();
+    await flushPromises();
 
     expect(lists).toHaveLength(1);
+  });
+
+  it('puts a new thread at the top and keeps every thread it has listed', async () => {
+    total = 30;
+    await openChat();
+    while (lists.length < 3) await readerReachesBottom();
+    expect(renderedRows()).toHaveLength(30);
+
+    upsertTurnToSurfaces(block(31), ConfigType.USER);
+    await flushPromises();
+
+    expect(renderedRows()).toEqual(Array.from({ length: 31 }, (_, i) => 31 - i));
+  });
+});
+
+/** The list's tab whose label starts with `name`. */
+function tab(name: 'Active' | 'Archived'): HTMLButtonElement {
+  const found = Array.from(document.querySelectorAll<HTMLButtonElement>('.thread-list__tabs button'))
+    .find((b) => (b.textContent ?? '').trim().startsWith(name));
+  if (!found) throw new Error(`no ${name} tab`);
+  return found;
+}
+
+const tabLabel = (name: 'Active' | 'Archived'): string => (tab(name).textContent ?? '').trim();
+
+/** The archive control on a thread's row. */
+function rowButton(turnId: number): HTMLButtonElement {
+  const found = document.querySelector<HTMLButtonElement>(`[data-turn-id="${turnId}"] .archive-btn`);
+  if (!found) throw new Error(`no archive control on row ${turnId}`);
+  return found;
+}
+
+const toastText = (): string | null => document.querySelector('.chalie-toast span')?.textContent ?? null;
+const undoButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.chalie-toast__undo');
+
+async function click(el: HTMLElement): Promise<void> {
+  el.click();
+  await flushPromises();
+}
+
+describe('archiving and restoring', () => {
+  it('lists only the active threads, and the Archived tab counts the rest', async () => {
+    total = 6;
+    archivedIds = new Set([5, 2]);
+
+    await openChat();
+
+    expect(lists).toEqual([active(1)]);
+    expect(renderedRows()).toEqual([6, 4, 3, 1]);
+    expect(tab('Active').getAttribute('aria-pressed')).toBe('true');
+    expect(tab('Archived').getAttribute('aria-pressed')).toBe('false');
+    expect(tabLabel('Archived')).toBe('Archived · 2');
+  });
+
+  it('takes an archived thread off the list at once, without opening it, and Undo puts it back', async () => {
+    total = 3;
+    const session = useSessionStore();
+    await openChat();
+
+    await click(rowButton(2));
+
+    expect(archives).toEqual([{ turnId: 2, archived: true }]);
+    expect(renderedRows()).toEqual([3, 1]);
+    expect(toastText()).toBe('Thread archived.');
+    expect(tabLabel('Archived')).toBe('Archived · 1');
+    expect(session.panelThreadId).toBeNull();
+
+    await click(undoButton()!);
+
+    expect(archives.at(-1)).toEqual({ turnId: 2, archived: false });
+    expect(renderedRows()).toEqual([3, 2, 1]);
+    expect(toastText()).toBeNull();
+    expect(tabLabel('Archived')).toBe('Archived · 0');
+  });
+
+  it('says a thread still working keeps working once archived', async () => {
+    total = 3;
+    workingIds = new Set([2]);
+    await openChat();
+
+    await click(rowButton(2));
+
+    expect(renderedRows()).toEqual([3, 1]);
+    expect(toastText()).toBe('Archived. It keeps working in the background.');
+  });
+
+  it('lists only the archived threads under Archived, and Restore moves one back to Active', async () => {
+    total = 6;
+    archivedIds = new Set([5, 2]);
+    await openChat();
+
+    await click(tab('Archived'));
+
+    expect(lists).toEqual([active(1), archivedTab(1)]);
+    expect(renderedRows()).toEqual([5, 2]);
+    expect(tab('Archived').getAttribute('aria-pressed')).toBe('true');
+    expect(rowButton(5).getAttribute('aria-label')).toBe('Restore thread');
+
+    await click(rowButton(5));
+
+    expect(archives).toEqual([{ turnId: 5, archived: false }]);
+    expect(renderedRows()).toEqual([2]);
+    expect(toastText()).toBe('Restored to your threads.');
+    expect(undoButton()).toBeNull();
+    expect(tabLabel('Archived')).toBe('Archived · 1');
+
+    await click(tab('Active'));
+
+    expect(renderedRows()).toEqual([6, 5, 4, 3, 1]);
+    expect(rowButton(5).getAttribute('aria-label')).toBe('Archive thread');
+  });
+
+  it('says nothing is archived when the Archived tab is empty', async () => {
+    total = 3;
+    const list = await openChat();
+
+    await click(tab('Archived'));
+
+    expect(renderedRows()).toEqual([]);
+    expect(list.text()).toContain('Nothing archived.');
+    expect(list.text()).not.toContain(EMPTY_NOTE);
+  });
+
+  it('shows only the tab chosen last when the tab changes while a page is still loading, and never says it is empty meanwhile', async () => {
+    total = 30;
+    archivedIds = new Set(Array.from({ length: 10 }, (_, i) => 21 + i));
+    let release!: () => void;
+    holdArchived = new Promise((resolve) => { release = resolve; });
+    await openChat();
+    expect(renderedRows()).toEqual(Array.from({ length: 10 }, (_, i) => 20 - i));
+    let saidEmpty = false;
+    const watcher = new MutationObserver(() => {
+      saidEmpty ||= (document.body.textContent ?? '').includes(EMPTY_NOTE);
+    });
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    await click(tab('Archived'));
+    await click(tab('Active'));
+    release();
+    await flushPromises();
+    watcher.disconnect();
+
+    expect(saidEmpty).toBe(false);
+    expect(lists).toEqual([active(1), archivedTab(1), active(1)]);
+    expect(batches.flat().filter((id) => archivedIds.has(id))).toEqual([]);
+    expect(renderedRows()).toEqual(Array.from({ length: 10 }, (_, i) => 20 - i));
+
+    await readerReachesBottom();
+
+    expect(lists.at(-1)).toEqual(active(2));
+    expect(renderedRows()).toEqual(Array.from({ length: 20 }, (_, i) => 20 - i));
   });
 });

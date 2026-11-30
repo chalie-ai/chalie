@@ -284,23 +284,24 @@ def _assert_call_returned_at_once_and_its_child_replied(
     """The call finished without waiting for its child — its result carries no
     answer — while the child ran to its end on its own: its answer is stored, its
     execution is COMPLETED, and the answer came back to the chat as one reply
-    linked to the call, opening a turn of its own that completed with the
-    model's answer to it."""
+    linked to the call, landing in the thread that made it and opening a new
+    run of it that completed with the model's answer to it."""
     assert call["state"] == "done" and _CHILD_ANSWER not in call["result"]
     channel, n = child(db, _CHILD_KIND, call["id"])
     assert assistant_texts(db, channel, n) == [_CHILD_ANSWER]
     assert execution(channel, n).state == TurnExecution.COMPLETED
     [reply] = replies(db, call["id"])
     assert cast("str", reply["content"]).startswith(_CHILD_ANSWER)
-    assert reply["turn_id"] != parent.turn_id
+    assert reply["turn_id"] == parent.turn_id
     assert execution(USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, USER, reply["turn_id"]) == [_REPLY_ANSWER]
+    assert assistant_texts(db, USER, reply["turn_id"]) == ["", _STARTED_ANSWER, _REPLY_ANSWER]
 
 
 def _assert_parent_turn_completed_with_its_answer(db: sqlite3.Connection, parent: MessageProcessor) -> None:
     assert execution(USER, parent.turn_id).state == TurnExecution.COMPLETED
-    # The call that ran the delegate stored an empty row; the answer is the next.
-    assert assistant_texts(db, USER, parent.turn_id) == ["", _STARTED_ANSWER]
+    # The call that ran the delegate stored an empty row; the answer is the next,
+    # and the reply the child sent back into the thread is answered after it.
+    assert assistant_texts(db, USER, parent.turn_id) == ["", _STARTED_ANSWER, _REPLY_ANSWER]
 
 
 def test_failed_announcement_does_not_fail_the_delegate_call(db: sqlite3.Connection) -> None:

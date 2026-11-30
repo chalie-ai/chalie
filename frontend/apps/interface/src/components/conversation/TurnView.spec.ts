@@ -1,21 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * TurnView — feature spec for the just-fixed live-act-trail visibility
- * contract (see TurnView.vue displayRows, ~line 79).
- *
- * The in-flight "thinking…" / live act-trail row must render ONLY when this
- * render is the authoritative live view of the turn:
- *   - working, NON-forked turn, spine   (fullThread=false) → renders
- *   - working, FORKED turn,     spine   (fullThread=false) → does NOT render
- *     (the thread pill in ConversationFeed carries the working indicator —
- *     duplicating it here was the regression this spec locks in)
- *   - working, FORKED turn,     thread panel (fullThread=true) → renders
- *
- * "Forked" is real production state: a block whose messages() contains a
- * `thread_message: true` row — TurnView derives `isForkedThread` directly
- * off the `block` prop (`computed(() => props.block.messages.some((m) =>
- * m.thread_message))`), no store/composable involved, so the block is just
- * mounted straight in, exactly as it's fetched off the wire.
+ * TurnView — feature spec for one turn's rendered rows.
  *
  * Real component tree throughout (TurnView → ActivityLine/BubbleFooter/
  * UserBubble/ChalieBubble), real Pinia, real `@chalie/shared` barrel — the
@@ -23,7 +8,7 @@
  * the docblock above; the suite's default `environment: 'node'` is
  * untouched elsewhere).
  *
- * The second half pins the exchange layout, in the order it happened: the
+ * It pins the exchange layout, in the order it happened: the
  * question, one row per assistant row that did work or spoke (the user row's
  * turn-zero calls are its memory seed and draw none) — its own prose, visible
  * outside any fold, and its step block — and a footer right under the row that
@@ -50,7 +35,6 @@ function msg(
   role: ConversationMessage['role'],
   content: string,
   turnId: number,
-  threadMessage = false,
   toolCalls?: ConversationMessage['tool_calls'],
 ): ConversationMessage {
   return {
@@ -61,7 +45,6 @@ function msg(
     day: '2026-01-01',
     created_at: '2026-01-01T00:00:00Z',
     turn_id: turnId,
-    ...(threadMessage ? { thread_message: true } : {}),
     ...(toolCalls ? { tool_calls: toolCalls } : {}),
   };
 }
@@ -124,7 +107,6 @@ function threeCallTurn(): ConversationTurnBlock {
 
 const COPY = 'button[aria-label="Copy message"]';
 const SPEAK = 'button[aria-label="Read this message aloud"]';
-const REPLY = 'button[aria-label="Reply in a thread"]';
 
 /** The rendered turn read top to bottom, one entry per row: a user bubble, the
  *  live plan card, a footer (a timestamp and actions), or one of Chalie's rows
@@ -173,8 +155,8 @@ afterEach(() => {
   clearAll(ConfigType.USER);
 });
 
-describe('live act-trail visibility — working turn on the spine', () => {
-  it('renders the live-act row for a NON-forked working turn', () => {
+describe('live act-trail visibility — a working turn', () => {
+  it('renders the live-act row', () => {
     const turnId = 101;
     const b = block(turnId, [
       msg('1010', 'user', 'settle0 question', turnId),
@@ -182,48 +164,15 @@ describe('live act-trail visibility — working turn on the spine', () => {
     ]);
 
     const wrapper = mount(TurnView, {
-      props: { block: b, type: ConfigType.USER, fullThread: false },
+      props: { block: b, type: ConfigType.USER },
     });
 
     expect(wrapper.find('.activity').exists()).toBe(true);
     // settle0 rows always render regardless of the live-act guard.
     expect(wrapper.text()).toContain('settle0 question');
     expect(wrapper.text()).toContain('settle0 answer');
-    // A non-forked block must NOT stamp data-forked on the root — this is
-    // the Activity drawer's sole signal for which turns even qualify as
-    // forked (see utils/threadActivity.ts's `[data-forked]` selector).
-    expect(wrapper.attributes('data-forked')).toBeUndefined();
     // Working turns have nothing "complete" to timestamp — no footer yet.
     expect(wrapper.find('.speech-form__meta').exists()).toBe(false);
-  });
-
-  it('does NOT render the live-act row for a FORKED working turn (the thread pill owns that indicator)', () => {
-    const turnId = 102;
-    const b = block(turnId, [
-      msg('1020', 'user', 'opener of the thread', turnId),
-      msg('1021', 'assistant', 'settle0 reply', turnId),
-      msg('1022', 'user', 'a reply inside the thread', turnId, true),
-    ]);
-
-    const wrapper = mount(TurnView, {
-      props: { block: b, type: ConfigType.USER, fullThread: false },
-    });
-
-    expect(wrapper.find('.activity').exists()).toBe(false);
-    // Regression guard for the over-correction we reverted: settle0 rows
-    // (non-thread_message) must still render inline on the spine even though
-    // this turn is forked.
-    expect(wrapper.text()).toContain('opener of the thread');
-    expect(wrapper.text()).toContain('settle0 reply');
-    // The thread continuation itself is spine-dropped (fullThread=false).
-    expect(wrapper.text()).not.toContain('a reply inside the thread');
-    // A forked block DOES stamp data-forked on the root.
-    expect(wrapper.attributes('data-forked')).toBe('true');
-    // The opener exchange is SETTLED (the thread continuation replied to it),
-    // so its footer stays on the spine even while the fork works — exactly one
-    // per turn_id, never flickering away when a continuation starts streaming.
-    // Only a still-streaming exchange's own footer is withheld.
-    expect(wrapper.findAll('.speech-form__meta')).toHaveLength(1);
   });
 
   it('a running call shows once — as its live pill while it runs, then as its stored chip once the pill clears', async () => {
@@ -242,7 +191,7 @@ describe('live act-trail visibility — working turn on the spine', () => {
     startLiveTool(ConfigType.USER, turnId, 77, 'web_search');
 
     const wrapper = mount(TurnView, {
-      props: { block: block(turnId, rows(chip(77, 'web_search', 'started'))), type: ConfigType.USER, fullThread: false },
+      props: { block: block(turnId, rows(chip(77, 'web_search', 'started'))), type: ConfigType.USER },
     });
     const chipNames = (): string[] => wrapper.findAll('.step:not(.activity) .call__summary').map((e) => e.text());
     const pillNames = (): string[] => wrapper.findAll('.activity .call__summary').map((e) => e.text());
@@ -269,25 +218,22 @@ describe('live act-trail visibility — working turn on the spine', () => {
     expect(chipNames()).toEqual(['ran read']);
     expect(layout(wrapper)).toEqual(['user:find the museum hours', 'step:ran read | let me look', 'live']);
   });
-});
 
-describe('live act-trail visibility — working turn in the thread panel', () => {
-  it('renders the live-act row for a FORKED working turn when fullThread=true, alongside its thread rows', () => {
+  it('renders the live-act row under a later exchange, with the earlier ones above it', () => {
     const turnId = 103;
     const b = block(turnId, [
       msg('1030', 'user', 'opener of the panel thread', turnId),
       msg('1031', 'assistant', 'settle0 panel reply', turnId),
-      msg('1032', 'user', 'panel thread continuation', turnId, true),
+      msg('1032', 'user', 'panel thread continuation', turnId),
     ]);
 
     const wrapper = mount(TurnView, {
-      props: { block: b, type: ConfigType.USER, fullThread: true },
+      props: { block: b, type: ConfigType.USER },
     });
 
     expect(wrapper.find('.activity').exists()).toBe(true);
     expect(wrapper.text()).toContain('opener of the panel thread');
     expect(wrapper.text()).toContain('settle0 panel reply');
-    // fullThread renders the WHOLE thread, continuations included.
     expect(wrapper.text()).toContain('panel thread continuation');
     // Per-exchange footers: the SETTLED opener exchange keeps its footer even
     // while the thread works on the (still footerless) continuation — only the
@@ -323,7 +269,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2011', 'assistant', 'assistant answer', turnId, { settled: true }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual([
       'user:user question with pre-turn tools',
@@ -341,7 +287,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
     ]);
     startLiveTool(ConfigType.USER, turnId, 2039, 'web_search', 'checking the forecast');
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual(['user:user question, still working', 'live']);
     expect(wrapper.findAll('.activity .call__summary').map((c) => c.text())).toEqual(['checking the forecast']);
@@ -356,7 +302,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2112', 'assistant', 'answer', turnId, { settled: true }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     // The step row said nothing: its block is its line, with no text under it.
     expect(layout(wrapper)).toEqual(['user:what is the weather', 'step:ran web_search', 'bubble:answer', 'footer']);
@@ -366,7 +312,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
   });
 
   it('a multi-call exchange draws each row as a block of its own — its step block, then its prose — and one footer that rolls nothing up', () => {
-    const wrapper = mount(TurnView, { props: { block: threeCallTurn(), type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: threeCallTurn(), type: ConfigType.USER } });
 
     // "Thought for" leads only the row that thought; the interim reply and the
     // answer each read under their own row's line, the same way.
@@ -396,7 +342,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
   });
 
   it('only the row that closes the exchange carries the timestamp and actions', () => {
-    const wrapper = mount(TurnView, { props: { block: threeCallTurn(), type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: threeCallTurn(), type: ConfigType.USER } });
 
     const rows = wrapper.findAll('.msg-row');
     const last = rows[rows.length - 1]!;
@@ -406,8 +352,6 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
     expect(last.findAll(COPY)).toHaveLength(1);
     expect(wrapper.findAll(SPEAK)).toHaveLength(1);
     expect(last.findAll(SPEAK)).toHaveLength(1);
-    expect(wrapper.findAll(REPLY)).toHaveLength(1);
-    expect(last.findAll(REPLY)).toHaveLength(1);
   });
 
   it('the settled answer keeps its timestamp and actions while the turn is still working', () => {
@@ -419,7 +363,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2142', 'assistant', 'answer', turnId, { settled: true }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual(['user:summarise it', 'step:ran read', 'bubble:answer', 'footer', 'live']);
     const footer = footerOf(wrapper);
@@ -434,7 +378,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2181', 'assistant', 'let me check', turnId, { tool_calls: calls('read') }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual(['user:find the file', 'step:ran read | let me check', 'live']);
     expect(stepCalls(wrapper)).toEqual([['ran read']]);
@@ -452,7 +396,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2193', 'assistant', 'all three compared', turnId, { settled: true }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     // 'searching both' reads under its call's step block; the joined message
     // keeps the exchange open, so no footer stands before it.
@@ -478,7 +422,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2062', 'assistant', '', turnId, { tool_calls: calls('read') }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual([
       'user:dig into it',
@@ -497,11 +441,11 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
     const b = settledTurn(turnId, [
       row('2050', 'user', 'first question', turnId),
       row('2051', 'assistant', 'first answer', turnId, { tool_calls: calls('web_search') }),
-      row('2052', 'user', 'second question', turnId, { thread_message: true }),
-      row('2053', 'assistant', 'second answer', turnId, { thread_message: true, settled: true, tool_calls: calls('memory_recall') }),
+      row('2052', 'user', 'second question', turnId),
+      row('2053', 'assistant', 'second answer', turnId, { settled: true, tool_calls: calls('memory_recall') }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: true } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual([
       'user:first question',
@@ -513,81 +457,19 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
     ]);
   });
 
-  it('a forked spine turn shows the opener exchange only: one footer, no line for the opener\'s seed call, none of the dropped continuation\'s calls', () => {
-    const turnId = 207;
-    const b = settledTurn(turnId, [
-      row('2070', 'user', 'opener question', turnId, { tool_calls: calls('memory_recall') }),
-      row('2071', 'assistant', 'opener reply', turnId),
-      row('2072', 'user', 'thread continuation question', turnId, { thread_message: true }),
-      row('2073', 'assistant', 'thread continuation reply', turnId, { thread_message: true, tool_calls: calls('web_search') }),
-    ]);
-
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
-
-    expect(wrapper.attributes('data-forked')).toBe('true');
-    expect(wrapper.text()).not.toContain('thread continuation');
-    expect(layout(wrapper)).toEqual([
-      'user:opener question',
-      'bubble:opener reply',
-      'footer',
-    ]);
-    expect(stepCalls(wrapper)).toEqual([]);
-    expect(wrapper.findAll('.speech-form__timestamp')).toHaveLength(1);
-  });
-
-  it('the thread pill rides the closing footer, never a step block — not even the step after the settle, which reads below the footer', () => {
-    const turnId = 209;
-    const b = settledTurn(turnId, [
-      row('2090', 'user', 'opener question', turnId),
-      row('2091', 'assistant', 'opener', turnId, { settled: true }),
-      row('2092', 'assistant', '', turnId, { tool_calls: calls('read') }),
-      row('2093', 'user', 'a reply inside the thread', turnId, { thread_message: true }),
-    ]);
-
-    const wrapper = mount(TurnView, {
-      props: { block: b, type: ConfigType.USER, fullThread: false, threadPill: { status: 'thread', label: 'museum hours' } },
-    });
-
-    expect(layout(wrapper)).toEqual(['user:opener question', 'bubble:opener', 'footer', 'step:ran read']);
-    expect(wrapper.findAll('.thread-pill')).toHaveLength(1);
-    const withTimestamp = wrapper.findAll('.msg-row').filter((r) => r.find('.speech-form__timestamp').exists());
-    expect(withTimestamp).toHaveLength(1);
-    expect(withTimestamp[0]!.find('.thread-pill').exists()).toBe(true);
-    expect(wrapper.find('.step .thread-pill').exists()).toBe(false);
-  });
-
-  /** A fork whose opener's only row is a silent step that never settled, then a
-   *  thread continuation that did answer. */
-  function forkedUnsettledOpener(turnId: number): ConversationTurnBlock {
+  /** A thread whose first exchange's only row is a silent step that never
+   *  settled, then a later exchange that did answer. */
+  function unsettledOpener(turnId: number): ConversationTurnBlock {
     return settledTurn(turnId, [
       row(`${turnId}0`, 'user', 'opener question', turnId),
       row(`${turnId}1`, 'assistant', '', turnId, { settled: false, tool_calls: calls('read') }),
-      row(`${turnId}2`, 'user', 'a question inside the thread', turnId, { thread_message: true }),
-      row(`${turnId}3`, 'assistant', 'thread answer', turnId, { settled: true, thread_message: true }),
+      row(`${turnId}2`, 'user', 'a question inside the thread', turnId),
+      row(`${turnId}3`, 'assistant', 'thread answer', turnId, { settled: true }),
     ]);
   }
 
-  it('a forked spine turn whose opener never settled keeps its timestamp and thread pill on the opener, not on the thread answer it hides', () => {
-    const wrapper = mount(TurnView, {
-      props: {
-        block: forkedUnsettledOpener(220),
-        type: ConfigType.USER,
-        fullThread: false,
-        threadPill: { status: 'idle', label: 'museum hours' },
-      },
-    });
-
-    expect(wrapper.text()).not.toContain('thread answer');
-    expect(layout(wrapper)).toEqual(['user:opener question', 'step:ran read', 'footer']);
-    const footer = footerOf(wrapper);
-    expect(footer.find('.thread-pill').exists()).toBe(true);
-    expect(wrapper.findAll('.thread-pill')).toHaveLength(1);
-  });
-
-  it('the thread panel closes both exchanges of a fork whose opener never settled: the silent opener step and the thread answer each keep a timestamp', () => {
-    const wrapper = mount(TurnView, {
-      props: { block: forkedUnsettledOpener(221), type: ConfigType.USER, fullThread: true },
-    });
+  it('closes both exchanges of a thread whose first never settled: the silent opener step and the later answer each keep a timestamp', () => {
+    const wrapper = mount(TurnView, { props: { block: unsettledOpener(221), type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual([
       'user:opener question',
@@ -608,14 +490,13 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
     ]);
     b.crashed = true;
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     // Neither row said anything, so their calls stand as one step block above
     // the closing footer; the crash note is a row after it.
     expect(layout(wrapper)).toEqual(['user:dig into it', 'step:ran web_search, ran read', 'footer', 'other']);
     const closing = footerOf(wrapper);
     expect(closing.find(COPY).exists()).toBe(true);
-    expect(closing.find(REPLY).exists()).toBe(true);
     expect(wrapper.find('.turn-crashed').exists()).toBe(true);
   });
 
@@ -627,13 +508,12 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2232', 'assistant', '', turnId, { settled: false, tool_calls: calls('read') }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual(['user:dig into it', 'live']);
     expect(wrapper.findAll('.activity .call__summary').map((c) => c.text())).toEqual(['ran web_search', 'ran read']);
     expect(wrapper.findAll('.speech-form__timestamp')).toHaveLength(0);
     expect(wrapper.findAll(COPY)).toHaveLength(0);
-    expect(wrapper.findAll(REPLY)).toHaveLength(0);
   });
 
   it('the footer reads the exchange\'s real duration — a joined row does not restart the clock', () => {
@@ -648,7 +528,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2303', 'assistant', 'the plan is done', turnId, { settled: true, created_at: '2026-01-01T00:02:48Z' }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     // One footer for the whole exchange — the joined row opened none — reading
     // 00:00:00Z → 00:02:48Z beside the timestamp, with no step count.
@@ -681,7 +561,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2314', 'assistant', 'Anything else?', turnId, { settled: true, created_at: '2026-01-01T00:00:55Z' }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual([
       'user:book the table', 'step:ran booking', 'bubble:Booked for eight.', 'footer',
@@ -700,7 +580,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       row('2324', 'assistant', 'The second is closed.', turnId, { settled: true, created_at: '2026-01-01T00:01:45Z' }),
     ]);
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     expect(layout(wrapper)).toEqual([
       'user:check both venues',
@@ -718,7 +598,7 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
       { id: 2381, tool_name: 'web_search', params: null, summary: 'ran web_search', state: 'done', ended_at: null, delegate: null },
     ] });
     startLiveTool(ConfigType.USER, turnId, 2389, 'read', 'reading the venue page');
-    const wrapper = mount(TurnView, { props: { block: block(turnId, [asked, searched()]), type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: block(turnId, [asked, searched()]), type: ConfigType.USER } });
     const before = wrapper.get('.activity').element;
 
     // A refetch of the same rows: the same block.
@@ -766,17 +646,16 @@ describe('rows a cancel would drop — the stop\'s hand-back marker', () => {
     expect(marked(wrapper)).toEqual([]);
   });
 
-  it('marks only the thread reply the turn has not answered, never the settled opener before it', () => {
+  it('marks only the later message the turn has not answered, never the settled opener before it', () => {
     const turnId = 503;
     const wrapper = mount(TurnView, {
       props: {
         block: block(turnId, [
           msg('5030', 'user', 'plan my trip', turnId),
           row('5031', 'assistant', 'Rome it is', turnId, { settled: true }),
-          msg('5032', 'user', 'what about Florence?', turnId, true),
+          msg('5032', 'user', 'what about Florence?', turnId),
         ]),
         type: ConfigType.USER,
-        fullThread: true,
       },
     });
 
@@ -801,7 +680,7 @@ describe('crashed-turn note', () => {
     b.crashed = true;
 
     const wrapper = mount(TurnView, {
-      props: { block: b, type: ConfigType.USER, fullThread: false },
+      props: { block: b, type: ConfigType.USER },
     });
 
     expect(wrapper.find('.turn-crashed').exists()).toBe(true);
@@ -818,7 +697,7 @@ describe('crashed-turn note', () => {
     b.crashed = true;
 
     const wrapper = mount(TurnView, {
-      props: { block: b, type: ConfigType.USER, fullThread: false },
+      props: { block: b, type: ConfigType.USER },
     });
 
     // A crash that left content keeps the content; the note is only for the
@@ -833,7 +712,7 @@ describe('crashed-turn note', () => {
     // crashed omitted (undefined) — a normal settled turn must never show it.
 
     const wrapper = mount(TurnView, {
-      props: { block: b, type: ConfigType.USER, fullThread: false },
+      props: { block: b, type: ConfigType.USER },
     });
 
     expect(wrapper.find('.turn-crashed').exists()).toBe(false);
@@ -847,7 +726,7 @@ describe('crashed-turn note', () => {
     ]);
     b.crashed = true;
 
-    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER, fullThread: false } });
+    const wrapper = mount(TurnView, { props: { block: b, type: ConfigType.USER } });
 
     // The step stays visible as its block, but it said nothing: no text, and
     // the note names the absence.
@@ -879,7 +758,7 @@ describe('delegate (subagent) turns', () => {
     const turnId = 401;
     const rows = [msg('4010', 'user', 'look up the museum hours', turnId)];
 
-    const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, false, rows), fullThread: true } });
+    const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, false, rows) } });
     const user = mount(TurnView, { props: { block: { ...block(turnId, rows), working: false }, type: ConfigType.USER } });
 
     expect(delegate.attributes('data-channel')).toBe('delegate:web_search');
@@ -895,7 +774,7 @@ describe('delegate (subagent) turns', () => {
       msg('4021', 'assistant', 'The museum opens at nine.', turnId),
     ];
 
-    const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, false, rows), fullThread: true } });
+    const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, false, rows) } });
     const user = mount(TurnView, { props: { block: { ...block(turnId, rows), working: false }, type: ConfigType.USER } });
 
     const delegateRows = delegate.findAll('.msg-row--user');
@@ -910,7 +789,7 @@ describe('delegate (subagent) turns', () => {
     const turnId = 403;
     const rows = [msg('4030', 'user', 'look up the museum hours', turnId)];
 
-    const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, true, rows), fullThread: true } });
+    const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, true, rows) } });
     const user = mount(TurnView, { props: { block: block(turnId, rows), type: ConfigType.USER } });
 
     expect(stopButtons(delegate).map((b) => b.getAttribute('aria-label'))).toEqual(['Stop subagent']);
@@ -922,8 +801,8 @@ describe('delegate (subagent) turns', () => {
     const rows = [msg('4050', 'user', 'look up the museum hours', turnId)];
     const stopped = { ...delegateBlock(turnId, false, rows), cancelled: true };
 
-    const delegate = mount(TurnView, { props: { block: stopped, fullThread: true } });
-    const finished = mount(TurnView, { props: { block: delegateBlock(turnId, false, rows), fullThread: true } });
+    const delegate = mount(TurnView, { props: { block: stopped } });
+    const finished = mount(TurnView, { props: { block: delegateBlock(turnId, false, rows) } });
     const user = mount(TurnView, { props: { block: { ...block(turnId, rows), working: false, cancelled: true }, type: ConfigType.USER } });
 
     expect(delegate.text()).toContain('This subagent was stopped.');
@@ -938,7 +817,7 @@ describe('delegate (subagent) turns', () => {
       msg('4041', 'assistant', 'The museum opens at nine.', turnId),
     ];
 
-    const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, false, rows), fullThread: true } });
+    const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, false, rows) } });
 
     expect(delegate.text()).toContain('The museum opens at nine.');
     expect(delegate.find('.activity').exists()).toBe(false);
@@ -1045,57 +924,48 @@ describe('the plan — live under its message, gone once it settles', () => {
     expect(footerOf(wrapper).text()).not.toContain('plan');
   });
 
-  it('drops an earlier exchange\'s plan once it settles while the working one\'s plan stands live — in the thread panel, never the spine for a forked turn', () => {
+  it('drops an earlier exchange\'s plan once it settles while the working one\'s plan stands live', () => {
     const turnId = 507;
     const messages = [
       row('5070', 'user', 'what is the weather', turnId, { plan: planOf('done', 'done') }),
       row('5071', 'assistant', 'Sunny, 24°.', turnId, { settled: true }),
-      row('5072', 'user', 'and tomorrow', turnId, { thread_message: true, plan: planOf('in_progress') }),
+      row('5072', 'user', 'and tomorrow', turnId, { plan: planOf('in_progress') }),
     ];
 
-    const spine = mount(TurnView, { props: { block: block(turnId, messages), type: ConfigType.USER, fullThread: false } });
-    const panel = mount(TurnView, { props: { block: block(turnId, messages), type: ConfigType.USER, fullThread: true } });
+    const wrapper = mount(TurnView, { props: { block: block(turnId, messages), type: ConfigType.USER } });
 
-    // The spine shows the forked turn's opener only — its settled plan gone,
-    // and no live card: the thread pill carries the live state.
-    expect(layout(spine)).toEqual(['user:what is the weather', 'bubble:Sunny, 24°.', 'footer']);
-    expect(footerOf(spine).text()).not.toContain('plan');
-
-    expect(layout(panel)).toEqual([
+    expect(layout(wrapper)).toEqual([
       'user:what is the weather', 'bubble:Sunny, 24°.', 'footer', 'user:and tomorrow', 'plan', 'live',
     ]);
-    expect(panel.find('.msg-row--plan .plan-task').classes()).toContain('plan-task--in_progress');
+    expect(wrapper.find('.msg-row--plan .plan-task').classes()).toContain('plan-task--in_progress');
   });
 
   // The card is part of its turn: scrolling past the turn takes the card with
-  // it. Nothing between the card and the turn may pin it to the screen, in the
-  // feed or in the thread panel. Read through the component's own stylesheet,
+  // it. Nothing between the card and the turn may pin it to the screen. Read through the component's own stylesheet,
   // which the suite applies (vitest.config.ts `css`).
-  it('scrolls away with its turn — nothing pins the card on screen, in the feed or in the thread panel', () => {
+  it('scrolls away with its turn — nothing pins the card on screen', () => {
     const turnId = 508;
     const messages = [
       row('5080', 'user', 'check the pools', turnId, { plan: planOf('done', 'in_progress', 'todo') }),
       row('5081', 'assistant', '', turnId, { tool_calls: calls('web_search') }),
     ];
 
-    for (const [where, fullThread] of [['feed', false], ['thread panel', true]] as const) {
-      // Attached: happy-dom resolves stylesheet rules only for a connected element.
-      const wrapper = mount(TurnView, {
-        props: { block: block(turnId, messages), type: ConfigType.USER, fullThread },
-        attachTo: document.body,
-      });
-      const rowDisplay = getComputedStyle(wrapper.find('.msg-row--plan').element).display;
-      const pinned: string[] = [];
-      for (let el: Element | null = wrapper.find('.plan-card').element; el; el = el.parentElement) {
-        const { position } = getComputedStyle(el);
-        if (position === 'sticky' || position === 'fixed') pinned.push(`${el.className}: ${position}`);
-        if (el === wrapper.element) break;
-      }
-      wrapper.unmount();
-
-      // The stylesheet reached the DOM: the plan row is laid out as every row is.
-      expect(rowDisplay, where).toBe('flex');
-      expect(pinned, where).toEqual([]);
+    // Attached: happy-dom resolves stylesheet rules only for a connected element.
+    const wrapper = mount(TurnView, {
+      props: { block: block(turnId, messages), type: ConfigType.USER },
+      attachTo: document.body,
+    });
+    const rowDisplay = getComputedStyle(wrapper.find('.msg-row--plan').element).display;
+    const pinned: string[] = [];
+    for (let el: Element | null = wrapper.find('.plan-card').element; el; el = el.parentElement) {
+      const { position } = getComputedStyle(el);
+      if (position === 'sticky' || position === 'fixed') pinned.push(`${el.className}: ${position}`);
+      if (el === wrapper.element) break;
     }
+    wrapper.unmount();
+
+    // The stylesheet reached the DOM: the plan row is laid out as every row is.
+    expect(rowDisplay).toBe('flex');
+    expect(pinned).toEqual([]);
   });
 });

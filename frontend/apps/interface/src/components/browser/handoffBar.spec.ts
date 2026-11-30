@@ -76,7 +76,7 @@ const signInTab: BrowserTab = {
   url: 'https://accounts.example.com/signin',
   title: 'Sign in',
   opener: 'chalie',
-  origin: { type: 'user', turn_id: 7, forked: false },
+  origin: { type: 'user', turn_id: 7 },
   certificate_error: null,
 };
 
@@ -84,7 +84,7 @@ const signInAsk = {
   ask_id: 'hand-1',
   kind: 'handoff',
   asked_at: '2026-11-20T09:00:00+00:00',
-  data: { tab_id: signInTab.id, reason: 'Please sign in', origin: { type: 'user', turn_id: 7, forked: false } },
+  data: { tab_id: signInTab.id, reason: 'Please sign in', origin: { type: 'user', turn_id: 7 } },
 };
 
 let panel: VueWrapper | null = null;

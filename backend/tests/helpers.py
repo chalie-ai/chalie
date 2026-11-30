@@ -16,10 +16,12 @@ from typing import cast
 from abilities.find_tools import FindToolsAbility
 from abilities.plan import PlanAbility
 from abilities.recall import Recall
+from configs.channels.thread_gist import ThreadGistConfig
 from configs.enums.policy_channel import PolicyChannel
 from models.provider_request import ProviderRequest
 from models.provider_response import ProviderResponse
 from services.processor_config import ProcessorConfig
+from services.provider_api import ProviderApiRequest
 
 
 # ─── ProcessorConfig test stub ───────────────────────────────────────
@@ -214,6 +216,25 @@ def is_planning_request(request: object) -> bool:
         return False
     names = {tool["name"] for tool in request.tools or []}
     return PlanAbility.NAME in names and names <= {Recall.NAME, PlanAbility.NAME, FindToolsAbility.NAME}
+
+
+# ─── The thread label call ───────────────────────────────────────────
+# A user turn that ends on a thread with no label yet launches one more
+# provider call in the background: the one that names the thread. A double
+# counting a turn's own calls tells it apart with is_label_request.
+
+#: A stock label, for a double that answers the label call off its script.
+SCRIPTED_LABEL = ProviderResponse(text="Scripted label", model="scripted-label", tool_calls=None)
+
+_LABEL_HEAD = ThreadGistConfig().system_prompt.splitlines()[0]
+
+
+def is_label_request(request: object) -> bool:
+    """Whether a provider request is the call that names a thread, recognised
+    by the label config's own system prompt."""
+    if not isinstance(request, ProviderRequest | ProviderApiRequest):
+        return False
+    return request.system.startswith(_LABEL_HEAD)
 
 
 # ─── The post-turn background turns ──────────────────────────────────

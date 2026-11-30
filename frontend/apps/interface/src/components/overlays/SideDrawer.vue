@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * Side drawer shell — the scrim, right-anchored panel, header (title + close),
- * and scrollable list region shared by every right-side overlay (the Activity
- * drawer, the Scheduler dock).
+ * and scrollable list region shared by every right-side overlay (the Scheduler
+ * dock).
  * Consumers pass a title and their list rows via the default slot; this
  * component owns showing and hiding and Escape-to-close, so the rows are all a
  * consumer has to think about.

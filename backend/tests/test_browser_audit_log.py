@@ -42,7 +42,7 @@ from tools.browser import session
 
 pytestmark = pytest.mark.e2e
 
-_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 1, "forked": False}
+_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 1}
 _WAIT = 15.0  # seconds a line gets to be logged before the test fails
 _SECRET = "hunter2"  # what the person types; it must never be logged
 _PREFIX = "[BROWSER] "

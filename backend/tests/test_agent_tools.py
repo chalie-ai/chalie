@@ -11,8 +11,7 @@ a ``deny`` stored for any of them is not read.
   then opens its next turn, carrying the message's own call, read bare after
   its first turn; each turn's reply goes back to the call that spawned it, in
   a chat turn of its own. Once it is done, it is still listed, as done, and
-  its status reads its latest answer, while a stop still ends it cancelled
-  and tells the panel.
+  its status reads its latest answer, while a stop still ends it cancelled.
 * A message to a working subtask opens its next turn the same way, with each
   turn's reply going back to the call that started it.
 * Stopping a subtask stops it and the search it was waiting on, and nothing
@@ -30,7 +29,7 @@ a ``deny`` stored for any of them is not read.
   The search works on, with nothing joined to it, and answers the chat.
 * A subagent a restart cut off, which the next boot's sweep ends failed, gives
   a message the crashed text and its status reads failed with it; a stop then
-  ends it cancelled and tells the panel.
+  ends it cancelled.
 * Two searches the chat spawns each run on a channel of their own, numbered by
   the search, each on turn 1 there. A status read and a message each reach the
   search whose number they carry, and each reply comes back labelled with its
@@ -179,14 +178,6 @@ def _input_rows(db: sqlite3.Connection, channel: str, turn_id: int) -> list[tupl
     ]
 
 
-def _statuses(frames: list[dict[str, object]], n: int) -> list[str]:
-    """The status each ``agent_changed`` frame for agent ``n`` carried, in order."""
-    return [
-        cast("dict[str, str]", f["agent"])["status"] for f in frames
-        if f.get("type") == "agent_changed" and cast("dict[str, int]", f["agent"])["agent_id"] == n
-    ]
-
-
 def _executions(channel: str, turn_id: int) -> int:
     return len(TurnExecution.filter("channel", channel).filter("turn_id", turn_id).get())
 
@@ -202,7 +193,7 @@ def test_the_chat_lists_checks_and_messages_its_working_subagent_then_reads_how_
     which reads it bare after its first turn and answers again. That second
     reply opens another chat turn, which lists the search again, now done,
     reads its status — its latest answer — and stops it: the stop ends it
-    cancelled and tells the panel."""
+    cancelled."""
     client, db, _store = authed_client
     _deny_agent_tools()
     held = Held(text(_DRAFT))
@@ -298,9 +289,8 @@ def test_the_chat_lists_checks_and_messages_its_working_subagent_then_reads_how_
     for turn_id in (n_turn, next_turn):
         assert _executions(search, turn_id) == 1
         assert execution(search, turn_id).state == TurnExecution.COMPLETED
-    # The stop ended the done search cancelled, and the panel was told.
+    # The stop ended the done search cancelled.
     assert cast("Agent", Agent.by_id(n)).status == Agent.CANCELLED
-    assert _statuses(listener.frames, n) == [Agent.RUNNING, Agent.DONE, Agent.RUNNING, Agent.DONE, Agent.CANCELLED]
 
     # The search's next turn read the message bare, after its first turn.
     read = provider.read(_WEB)
@@ -452,7 +442,6 @@ def test_stopping_a_subtask_stops_it_and_its_own_search_and_sends_nothing_back(d
     assert json.loads(_answer(status)[2]) == {
         "agent_id": n, "type": SubtaskAbility.NAME, "status": Agent.CANCELLED, "last_output": CANCELLED_TEXT,
     }
-    assert _statuses(listener.frames, n) == [Agent.RUNNING, Agent.CANCELLED]
 
     for channel, turn_id in ((subtask, subtask_turn), (searcher, search_turn)):
         ended = execution(channel, turn_id)
@@ -652,7 +641,7 @@ def test_a_subagent_a_restart_cut_off_reads_as_failed_and_a_stop_ends_it_cancell
     the chat it crashed. The chat then messages, checks and stops it by its
     number: the message gets the crashed text and nothing reaches its turn,
     its status reads failed with the same text, and the stop ends it
-    cancelled and tells the panel."""
+    cancelled."""
     _deny_agent_tools()
     seen: dict[str, int] = {}
 
@@ -702,7 +691,6 @@ def test_a_subagent_a_restart_cut_off_reads_as_failed_and_a_stop_ends_it_cancell
     }
     [stopped] = calls_of(db, StopSubagentAbility.NAME)
     assert _answer(stopped) == ("success", None, f"Subagent {_WEB} #{n} stopped.")
-    assert _statuses(frames, n) == [Agent.CANCELLED]
 
     assert _input_rows(db, searcher, turn) == [(_TASK, False, str(search["id"]))]
     assert _executions(searcher, turn) == 1
@@ -743,9 +731,9 @@ def test_two_searches_the_chat_spawns_run_on_channels_of_their_own_and_each_repl
     there, and its spawn result names its own number. While both work the chat
     reads each one's status — each reads its own — and messages the first,
     whose next turn reads that message once its first has ended; the second
-    never does. Every answer reaches the chat as a turn of its own, after the
-    chat's working turn, each labelled with its own search's number: the
-    first's later answer arrives while the chat reads its first, so it waits
+    never does. Every answer reaches the chat in the thread that spawned the
+    searches, as a run of its own after the working one, each labelled with
+    its own search's number: the first's later answer arrives while the chat reads its first, so it waits
     as a message of its own instead of joining one already waiting."""
     _deny_agent_tools()
     first_held = Held(text(_DRAFT))
@@ -824,15 +812,15 @@ def test_two_searches_the_chat_spawns_run_on_channels_of_their_own_and_each_repl
     for channel, turn_id in ((a_channel, a_turn), (a_channel, a_next.turn_id), (b_channel, b_turn)):
         assert _executions(channel, turn_id) == 1
         assert execution(channel, turn_id).state == TurnExecution.COMPLETED
-    assert _statuses(listener.frames, a) == [Agent.RUNNING, Agent.DONE, Agent.RUNNING, Agent.DONE]
-    assert _statuses(listener.frames, b) == [Agent.RUNNING, Agent.DONE]
+    assert cast("Agent", Agent.by_id(a)).status == Agent.DONE
+    assert cast("Agent", Agent.by_id(b)).status == Agent.DONE
 
     reply_a = replies(db, cast("int", spawned_a["id"]))
     reply_b = replies(db, cast("int", spawned_b["id"]))
     assert [r["content"] for r in reply_a] == [_DRAFT, _ANSWER]
     assert [r["content"] for r in reply_b] == [_FERRY_ANSWER]
     turns = [r["turn_id"] for r in (*reply_a, *reply_b)]
-    assert len(set(turns)) == 3 and chat.turn_id not in turns
+    assert set(turns) == {chat.turn_id}
     assert [r["joined"] for r in (*reply_a, *reply_b)] == [0, 0, 0]
     answering = provider.read("chat")
     for n, answer in ((a, _DRAFT), (a, _ANSWER), (b, _FERRY_ANSWER)):
@@ -893,8 +881,8 @@ def test_stopping_one_of_two_working_searches_ends_only_that_one(db: sqlite3.Con
     ended = execution(a_channel, a_turn)
     assert (ended.state, ended.stop_reason) == (TurnExecution.CANCELLED, STOP_REASON_PARENT_STOPPED)
     assert execution(b_channel, b_turn).state == TurnExecution.COMPLETED
-    assert _statuses(listener.frames, a) == [Agent.RUNNING, Agent.CANCELLED]
-    assert _statuses(listener.frames, b) == [Agent.RUNNING, Agent.DONE]
+    assert cast("Agent", Agent.by_id(a)).status == Agent.CANCELLED
+    assert cast("Agent", Agent.by_id(b)).status == Agent.DONE
 
     spawned_a, spawned_b = calls_of(db, _WEB)
     assert replies(db, cast("int", spawned_a["id"])) == []

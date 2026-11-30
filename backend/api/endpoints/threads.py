@@ -41,6 +41,7 @@ from api.request import Request
 from api.response.response import Response
 from api.response.threads import ThreadSummary, TurnBlock, TurnExecution, TurnSendResult, TurnStopResult
 from api.thread_scope import ThreadScope
+from exceptions import EndpointError
 from models.transcript import Transcript
 from services.turn_execution_service import TurnExecutionService
 from services.turn_serializer_service import get_service as _serializer
@@ -85,8 +86,10 @@ class ThreadsEndpoint(Endpoint):
 
     def get_all(self, page: int = 1, limit: int = 20) -> ResponseReturnValue:
         """The collapsed thread feed, most-recently-active first. A non-empty
-        ``q`` restricts it to threads with a matching row; pagination is
-        identical either way.
+        ``q`` restricts it to threads with a matching row; ``archived=1`` lists
+        only the archived threads and ``archived=0`` only the rest, while
+        leaving it out lists both (a search finds archived threads too).
+        Pagination is identical either way.
 
         Args:
             page: Page number (1-indexed).
@@ -97,14 +100,21 @@ class ThreadsEndpoint(Endpoint):
         """
         scope = ThreadScope.from_query()
         query = request.args.get("q", "")
+        raw = request.args.get("archived")
+        if raw not in (None, "0", "1"):
+            raise EndpointError("archived must be 0 or 1")
+        archived = None if raw is None else raw == "1"
         threads = Transcript.recent_threads(
             scope.channel,
             exclude_roles=self._EXCLUDE_ROLES,
             limit=limit,
             offset=(page - 1) * limit,
             query=query,
+            archived=archived,
         )
-        total = Transcript.count_turns(scope.channel, exclude_roles=self._EXCLUDE_ROLES, query=query)
+        total = Transcript.count_turns(
+            scope.channel, exclude_roles=self._EXCLUDE_ROLES, query=query, archived=archived,
+        )
         return ThreadSummary.listing(
             self._summaries(threads, scope), page=page, limit=limit, total=total,
         )

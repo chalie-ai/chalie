@@ -54,7 +54,7 @@ const QUESTION = {
       { label: 'The 17:40', description: '' },
     ],
     multi_select: false,
-    origin: { type: 'user', turn_id: 7, forked: false },
+    origin: { type: 'user', turn_id: 7 },
   },
 };
 

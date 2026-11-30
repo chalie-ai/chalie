@@ -114,10 +114,10 @@ def _join_every_run(item_id: int) -> None:
 
 def _label_the_first_fire(db: sqlite3.Connection, item_id: int, gist: str) -> None:
     """Store the label of the thread a schedule's first fire opens, before it
-    fires, so no fire launches a label-writing turn of its own
-    (``MessageProcessor._maybe_fire_gist``) that would outlive the provider
-    patch. The label sits on the schedule's thread, so the thread is made
-    here; the first fire's input row joins it."""
+    fires, so the fire's completed turn does not launch a label-writing call
+    of its own (``MessageProcessor._maybe_fire_gist``) that would outlive the
+    provider patch. The label sits on the schedule's thread, so the thread is
+    made here; the first fire's input row joins it."""
     Thread.ensure(Channel.SCHEDULE.value, item_id)
     assert Thread.set_summary(Channel.SCHEDULE.value, item_id, gist)
     db.commit()

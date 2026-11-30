@@ -1,21 +1,19 @@
 """Feature tests: the chat-side links to a thread are found by transcript row
-id, and a spine checkpoint never hides an exchange it did not fold.
+id, and a thread checkpoint never hides an exchange it did not fold.
 
 A turn's execution records its input row, a thread's label is stored against
-its opening row, a thread checkpoint is scoped to its opening row, and a spine
-checkpoint records the last row it folded. These tests prove each link with
-more than one thread on the channel: the main lane is held by the execution
-opened for a thread's opening row and never by a reply running in a thread, each
-label shows on its own thread only, each thread checkpoint stays with its own
-thread, and a spine checkpoint hides only the rows it folded, so an older
-thread's answer written after it still shows.
+its opening row, and a thread checkpoint is scoped to its opening row and
+records the last row it folded. These tests prove each link with more than one
+thread on the channel: a new thread never waits on another, each label shows on
+its own thread only, each thread checkpoint stays with its own thread, and a
+checkpoint hides only the rows it folded, so a row written after it still shows.
 
 The last two drive a real turn through the real recovery path: the provider
-rejects the turn's first request for length, the turn compacts its spine and
+rejects a reply's first request for length, the reply compacts its thread and
 retries. While that first request is out, another thread writes a row. The
-spine checkpoint the compaction writes must not cover the working turn's own
-rows, which it never folded, whichever side of the working turn the other
-thread sits on.
+checkpoint the compaction writes must not cover the working reply's own rows,
+which it never folded, and the other thread keeps every row and has no
+checkpoint, whichever side of the working thread it sits on.
 
 The only substitution is the LLM network boundary, the same scripted double the
 join tests use.
@@ -109,16 +107,15 @@ def _history(mp: MessageProcessor) -> list[str]:
     return [r.content for r in mp.transcript_service.read()]
 
 
-def test_the_main_lane_is_busy_only_for_the_execution_opened_for_a_threads_opening_row(
+def test_a_new_thread_never_waits_while_a_reply_into_a_working_thread_queues_on_its_own_lane(
     authed_client: AuthedClient, provider: _Provider,
 ) -> None:
     """Two executions are working at once: a reply into a finished first
-    thread, and a second thread's opening exchange. The reply's execution was
-    opened for a later row of its thread, so it did not hold the main lane —
-    the second thread opened at once beside it. The second thread's opening
-    execution does hold it: a new thread, a reply into the second thread and a
-    reply into the first all wait in the queue, none joins either execution,
-    and each opens its own turn once its lane frees up."""
+    thread, and a second thread's opening exchange. A new thread opens at once
+    beside them — the main lane never waits. A reply into the second thread and
+    a reply into the first each wait in the queue on their own thread's lane,
+    none joins either execution, and each opens its own turn once its lane
+    frees up."""
     client, db, _store = authed_client
     first = cast("int", _finished_thread(client, provider, "first question", "First answer.")["turn_id"])
     provider.script(_say("Reply answer."), _say("Second answer."))
@@ -130,21 +127,22 @@ def test_the_main_lane_is_busy_only_for_the_execution_opened_for_a_threads_openi
     assert second != first
     _label_thread(second)
 
+    brand_new_turn = _opened(_post(client, -1, "brand new question"))
     waiting = [
-        _result(_post(client, -1, "brand new question")),
         _result(_post(client, second, "and another")),
         _result(_post(client, first, "side question")),
     ]
 
-    assert [w["queued"] for w in waiting] == [True, True, True]
-    assert [w["thread_id"] for w in waiting] == [0, second, first]
+    assert [w["queued"] for w in waiting] == [True, True]
+    assert [w["thread_id"] for w in waiting] == [second, first]
+    assert brand_new_turn["turn_id"] not in (first, second)
     assert _executions(db, second) == [(cast("int", opened["id"]), "working")]
     assert [state for _, state in _executions(db, first)] == ["completed", "working"]
     assert _executions(db, first)[-1][0] == reply["id"]
     queue = cast("dict[str, object]", client.get("/api/threads/queue?type=user").get_json())
     queued = cast("list[dict[str, object]]", cast("dict[str, object]", queue["result"])["messages"])
     assert [(m["thread_id"], m["message"]) for m in queued] == [
-        (0, "brand new question"), (second, "and another"), (first, "side question"),
+        (second, "and another"), (first, "side question"),
     ]
     assert all(flag == 0 for _, _, _, flag in _rows(first))
     assert ("user", "and another", 0, 1) not in _rows(second)
@@ -181,24 +179,20 @@ def test_each_thread_label_belongs_to_its_own_opening_row(
     assert _feed(client, "Dinner") == {dinner: "Dinner Ideas"}
 
 
-def test_a_spine_checkpoint_hides_only_the_rows_it_folded(
+def test_a_thread_checkpoint_hides_only_the_rows_it_folded(
     db: sqlite3.Connection, provider: _Provider,
 ) -> None:
-    """A checkpoint of the spine records the last row it folded. An older
-    thread is still waiting on its answer when the spine compacts past a newer
-    thread, so the checkpoint folds both. The older thread's answer, written
-    after the checkpoint, is a later row than any it folded, so the next spine
-    read shows it even though its turn sits below the newer thread's."""
+    """A checkpoint of a thread records the last row it folded. A row written
+    to the thread after the checkpoint is a later row than any it folded, so
+    the next read of the thread shows it."""
     assert db is not None
-    older = Transcript.next_turn_id(None, _CHANNEL)
-    Transcript(channel=_CHANNEL, role="user", content="older question", turn_id=older, settled=0, xml_migrated=1).save()
-    _settled_turn("newer question", "newer answer")
-    _compact(MessageProcessor(UserConfig(), raw_input="compact"), provider, "Summary of the earlier turns.")
-    assert _history(MessageProcessor(UserConfig(), raw_input="next")) == []
+    thread = _settled_turn("first question", "first answer")
+    _compact(MessageProcessor(UserConfig(), turn_id=thread, raw_input="compact"), provider, "Summary of the thread.")
+    assert _history(MessageProcessor(UserConfig(), turn_id=thread, raw_input="next")) == []
 
-    Transcript(channel=_CHANNEL, role="assistant", content="older answer", turn_id=older, settled=1, xml_migrated=1).save()
+    Transcript(channel=_CHANNEL, role="assistant", content="late answer", turn_id=thread, settled=1, xml_migrated=1).save()
 
-    assert _history(MessageProcessor(UserConfig(), raw_input="next")) == ["older answer"]
+    assert _history(MessageProcessor(UserConfig(), turn_id=thread, raw_input="next")) == ["late answer"]
 
 
 def test_each_thread_checkpoint_stays_with_its_own_thread(
@@ -229,14 +223,18 @@ def test_each_thread_checkpoint_stays_with_its_own_thread(
     assert _history(into_third) == ["third question", "third answer"]
 
 
-# ── a spine compaction while another thread writes ───────────────────────────
+# ── a thread compaction while another thread writes ──────────────────────────
+
+
+_LABEL_MARK = "Name the subject matter"
 
 
 class _TooLongOnce(_Provider):
     """The scripted double, except that its first request is rejected for
     length, the way a real provider rejects an oversized payload. Just before
     rejecting it, ``meanwhile`` runs: another thread writing its row while this
-    turn's request is out."""
+    turn's request is out. A request that names the thread is answered apart
+    from the script, so the label step never takes a scripted line."""
 
     def __init__(self, meanwhile: Callable[[], None]) -> None:
         super().__init__()
@@ -248,64 +246,76 @@ class _TooLongOnce(_Provider):
             self._rejected = True
             self._meanwhile()
             raise ContextLimit("payload exceeds the model's maximum context length")
+        if _LABEL_MARK in str(getattr(dto, "system", "")):
+            return _say("A thread label")
         return super().send(dto)
 
 
-def _run_compacting_turn(monkeypatch: pytest.MonkeyPatch, meanwhile: Callable[[], None]) -> MessageProcessor:
-    """Send "working question" as a new thread and drive it to the end. Its
-    first request is rejected for length, so it writes its hand-over, compacts
-    its spine and retries: the compaction's model writes "Summary of the
-    backlog." and the retry answers "working answer"."""
+def _run_compacting_reply(monkeypatch: pytest.MonkeyPatch, thread: int, meanwhile: Callable[[], None]) -> None:
+    """Send "working question" as a reply into ``thread`` and drive it to the
+    end. Its first request is rejected for length, so it writes its hand-over,
+    compacts the thread and retries: the compaction's model writes "Summary of
+    the backlog." and the retry answers "working answer"."""
     double = _TooLongOnce(meanwhile)
     double.script(_say("Hand-over note."), _say("Summary of the backlog."), _say("working answer"))
     monkeypatch.setattr(provider_service, "build_client", lambda *_a, **_k: double)
-    mp = MessageProcessor(UserConfig(), raw_input="working question")
+    mp = MessageProcessor(UserConfig(), turn_id=thread, raw_input="working question")
     mp.begin()
     mp.result()
     _drain()
     execution = mp.turn_execution_service.latest_for_turn()
     assert execution is not None and execution.state == "completed"
-    return mp
 
 
-def _assert_spine_keeps_the_working_exchange() -> None:
-    nxt = MessageProcessor(UserConfig(), raw_input="next")
+def _assert_thread_keeps_the_working_exchange(thread: int) -> None:
+    nxt = MessageProcessor(UserConfig(), turn_id=thread, raw_input="next")
     checkpoint = nxt.compaction_service.get()
-    assert checkpoint is not None and checkpoint.content == "Summary of the backlog.", "the turn never compacted"
+    assert checkpoint is not None and checkpoint.content == "Summary of the backlog.", "the reply never compacted"
     history = _history(nxt)
     assert "working question" in history
     assert "working answer" in history
+    assert "earlier question" not in history
 
 
-def test_an_older_thread_writing_during_a_spine_compaction_does_not_hide_the_working_turn(
+def _assert_thread_untouched(thread: int, rows: list[str]) -> None:
+    reader = MessageProcessor(UserConfig(), turn_id=thread, raw_input="next")
+    assert reader.compaction_service.get() is None
+    assert _history(reader) == rows
+
+
+def test_another_thread_writing_during_a_thread_compaction_does_not_hide_the_working_reply(
     chat_provider: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An older thread is still working when a new one opens, and writes a row
-    while the new one's first request is out. The new turn's compaction folds
-    the older thread, row and all, but none of its own rows, so the next read
-    of the spine still shows the new turn's question and answer."""
+    """A reply into a thread compacts it while another thread, opened before
+    it, writes a row meanwhile. The compaction folds the working thread's
+    earlier rows but none of the reply's own, so the next read of the thread
+    still shows the reply's question and answer; the other thread keeps both
+    its rows and has no checkpoint."""
     assert chat_provider is not None
     older = Transcript.next_turn_id(None, _CHANNEL)
     Transcript(channel=_CHANNEL, role="user", content="older question", turn_id=older, settled=0, xml_migrated=1).save()
+    thread = _settled_turn("earlier question", "earlier answer")
 
     def older_thread_answers() -> None:
         Transcript(
             channel=_CHANNEL, role="assistant", content="older interim answer", turn_id=older, settled=0, xml_migrated=1,
         ).save()
 
-    mp = _run_compacting_turn(monkeypatch, older_thread_answers)
+    _run_compacting_reply(monkeypatch, thread, older_thread_answers)
 
-    assert mp.turn_id > older
-    _assert_spine_keeps_the_working_exchange()
+    _assert_thread_keeps_the_working_exchange(thread)
+    _assert_thread_untouched(older, ["older question", "older interim answer"])
 
 
-def test_a_newer_thread_opening_during_a_spine_compaction_does_not_hide_the_working_turn(
+def test_a_newer_thread_opening_during_a_thread_compaction_does_not_hide_the_working_reply(
     chat_provider: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A newer thread opens while the working turn's first request is out. The
-    working turn's compaction folds the newer thread but none of its own rows,
-    so the next read of the spine still shows its question and answer."""
+    """A newer thread opens while the working reply's first request is out.
+    The compaction folds the working thread's earlier rows but none of the
+    reply's own, so the next read of the thread still shows its question and
+    answer; the newer thread keeps its row and has no checkpoint."""
     assert chat_provider is not None
+    thread = _settled_turn("earlier question", "earlier answer")
     newer: list[int] = []
 
     def newer_thread_opens() -> None:
@@ -314,7 +324,8 @@ def test_a_newer_thread_opening_during_a_spine_compaction_does_not_hide_the_work
             channel=_CHANNEL, role="user", content="newer question", turn_id=newer[0], settled=0, xml_migrated=1,
         ).save()
 
-    mp = _run_compacting_turn(monkeypatch, newer_thread_opens)
+    _run_compacting_reply(monkeypatch, thread, newer_thread_opens)
 
-    assert newer == [mp.turn_id + 1]
-    _assert_spine_keeps_the_working_exchange()
+    assert newer == [thread + 1]
+    _assert_thread_keeps_the_working_exchange(thread)
+    _assert_thread_untouched(newer[0], ["newer question"])

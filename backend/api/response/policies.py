@@ -31,8 +31,7 @@ class BlockedEntryResponse(Response):
 
 class PermissionOriginResponse(Response):
     """The interactive turn an open ask or a browsing run's tab belongs to — where
-    the interface shows it (main spine, thread panel or scheduled panel)."""
+    the interface shows it (its thread or its scheduled task)."""
 
     type: str
     turn_id: int
-    forked: bool

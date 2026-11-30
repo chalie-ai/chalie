@@ -10,11 +10,12 @@
 
 A turn that dies mid-flight leaves its input row behind: the user still sees
 that message in the thread, but the model's history read used to drop it. The
-MAIN view floored every turn at its ``settle0`` and skipped any turn that had
-none — a condition that is true of a turn still running, true of the memory
-step, and ALSO true of a turn that crashed. The first two belong out of the
-history; the third is a real message the user is looking at, so dropping it
-made the model blind to something on the user's screen with nothing to show
+MAIN view (every fresh turn on a channel that is not the user's chat — each
+thread of the user's chat reads only its own rows) floored every turn at its
+``settle0`` and skipped any turn that had none — a condition that is true of a
+turn still running, true of the memory step, and ALSO true of a turn that
+crashed. The first two belong out of the history; the third is a real
+message the user is looking at, so dropping it made the model blind to something on the user's screen with nothing to show
 that it had happened.
 
 The rule now is that the two views agree: whatever the rendered thread shows,
@@ -43,7 +44,7 @@ import sqlite3
 
 import pytest
 
-from configs.channels.user import UserConfig
+from configs.channels.scheduled import ScheduledConfig
 from controllers.message_processor import MessageProcessor
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
@@ -51,7 +52,14 @@ from services.memory_step_service import memory_step_config
 
 pytestmark = pytest.mark.unit
 
-_CHANNEL = "user"
+
+def _config() -> ScheduledConfig:
+    """A channel whose every fresh turn reads the MAIN view — the user's chat
+    does not: each of its threads reads only its own rows."""
+    return ScheduledConfig()
+
+
+_CHANNEL = _config().channel
 
 
 def _start_turn(mp: MessageProcessor) -> MessageProcessor:
@@ -69,7 +77,7 @@ def _settled_exchange(question: str, answer: str) -> MessageProcessor:
     """A real, completed MAIN turn — the ordinary history every test needs
     around the turn under inspection, so an empty result can never pass by
     accident."""
-    mp = _start_turn(MessageProcessor(UserConfig(), raw_input=question))  # inert (I2)
+    mp = _start_turn(MessageProcessor(_config(), raw_input=question))  # inert (I2)
     mp.transcript_service.append_assistant(answer, settled=True)
     mp.turn_execution_service.finish(TurnExecution.COMPLETED)
     return mp
@@ -83,7 +91,7 @@ def _feed_turn_ids() -> list[object]:
 def _model_history() -> tuple[MessageProcessor, list[int]]:
     """A fresh MAIN turn's history read — the model's view. Returns the reader
     (so its own in-flight row can be asserted on) and the row ids it saw."""
-    reader = _start_turn(MessageProcessor(UserConfig(), raw_input="So where does that leave us?"))  # inert (I2)
+    reader = _start_turn(MessageProcessor(_config(), raw_input="So where does that leave us?"))  # inert (I2)
     return reader, [int(r.id) for r in reader.transcript_service.read() if r.id is not None]
 
 
@@ -96,7 +104,7 @@ def test_crashed_turn_reaches_the_model_exactly_as_the_feed_shows_it(
     assert db is not None  # fixture is taken for its binding side effect (real DB gateway)
     _settled_exchange("What's on my calendar today?", "You have no events today.")
 
-    crashed = _start_turn(MessageProcessor(UserConfig(), raw_input="What's wrong in this screenshot?"))  # inert (I2)
+    crashed = _start_turn(MessageProcessor(_config(), raw_input="What's wrong in this screenshot?"))  # inert (I2)
     finished = crashed.turn_execution_service.finish(TurnExecution.CRASHED, "disk I/O error")
     assert finished is not None and finished.state == TurnExecution.CRASHED  # sanity: real crash stamp
     assert Transcript.settle0(_CHANNEL, crashed.turn_id) is None  # sanity: nothing ever settled
@@ -116,10 +124,10 @@ def test_cancelled_orphan_is_hidden_from_the_model_exactly_as_the_feed_hides_it(
     reply-less; only the execution state tells them apart, which is exactly
     what the shared cancel rule keys on."""
     assert db is not None  # fixture is taken for its binding side effect (real DB gateway)
-    crashed = _start_turn(MessageProcessor(UserConfig(), raw_input="Analyse the attached image."))  # inert (I2)
+    crashed = _start_turn(MessageProcessor(_config(), raw_input="Analyse the attached image."))  # inert (I2)
     crashed.turn_execution_service.finish(TurnExecution.CRASHED, "disk I/O error")
 
-    cancelled = _start_turn(MessageProcessor(UserConfig(), raw_input="Actually, forget it."))  # inert (I2)
+    cancelled = _start_turn(MessageProcessor(_config(), raw_input="Actually, forget it."))  # inert (I2)
     stopped = cancelled.turn_execution_service.cancel()
     assert stopped is not None and stopped.state == TurnExecution.CANCELLED  # sanity: real cancel
 
@@ -145,7 +153,7 @@ def test_memory_step_row_never_enters_the_model_history(
     settled = _settled_exchange("Remind me to call the plumber.", "Noted.")
 
     step = MessageProcessor(  # inert (I2)
-        memory_step_config(UserConfig(), [settled.uid] if settled.uid is not None else []),
+        memory_step_config(_config(), [settled.uid] if settled.uid is not None else []),
         raw_input="<transcript window>",
     )
     step.turn_id = step.transcript_service.allocate_turn()

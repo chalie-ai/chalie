@@ -336,7 +336,7 @@ class TestOpenAsksRouteDocumentsListingEnvelope:
             assert _refs(_at(data, "properties", "origin")) == ["#/definitions/PermissionOriginResponse"]
 
         origin = _at(swagger_spec, "definitions", "PermissionOriginResponse")
-        assert set(_strs(origin, "required")) == {"type", "turn_id", "forked"}
+        assert set(_strs(origin, "required")) == {"type", "turn_id"}
 
 
 class TestSwaggerDocsAreGated:

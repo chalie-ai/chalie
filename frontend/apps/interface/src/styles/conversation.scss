@@ -2,7 +2,7 @@
 // Depends on @chalie/shared/styles/main.scss (tokens, keyframes) + interface.scss loaded first.
 
 // --------------------------------------------------------------------------
-// 0. Date divider — day-group marker in the spine
+// 0. Date divider — day-group marker in the thread list
 // --------------------------------------------------------------------------
 // A small date label set on the conversation column — the spacing around it
 // separates turns by day, no flanking rule line. Inserted imperatively by
@@ -223,20 +223,7 @@
   margin-left: auto;
 }
 
-// Mobile: the thread-pill can't always share one row with the timestamp and
-// action buttons without spilling, so let the row wrap. Source order already
-// reads timestamp → pill → acts, and `margin-left:auto` on the acts holds them
-// at the right edge of whichever line it lands on — so the acts stay the
-// rightmost control at every width. Do NOT `order:` the acts ahead of the pill
-// to force a two-line split: when the row DOES fit on one line no wrap happens,
-// and the reorder simply lands the pill to the RIGHT of the actions.
-@media (max-width: 640px) {
-  .speech-form__meta {
-    flex-wrap: wrap;
-  }
-}
-
-// Footer action buttons (read-aloud, reply, copy) — square ghost icon buttons.
+// Footer action buttons (read-aloud, copy) — square ghost icon buttons.
 .speech-form__act-btn {
   background: transparent;
   border: 0;
@@ -581,68 +568,4 @@
 
 .delegate-pill:focus-visible {
   outline: 1.5px solid var(--muted);
-}
-
-// --------------------------------------------------------------------------
-// 11. Thread pill (footer variant — global so BubbleFooter can use them)
-// --------------------------------------------------------------------------
-.thread-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--control-h);
-  padding: 0 10px 0 11px;
-  cursor: pointer;
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: var(--fs-mono);
-  max-width: min(260px, 40%);
-}
-
-.thread-pill:hover {
-  background: var(--cell);
-}
-
-.thread-pill__dot {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-}
-
-.thread-pill__label {
-  font-weight: 550;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.thread-pill__chevron {
-  font-size: var(--fs-body);
-  line-height: 1;
-  color: var(--muted);
-  flex-shrink: 0;
-}
-
-.thread-pill--thread .thread-pill__dot {
-  background: var(--pink);
-}
-
-.thread-pill--idle .thread-pill__dot {
-  background: transparent;
-  border: 1.5px solid var(--control);
-}
-
-// Working and done come from the turn's own root, which turnDom stamps and
-// toggles in place, so a settled turn needs no listener to follow them. They
-// match the thread-activity dots: done is a steady marker, working pulses pink
-// and wins over done.
-.turn-view[data-done] .thread-pill__dot {
-  background: var(--text);
-  border: 0;
-}
-
-.turn-view[data-working] .thread-pill__dot {
-  background: var(--pink);
-  border: 0;
-  animation: working 1.4s ease-in-out infinite;
 }

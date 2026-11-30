@@ -6,10 +6,9 @@
 import { ConfigType } from '../config/configType';
 import type { AskOrigin, CodeAskData } from '../stores/asks';
 
-/** Where an ask shown away from its turn came from: a scheduled task, the main chat, or a thread. */
+/** Where an ask shown away from its turn came from: a scheduled task or a thread. */
 export function originLabel(origin: AskOrigin): string {
-  if (origin.type === ConfigType.SCHEDULED) return 'Scheduled task';
-  return origin.type === ConfigType.USER && !origin.forked ? 'Chat' : 'Thread';
+  return origin.type === ConfigType.SCHEDULED ? 'Scheduled task' : 'Thread';
 }
 
 const ACTION_LABELS: Record<string, string> = {

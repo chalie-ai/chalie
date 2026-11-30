@@ -204,7 +204,7 @@ def test_the_person_stops_a_browsing_run_waiting_on_them_from_its_panel_and_the_
             parent.result()
             receive_until(ui, _waits_on_the_person(client), timeout=_RUN_WAIT_S)
             assert execution(USER, parent.turn_id).state == TurnExecution.COMPLETED
-            _assert_owned_by(client, {"type": "user", "turn_id": parent.turn_id, "forked": False})
+            _assert_owned_by(client, {"type": "user", "turn_id": parent.turn_id})
 
             [call] = calls_of(db, WebBrowseAbility.NAME)
             channel, n = child(db, _RUN_KIND, call["id"])
@@ -250,7 +250,7 @@ def test_stopping_a_scheduled_task_stops_the_browsing_run_it_waits_on_and_nobody
         task = MessageProcessor.process(ScheduledConfig(), raw_input="sign in to the site", turn_id=_SCHEDULE_ID)
         try:
             receive_until(ui, _waits_on_the_person(client), timeout=_RUN_WAIT_S)
-            _assert_owned_by(client, {"type": "scheduled", "turn_id": _SCHEDULE_ID, "forked": False})
+            _assert_owned_by(client, {"type": "scheduled", "turn_id": _SCHEDULE_ID})
 
             stopped = client.delete(f"/api/threads/{_SCHEDULE_ID}?type=scheduled")
             assert stopped.status_code == 200, stopped.data

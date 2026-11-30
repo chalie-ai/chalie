@@ -51,8 +51,8 @@ from tests.test_policy_gate_origin import gate_probe
 
 pytestmark = pytest.mark.unit
 
-_ORIGIN = Origin(type="user", turn_id=7, forked=False)
-_ORIGIN_SENT: dict[str, object] = {"type": "user", "turn_id": 7, "forked": False}
+_ORIGIN = Origin(type="user", turn_id=7)
+_ORIGIN_SENT: dict[str, object] = {"type": "user", "turn_id": 7}
 _EMAIL = PermissionAsk(action_id="send_email", summary="Email Sam the report", origin=_ORIGIN)
 _SIGN_IN = HandoffAsk(tab_id="tab-1", reason="Please sign in", origin=_ORIGIN)
 _SECRET = "hunter2-417093"  # stands in for an answer that must never be written down

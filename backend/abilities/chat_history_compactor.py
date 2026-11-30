@@ -10,7 +10,8 @@ and writes the model's output VERBATIM into the ``compactions`` table — never 
 row, so firing never moves a ``turn_id`` and the turn boundary survives.
 
 The checkpoint is scoped to the parent's VIEW through ``mp.compaction_service``: a
-FORK reply's checkpoint belongs to its thread, the MAIN spine's to the channel. On
+FORK turn's checkpoint (every user-channel turn) belongs to its thread, the MAIN
+view's (any other channel) to the channel. On
 both, the watermark is the max transcript.id of the folded rows — exactly what the
 matching ``transcript_service.read()`` cuts on, so the next read returns nothing
 through the watermark.

@@ -106,11 +106,13 @@ def _seed_offline_provider_cap_zero(db: sqlite3.Connection) -> int:
     return pid
 
 
-def _seed_settled_turn(channel: str, user_text: str, assistant_text: str) -> int:
-    """One real, fully-settled turn (input row + settled assistant row) via the
-    real ``Transcript`` active-record model — the same row shape
-    ``TranscriptService._append`` writes for a plain (no tool-call) exchange."""
-    turn_id = Transcript.next_turn_id(None, channel)
+def _seed_settled_turn(channel: str, user_text: str, assistant_text: str, turn_id: int | None = None) -> int:
+    """One real, fully-settled exchange (input row + settled assistant row) via
+    the real ``Transcript`` active-record model — the same row shape
+    ``TranscriptService._append`` writes for a plain (no tool-call) exchange —
+    in a new thread, or in thread ``turn_id`` when given."""
+    if turn_id is None:
+        turn_id = Transcript.next_turn_id(None, channel)
     Transcript(
         channel=channel, role="user", content=user_text,
         turn_id=turn_id, settled=0, xml_migrated=1,
@@ -122,22 +124,23 @@ def _seed_settled_turn(channel: str, user_text: str, assistant_text: str) -> int
     return turn_id
 
 
-def _make_mp(raw_input: str = "compact") -> MessageProcessor:
-    """Bare, inert construction (I2) — no begin(), no thread, no LLM call.
-    Exercises the exact real ``MessageProcessor`` / ``provider_service`` surface
-    ``ChatHistoryCompactor`` reads."""
-    return MessageProcessor(UserConfig(), raw_input=raw_input)
+def _make_mp(turn_id: int, raw_input: str = "compact") -> MessageProcessor:
+    """Bare, inert construction (I2) — no begin(), no thread, no LLM call — of
+    a reply into thread ``turn_id``. Exercises the exact real
+    ``MessageProcessor`` / ``provider_service`` surface ``ChatHistoryCompactor``
+    reads."""
+    return MessageProcessor(UserConfig(), turn_id=turn_id, raw_input=raw_input)
 
 
 def test_fit_compaction_input_fits_settled_history_under_the_context_cap(db: sqlite3.Connection) -> None:
-    """Two real, settled turns on the spine must combine into one compaction
+    """Two real, settled exchanges in one thread must combine into one compaction
     request body — the sizing half of defect 6 (the old code crashed on the
     deleted ``mp.providers.get_context_limit()``; ``provider_service.context_limit()``
     is the new surface it must use instead)."""
     _seed_offline_provider_cap_zero(db)
-    _seed_settled_turn("user", "first question", "first answer")
-    _seed_settled_turn("user", "second question", "second answer")
-    parent = cast("_CompactionParent", _make_mp())
+    thread = _seed_settled_turn("user", "first question", "first answer")
+    _seed_settled_turn("user", "second question", "second answer", turn_id=thread)
+    parent = cast("_CompactionParent", _make_mp(thread))
 
     with patch(_BUILD_CLIENT, return_value=_OfflineClient()):
         combined = ChatHistoryCompactor._fit_compaction_input(parent, "")
@@ -145,15 +148,15 @@ def test_fit_compaction_input_fits_settled_history_under_the_context_cap(db: sql
     assert combined is not None
     assert "first question" in combined
     assert "second answer" in combined
-    assert parent._compaction_kept_rows == 4  # 2 turns x (input + answer)
+    assert parent._compaction_kept_rows == 4  # 2 exchanges x (input + answer)
 
 
 def test_fit_compaction_input_returns_none_with_no_backlog(db: sqlite3.Connection) -> None:
-    """Should-not-fire path: an empty channel has nothing to compact —
+    """Should-not-fire path: a thread with no rows has nothing to compact —
     ``_fit_compaction_input`` must report zero kept rows, never a stale count
     left over from a previous call on the same parent."""
     _seed_offline_provider_cap_zero(db)
-    parent = cast("_CompactionParent", _make_mp())
+    parent = cast("_CompactionParent", _make_mp(Transcript.next_turn_id(None, "user")))
 
     with patch(_BUILD_CLIENT, return_value=_OfflineClient()):
         combined = ChatHistoryCompactor._fit_compaction_input(parent, "")
@@ -164,8 +167,8 @@ def test_fit_compaction_input_returns_none_with_no_backlog(db: sqlite3.Connectio
 
 def test_run_completes_and_writes_a_checkpoint_without_crashing(db: sqlite3.Connection) -> None:
     """Defect 6, end to end: dispatching the compactor's real ``run()`` against a
-    real settled backlog must complete without raising and must advance the MAIN
-    watermark by writing a ``Compaction`` row. That checkpoint is what stops
+    real settled backlog must complete without raising and must advance the
+    thread's watermark by writing a ``Compaction`` row. That checkpoint is what stops
     ``MessageProcessor._step()`` from re-dispatching compaction forever on every
     subsequent over-cap retry (the "unbounded re-dispatch recursion" defect 6
     names) — an exception escaping ``run()`` here is exactly that failure mode,
@@ -173,14 +176,16 @@ def test_run_completes_and_writes_a_checkpoint_without_crashing(db: sqlite3.Conn
     no-op instead of a checkpoint."""
     _seed_offline_provider_cap_zero(db)
     turn_id = _seed_settled_turn("user", "first question", "first answer")
-    mp = _make_mp()
+    mp = _make_mp(turn_id)
     ability = ChatHistoryCompactor(mp)
 
     with patch(_BUILD_CLIENT, return_value=_OfflineClient()):
         result = ability.run(built(ChatHistoryCompactorParamsBag.from_params({})))
 
     assert result.status == "success"
-    checkpoint = Compaction.latest_main("user")
+    opening = Transcript.first_id("user", turn_id)
+    assert opening is not None
+    checkpoint = Compaction.latest_fork("user", opening)
     assert checkpoint is not None
     last_row = Transcript.filter("channel", "user").filter("turn_id", turn_id).order_by("id DESC").first()
     assert last_row is not None

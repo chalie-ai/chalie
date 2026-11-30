@@ -8,8 +8,8 @@
  * different threads never interfere, since every entry is keyed by
  * `type:turnId`.
  *
- * A `turnId` of null means "whatever this channel spent last" — the spine dock,
- * which is not bound to a thread. That resolves through `latestByType`, written
+ * A `turnId` of null means "whatever this channel spent last" — the thread list's
+ * dock, which is not bound to a thread. That resolves through `latestByType`, written
  * on every `record`, rather than a synthetic key: frames only ever carry real
  * turn ids. A key with no entry renders no meter, which is the intended state
  * for a thread that has spent nothing yet.
@@ -29,7 +29,7 @@ export const useContextUsageStore = defineStore('contextUsage', () => {
 
   /**
    * The reading a dock should paint: its own thread's when it has a `turnId`,
-   * otherwise the channel's most recent one (the spine dock's semantic).
+   * otherwise the channel's most recent one (the thread list dock's semantic).
    */
   function entryFor(type: string, turnId: number | null): { tokens: number; window: number } | undefined {
     const id = turnId ?? latestByType.value[type];

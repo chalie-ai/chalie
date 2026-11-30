@@ -86,12 +86,6 @@ export interface ConversationMessage {
    */
   tool_calls?: ToolCallChip[] | null;
   /**
-   * Set (true) on every row PAST this turn's settle0 — the reply continuation.
-   * The main spine drops these (it renders only through settle0); a turn that
-   * has any of them is a thread, so the feed shows its opener.
-   */
-  thread_message?: boolean | null;
-  /**
    * True on the ONE assistant row that closes a turn_execution — the final
    * reply. Only that row is spoken, so it is the only one that carries a
    * speaker button.
@@ -169,7 +163,8 @@ export interface ConversationThread {
 /**
  * One row of the backend's message queue (GET /api/threads/queue) — a message
  * sent while its lane was busy, still waiting for it. A lane is
- * (type, thread_id): thread_id 0 the main feed, X a reply into thread X.
+ * (type, thread_id): thread_id 0 a message that starts a new thread, X a
+ * reply into thread X.
  * `role` 'user' is the person, 'schedule' a schedule's fire; any other role
  * is an agent. `reply_from` is
  * set on an agent's waiting reply or message exactly as on the stored row it
@@ -211,6 +206,9 @@ export interface ConversationTurnBlock {
   /** True when the turn's most recent execution was stopped — drives the
    *  "stopped" note on a subagent's transcript panel. */
   cancelled?: boolean;
+  /** True while the thread is archived: hidden from the Active list, still
+   *  working. Absent on a delegate block. */
+  archived?: boolean;
   /** Row-span duration in ms (0 for a single-row turn). */
   duration_ms: number;
   messages: ConversationMessage[];
@@ -266,22 +264,39 @@ export const conversation = {
    * The backend uses page/limit pagination; callers pass offset (default 0).
    * We derive `page = floor(offset/limit)+1` and recompute `has_more` from the
    * server-supplied pagination.total so the consumer's shape is unchanged.
+   * `archived` true reads the archived threads, false the active ones; left
+   * out, both.
    */
   threads(
     limit = 20,
     offset?: number,
     query?: string,
     type?: string,
-  ): Promise<{ threads: ConversationThread[]; has_more: boolean; threads_returned: number }> {
+    archived?: boolean,
+  ): Promise<{ threads: ConversationThread[]; has_more: boolean; threads_returned: number; total: number }> {
     const page = Math.floor((offset ?? 0) / limit) + 1;
     const params = new URLSearchParams({ limit: String(limit), page: String(page) });
     if (query) params.set('q', query);
     if (type) params.set('type', type);
+    if (archived !== undefined) params.set('archived', archived ? '1' : '0');
     return api.get<ListingEnvelope<ConversationThread>>(`/api/threads/all?${params.toString()}`).then((body) => {
       const threads = body.result;
-      const has_more = page * limit < body.pagination.total;
-      return { threads, has_more, threads_returned: threads.length };
+      const total = body.pagination.total;
+      return { threads, has_more: page * limit < total, threads_returned: threads.length, total };
     });
+  },
+
+  /**
+   * POST /api/threads/archive/<turn_id>?type= — archive a thread (`true`) or
+   * bring it back (`false`). Archiving only hides it: its work carries on.
+   */
+  archive(turnId: number, archived: boolean, type: string): Promise<{ turn_id: number; archived: boolean }> {
+    return api
+      .post<SingleEnvelope<{ turn_id: number; archived: boolean }>>(
+        `/api/threads/archive/${turnId}?type=${encodeURIComponent(type)}`,
+        { archived },
+      )
+      .then((body) => body.result);
   },
 
   /**
@@ -297,8 +312,8 @@ export const conversation = {
 
   /**
    * GET /api/threads/queue?type= — the backend's waiting-message rows for one
-   * channel, oldest first. A lane is (type, thread_id): thread_id 0 the main
-   * feed, X a reply into thread X; `role` 'user' is the person, 'schedule'
+   * channel, oldest first. A lane is (type, thread_id): thread_id 0 a message
+   * that starts a new thread, X a reply into thread X; `role` 'user' is the person, 'schedule'
    * a schedule's fire, any other role an agent.
    */
   queue(type: string): Promise<ConversationQueuedMessage[]> {

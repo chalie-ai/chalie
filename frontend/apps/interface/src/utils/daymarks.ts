@@ -1,4 +1,4 @@
-// Date dividers for the conversation spine. Turn hosts are mounted imperatively
+// Date dividers for the thread list. Turn hosts are mounted imperatively
 // (see utils/turnDom.ts), so there is no Vue `v-for` to interleave dividers
 // into — instead each host carries a `data-day` stamp and this reconciler
 // rebuilds the `.daymark` divider row at every day boundary after each upsert.

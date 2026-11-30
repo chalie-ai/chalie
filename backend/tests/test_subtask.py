@@ -7,8 +7,9 @@ working.
 Whatever way the subtask ends, its outcome comes back on the chat as an input
 row linked to the call that asked for it ("Reply from subtask #N"):
 
-* it opens a user turn of its own: at once when the caller has finished, or,
-  while the caller still works, queued until the caller's turn ends;
+* it opens a new run of the thread that spawned it: at once when the caller
+  has finished, or, while the caller still works, queued until the caller's
+  turn ends;
 * a scheduled task's subtask is waited for: its answer is the call's result
   and nothing is sent back afterwards;
 * a subtask cannot start one of its own;
@@ -56,6 +57,7 @@ from tests._delegates import (
     Held,
     agent_number,
     as_sent,
+    assistant_texts,
     begin,
     block,
     calls,
@@ -65,6 +67,7 @@ from tests._delegates import (
     dies,
     drain,
     execution,
+    execution_states,
     listening,
     messages,
     patched,
@@ -130,12 +133,13 @@ def _queue(client: FlaskClient) -> list[dict[str, object]]:
     return cast("list[dict[str, object]]", result["messages"])
 
 
-def test_reply_after_the_caller_finished_opens_a_new_user_turn(
+def test_reply_after_the_caller_finished_opens_a_new_run_of_its_thread(
     authed_client: tuple[FlaskClient, sqlite3.Connection, object], db: sqlite3.Connection,
 ) -> None:
     """The caller answers and finishes while its subtask still works; the
-    subtask's answer then arrives as the opening message of a new user turn,
-    labelled with the subtask's number, and that turn answers it. The caller's
+    subtask's answer then arrives in the thread that spawned it, as a new
+    message labelled with the subtask's number, and a new run of that thread
+    answers it. The caller's
     pill points at the subtask, which no longer works; the subtask's thread
     opens with the task, labelled as Chalie's."""
     client, _db, _store = authed_client
@@ -158,9 +162,9 @@ def test_reply_after_the_caller_finished_opens_a_new_user_turn(
     number = agent_number(channel)
     assert number != n
     assert (reply["content"], reply["joined"]) == (_ANSWER, 0)
-    assert reply["turn_id"] != parent.turn_id
+    assert reply["turn_id"] == parent.turn_id
     assert execution(channel, n).state == TurnExecution.COMPLETED
-    assert execution(_USER, reply["turn_id"]).state == TurnExecution.COMPLETED
+    assert execution_states(_USER, parent.turn_id) == [TurnExecution.COMPLETED] * 2
     assert f"Reply from subtask #{number}" in provider.texts("chat")[-1]
     # The chat's call returned at once with the subtask's number and the label
     # its answer arrives under, written as that label writes them — never the
@@ -174,7 +178,7 @@ def test_reply_after_the_caller_finished_opens_a_new_user_turn(
         "[end:subtask]"
     )
 
-    opener = messages(block(client, f"/api/threads/{reply['turn_id']}"))[0]
+    [opener] = [m for m in messages(block(client, f"/api/threads/{reply['turn_id']}")) if m.get("reply_from")]
     assert (opener["role"], opener["content"]) == ("user", _ANSWER)
     # The reply carries plain data for the interface to word — the subagent's
     # tool and the summary of the call that started it — and never the label
@@ -197,7 +201,7 @@ def test_a_reply_while_the_caller_still_works_waits_and_opens_a_turn_of_its_own(
     HTTP shows the waiting row there, with the subtask's own channel as its
     sender and the plain ``reply_from`` data the interface words into the
     label; the caller ends on the call it was making, and then the answer
-    opens a user turn of its own, which answers it."""
+    opens a new run of that same thread, which answers it."""
     client, _db, _store = authed_client
     caller_held = Held(text("Done for now."))
     subtask_held = Held(text(_ANSWER))
@@ -224,7 +228,7 @@ def test_a_reply_while_the_caller_still_works_waits_and_opens_a_turn_of_its_own(
         # never the label the model reads.
         [row] = _queue(client)
         assert (row["thread_id"], row["role"], row["message"], row["attachments"]) == (
-            0, channel, _ANSWER, [],
+            parent.turn_id, channel, _ANSWER, [],
         )
         assert row["reply_from"] == {"tool_name": "subtask", "summary": "", "kind": "reply"}
         assert replies(db, call_id) == []
@@ -235,21 +239,11 @@ def test_a_reply_while_the_caller_still_works_waits_and_opens_a_turn_of_its_own(
     assert caller_held.opened and subtask_held.opened
     assert provider.unused() == {}
     [reply] = replies(db, call_id)
-    assert (reply["content"], reply["turn_id"] != parent.turn_id, reply["joined"]) == (_ANSWER, True, 0)
+    assert (reply["content"], reply["turn_id"], reply["joined"]) == (_ANSWER, parent.turn_id, 0)
     assert db.execute("SELECT COUNT(*) FROM message_queue").fetchone()[0] == 0
     assert f"Reply from subtask #{agent_number(channel)}" in provider.texts("chat")[-1]
-    for turn_id, said in ((parent.turn_id, "Done for now."), (reply["turn_id"], "Got the reply.")):
-        assert execution(_USER, turn_id).state == TurnExecution.COMPLETED
-        count = db.execute(
-            "SELECT COUNT(*) FROM turn_executions WHERE channel = ? AND turn_id = ?", (_USER, turn_id),
-        ).fetchone()[0]
-        assert count == 1
-        final = db.execute(
-            "SELECT content FROM transcript WHERE channel = ? AND turn_id = ? AND role = 'assistant' "
-            "ORDER BY id DESC LIMIT 1",
-            (_USER, turn_id),
-        ).fetchone()
-        assert final["content"] == said
+    assert execution_states(_USER, parent.turn_id) == [TurnExecution.COMPLETED] * 2
+    assert assistant_texts(db, _USER, parent.turn_id) == ["", "Done for now.", "Got the reply."]
 
 
 def test_a_subtask_cannot_start_a_subtask(db: sqlite3.Connection) -> None:
@@ -337,7 +331,7 @@ def test_a_stopped_subtask_tells_its_caller(
     assert (subtask.state, subtask.stop_reason) == (TurnExecution.CANCELLED, None)
     [reply] = replies(db, call_id)
     assert reply["content"] == CANCELLED_TEXT
-    assert reply["turn_id"] != parent.turn_id
+    assert reply["turn_id"] == parent.turn_id
     assert chip(block(client, f"/api/threads/{parent.turn_id}"), "subtask")["delegate"] == {
         "channel": channel, "turn_id": n, "working": False, "crashed": False, "cancelled": True,
     }
@@ -408,7 +402,8 @@ def test_boot_tells_a_cut_off_subtask_s_caller_once_and_a_cut_off_memory_step_no
     """The process dies with two turns open on subtasks' own channels: a
     subtask mid-call, and the memory step of an earlier subtask that had
     already answered. Boot closes both as cut off by the restart and tells the cut-off
-    subtask's caller exactly once that it crashed, in a new user turn that answers it; the
+    subtask's caller exactly once that it crashed, in a new run of the thread that
+    spawned it, which answers it; the
     memory step's turn has no caller, so it gets no notice and nothing fails
     trying to send one."""
     first = Held(text(_ANSWER))
@@ -455,7 +450,7 @@ def test_boot_tells_a_cut_off_subtask_s_caller_once_and_a_cut_off_memory_step_no
     ])
     [notice] = replies(db, cut_id)
     assert _all_replies(db) == [_ANSWER, CRASHED_TEXT]
-    assert notice["turn_id"] != caller.turn_id
+    assert notice["turn_id"] == caller.turn_id
     assert notice["joined"] == 0
     assert execution(_USER, cast("int", notice["turn_id"])).state == TurnExecution.COMPLETED
     assert _errors(caplog, "run") == []

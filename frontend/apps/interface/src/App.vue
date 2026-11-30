@@ -13,7 +13,6 @@ import SearchOverlay from './components/overlays/SearchOverlay.vue';
 import QuoteSelection from './components/conversation/QuoteSelection.vue';
 import InputDock from './components/layout/InputDock.vue';
 import LoadingOverlay from './components/layout/LoadingOverlay.vue';
-import TaskDrawer from './components/overlays/TaskDrawer.vue';
 import SchedulerDock from './components/overlays/SchedulerDock.vue';
 import VoicePlayerDialog from './components/voice/VoicePlayerDialog.vue';
 
@@ -22,12 +21,10 @@ const session = useSessionStore();
 const voiceStore = useVoiceStore();
 const browser = useBrowserStore();
 
-// When a thread or the browser panel is open the base layer (feed + footer
-// dock) dims and blurs behind it — the mockup's baseStyle. The panels and top
-// bar stay crisp.
-const baseDimmed = computed(
-  () => session.panelThreadId != null || session.panelDelegate != null || browser.open,
-);
+// When the browser panel is open the base layer (the thread list or the open
+// thread, and its dock) dims and blurs behind it. The panel and top bar stay
+// crisp.
+const baseDimmed = computed(() => browser.open);
 
 // Cmd/Ctrl-K toggles the thread-search overlay; the overlay owns Esc-to-close.
 function onSearchHotkey(e: KeyboardEvent): void {
@@ -76,18 +73,19 @@ onBeforeUnmount(() => {
 
   <LoadingOverlay />
 
-  <ConversationFeed :class="{ 'weave-dimmed': baseDimmed }" />
-
-  <!-- Footer composer for starting a new thread — always present. It is the
-       same component as a thread's inline reply; only the turn_id differs (null
-       here scaffolds a new thread). Multiple docks share global stores, so the
+  <!-- The thread list, and below it the composer that starts a new thread.
+       Both step aside while a thread is open — hidden, not unmounted: the list
+       keeps its rows and the dock its draft and voice recorder. The dock is the
+       same component as a thread's own; only the turn_id differs (null here
+       scaffolds a new thread). Multiple docks share global stores, so the
        focus-routed handlers (voice/interrupt/attach strip) target the active
        dock only — see InputDock. -->
-  <InputDock dock-id="main_spine_dock" :class="{ 'weave-dimmed': baseDimmed }" />
+  <ConversationFeed v-show="!session.threadOpen" :class="{ 'weave-dimmed': baseDimmed }" />
+  <InputDock v-show="!session.threadOpen" dock-id="main_spine_dock" :class="{ 'weave-dimmed': baseDimmed }" />
 
-  <!-- Slide-over thread panel — opens over the feed when a pill or Reply action
-       sets session.panelThreadId; carries its own reply dock. -->
-  <ThreadPanel />
+  <!-- The open thread, in place of the list — a row on the list (or an ask,
+       a search hit, a schedule) opens it; it carries its own reply dock. -->
+  <ThreadPanel :class="{ 'weave-dimmed': baseDimmed }" />
 
   <!-- Slide-over browser panel — the top-bar browser button opens it, and so
        does Chalie handing a tab to the user; it sits above a thread panel. -->
@@ -100,9 +98,8 @@ onBeforeUnmount(() => {
   <!-- Teleport target for dialogs -->
   <div id="overlayRoot"></div>
 
-  <!-- TaskDrawer, SchedulerDock and VoicePlayerDialog self-render and
-       self-subscribe to bus events. -->
-  <TaskDrawer />
+  <!-- SchedulerDock and VoicePlayerDialog self-render and self-subscribe to
+       bus events. -->
   <SchedulerDock />
   <VoicePlayerDialog />
 </template>

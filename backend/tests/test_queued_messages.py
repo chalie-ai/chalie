@@ -1,10 +1,11 @@
 """Feature tests: what the message queue guarantees between senders.
 
-Every message an agent sends to the person's chat — or to another agent — is a
-turn of its own; it never joins the one working. ``MessageProcessor.deliver``
-opens it at once on an idle lane and otherwise queues it, one waiting row per
-sender (``role``) per lane: the same sender's next message is appended to its
-waiting row, different senders wait as separate rows. Every turn's end
+Every message an agent sends to a thread of the person's chat — or to another
+agent — is a run of its own; it never joins the one working.
+``MessageProcessor.deliver`` opens it at once on an idle lane and otherwise
+queues it, one waiting row per sender (``role``) per lane — lane X is thread X,
+and a message to no thread starts a new one, so it never waits: the same
+sender's next message is appended to its waiting row, different senders wait as separate rows. Every turn's end
 (``_drive``'s last step) and login open the oldest waiting row through
 ``MessageProcessor.drain``, one per turn end. The person's own sends — merging,
 identical repeats, replies, files, stopping — are covered by
@@ -255,8 +256,12 @@ def test_two_senders_messages_wait_as_two_rows_and_the_chats_end_opens_only_the_
     it."""
     chat, first = _start_busy_chat(provider)
 
-    assert MessageProcessor.deliver(UserConfig(), "the search finished", role=_SEARCH, tool_call_id=11) is None
-    assert MessageProcessor.deliver(UserConfig(), "the browse finished", role=_BROWSE, tool_call_id=12) is None
+    assert MessageProcessor.deliver(
+        UserConfig(), "the search finished", role=_SEARCH, thread_id=chat.turn_id, tool_call_id=11,
+    ) is None
+    assert MessageProcessor.deliver(
+        UserConfig(), "the browse finished", role=_BROWSE, thread_id=chat.turn_id, tool_call_id=12,
+    ) is None
     assert _queued(db) == [("the search finished", 11), ("the browse finished", 12)]
     assert _senders(db) == [_SEARCH, _BROWSE]
     assert _open_inputs(db) == [chat.uid]
@@ -281,17 +286,20 @@ def test_two_senders_waiting_messages_become_two_consecutive_turns_in_arrival_or
     everything has settled, each became a turn of its own, after the question
     and in the order it arrived; every turn completed, nothing was lost or
     answered twice, and nothing is left waiting."""
-    _, gate = _start_busy_chat(provider)
-    assert MessageProcessor.deliver(UserConfig(), "the search finished", role=_SEARCH, tool_call_id=21) is None
-    assert MessageProcessor.deliver(UserConfig(), "the browse finished", role=_BROWSE, tool_call_id=22) is None
+    chat, gate = _start_busy_chat(provider)
+    assert MessageProcessor.deliver(
+        UserConfig(), "the search finished", role=_SEARCH, thread_id=chat.turn_id, tool_call_id=21,
+    ) is None
+    assert MessageProcessor.deliver(
+        UserConfig(), "the browse finished", role=_BROWSE, thread_id=chat.turn_id, tool_call_id=22,
+    ) is None
 
     gate.release.set()
     _settle()
 
     inputs = _inputs(db)
     assert [text for _, _, text, _ in inputs] == [_BUSY_QUESTION, "the search finished", "the browse finished"]
-    turns = [turn_id for _, turn_id, _, _ in inputs]
-    assert turns == sorted(set(turns)), f"each message must open its own later turn: {turns}"
+    assert {turn_id for _, turn_id, _, _ in inputs} == {chat.turn_id}, "every message lands in the thread it was sent to"
     assert [(text, call, state) for _, text, call, state in _executions(db)] == [
         (_BUSY_QUESTION, None, "completed"),
         ("the search finished", "21", "completed"),
@@ -313,15 +321,17 @@ def test_one_senders_replies_while_the_chat_works_merge_into_one_row_and_one_tur
     row of its own. When the question's turn ends the
     merged row opens ONE turn carrying both messages and the newer tool call,
     and the other sender's opens the next."""
-    _, gate = _start_busy_chat(provider)
+    chat, gate = _start_busy_chat(provider)
+    thread = chat.turn_id
 
-    assert MessageProcessor.deliver(UserConfig(), "found the bridge news", role=_SEARCH, tool_call_id=41) is None
-    assert MessageProcessor.deliver(UserConfig(), "the browse finished", role=_BROWSE, tool_call_id=43) is None
-    assert MessageProcessor.deliver(UserConfig(), "and the tram news", role=_SEARCH, tool_call_id=42) is None
-    assert MessageProcessor.deliver(UserConfig(), "and the tram news", role=_SEARCH, tool_call_id=44) is None
+    for text, role, call in (
+        ("found the bridge news", _SEARCH, 41), ("the browse finished", _BROWSE, 43),
+        ("and the tram news", _SEARCH, 42), ("and the tram news", _SEARCH, 44),
+    ):
+        assert MessageProcessor.deliver(UserConfig(), text, role=role, thread_id=thread, tool_call_id=call) is None
 
     assert _senders(db) == [_SEARCH, _BROWSE]
-    merged = MessageQueue.waiting(_CHANNEL, _SEARCH, 0)
+    merged = MessageQueue.waiting(_CHANNEL, _SEARCH, thread)
     assert merged is not None
     assert (merged.message, merged.tool_call_id) == ("found the bridge news\n\nand the tram news", 42)
 
@@ -398,7 +408,9 @@ def test_at_login_a_message_left_waiting_opens_and_a_drain_while_the_chat_works_
     assert opened[_UNOPENED_CHANNEL] is None
     assert _queued(db, _UNOPENED_CHANNEL) == [("a reminder", None)]
 
-    assert MessageProcessor.deliver(UserConfig(), "a second message", role=_BROWSE, tool_call_id=32) is None
+    assert MessageProcessor.deliver(
+        UserConfig(), "a second message", role=_BROWSE, thread_id=chat_turn.turn_id, tool_call_id=32,
+    ) is None
     assert MessageProcessor.drain(_CHANNEL) is None
     assert _open_inputs(db) == [chat_turn.uid]
     assert _queued(db) == [("a second message", 32)]
@@ -426,10 +438,10 @@ def test_messages_delivered_as_the_chats_turn_ends_are_each_answered_exactly_onc
     turn's end each message lands on — opened at once on an idle chat, or
     queued (merged with its sender's earlier waiting messages) and opened by a
     later turn's end — once everything settles every message was answered
-    exactly once, inside one turn of one sender's, carrying that sender's
+    exactly once, inside one run of one sender's, carrying that sender's
     newest tool call; one agent's messages were answered in the order it sent
-    them; no two turns ever ran at once (no turn's rows interleave with
-    another's); and nothing is left waiting."""
+    them; no two runs of the thread ever ran at once (no run's rows interleave
+    with another's); and nothing is left waiting."""
     chat, gate = _start_busy_chat(provider)
     start = threading.Barrier(_SENDERS + 1)
     chat_ended = threading.Event()
@@ -446,7 +458,8 @@ def test_messages_delivered_as_the_chats_turn_ends_are_each_answered_exactly_onc
                 after_the_end = chat_ended.is_set()
                 text, call_id = f"agent {sender} report {k}", 100 * (sender + 1) + k
                 opened = MessageProcessor.deliver(
-                    UserConfig(), text, role=f"delegate:web_search:{sender + 1}", tool_call_id=call_id,
+                    UserConfig(), text, role=f"delegate:web_search:{sender + 1}",
+                    thread_id=chat.turn_id, tool_call_id=call_id,
                 )
                 with lock:
                     sent.append((sender, text, call_id, None if opened is None else opened.uid))
@@ -487,15 +500,15 @@ def test_messages_delivered_as_the_chats_turn_ends_are_each_answered_exactly_onc
     for _, text, _, opened_uid in sent:
         if opened_uid is not None:
             assert where[text][0] == opened_uid, f"the turn opened for {text!r} carries another message"
-    assert len({turn_id for _, turn_id, _, _ in inputs}) == len(inputs), "two messages shared one turn"
+    assert {turn_id for _, turn_id, _, _ in inputs} == {chat.turn_id}, "a message left the thread it was sent to"
     for sender in range(_SENDERS):
-        own = [(where[text][1], k) for k, (n, text, _, _) in enumerate(sent) if n == sender]
+        own = [(where[text][0], k) for k, (n, text, _, _) in enumerate(sent) if n == sender]
         assert own == sorted(own), f"agent {sender}'s reports were answered out of order: {own}"
 
-    turn_order = [int(r["turn_id"]) for r in db.execute(
-        "SELECT turn_id FROM transcript WHERE channel = ? ORDER BY id", (_CHANNEL,),
+    roles = [str(r["role"]) for r in db.execute(
+        "SELECT role FROM transcript WHERE channel = ? AND role IN ('user', 'assistant') ORDER BY id", (_CHANNEL,),
     ).fetchall()]
-    assert turn_order == sorted(turn_order), f"two turns ran at once: {turn_order}"
+    assert roles == ["user", "assistant"] * len(inputs), f"two runs of the thread ran at once: {roles}"
     assert {state for _, _, _, state in _executions(db)} == {"completed"}
     assert len(_executions(db)) == len(inputs)
     assert _queued(db) == []

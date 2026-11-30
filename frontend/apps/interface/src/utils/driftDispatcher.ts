@@ -35,8 +35,6 @@ import {
   upsertTurnToSurfaces,
 } from './turnDom';
 import { useBrowserStore } from '../stores/browser';
-import { useAgentsStore } from '../stores/agents';
-import type { Agent } from '../api/agents';
 import { useContextUsageStore } from '../stores/contextUsage';
 import { useVoiceTranscriptsStore } from '../stores/voiceTranscripts';
 import { usePendingStore } from '../stores/pending';
@@ -455,10 +453,6 @@ function _dispatchSimpleEvent(data: WsPushEvent): boolean {
       return true;
     case 'browser_tabs_changed':
       void useBrowserStore().refresh();
-      return true;
-    case 'agent_changed':
-      // An agents row was just written: a subagent started, or ended.
-      useAgentsStore().apply((data as unknown as { agent: Agent }).agent);
       return true;
     default:
       return false;

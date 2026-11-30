@@ -1,34 +1,43 @@
-<!-- Conversation spine shell: history loader, end-of-history pill, scroll
-     pagination, and autoscroll. Rendering itself is delegated entirely to the
-     DOM contract — this component registers the spine as a surface (D14) and
-     upserts fetched turns through it; it no longer holds turn data itself. -->
+<!-- The thread list: every person's thread, newest first, one collapsed row
+     each, with the next older page loaded as the reader nears the bottom. Its
+     tabs show the active threads or the archived ones, never both.
+     Rendering is delegated entirely to the DOM contract — this component
+     registers the list as a surface and upserts fetched threads
+     through it; it holds no thread data itself. -->
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ConfigType, LoadingSkeleton } from '@chalie/shared';
 import { conversation as convoApi } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
-import { usePendingStore } from '../../stores/pending';
-import { useAutoscroll } from '../../composables/useAutoscroll';
-import { registerSurface, unregisterSurface, upsertTurnToSurfaces, nextTicket, SPINE_SURFACE_ID } from '../../utils/turnDom';
+import {
+  clearSurfaceContainer,
+  registerSurface,
+  unregisterSurface,
+  upsertTurnToSurfaces,
+  nextTicket,
+  THREAD_LIST_SURFACE_ID,
+} from '../../utils/turnDom';
 import { syncDaymarks } from '../../utils/daymarks';
-import { preloadRichCards } from '../rich/richRegistry';
-import SpineTurn from './SpineTurn.vue';
-import PendingMessages from './PendingMessages.vue';
+import ThreadRow from './ThreadRow.vue';
 
 const PAGE_SIZE = 10;
 
 const session = useSessionStore();
 
-const feedRef = ref<HTMLElement | null>(null);
 const turnsRef = ref<HTMLElement | null>(null);
-const { scrollToBottom, forceScrollToBottom } = useAutoscroll(feedRef);
+// Whether any row is on the list; the empty note shows only once the first
+// load has landed with none.
+const hasRows = ref(false);
+const loaded = ref(false);
 
 // D17 — the pagination cursor (offset/hasMore) is UI-local, owned here.
 const offset = ref(0);
 const hasMoreRef = ref(true);
 
 async function _fetchPage(pageOffset: number): Promise<number> {
-  const { threads, has_more } = await convoApi.threads(PAGE_SIZE, pageOffset, undefined, ConfigType.USER);
+  const archived = session.listArchived;
+  const { threads, has_more } = await convoApi.threads(PAGE_SIZE, pageOffset, undefined, ConfigType.USER, archived);
+  if (archived !== session.listArchived) return 0; // the other tab's page: drop it
   hasMoreRef.value = has_more;
   if (!threads.length) return 0;
 
@@ -40,9 +49,6 @@ async function _fetchPage(pageOffset: number): Promise<number> {
   // `UpsertOptions.ticket`).
   const ticket = nextTicket();
   const { blocks } = await convoApi.batch(ids, ConfigType.USER);
-  // The scroll that follows a page load measures final heights only if the
-  // page's rich cards are already in the DOM, not still fetching their chunks.
-  await preloadRichCards(blocks.flatMap((b) => b.messages.flatMap((m) => m.segments ?? [])));
   for (const block of blocks) {
     upsertTurnToSurfaces(block, ConfigType.USER, { ticket });
   }
@@ -50,141 +56,194 @@ async function _fetchPage(pageOffset: number): Promise<number> {
 }
 
 /** Registered with the session store (D17) — the store keeps `historyLoading`
- *  + the AuthError/initial-load event semantics, this owns the cursor. */
-async function _loadRecent(): Promise<{ isInitialLoad: boolean; loadedAny: boolean }> {
-  const isInitialLoad = offset.value === 0;
-  offset.value = 0;
-  hasMoreRef.value = true;
-  const loaded = await _fetchPage(0);
-  offset.value = loaded;
-  return { isInitialLoad, loadedAny: loaded > 0 };
+ *  and the AuthError handling, this owns the cursor. */
+async function _loadRecent(): Promise<void> {
+  let archived: boolean;
+  do {
+    archived = session.listArchived;
+    offset.value = 0;
+    hasMoreRef.value = true;
+    offset.value = await _fetchPage(0);
+  } while (archived !== session.listArchived); // the tab changed while it loaded
 }
 
-// The top of the feed is in view: within 150px of it, or the page is too
+// The bottom of the list is in view: within 300px of it, or the page is too
 // short to scroll at all (no scroll event will ever come to reach it).
-function _topInView(): boolean {
-  const scrollable = document.documentElement.scrollHeight > window.innerHeight + 100;
-  return !scrollable || window.scrollY < 150;
+function _bottomInView(): boolean {
+  return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 300;
 }
 
-// History pagination: while the top is in view and history remains, load the
-// next older page and keep the reader's place, so a page too short to push the
-// top out of view is followed by the next one.
+// Older threads load below the newest: while the bottom is in view and more
+// remain, fetch the next page, so a page too short to push the bottom out of
+// view is followed by the next one. Never while a thread is open: the list is
+// hidden then, so its bottom only looks in view.
 let _paginating = false;
 
 async function _onScrollPaginate(): Promise<void> {
   if (_paginating) return;
   _paginating = true;
   try {
-    while (hasMoreRef.value && !session.historyLoading && _topInView()) {
-      const prevHeight = document.body.scrollHeight;
-      const prevScrollY = window.scrollY;
-      const loaded = await _fetchPage(offset.value);
-      if (!loaded) break;
-      offset.value += loaded;
-      await nextTick();
-      const added = document.body.scrollHeight - prevHeight;
-      if (added > 0) {
-        window.scrollTo({ top: prevScrollY + added, behavior: 'instant' });
-      }
+    while (hasMoreRef.value && !session.historyLoading && !session.threadOpen && _bottomInView()) {
+      const count = await _fetchPage(offset.value);
+      if (!count) break;
+      offset.value += count;
     }
   } finally {
     _paginating = false;
   }
 }
 
-// Autoscroll: turnDom dispatches 'turn-upserted' after every DOM render
-// (initial load, WS-driven refetch, live growth mid-turn). Turns are only ever
-// added or refreshed here, never taken off the page, however long it stays
-// open. Reconcile the day dividers first so their height is already in the
-// layout when autoscroll measures the bottom.
-function onTurnUpserted(): void {
-  const c = turnsRef.value;
-  if (c) syncDaymarks(c);
-  scrollToBottom();
-}
-
-// A waiting row appears or is taken off as the backend's queue changes —
-// follow it the way a rendered turn is followed: the same autoscroll, which
-// leaves a reader who has scrolled up in place. (No daymark sync: the row
-// sits below the turns container, so the container's own layout is untouched.)
+// Hiding the list for an open thread drops the page to the thread's height and
+// the scroll to the top: keep the reader's place on the list (read before the
+// list hides) and put it back once the list shows again.
+let _listScrollY = 0;
 watch(
-  () => usePendingStore().laneFor(ConfigType.USER, 0).length,
-  () => scrollToBottom(),
+  () => session.threadOpen,
+  async (isOpen) => {
+    if (isOpen) {
+      _listScrollY = window.scrollY;
+      return;
+    }
+    await nextTick();
+    window.scrollTo(0, _listScrollY);
+    void _onScrollPaginate();
+  },
 );
 
-// The first load's jump to the bottom, settled once the jump has been made.
-let landed: Promise<void> = Promise.resolve();
-function onInitialLoaded(): void {
-  landed = forceScrollToBottom();
+// A tab switch empties the list and loads the other tab's first page.
+watch(
+  () => session.listArchived,
+  async () => {
+    if (turnsRef.value) clearSurfaceContainer(turnsRef.value);
+    hasRows.value = false;
+    void session.refreshArchivedCount();
+    await session.loadRecentConversation();
+    void _onScrollPaginate();
+  },
+);
+
+// turnDom dispatches 'turn-upserted' after every render (load, live refetch):
+// reconcile the day dividers and whether the list has any row.
+function onTurnUpserted(): void {
+  const c = turnsRef.value;
+  if (!c) return;
+  syncDaymarks(c);
+  hasRows.value = c.querySelector('[data-turn-id]') !== null;
 }
 
 onMounted(async () => {
   if (turnsRef.value) {
     registerSurface({
-      id: SPINE_SURFACE_ID,
+      id: THREAD_LIST_SURFACE_ID,
       type: ConfigType.USER,
       container: turnsRef.value,
-      component: SpineTurn,
+      component: ThreadRow,
+      order: 'desc',
+      // A thread is listed under the tab that matches it; an archive change
+      // or new activity moves it off the other. The archived count moves with
+      // it: when a listed thread leaves, or a working one joins.
+      keeps: (block) => {
+        const keep = !!block.archived === session.listArchived;
+        const listed = turnsRef.value?.querySelector(`[data-turn-id="${block.turn_id}"]`) != null;
+        if (keep ? !listed && block.working : listed) void session.refreshArchivedCount();
+        return keep;
+      },
     });
   }
 
-  document.addEventListener('session:history-initial-loaded', onInitialLoaded);
   document.addEventListener('turn-upserted', onTurnUpserted);
 
   session.registerHistoryLoader(_loadRecent);
+  void session.refreshArchivedCount();
   await session.loadRecentConversation();
+  loaded.value = true;
 
-  // Pagination starts only once the first load has landed at the bottom: until
-  // then the page sits at the top, which would read as the reader reaching it.
-  await landed;
   window.addEventListener('scroll', _onScrollPaginate, { passive: true });
   void _onScrollPaginate();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', _onScrollPaginate);
-  document.removeEventListener('session:history-initial-loaded', onInitialLoaded);
   document.removeEventListener('turn-upserted', onTurnUpserted);
-  unregisterSurface(SPINE_SURFACE_ID);
+  unregisterSurface(THREAD_LIST_SURFACE_ID);
 });
 </script>
 
 <template>
-  <main id="conversationFeed" ref="feedRef" class="conversation-spine" data-quote-dock="main_spine_dock">
-    <LoadingSkeleton v-if="session.historyLoading" class="history-loader" :rows="6" label="Loading history" />
-
-    <div v-if="!hasMoreRef" class="history-end-pill">
-      <span class="tag">End of thread history</span>
+  <main id="conversationFeed" class="conversation-spine thread-list">
+    <div class="thread-list__head">
+      <h2 class="thread-list__title">Threads</h2>
+      <div class="thread-list__tabs" role="group" aria-label="Show">
+        <button type="button" :aria-pressed="!session.listArchived" @click="session.showList(false)">Active</button>
+        <button type="button" :aria-pressed="session.listArchived" @click="session.showList(true)">
+          Archived · {{ session.archivedCount }}
+        </button>
+      </div>
     </div>
 
-    <div ref="turnsRef" class="conversation-spine__turns" />
+    <div ref="turnsRef" class="conversation-spine__turns thread-list__rows" />
 
-    <!-- The person's own rows waiting on the feed's lane, at the very bottom
-         of the lane — a running turn keeps growing above them. The feed
-         scrolls the window, so this is the same scroll region as the turns. -->
-    <PendingMessages :type="ConfigType.USER" :thread-id="0" />
+    <p v-if="loaded && !hasRows && !session.historyLoading" class="thread-list__empty">
+      {{ session.listArchived ? 'Nothing archived.' : 'No threads yet. Say something below to start one.' }}
+    </p>
+
+    <LoadingSkeleton v-if="session.historyLoading" class="history-loader" :rows="6" label="Loading threads" />
   </main>
 </template>
 
 <style scoped lang="scss">
+.thread-list__head,
+.thread-list__rows,
+.thread-list__empty,
 .history-loader {
-  max-width: var(--dock-width);
+  width: 100%;
+  max-width: min(92%, 760px);
   margin-inline: auto;
-  padding: 12px 0;
 }
 
-.history-end-pill {
+.thread-list__head {
   display: flex;
-  justify-content: center;
-  padding: 16px 0 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-md);
 }
 
-// The end-of-history note reads as a sentence, not a shouted label.
-.history-end-pill .tag {
-  font-family: var(--font-ui);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: none;
+.thread-list__title {
+  margin: 0;
+  font: 600 20px/1.2 var(--font-ui);
+}
+
+.thread-list__tabs {
+  display: inline-flex;
+  gap: 2px;
+
+  button {
+    height: 28px;
+    padding: 0 10px;
+    font: 500 var(--fs-mono) / 1 var(--font-mono);
+    color: var(--muted);
+    border-radius: 4px;
+
+    &[aria-pressed='true'] {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+  }
+}
+
+.thread-list__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.thread-list__empty {
+  color: var(--muted);
+  text-align: center;
+  padding: var(--space-xl) 0;
+}
+
+.history-loader {
+  padding: 12px 0;
 }
 </style>

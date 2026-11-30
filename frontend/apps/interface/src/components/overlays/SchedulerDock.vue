@@ -23,7 +23,7 @@ const session = useSessionStore();
 const turns = ref<SchedulerTurn[]>([]);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
-// Scheduled turns don't render on the spine, so `threadPhase` reads DOM
+// Scheduled turns don't render on the thread list, so `threadPhase` reads DOM
 // contract state globally (any rendered copy, e.g. an open thread panel) —
 // bumped on every 'turn-state-changed' so the dock's dots stay live.
 const activityTick = ref(0);

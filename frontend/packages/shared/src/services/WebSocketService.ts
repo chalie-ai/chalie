@@ -12,7 +12,7 @@ export interface WsPingEvent {
 
 /** Mid-turn progress signals — the sole WS turn chokepoint (MessageProcessor.broadcast).
  *  Discriminated on `status`; `type` carries the ProcessorConfig identity (`user` →
- *  main spine, `scheduled` → dock + that schedule's thread) the surface routes by.
+ *  the person's threads, `scheduled` → dock + that schedule's thread) the surface routes by.
  *  For `updated` the surface reacts by refetching the turn block over REST, so that
  *  frame carries only ids — never prose. `provider_retry` is the one status shown
  *  directly (a transient toast): a provider call failed mid-turn and the backend is
@@ -125,8 +125,7 @@ export type WsPushType =
   | 'ask_closed'
   | 'intent'
   | 'capability_alert'
-  | 'browser_tabs_changed'
-  | 'agent_changed';
+  | 'browser_tabs_changed';
 export interface WsPushEvent {
   type: WsPushType;
   [k: string]: unknown;
@@ -342,10 +341,10 @@ export class WebSocketService {
    *  reports ONLY a local send failure (offline / POST rejected) — the case where
    *  no signal will ever arrive — so the surface can release its send guard.
    *
-   *  Resolves with the POST result so the caller can bind the lane handle the
-   *  moment the server allocates it (no WS round-trip needed). A busy lane
-   *  keeps the message queued server-side and the result says so
-   *  (`queued: true`, no execution). */
+   *  Resolves with the POST result, so the caller learns at once whether the
+   *  message opened a turn (no WS round-trip needed). A busy lane keeps the
+   *  message queued server-side and the result says so (`queued: true`, no
+   *  execution). */
   send(
     text: string,
     onSendFailure: (message: string) => void = () => {
@@ -375,8 +374,8 @@ export class WebSocketService {
     for (const file of files) form.append('files', file, file.name);
     // POST /api/threads/<turn_id> — -1 creates a new thread, a real id replies
     // into it. Always answers 200 with a TurnSendResult under the standard
-    // {success, result} envelope — the caller binds the lane handle from its
-    // execution row the moment the server allocates it, with no WS round-trip. ``type``
+    // {success, result} envelope — the caller reads it the moment the server
+    // answers, with no WS round-trip. ``type``
     // is the ProcessorConfig identity the server resolves to a transcript channel.
     const path = `/api/threads/${threadId ?? -1}`;
     return fetch(this.buildHttpUrl(path), {

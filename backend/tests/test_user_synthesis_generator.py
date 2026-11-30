@@ -200,19 +200,21 @@ def test_user_compaction_generates_and_next_turn_reads_the_new_version() -> None
         first = MessageProcessor.process(UserConfig(), "I adopted a corgi named Biscuit")
         first.result()
         _drain_background_turns()
-        second = MessageProcessor.process(UserConfig(), "carry on with the planning for the weekend")
+        second = MessageProcessor.process(UserConfig(), "carry on with the planning for the weekend", turn_id=first.turn_id)
         second.result()
         _await_generator()
         _drain_background_turns()
 
         before = len(provider.requests)
-        third = MessageProcessor.process(UserConfig(), "one more planning question")
+        third = MessageProcessor.process(UserConfig(), "one more planning question", turn_id=first.turn_id)
         third.result()
         _drain_background_turns()
 
     assert _terminal_state(first) == TurnExecution.COMPLETED
     assert _terminal_state(second) == TurnExecution.COMPLETED
-    assert Compaction.latest_main(Channel.USER.value) is not None
+    first_row = Transcript.first_id(Channel.USER.value, first.turn_id)
+    assert first_row is not None
+    assert Compaction.latest_fork(Channel.USER.value, first_row) is not None
 
     # The generator turn ran on exactly the scripted two round-trips, with
     # exactly the two pinned tools.
@@ -340,7 +342,7 @@ def test_an_empty_completion_generator_turn_crashes_contained() -> None:
         first = MessageProcessor.process(UserConfig(), "I adopted a corgi named Biscuit")
         first.result()
         _drain_background_turns()
-        second = MessageProcessor.process(UserConfig(), "carry on with the planning for the weekend")
+        second = MessageProcessor.process(UserConfig(), "carry on with the planning for the weekend", turn_id=first.turn_id)
         second.result()
         _await_generator()
         _drain_background_turns()

@@ -49,7 +49,7 @@ void useAsksStore(pinia).refreshOpen();
 
 const CONTENT_TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 
-const ON_CHAT = { type: 'user', turn_id: 7, forked: false };
+const ON_THREAD = { type: 'user', turn_id: 7 };
 
 function question(ask_id: string, text: string, labels: string[], multi_select = false) {
   return {
@@ -60,7 +60,7 @@ function question(ask_id: string, text: string, labels: string[], multi_select =
       question: text,
       answers: labels.map((label, i) => ({ label, description: i === 0 ? 'The usual' : '' })),
       multi_select,
-      origin: ON_CHAT,
+      origin: ON_THREAD,
     },
   };
 }

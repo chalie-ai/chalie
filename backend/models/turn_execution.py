@@ -80,19 +80,18 @@ class TurnExecution(Model):
 
     @classmethod
     def lane_open(cls, channel: str, type_: str, thread_id: int) -> "TurnExecution | None":
-        """The execution still running in lane (channel, thread_id), or
-        ``None`` when the lane is idle. Lane X is busy while any execution of
-        turn X runs; lane 0 — the main lane — is busy while a thread's
-        opening exchange runs: its execution's input row is the thread's
-        first row, or it wrote no input row at all. Filtering by ``type``
-        keeps helper turns (whose ``type`` is NULL) out of the busy check."""
-        rows = cls.filter("channel", channel).filter("type", type_).filter("ended_at", None, "IS")
-        if thread_id > 0:
-            return rows.filter("turn_id", thread_id).first()
-        for row in rows.get():
-            if row.input_id is None or row.input_id == Transcript.first_id(channel, row.turn_id):
-                return row
-        return None
+        """The execution still running in thread ``thread_id`` of ``channel``,
+        or ``None`` when its lane is idle: lane X is busy while any execution
+        of turn X runs. Lane 0 — the main lane, where a message opens a new
+        thread — is never busy, so a new thread never waits on another.
+        Filtering by ``type`` keeps helper turns (whose ``type`` is NULL) out
+        of the busy check."""
+        if thread_id <= 0:
+            return None
+        return (
+            cls.filter("channel", channel).filter("type", type_).filter("ended_at", None, "IS")
+            .filter("turn_id", thread_id).first()
+        )
 
     @classmethod
     def open_for_role(cls, channel: str, role: str) -> "TurnExecution | None":

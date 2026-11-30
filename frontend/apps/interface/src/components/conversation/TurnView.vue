@@ -2,9 +2,8 @@
      reads as the user bubble, then each of Chalie's steps as a chat message of
      its own — its thinking and tool calls on one line, then what it said — and
      a footer under the step that closes the segment.
-     Message spacing gives the rhythm (no avatar gutter). Shared by the main
-     feed (inline turns) and the thread panel so both keep identical row
-     rhythm. -->
+     Message spacing gives the rhythm (no avatar gutter). Shared by the thread
+     panel and a subagent's transcript so both keep identical row rhythm. -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ConfigType, useAsksStore } from '@chalie/shared';
@@ -26,19 +25,10 @@ import PlanCard from './PlanCard.vue';
 const props = withDefaults(
   defineProps<{
     block: ConversationTurnBlock | DelegateTurnBlock;
-    canReply?: boolean;
     type?: string;
-    fullThread?: boolean;
-    // When this turn is a forked thread, the spine passes its collapsed thread
-    // pill (status + gist label) so it can ride INLINE on the settle0 footer's
-    // meta line, next to the trace — no separate pill row. Null on the thread
-    // panel (fullThread) and on non-forked turns.
-    threadPill?: { status: 'thread' | 'idle'; label: string } | null;
   }>(),
-  { canReply: true, type: ConfigType.USER, fullThread: false, threadPill: null },
+  { type: ConfigType.USER },
 );
-
-const emit = defineEmits<{ reply: [turnId: number]; openThread: [turnId: number] }>();
 
 /** Set when this block is a delegate (subagent) turn, read by its channel: the
  *  turn has no type, its stop undoes nothing, and its user-role rows are the
@@ -49,11 +39,6 @@ const channel = computed(() => props.block.channel ?? null);
  *  main exchange or a thread — gets a subagent's answer as a later message;
  *  a scheduled task and a subagent's own turn wait for it. */
 const repliesLate = computed(() => channel.value == null && props.type === ConfigType.USER);
-
-/** A forked thread carries at least one row past its settle0 (see
- *  ConversationMessage.thread_message) — derived directly off the prop, no
- *  store/composable needed. */
-const isForkedThread = computed(() => props.block.messages.some((m) => m.thread_message));
 
 const asks = useAsksStore();
 
@@ -70,16 +55,10 @@ const pendingAsk = computed<InlineAsk | null>(() =>
     : null,
 );
 
-// Only the authoritative live view of the turn (thread panel, or a non-forked
-// turn in the spine) draws the live line: a forked turn in the spine shows the
-// thread pill's animated dot instead, so an inline live line would duplicate
-// that indicator and misattribute thread activity to the top-level timeline.
-const liveView = computed(() => props.block.working && (props.fullThread || !isForkedThread.value));
-
 /** The running step's live line: its calls are the turn's act-trail pills
  *  (derived from WS signals), and it carries the stop and the parked ask. */
 const liveLine = computed(() => ({
-  pills: liveView.value ? liveTrailsFor(channel.value ?? props.type, props.block.turn_id).flatMap((t) => t.pills) : [],
+  pills: props.block.working ? liveTrailsFor(channel.value ?? props.type, props.block.turn_id).flatMap((t) => t.pills) : [],
   undoable: channel.value == null,
   ask: pendingAsk.value,
   repliesLate: repliesLate.value,
@@ -115,8 +94,7 @@ interface MsgRow {
 }
 
 // The meta line that ends a segment, under the row that closes it: timestamp,
-// the segment's duration when it did work, actions, and (on the last footer of
-// a forked turn) the collapsed thread pill.
+// the segment's duration when it did work, and actions.
 interface FooterRow {
   kind: 'footer';
   key: string;
@@ -172,11 +150,6 @@ const displayRows = computed<DisplayRow[]>(() => {
   const liveIds = new Set(liveLine.value.pills.map((p) => p.id));
   const activity: ActivityRow = { kind: 'activity', key: 'activity', message: null };
 
-  // The spine renders only through settle0 — drop thread reply rows: every row
-  // past settle0, so the exchange before them has settled. The thread panel
-  // (fullThread) renders the WHOLE thread, continuations included.
-  const messages = props.fullThread ? props.block.messages : props.block.messages.filter((m) => !m.thread_message);
-
   // The open exchange: its rows after the prompt, its plan, whether it settled,
   // and the footers its last row and last row with text would close it with.
   // The open segment: its start, whether it worked.
@@ -197,7 +170,7 @@ const displayRows = computed<DisplayRow[]>(() => {
     rows.push(...body);
   };
 
-  for (const stored of messages) {
+  for (const stored of props.block.messages) {
     const calls = stored.tool_calls ?? [];
     const kept = calls.filter((c) => !liveIds.has(String(c.id)));
     const message = kept.length === calls.length ? stored : { ...stored, tool_calls: kept };
@@ -258,11 +231,11 @@ const displayRows = computed<DisplayRow[]>(() => {
     }
   }
 
-  if (liveView.value && !settled && plan.length > 0) rows.push({ kind: 'plan', key: 'plan', tasks: plan });
+  if (props.block.working && !settled && plan.length > 0) rows.push({ kind: 'plan', key: 'plan', tasks: plan });
   // The running step no refetch returned yet ends the list — and has said
   // nothing yet either, so the run of steps that said nothing before it, the
   // last thing in the body, is part of it.
-  if (liveView.value && !activity.message) {
+  if (props.block.working && !activity.message) {
     if (run) {
       activity.message = run.row.message;
       body[run.at] = activity;
@@ -270,9 +243,8 @@ const displayRows = computed<DisplayRow[]>(() => {
       body.push(activity);
     }
   }
-  // Only a live view's last exchange is still open: a forked spine shows just
-  // the opener, which the thread past it closed.
-  flush(liveView.value);
+  // Only a working turn's last exchange is still open.
+  flush(props.block.working);
   return rows;
 });
 
@@ -298,17 +270,10 @@ const rowEntries = computed<RowEntry[]>(() => {
   });
 });
 
-// The thread pill rides on the last footer. On the spine that is the opener's
-// (thread replies are dropped), but keying off the LAST one stays correct when
-// a render shows more than one exchange.
-const lastFooterKey = computed(() => displayRows.value.filter((r) => r.kind === 'footer').at(-1)?.key);
-
 // A crashed turn that surfaced no assistant reply text settles to working:false
 // with nothing but (maybe) tool traces — indistinguishable from a normal empty
 // turn. Show an explicit note in exactly that case. A crash that DID leave a
-// reply keeps it and needs no note. Gated on the VISIBLE rows (thread
-// continuations are spine-dropped), so a fork-reply crash never mislabels a
-// completed opener as failed.
+// reply keeps it and needs no note.
 const showCrashNote = computed<boolean>(() =>
   (props.block.crashed ?? false)
   && !displayRows.value.some((r) => r.kind === 'msg' && r.message.role === 'assistant' && r.message.content.trim() !== ''),
@@ -317,14 +282,6 @@ const showCrashNote = computed<boolean>(() =>
 // A subagent the user stopped ends with nothing after its task — say so, or
 // the panel reads as an empty answer.
 const showStoppedNote = computed<boolean>(() => channel.value != null && (props.block.cancelled ?? false));
-
-function onReply(): void {
-  emit('reply', props.block.turn_id);
-}
-
-function onOpenThread(): void {
-  emit('openThread', props.block.turn_id);
-}
 </script>
 
 <template>
@@ -333,10 +290,6 @@ function onOpenThread(): void {
     :data-turn-id="block.turn_id"
     :data-type="channel ? undefined : type"
     :data-channel="channel ?? undefined"
-    :data-forked="isForkedThread || undefined"
-    :data-gist="block.gist ?? undefined"
-    :data-preview="block.preview"
-    :data-last-activity="block.last_activity_at ?? undefined"
     :data-subtasks-running="subtasksRunning || undefined"
   >
     <div
@@ -347,16 +300,11 @@ function onOpenThread(): void {
     >
       <PlanCard v-if="ar.row.kind === 'plan'" :tasks="(ar.row as PlanRow).tasks" />
 
-      <!-- The segment's footer: timestamp, duration and actions — and (on the
-           last footer of a forked turn) the collapsed thread pill. -->
+      <!-- The segment's footer: timestamp, duration and actions. -->
       <BubbleFooter
         v-else-if="ar.row.kind === 'footer'"
         :message="(ar.row as FooterRow).message"
         :duration-ms="(ar.row as FooterRow).durationMs"
-        :can-reply="canReply"
-        :thread-pill="ar.row.key === lastFooterKey ? threadPill : null"
-        @reply="onReply"
-        @open-thread="onOpenThread"
       />
 
       <UserBubble

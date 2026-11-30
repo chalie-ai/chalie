@@ -266,7 +266,7 @@ def test_the_user_types_the_2fa_code_once_and_later_calls_and_a_restart_reuse_th
         "code",
         {
             "service": "unifi",
-            "origin": {"type": "user", "turn_id": first.run.turn_id, "forked": False},
+            "origin": {"type": "user", "turn_id": first.run.turn_id},
         },
     )
     assert of_type(first.ui, "ask_closed") == [

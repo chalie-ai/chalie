@@ -35,8 +35,6 @@ export interface AskOrigin {
   type: string;
   /** The turn the asking call runs under (a schedule's item id on `scheduled`). */
   turn_id: number;
-  /** True for a reply sent into a thread (the panel's turn), false for a main-spine turn. */
-  forked: boolean;
 }
 
 export interface PermissionAskData {
@@ -162,7 +160,7 @@ export function readOrigin(raw: unknown): AskOrigin | null {
   if (raw == null || typeof raw !== 'object') return null;
   const o = raw as Partial<AskOrigin>;
   if (typeof o.type !== 'string' || typeof o.turn_id !== 'number') return null;
-  return { type: o.type, turn_id: o.turn_id, forked: o.forked === true };
+  return { type: o.type, turn_id: o.turn_id };
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');

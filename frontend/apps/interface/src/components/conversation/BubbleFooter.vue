@@ -6,21 +6,15 @@ import { formatElapsed } from '../../utils/time';
 import { emit as busEmit } from '../../composables/useEventBus';
 import { useVoiceTranscriptsStore } from '../../stores/voiceTranscripts';
 import { voice } from '../../api/voice';
-import { Copy, Reply, Volume2 } from '@lucide/vue';
+import { Copy, Volume2 } from '@lucide/vue';
 
 const props = withDefaults(defineProps<{
   message: ConversationMessage;
-  canReply?: boolean;
-  threadPill?: { status: 'thread' | 'idle'; label: string } | null;
   /** The exchange's wall-clock duration in ms, read next to the timestamp. */
   durationMs?: number | null;
 }>(), {
-  canReply: false,
-  threadPill: null,
   durationMs: null,
 });
-
-const emit = defineEmits<{ reply: []; openThread: [] }>();
 
 const voiceStore = useVoiceTranscriptsStore();
 
@@ -92,18 +86,6 @@ function onCopy(): void {
 
       <span v-if="durationMs && durationMs > 0">· {{ formatElapsed(durationMs) }}</span>
 
-      <button
-        v-if="threadPill"
-        class="thread-pill"
-        :class="`thread-pill--${threadPill.status}`"
-        type="button"
-        @click="emit('openThread')"
-      >
-        <span class="thread-pill__dot" aria-hidden="true" />
-        <span class="thread-pill__label">{{ threadPill.label }}</span>
-        <span class="thread-pill__chevron" aria-hidden="true">›</span>
-      </button>
-
       <span class="speech-form__acts">
         <button
           v-if="canSpeak"
@@ -128,16 +110,6 @@ function onCopy(): void {
           @click="onCopy"
         >
           <Copy :size="16" />
-        </button>
-
-        <button
-          v-if="canReply && !threadPill"
-          class="speech-form__act-btn speech-form__act-btn--reply"
-          aria-label="Reply in a thread"
-          type="button"
-          @click="emit('reply')"
-        >
-          <Reply :size="16" />
         </button>
       </span>
     </div>

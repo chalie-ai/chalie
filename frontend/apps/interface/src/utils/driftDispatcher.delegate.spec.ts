@@ -139,12 +139,12 @@ async function makeWorld(options: WorldOptions = {}) {
   if (panel) {
     turnDom.registerSurface({
       id: 'panel', channel: CH, container: delegateEl, component: TurnView,
-      props: { canReply: false, fullThread: true }, accepts,
+      accepts,
     });
   }
   turnDom.registerSurface({
     id: 'other-panel', channel: OTHER_CH, container: otherDelegateEl, component: TurnView,
-    props: { canReply: false, fullThread: true }, accepts: (id) => id === TURN,
+    accepts: (id) => id === TURN,
   });
 
   // The three same-numbered turns, all mid-flight.

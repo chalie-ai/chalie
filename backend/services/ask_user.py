@@ -58,7 +58,6 @@ class Origin(BaseModel):
 
     type: str
     turn_id: int
-    forked: bool
 
 
 class PermissionAsk(BaseModel):

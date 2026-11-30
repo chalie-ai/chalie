@@ -40,7 +40,7 @@ from models.provider_response import ProviderResponse
 from services.processor_config import ProcessorConfig
 from services.provider_api import ProviderApiResponse
 from services.websocket import Websocket
-from tests.helpers import drain_background_turns
+from tests.helpers import drain_background_turns, is_label_request
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider")]
 
@@ -83,7 +83,8 @@ class _TokenReportingProvider:
     and answers every send with one benign terminal response (non-empty text,
     no tool calls), counting the sends: one CHAT call is one expected move of
     the meter. A user turn makes two — the planning pre-pass, then one loop
-    step. The text must be non-empty: an empty completion trips the
+    step. The call that names the thread once the turn ends moves no meter
+    and is not counted. The text must be non-empty: an empty completion trips the
     processor's empty-completion steer, which re-sends. ``tokens_input=None``
     models a provider whose native payload exposes no usage counter."""
 
@@ -95,8 +96,9 @@ class _TokenReportingProvider:
         return _CLIENT_WINDOW
 
 
-    def send(self, _dto: object) -> ProviderResponse:
-        self.sends += 1
+    def send(self, dto: object) -> ProviderResponse:
+        if not is_label_request(dto):
+            self.sends += 1
         return ProviderResponse(
             text="ok.",
             model="scripted-context-usage",
@@ -114,7 +116,8 @@ class _WireReplyProvider:
     wire class has no ``context_tokens``, so the gate's occupancy read crashed
     every live turn while model-returning doubles kept the suite green. All
     three prompt-side counters are set so the asserted occupancy can only be
-    their disjoint sum."""
+    their disjoint sum. The call that names the thread once the turn ends
+    moves no meter and is not counted."""
 
     def __init__(self) -> None:
         self.sends = 0
@@ -122,8 +125,9 @@ class _WireReplyProvider:
     def get_context_limit(self) -> int:
         return _CLIENT_WINDOW
 
-    def send(self, _dto: object) -> ProviderApiResponse:
-        self.sends += 1
+    def send(self, dto: object) -> ProviderApiResponse:
+        if not is_label_request(dto):
+            self.sends += 1
         return ProviderApiResponse(
             text="ok.",
             model="scripted-wire-reply",

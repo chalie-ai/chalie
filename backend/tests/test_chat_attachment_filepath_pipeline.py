@@ -266,8 +266,11 @@ def test_link_rows_exist_before_the_working_frame_is_broadcast(
 
     def _observe(self: MessageProcessor, instance: "JsonSerializable | None") -> None:
         """Pass-through observer — records the committed link rows at the
-        moment the working frame goes out, then delegates to the real emit."""
-        if isinstance(instance, TurnExecution) and instance.state == TurnExecution.WORKING:
+        moment the user turn's working frame goes out, then delegates to the
+        real emit. The label call the finished turn launches pushes its own
+        working frame, which carries no attachment and is not recorded."""
+        working = isinstance(instance, TurnExecution) and instance.state == TurnExecution.WORKING
+        if working and isinstance(self.config, UserConfig):
             rows_at_working.append([
                 r[0] for r in Database.conn().execute(
                     "SELECT path FROM transcript_files WHERE transcript_id = ?", (self.uid,)

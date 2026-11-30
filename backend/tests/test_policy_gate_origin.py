@@ -228,7 +228,7 @@ def test_user_turn_ask_prompts_on_that_turn_with_summary(
         "data": {
             "action_id": "gate_probe",
             "summary": _SUMMARY,
-            "origin": {"type": "user", "turn_id": mp.turn_id, "forked": False},
+            "origin": {"type": "user", "turn_id": mp.turn_id},
         },
         "asked_at": asked_at.isoformat(timespec="seconds"),
     }
@@ -278,7 +278,7 @@ def test_nested_turn_inherits_callers_origin(
     the CALLER's behalf — the ask carries that origin, not the delegate's own
     turn."""
     _gate_probe_asks()
-    callers_origin: dict[str, object] = {"type": "scheduled", "turn_id": 42, "forked": True}
+    callers_origin: dict[str, object] = {"type": "scheduled", "turn_id": 42}
     mp = MessageProcessor(UserSubtaskConfig(), raw_input="probe the gate", metadata={"origin": callers_origin})
     answerer = _Answerer(recorder, allow=True)
     _run(mp, _probe_call())

@@ -764,30 +764,32 @@ class PromptService:
     # ── ThreadGistConfig (channel="delegate:thread_gist") ────────────────────
 
     def _thread_gist_prompt(self) -> str:
-        """``ThreadGistConfig.get_user_prompt``: the trigger thread's opener and
-        the first row beyond its settle0, non-assistant only, each rendered
-        ``[local-ts] content``. Empty when no trigger turn or no rows."""
+        """``ThreadGistConfig.get_user_prompt``: the trigger thread's opening
+        message — its first non-assistant row — and its first reply, the row
+        its settle0 points at, each rendered ``[local-ts] content`` with
+        newlines flattened to spaces; full text, never truncated. The first
+        reply is included only when it exists with non-blank content. Empty
+        when there is no trigger turn or no non-assistant row."""
         trigger_channel = self.mp._trigger_channel
         trigger_turn_id = self.mp._trigger_turn_id
         if trigger_channel is None or trigger_turn_id is None:
             return ""
-        rows = [
-            r for r in Transcript.by_turn(trigger_channel, trigger_turn_id)
-            if r.get("role") != "assistant"
-        ]
-        if not rows:
+        rows = Transcript.by_turn(trigger_channel, trigger_turn_id)
+        opening = next((r for r in rows if r.get("role") != "assistant"), None)
+        if opening is None:
             return ""
         settle = Transcript.settle0(trigger_channel, trigger_turn_id)
-        beyond = next(
-            (r for r in rows if settle is not None and cast("int", r.get("id")) > settle),
-            None,
-        )
-        picked = [rows[0]] + ([beyond] if beyond is not None and beyond is not rows[0] else [])
-        lines = ["# User Message Prompt", "## User Messages"]
-        for r in picked:
-            ts = self._format_ts(cast("str | None", r.get("created_at")))
-            content = cast("str", r.get("content") or "").replace("\n", " ").strip()
-            lines.append(f"[{ts}] {content}")
+        reply = next((r for r in rows if settle is not None and r.get("id") == settle), None)
+        lines = ["# User Message Prompt", "## Opening Message"]
+        ts = self._format_ts(cast("str | None", opening.get("created_at")))
+        content = cast("str", opening.get("content") or "").replace("\n", " ").strip()
+        lines.append(f"[{ts}] {content}")
+        if reply is not None:
+            reply_content = cast("str", reply.get("content") or "").replace("\n", " ").strip()
+            if reply_content:
+                ts = self._format_ts(cast("str | None", reply.get("created_at")))
+                lines.append("## First Reply")
+                lines.append(f"[{ts}] {reply_content}")
         return "\n".join(lines)
 
     # ── typed subagents (web_browse, web_search, pim, code_agent) ────────────

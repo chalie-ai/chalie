@@ -34,7 +34,7 @@ const StubComponent: Component = {
 function block(
   turnId: number,
   messageIds: number[],
-  opts: { working?: boolean; forked?: boolean } = {},
+  opts: { working?: boolean } = {},
 ): ConversationTurnBlock {
   return {
     turn_id: turnId,
@@ -52,9 +52,6 @@ function block(
       day: '2026-01-01',
       created_at: '2026-01-01T00:00:00Z',
       turn_id: turnId,
-      // A thread reply row is what makes a turn forked — and so the owner of
-      // its own lane rather than the spine's.
-      ...(opts.forked ? { thread_message: true } : {}),
     })),
   };
 }
@@ -74,6 +71,26 @@ describe('upsertTurn — creation and ordering', () => {
 
     expect(h2.dataset.version).toBe('25');
     expect(Array.from(container.children)).toEqual([h1, h2, h3]);
+  });
+
+  it('a surface registered with order:desc places hosts NEWEST FIRST — upsert order 1,3,2 renders 3,2,1', async () => {
+    const { registerSurface, upsertTurnToSurfaces, getTurnEl } = await freshTurnDom();
+    const container = document.createElement('div');
+    // The shape ConversationFeed gives the thread list: a desc-ordered surface,
+    // reached through the real fan-out so the option is threaded from the
+    // surface down to insertInOrder.
+    registerSurface({ id: 'x', type: 'user', container, component: StubComponent, order: 'desc' });
+
+    upsertTurnToSurfaces(block(1, [10, 11]), 'user');
+    upsertTurnToSurfaces(block(3, [30]), 'user');
+    upsertTurnToSurfaces(block(2, [20, 25]), 'user');
+
+    // The host is the wrapper one level above the component root that
+    // getTurnEl (data-keyed) lands on.
+    const h1 = getTurnEl(1, 'user', container)!.parentElement!;
+    const h2 = getTurnEl(2, 'user', container)!.parentElement!;
+    const h3 = getTurnEl(3, 'user', container)!.parentElement!;
+    expect(Array.from(container.children)).toEqual([h3, h2, h1]);
   });
 });
 
@@ -106,7 +123,7 @@ describe('upsertTurn — data-version monotonic guard', () => {
     const container = document.createElement('div');
     upsertTurn(block(1, [10, 11]), 'user', container, StubComponent);
 
-    const result = upsertTurn(block(1, [10]), 'user', container, StubComponent, {}, { force: true });
+    const result = upsertTurn(block(1, [10]), 'user', container, StubComponent, { force: true });
 
     expect(result).not.toBeNull();
     expect(result!.dataset.version).toBe('10');
@@ -181,20 +198,16 @@ describe('upsertTurnToSurfaces — fan-out', () => {
 
 describe('upsertTurnToSurfaces — land hook gating on the version guard', () => {
   it('does not fire the land hook when a strictly-stale block is rejected by every surface, but does fire once a version actually applies', async () => {
-    const { registerSurface, upsertTurnToSurfaces, onTurnLanded, SPINE_SURFACE_ID } = await freshTurnDom();
+    const { registerSurface, upsertTurnToSurfaces, onTurnLanded } = await freshTurnDom();
     const container = document.createElement('div');
-    // Registered as the spine so the FIRST mount below is a genuine new
-    // top-level turn (isNewTopLevelTurn — see upsertTurnToSurfaces's own
-    // doc comment) — not load-bearing for this test's actual assertion
-    // (whether the hook fires at all), just realistic setup.
-    registerSurface({ id: SPINE_SURFACE_ID, type: 'user', container, component: StubComponent });
+    registerSurface({ id: 'thread-panel', type: 'user', container, component: StubComponent });
 
-    const landed: Array<[number, string, boolean]> = [];
-    onTurnLanded((turnId, type, isNewTopLevelTurn) => landed.push([turnId, type, isNewTopLevelTurn]));
+    const landed: Array<[number, string]> = [];
+    onTurnLanded((turnId, type) => landed.push([turnId, type]));
 
     // First-ever mount at version 11 — applies, fires the hook.
     upsertTurnToSurfaces(block(1, [10, 11]), 'user');
-    expect(landed).toEqual([[1, 'user', true]]);
+    expect(landed).toEqual([[1, 'user']]);
 
     // Strictly-stale re-upsert (version 10 < already-rendered 11) — every
     // surface rejects it (upsertTurn returns null), so `applied` stays
@@ -202,11 +215,11 @@ describe('upsertTurnToSurfaces — land hook gating on the version guard', () =>
     // wrote nothing, so signalling a "landing" here would incorrectly clear
     // a live send echo for content the DOM never actually received.
     upsertTurnToSurfaces(block(1, [10]), 'user');
-    expect(landed).toEqual([[1, 'user', true]]);
+    expect(landed).toEqual([[1, 'user']]);
 
     // An equal-or-higher version applies — the hook fires again.
     upsertTurnToSurfaces(block(1, [10, 11, 12]), 'user');
-    expect(landed).toEqual([[1, 'user', true], [1, 'user', false]]);
+    expect(landed).toEqual([[1, 'user'], [1, 'user']]);
   });
 });
 
@@ -332,7 +345,7 @@ describe('setTurnWorking / setTurnDone — attribute flips and events', () => {
   // first fetch-driven mount. setTurnWorking records the signal into a
   // module-level live-working set regardless of whether any element is
   // rendered yet, and ALWAYS dispatches 'turn-state-changed' — consumers
-  // like useDockBusy must hear about the change even with zero DOM copies.
+  // like PresenceBar must hear about the change even with zero DOM copies.
   it('with no element rendered: mutates no attribute anywhere, but still dispatches the event and records isTurnWorking as true', async () => {
     const { setTurnWorking, isTurnWorking } = await freshTurnDom();
     const events: CustomEvent[] = [];
@@ -493,98 +506,24 @@ describe('isTurnWorking — set-based (live signal) and attribute-based (rendere
   });
 });
 
-describe('isLaneWorking — every lane independent, the spine included', () => {
-  it('leaves the spine lane free while a FORKED turn rendered on it works, and busy for its own', async () => {
-    const { registerSurface, upsertTurnToSurfaces, isLaneWorking, SPINE_SURFACE_ID, SPINE_LANE_TYPE, SPINE_LANE_TURN_ID } =
-      await freshTurnDom();
-    const spine = document.body.appendChild(document.createElement('div'));
-    registerSurface({ id: SPINE_SURFACE_ID, type: 'user', container: spine, component: StubComponent });
-
-    // A thread reply is working: same turn_id as its spine opener, rendered on
-    // the spine — the exact shape that used to freeze the whole spine.
-    upsertTurnToSurfaces(block(42, [1, 2], { working: true, forked: true }), 'user');
-    expect(isLaneWorking('user', 42)).toBe(true);
-    expect(isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)).toBe(false);
-
-    // The spine's OWN turn working is still the spine's business.
-    upsertTurnToSurfaces(block(43, [3], { working: true }), 'user');
-    expect(isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)).toBe(true);
-
-    spine.remove();
-  });
-
-  it('re-derives the claim on a repeated refetch of a growing reply', async () => {
-    const { registerSurface, upsertTurnToSurfaces, isLaneWorking, SPINE_SURFACE_ID, SPINE_LANE_TYPE, SPINE_LANE_TURN_ID } =
-      await freshTurnDom();
-    const spine = document.body.appendChild(document.createElement('div'));
-    registerSurface({ id: SPINE_SURFACE_ID, type: 'user', container: spine, component: StubComponent });
-
-    upsertTurnToSurfaces(block(42, [1, 2], { working: true, forked: true }), 'user');
-    upsertTurnToSurfaces(block(42, [1, 2, 3], { working: true, forked: true }), 'user');
-
-    expect(isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)).toBe(false);
-    expect(isLaneWorking('user', 42)).toBe(true);
-    spine.remove();
-  });
-
-  it('rebuilds the claim on an element mounted from scratch, which markThreadLane never reached', async () => {
-    const { registerSurface, upsertTurnToSurfaces, clearSurfaceContainer, isLaneWorking, SPINE_SURFACE_ID, SPINE_LANE_TYPE, SPINE_LANE_TURN_ID } =
-      await freshTurnDom();
-    const spine = document.body.appendChild(document.createElement('div'));
-    registerSurface({ id: SPINE_SURFACE_ID, type: 'user', container: spine, component: StubComponent });
-
-    upsertTurnToSurfaces(block(42, [1, 2], { working: true, forked: true }), 'user');
-    // Destroy the rendered copy outright — a surface tearing down and
-    // re-registering. The next upsert builds a brand-new element that
-    // no eager `markThreadLane` call ever touched, so the claim can only come
-    // back by being re-derived from the block itself.
-    clearSurfaceContainer(spine);
-    upsertTurnToSurfaces(block(42, [1, 2], { working: true, forked: true }), 'user');
-
-    expect(spine.querySelector('[data-lane-turn-id="42"]')).not.toBeNull();
-    expect(isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)).toBe(false);
-    expect(isLaneWorking('user', 42)).toBe(true);
-    spine.remove();
-  });
-
-  it('reads the spine busy for working markers carrying no turn identity at all (ACT cycles)', async () => {
-    const { registerSurface, isLaneWorking, SPINE_SURFACE_ID, SPINE_LANE_TYPE, SPINE_LANE_TURN_ID } =
-      await freshTurnDom();
-    const spine = document.body.appendChild(document.createElement('div'));
-    registerSurface({ id: SPINE_SURFACE_ID, type: 'user', container: spine, component: StubComponent });
-
-    spine.innerHTML = '<div data-working></div>';
-    expect(isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)).toBe(true);
-    spine.remove();
-  });
-
-  it('is false for the spine lane when no spine surface is registered', async () => {
-    const { isLaneWorking, SPINE_LANE_TYPE, SPINE_LANE_TURN_ID } = await freshTurnDom();
-    expect(isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)).toBe(false);
-  });
-
-  it('markThreadLane claims a turn before any refetch re-derives the fork', async () => {
-    const { registerSurface, upsertTurnToSurfaces, markThreadLane, isLaneWorking, setTurnWorking, SPINE_SURFACE_ID, SPINE_LANE_TYPE, SPINE_LANE_TURN_ID } =
-      await freshTurnDom();
-    const spine = document.body.appendChild(document.createElement('div'));
-    registerSurface({ id: SPINE_SURFACE_ID, type: 'user', container: spine, component: StubComponent });
-
-    // A settled, not-yet-forked spine turn — the FIRST reply into it has no
-    // thread_message row anywhere yet.
-    upsertTurnToSurfaces(block(42, [1]), 'user');
-    markThreadLane(42, 'user');
+describe('isAnyTurnWorking', () => {
+  it('is true for a live working signal of that type, before any copy renders', async () => {
+    const { setTurnWorking, isAnyTurnWorking } = await freshTurnDom();
+    expect(isAnyTurnWorking('user')).toBe(false);
     setTurnWorking(42, 'user', true);
-
-    expect(isLaneWorking(SPINE_LANE_TYPE, SPINE_LANE_TURN_ID)).toBe(false);
-    expect(isLaneWorking('user', 42)).toBe(true);
-    spine.remove();
+    expect(isAnyTurnWorking('user')).toBe(true);
+    expect(isAnyTurnWorking('scheduled')).toBe(false);
+    setTurnWorking(42, 'user', false);
+    expect(isAnyTurnWorking('user')).toBe(false);
   });
 
-  it('keeps two thread lanes independent of each other', async () => {
-    const { setTurnWorking, isLaneWorking } = await freshTurnDom();
-    setTurnWorking(42, 'user', true);
-    expect(isLaneWorking('user', 42)).toBe(true);
-    expect(isLaneWorking('user', 43)).toBe(false);
+  it('is true for a rendered copy stamped working from its fetched block', async () => {
+    const { upsertTurn, isAnyTurnWorking } = await freshTurnDom();
+    const container = document.body.appendChild(document.createElement('div'));
+    upsertTurn(block(7, [1], { working: true }), 'user', container, StubComponent);
+    expect(isAnyTurnWorking('user')).toBe(true);
+    expect(isAnyTurnWorking('scheduled')).toBe(false);
+    container.remove();
   });
 });
 

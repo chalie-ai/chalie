@@ -55,7 +55,7 @@ from services.processor_config import ProcessorConfig
 from services.tool_call_service import ToolCallService
 from services.vault_service import _vault_state, get_vault_service
 from services.websocket import Websocket
-from tests.helpers import NO_PLAN, is_planning_request
+from tests.helpers import NO_PLAN, SCRIPTED_LABEL, is_label_request, is_planning_request
 
 # ProviderService builds its thin transport client via this factory call — the
 # real network boundary (see test_message_processor_runaway_loop.py).
@@ -77,7 +77,7 @@ _DELEGATE_CONFIGS: dict[str, Callable[[PolicyChannel], ProcessorConfig]] = {
     "code_agent": CodeAgentConfig,
     "pim": PimConfig,
 }
-ROUTES = ("chat", "subtask", "background", *_DELEGATE_CONFIGS)
+ROUTES = ("chat", "subtask", "background", "gist", *_DELEGATE_CONFIGS)
 
 
 def delegate_channel(tool_name: str) -> str:
@@ -213,17 +213,19 @@ class ChannelProvider:
     ``ProviderRequest`` names no channel, so the route is read off what the
     request carries, most specific first: a subagent's turn is sent under that
     subagent's own system prompt (its first line, read from the subagent's real
-    config, so a reworded prompt moves the route with it); a request that
+    config, so a reworded prompt moves the route with it); a thread's label
+    call is read the same way off the label config's prompt; a request that
     offers no ``find_tools`` is background work a finished turn spawns (the
     memory step among it); a subtask's conversation opens with its "Task from
     Chalie" row; anything else is a chat-shaped turn — the person's chat or a
     thread reply.
 
     Each script is consumed in order under a lock; past its end a chat-shaped
-    or subagent route gets an empty answer and background work gets "nothing
-    new", which is how the memory step ends a pass with nothing to save. A test
-    asserts its scripts were used up (:meth:`unused`), so a response consumed by
-    the wrong turn fails it. A callable entry runs outside the lock, so a held
+    or subagent route gets an empty answer, a label call gets a stock label
+    (an empty one would be retried and then fail the label call), and
+    background work gets "nothing new", which is how the memory step ends a
+    pass with nothing to save. A test asserts its scripts were used
+    up (:meth:`unused`), so a response consumed by the wrong turn fails it. A callable entry runs outside the lock, so a held
     call never blocks another route."""
 
     _TERMINAL = ProviderResponse(text="", model="overflow", tool_calls=None)
@@ -257,6 +259,8 @@ class ChannelProvider:
         for route, head in self._heads.items():
             if dto.system.startswith(head):
                 return route
+        if is_label_request(dto):
+            return "gist"
         if "find_tools" not in names:
             return "background"
         if "Task from Chalie" in text:
@@ -272,7 +276,7 @@ class ChannelProvider:
             self.requests.append(Request(route, text, names, dto.system, tuple(dto.tools or ())))
             script = self._scripts.get(route)
             if not script:
-                return self._NOTHING_NEW if route == "background" else self._TERMINAL
+                return {"background": self._NOTHING_NEW, "gist": SCRIPTED_LABEL}.get(route, self._TERMINAL)
             entry = script.pop(0)
         return entry() if callable(entry) else entry
 
@@ -620,6 +624,13 @@ def execution(channel: str, turn_id: int) -> TurnExecution:
     found = TurnExecution.latest(channel, turn_id)
     assert found is not None, f"no turn execution for {channel} turn {turn_id}"
     return found
+
+
+def execution_states(channel: str, turn_id: int) -> list[str]:
+    """The state of every execution of one turn, oldest first: a thread a reply
+    is sent into runs once per message, all under the same turn id."""
+    runs = TurnExecution.filter("channel", channel).filter("turn_id", turn_id).get()
+    return [e.state for e in sorted(runs, key=lambda e: int(e.id or 0))]
 
 
 def block(client: FlaskClient, path: str) -> dict[str, object]:

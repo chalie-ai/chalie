@@ -36,6 +36,7 @@ from services.rich_media_parser import parse as _parse_rich_media
 from services.time_utils import parse_utc
 from configs.channels import config_for
 from models.plan_task import PlanTask
+from models.thread import Thread
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.transcript_thinking import TranscriptThinking
@@ -466,24 +467,8 @@ class TurnSerializerService:
     it is read by ``channel`` with ``config_type`` None, and the block echoes
     that ``channel`` instead.
 
-    Returns the WHOLE turn (no floor) projected into messages, with every row
-    from the turn's SECOND user-role row onward tagged ``thread_message: true``
-    — the reply continuation the main spine drops (it renders only the opener)
-    and whose mere presence makes the turn a thread (the feed shows the
-    opener). The opener is one user row plus every assistant row that follows
-    it (each provider call's row — "let me check…" prose, an empty tool-only
-    step AND the final settled reply alike) up to (not including) the next
-    user row a reply appends — so the boundary keys
-    on the second user row's id, the one thing about a reply that is both
-    structural (a fresh input row, not a column flip) and immutable once
-    written. Neither ``Transcript.settle0`` NOR "first assistant row" work
-    here: settle0 names only the terminal row of whichever exchange settled
-    first, so an opener that crashed or was cancelled before settling hands it
-    to a reply's terminal row and leaves the reply's own rows untagged; and
-    "first assistant row" wrongly tags a single-exchange turn's own final reply
-    once an earlier provider call's row (a "let me check…" or tool-only step
-    row) precedes it. The collapsed-feed metadata (gist, preview, last
-    activity) and the
+    Returns the WHOLE turn (no floor) projected into messages. The
+    collapsed-feed metadata (gist, preview, last activity) and the
     turn-level render state (``working`` — an open ``turn_executions`` row for
     this (channel, turn_id), i.e. a currently in-flight execution, not merely
     "never settled" — and ``duration_ms``, derived from the row span) are
@@ -506,26 +491,8 @@ class TurnSerializerService:
         written under the tool's role yet is the turn's input — the task the
         caller handed over — so it renders as a ``user`` message.
 
-        Returns the WHOLE turn (no floor) projected into messages, with every row
-        from the turn's SECOND non-joined user-role row onward tagged
-        ``thread_message: true``
-        — the reply continuation the main spine drops (it renders only the opener)
-        and whose mere presence makes the turn a thread (the feed shows the
-        opener). The opener is one user row plus every assistant row that follows
-        it (each provider call's row — "let me check…" prose, an empty tool-only
-        step AND the final settled reply alike), plus any joined user row (a
-        message sent into the opener while it was working, read by that same
-        exchange), up to (not including) the next user row a reply appends — so
-        the boundary keys on the second non-joined user row's id, the one thing
-        about a reply that is both structural (a fresh input row, not a column
-        flip) and immutable once written. Neither ``Transcript.settle0`` NOR
-        "first assistant row" work here: settle0 names only the terminal row of whichever exchange settled
-        first, so an opener that crashed or was cancelled before settling hands it
-        to a reply's terminal row and leaves the reply's own rows untagged; and
-        "first assistant row" wrongly tags a single-exchange turn's own final reply
-        once an earlier provider call's row (a "let me check…" or tool-only step
-        row) precedes it. The collapsed-feed metadata (gist, preview, last
-        activity) and the
+        Returns the WHOLE turn (no floor) projected into messages. The
+        collapsed-feed metadata (gist, preview, last activity) and the
         turn-level render state (``working`` — an open ``turn_executions`` row for
         this (channel, turn_id), i.e. a currently in-flight execution, not merely
         "never settled" — and ``duration_ms``, derived from the row span) are
@@ -544,12 +511,6 @@ class TurnSerializerService:
                 r["role"] = "user"
         messages = _rows_to_messages(rows)
 
-        user_ids = [cast("int", r["id"]) for r in rows if r["role"] == "user" and not r["joined"]]
-        boundary = user_ids[1] if len(user_ids) > 1 else None
-        for m in messages:
-            if boundary is not None and int(cast("str", m["id"])) >= boundary:
-                m["thread_message"] = True
-
         duration_ms = 0
         if len(rows) >= 2:
             span = parse_utc(cast("str", rows[-1]["created_at"])) - parse_utc(cast("str", rows[0]["created_at"]))
@@ -565,6 +526,7 @@ class TurnSerializerService:
             "messages": messages,
             "type": config_type,
             "channel": channel if config_type is None else None,
+            "archived": bool(thread.archived) if (thread := Thread.of(channel, turn_id)) else False,
             **_end_state(latest),
         }
 

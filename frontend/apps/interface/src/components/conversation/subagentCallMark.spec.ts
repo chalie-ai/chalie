@@ -191,7 +191,7 @@ describe('a subagent call\'s mark on the chat reads as its subagent stands', () 
     }));
     const transcript: DelegateTurnBlock = { ...settledBlock(calls), type: null, channel: SUBTASK };
     const subagent = track(mount(TurnView, {
-      props: { block: transcript, canReply: false, fullThread: true },
+      props: { block: transcript },
       attachTo: document.body,
     }));
 

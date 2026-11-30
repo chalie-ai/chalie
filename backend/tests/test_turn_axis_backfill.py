@@ -36,6 +36,7 @@ from typing import cast
 
 import pytest
 
+from configs.channels.scheduled import ScheduledConfig
 from configs.channels.user import UserConfig
 from controllers.message_processor import MessageProcessor
 from models.compaction import Compaction
@@ -199,16 +200,6 @@ _THREAD_OF_ROW = {
     10: 6, 11: 6, 12: 6, 13: 6, 14: 6, 15: 6, 16: 7, 17: 8, 18: 8,
 }
 
-# 1.3.1's spine read with its checkpoint at turn 2: turns 4, 6 and 7 (3 and 5
-# hold only memory rows), turn 6 cut at its first settled answer (row 11),
-# turn 7 never settled and so read whole, and the row with no turn left out.
-_SPINE_AS_1_3_1_SHOWED = [
-    "Any restaurant tips?",
-    "Try the custard tarts in Belem.",
-    "Plan a day trip to Sintra.",
-    "Here is a Sintra plan.",
-    "And what about Porto?",
-]
 # 1.3.1's thread read with its checkpoint at row 13: the thread's rows after it.
 _THREAD_AS_1_3_1_SHOWED = ["Add a lunch stop.", "The Sintra plan with lunch."]
 
@@ -301,13 +292,11 @@ def _sources(target: Path) -> list[tuple[str, str | None]]:
 
 
 def _assert_conversation_reads_as_1_3_1_showed() -> None:
-    spine = MessageProcessor(UserConfig(), raw_input="next")
-    body = spine.compaction_service.checkpoint("next")
-    assert _SPINE_SUMMARY in body, f"the first turn after the upgrade lost the spine's checkpoint: {body!r}"
-    assert _THREAD_SUMMARY not in body and _ORPHAN_SUMMARY not in body, (
-        f"a thread's checkpoint was read as the spine's: {body!r}"
+    spine = Compaction.latest_main(_CHAT)
+    assert spine is not None and spine.content == _SPINE_SUMMARY, "the spine's checkpoint was not carried forward"
+    assert spine.opening_id is None and spine.compacted_up_to_id is not None, (
+        "the spine's checkpoint must keep no thread and record the row it folded through"
     )
-    assert _history(spine) == _SPINE_AS_1_3_1_SHOWED, "the spine does not show what 1.3.1 showed"
 
     reply = MessageProcessor(UserConfig(), turn_id=6, raw_input="reply")
     body = reply.compaction_service.checkpoint("reply")
@@ -337,7 +326,7 @@ def _assert_conversation_reads_as_1_3_1_showed() -> None:
 def test_the_first_turn_after_upgrading_from_1_3_1_sees_what_1_3_1_showed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The spine, a thread and both channels' labels read as they did in 1.3.1."""
+    """The spine's checkpoint, a thread and both channels' labels carry forward as they were in 1.3.1."""
     _point_instance_at(monkeypatch, tmp_path / "data")
     _legacy_install(_TRANSCRIPT, _COMPACTIONS, _GISTS)
 
@@ -355,18 +344,18 @@ def test_where_1_3_1_turns_overlapped_a_folded_row_shows_again_and_none_is_hidde
     _point_instance_at(monkeypatch, tmp_path / "data")
     _legacy_install(
         [
-            (1, _CHAT, 1, "user", 0, "First question."),
-            (2, _CHAT, 2, "user", 0, "Second question."),
-            (3, _CHAT, 1, "assistant", 1, "First answer."),
-            (4, _CHAT, 2, "assistant", 1, "Second answer."),
+            (1, _SCHEDULE, 1, "user", 0, "First question."),
+            (2, _SCHEDULE, 2, "user", 0, "Second question."),
+            (3, _SCHEDULE, 1, "assistant", 1, "First answer."),
+            (4, _SCHEDULE, 2, "assistant", 1, "Second answer."),
         ],
-        [(1, _CHAT, None, 1, _SPINE_SUMMARY)],
+        [(1, _SCHEDULE, None, 1, _SPINE_SUMMARY)],
         [],
     )
 
     _open(_boot(_RUNNING_VERSION))
 
-    spine = MessageProcessor(UserConfig(), raw_input="next")
+    spine = MessageProcessor(ScheduledConfig(), raw_input="next")
     history = _history(spine)
     assert _SPINE_SUMMARY in spine.compaction_service.checkpoint("next")
     assert [row for row in history if row != "First answer."] == ["Second question.", "Second answer."], (

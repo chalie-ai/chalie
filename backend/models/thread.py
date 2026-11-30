@@ -11,8 +11,9 @@
 Active-record row-model. A thread is named by its ``(channel, turn_id)`` pair,
 which is unique; every transcript row the thread holds points at its ``id``.
 It carries what is stored once per thread: its topical label (``summary``),
-and the model (``provider_id``) and thinking level its turns run on. A new
-thread starts with the model and level of its channel's latest thread.
+the model (``provider_id``) and thinking level its turns run on, and whether
+the user archived it. A new thread starts with the model and level of its
+channel's latest thread.
 Holds no mp, calls no service (Rule-3 depth).
 """
 
@@ -27,7 +28,7 @@ class Thread(Model):
     """One conversation thread, keyed by its channel and turn number."""
 
     __columns__: ClassVar[tuple[str, ...]] = (
-        "id", "channel", "turn_id", "summary", "provider_id", "thinking_level",
+        "id", "channel", "turn_id", "summary", "provider_id", "thinking_level", "archived",
     )
 
     @classmethod
@@ -39,6 +40,7 @@ class Thread(Model):
     summary: str | None
     provider_id: int | None
     thinking_level: str
+    archived: int
 
     @classmethod
     def ensure(cls, channel: str, turn_id: int) -> int:
@@ -80,6 +82,16 @@ class Thread(Model):
         cursor = cls._bound_connection().execute(
             "UPDATE threads SET provider_id = ?, thinking_level = ? WHERE channel = ? AND turn_id = ?",
             (provider_id, thinking_level, channel, turn_id),
+        )
+        return cursor.rowcount > 0
+
+    @classmethod
+    def set_archived(cls, channel: str, turn_id: int, archived: bool) -> bool:
+        """Archive the thread ``(channel, turn_id)`` or bring it back; return
+        False when there is no such thread."""
+        cursor = cls._bound_connection().execute(
+            "UPDATE threads SET archived = ? WHERE channel = ? AND turn_id = ?",
+            (int(archived), channel, turn_id),
         )
         return cursor.rowcount > 0
 

@@ -11,9 +11,9 @@ test('interface boots against the real backend and renders the shell', async ({ 
   // starting (LoadingOverlay.vue).
   await expect(page.locator('#loadingOverlay')).toBeHidden({ timeout: 15_000 });
 
-  // The real app shell is mounted by App.vue: the conversation spine, the
-  // compose dock, and the presence bar are all present.
-  await expect(page.locator('#conversationFeed.conversation-spine')).toBeVisible();
+  // The real app shell is mounted by App.vue: the thread list, the compose
+  // dock, and the presence bar are all present.
+  await expect(page.locator('#conversationFeed.thread-list')).toBeVisible();
   await expect(page.locator('#chatInput')).toBeVisible();
   await expect(page.locator('.presence-bar')).toBeVisible();
 

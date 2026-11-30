@@ -6,9 +6,10 @@ Every read/write below derives its channel and turn identity off ``self.mp``
 active-record surface (Critical 3) — this class issues no SQL of its own.
 FORK/MAIN read scoping and the settle boundary (§6.1) are preserved exactly:
 settle0 is a turn's first ``role='assistant' AND settled=1`` row; a FORK view
-(a reply into an already-settled turn) reads the WHOLE turn above the
-compaction watermark, unfloored; a MAIN view (a fresh turn) reads every prior
-turn above the watermark, each floored at its own settle0. A write that
+(every user-channel turn, a reply into an existing turn elsewhere) reads the
+WHOLE turn above the compaction watermark, unfloored; a MAIN view (a fresh
+turn on any other channel) reads every prior turn above the watermark, each
+floored at its own settle0. A write that
 changes the visible transcript (``append_assistant``, a joined
 ``append_input``) pokes every open surface with ``TurnSignal(updated)`` via
 ``mp.push_websocket`` (Rule 7/9).
@@ -45,13 +46,13 @@ class TranscriptService:
     # ── reads ────────────────────────────────────────────────────────────────
 
     def read(self) -> list[Transcript]:
-        """The current turn's history view, above the compaction watermark
-        (§6.1): FORK (``self.mp.fork_view`` — a reply into an already-settled
-        thread) returns the
-        whole turn, unfloored, between the watermark and this turn's anchoring
-        row; MAIN (a fresh turn) returns every prior turn above the watermark,
-        each floored at its own settle0. Keyed off the same ``mp.fork_view``
-        flag ``CompactionService`` uses to pick its
+        """The current turn's history view, above the compaction watermark:
+        FORK (``self.mp.fork_view`` — every user-channel turn, and a
+        reply into an existing turn on any channel) returns the thread's whole
+        turn, unfloored, between the watermark and this turn's anchoring row;
+        MAIN (a fresh turn on any other channel) returns every prior turn
+        above the watermark, each floored at its own settle0. Keyed off the
+        same ``mp.fork_view`` flag ``CompactionService`` uses to pick its
         watermark axis, so the two never disagree mid-turn (a live
         ``settle0`` lookup flips the moment this turn's terminal row lands;
         the fixed flag can't). Feeds
@@ -86,7 +87,7 @@ class TranscriptService:
             ceiling = self.mp.uid if self.mp.uid is not None else _NO_CEILING
             rows = (
                 Transcript.filter("channel", self.mp.channel)
-                .filter("turn_id", self.mp.turn_id)
+                .filter("turn_id", self.mp.history_turn_id)
                 .filter("id", watermark, ">")
                 .filter("id", ceiling, "<")
                 .filter("role", "memory", "!=")
@@ -205,13 +206,17 @@ class TranscriptService:
         delegate's — stored on the row as the link from the caller's tool call to
         this turn. ``joined`` marks a message sent into the turn while it is
         still working: no frame announces that one, so it pokes every open
-        surface to refetch the turn block itself."""
+        surface to refetch the turn block itself. A plain input — the user's
+        next message, an agent's late answer — is new activity, so it brings an
+        archived thread back; the rows a working turn writes do not."""
         row_id = self._append(
             content, role=self.mp.config.role, settled=0,
             tool_call_id=str(tool_call_id) if tool_call_id is not None else None, joined=joined,
         )
         if joined:
             self.mp.push_websocket(TurnSignal.updated(self.mp))
+        else:
+            Thread.set_archived(self.mp.channel, self.mp.turn_id, False)
         return row_id
 
     def append_assistant(self, content: str, *, settled: bool) -> int:

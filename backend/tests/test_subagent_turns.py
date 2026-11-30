@@ -97,6 +97,7 @@ from services.policy_manager import _BLOCK
 from services.time_utils import parse_utc, utc_now
 from services.turn_execution_service import STOP_REASON_PARENT_STOPPED
 from tests._delegates import (
+    execution_states,
     WAIT_S,
     ChannelProvider,
     Held,
@@ -136,7 +137,6 @@ from tests.test_agent_tools import (
     _find_agent_tools,
     _input_rows,
     _not_found,
-    _statuses,
 )
 from tests.test_agents_table import _last_row
 from tests.test_delegate_late_reply import _held_threads_end
@@ -332,7 +332,6 @@ def test_a_finished_search_messaged_again_runs_its_next_turn_on_its_own_history(
     agent = cast("Agent", Agent.by_id(n))
     assert (agent.status, agent.turn_id) == (Agent.DONE, again.turn_id)
     assert _kept(db, n) == (searcher, again.turn_id, "assistant", _AGAIN)
-    assert _statuses(listener.frames, n) == [Agent.RUNNING, Agent.DONE, Agent.RUNNING, Agent.DONE]
 
     # Its next turn read its first turn, then the message bare — and nothing
     # from the chat.
@@ -391,7 +390,6 @@ def test_two_searches_each_messaged_again_read_only_their_own_turns(db: sqlite3.
         assert again.channel == searcher and again.turn_id > turn
         assert _turns(db, searcher) == [turn, again.turn_id]
         assert cast("Agent", Agent.by_id(n)).status == Agent.DONE
-        assert _statuses(listener.frames, n) == [Agent.RUNNING, Agent.DONE, Agent.RUNNING, Agent.DONE]
 
     # Each next turn read its own first turn and message, and nothing else.
     read = provider.read(_WEB)
@@ -489,7 +487,6 @@ def test_a_search_the_chat_stops_keeps_its_last_row_drops_its_waiting_message_an
     ended = execution(searcher, turn)
     assert (ended.state, ended.stop_reason) == (TurnExecution.CANCELLED, STOP_REASON_PARENT_STOPPED)
     assert _queued(searcher) == []
-    assert _statuses(listener.frames, n) == [Agent.RUNNING, Agent.CANCELLED]
     assert replies(db, spawn_id) == []
 
 
@@ -680,7 +677,7 @@ def test_a_message_racing_the_chats_stop_of_a_finished_search_lands_after_it_and
         after_its_call,
     ])
 
-    with listening() as listener, patched(provider):
+    with listening(), patched(provider):
         messaging_turn = begin(UserConfig(), "tell the search to look again")
         wait(messaging.entered, "the chat's step that messages the search")
         begin(UserConfig(), "stop the bridge search").result()
@@ -702,7 +699,6 @@ def test_a_message_racing_the_chats_stop_of_a_finished_search_lands_after_it_and
     assert _reached(db, _WEB_CHANNEL, sent_id) == 0
     assert _queued(searcher) == []
     assert provider.read(_WEB) == []
-    assert _statuses(listener.frames, n) == [Agent.CANCELLED]
 
 
 def test_a_stop_cancels_the_next_turn_a_searchs_waiting_message_opened_after_the_stop_looked_it_up(
@@ -743,7 +739,7 @@ def test_a_stop_cancels_the_next_turn_a_searchs_waiting_message_opened_after_the
         web_search=[_working_search(), held, next_turn],
     )
 
-    with listening() as listener, patched(provider):
+    with listening(), patched(provider):
         begin(UserConfig(), "find the bridge news").result()
         next_turn.gate.set()
 
@@ -771,7 +767,6 @@ def test_a_stop_cancels_the_next_turn_a_searchs_waiting_message_opened_after_the
     assert _turns(db, searcher) == [turn, opened.turn_id]
     assert [r["content"] for r in replies(db, spawn_id)] == [_DRAFT]
     assert replies(db, sent_id) == []
-    assert _statuses(listener.frames, n) == [Agent.RUNNING, Agent.DONE, Agent.RUNNING, Agent.CANCELLED]
 
 
 def test_a_message_that_finds_its_search_stopped_after_looking_it_up_is_told_it_was_stopped(
@@ -891,13 +886,13 @@ def test_a_reply_waiting_on_a_chat_turn_the_person_stops_still_opens_a_chat_turn
     assert MessageQueue.channels() == set()
     assert ferry.opened and answering.opened and asking.opened and provider.unused() == {}
 
-    # Once the stopped turn ended, the reply opened a chat turn of its own,
-    # and the chat read the answer there.
-    assert execution(_USER, chat.turn_id).state == TurnExecution.CANCELLED
+    # Once the stopped run ended, the reply opened a new run of the same
+    # thread, and the chat read the answer there.
     [reply] = replies(db, bridge_id)
-    assert reply["content"] == _ANSWER and reply["turn_id"] > chat.turn_id
-    assert execution(_USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, _USER, reply["turn_id"]) == ["Noted."]
+    assert reply["content"] == _ANSWER and reply["turn_id"] == chat.turn_id
+    assert execution_states(_USER, chat.turn_id) == [TurnExecution.CANCELLED, TurnExecution.COMPLETED]
+    # Five tool steps, no answer from the stopped run, then the reply's.
+    assert assistant_texts(db, _USER, reply["turn_id"]) == [""] * 5 + ["Noted."]
     chat_read = provider.read("chat")
     assert _the_one(chat_read, f"Reply from {_WEB} #{n}: {_ANSWER}") == len(chat_read) - 1
 
@@ -969,12 +964,12 @@ def test_a_question_waiting_on_the_chat_still_opens_a_chat_turn_after_the_chat_s
     assert MessageQueue.channels() == set()
     assert held.opened and provider.unused() == {}
 
-    # Once the chat's turn ended, the question opened a chat turn of its own,
-    # and the chat read it there.
+    # Once the chat's run ended, the question opened a new run of the same
+    # thread, and the chat read it there.
     [question] = replies(db, asked_id)
-    assert question["content"] == _QUESTION and question["turn_id"] > chat.turn_id
-    assert execution(_USER, question["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, _USER, question["turn_id"]) == ["Noted."]
+    assert question["content"] == _QUESTION and question["turn_id"] == chat.turn_id
+    assert execution(_USER, chat.turn_id).state == TurnExecution.COMPLETED
+    assert assistant_texts(db, _USER, question["turn_id"]) == [""] * 4 + ["Stopped it.", "Noted."]
     chat_read = provider.read("chat")
     assert _the_one(chat_read, f"Message from {_WEB} #{n}: {_from_subagent(n, _QUESTION)}\n") == len(chat_read) - 1
 
@@ -989,7 +984,7 @@ def test_a_question_waiting_on_the_chat_still_opens_a_chat_turn_after_the_chat_s
 def test_a_reply_to_an_idle_chat_opens_a_chat_turn_at_once(db: sqlite3.Connection) -> None:
     """The chat spawns a ``web_search`` and its turn ends while the search is
     held. With nothing working on the chat, the search answers: its reply
-    opens a chat turn of its own at once, never waiting in the chat's queue."""
+    opens a new run of the chat's thread at once, never waiting in its queue."""
     held = Held(text(_ANSWER))
     provider = ChannelProvider(chat=[_spawn(), text("Started."), text("Noted.")], web_search=[held])
 
@@ -1008,16 +1003,15 @@ def test_a_reply_to_an_idle_chat_opens_a_chat_turn_at_once(db: sqlite3.Connectio
     [spawn] = calls_of(db, _WEB)
     [reply] = replies(db, cast("int", spawn["id"]))
     assert (reply["content"], reply["joined"]) == (_ANSWER, 0)
-    assert reply["turn_id"] > chat.turn_id
-    assert execution(_USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, _USER, reply["turn_id"]) == ["Noted."]
-    assert _executions(_USER, chat.turn_id) == 1
+    assert reply["turn_id"] == chat.turn_id
+    assert execution_states(_USER, chat.turn_id) == [TurnExecution.COMPLETED] * 2
+    assert assistant_texts(db, _USER, reply["turn_id"]) == ["", "Started.", "Noted."]
 
 
 def test_a_reply_to_a_working_chat_waits_and_opens_a_chat_turn_once_that_one_ends(db: sqlite3.Connection) -> None:
     """The search answers while the chat's turn that spawned it still works:
-    its reply waits in the chat's queue, and opens a chat turn of its own
-    once that turn ends — it never joins it."""
+    its reply waits in the thread's queue, and opens a new run of that thread
+    once the working one ends — it never joins it."""
     held = Held(text(_ANSWER))
     waiting: list[tuple[str, int | None]] = []
 
@@ -1041,10 +1035,9 @@ def test_a_reply_to_a_working_chat_waits_and_opens_a_chat_turn_once_that_one_end
     assert _queued(_USER) == []
     [reply] = replies(db, spawn_id)
     assert (reply["content"], reply["joined"]) == (_ANSWER, 0)
-    assert reply["turn_id"] > chat.turn_id
-    assert _executions(_USER, chat.turn_id) == 1
-    assert execution(_USER, reply["turn_id"]).state == TurnExecution.COMPLETED
-    assert assistant_texts(db, _USER, reply["turn_id"]) == ["Noted."]
+    assert reply["turn_id"] == chat.turn_id
+    assert execution_states(_USER, chat.turn_id) == [TurnExecution.COMPLETED] * 2
+    assert assistant_texts(db, _USER, reply["turn_id"]) == ["", "Started.", "Noted."]
 
 
 def test_two_messages_to_an_idle_search_open_its_next_two_turns_in_order(db: sqlite3.Connection) -> None:
@@ -1084,7 +1077,7 @@ def test_two_messages_to_an_idle_search_open_its_next_two_turns_in_order(db: sql
         web_search=[text(_ANSWER), held, text(_THIRD)],
     )
 
-    with listening() as listener, patched(provider):
+    with listening(), patched(provider):
         begin(UserConfig(), "find the bridge news").result()
         wait(both_sent, "the chat's step after its two messages")
 
@@ -1111,7 +1104,6 @@ def test_two_messages_to_an_idle_search_open_its_next_two_turns_in_order(db: sql
     agent = cast("Agent", Agent.by_id(n))
     assert (agent.status, agent.turn_id) == (Agent.DONE, opened_second.turn_id)
     assert _kept(db, n) == (searcher, opened_second.turn_id, "assistant", _THIRD)
-    assert _statuses(listener.frames, n) == [Agent.RUNNING, Agent.DONE] * 3
 
     read = provider.read(_WEB)
     assert len(read) == 3
@@ -1275,7 +1267,7 @@ def test_a_chat_turn_a_subagents_question_opens_asks_the_person_before_a_file_wr
     [asked] = calls_of(db, MessageParentAbility.NAME)
     [message] = replies(db, cast("int", asked["id"]))
     asked_on = cast("int", message["turn_id"])
-    assert message["content"] == _QUESTION and asked_on != chat.turn_id
+    assert message["content"] == _QUESTION and asked_on == chat.turn_id
     assert prompts.shown == [(_FILE_WRITE, _origin("user", asked_on))]
     assert _blocked(db) == [(_FILE_WRITE, _CHAT, "user_denied")]
     [write] = calls_of(db, WriteFileAbility.NAME)
@@ -1373,7 +1365,7 @@ def test_stopping_a_chat_turn_stops_the_search_turn_its_message_opened_minutes_a
         web_search=[_working_search(), held, again],
     )
 
-    with listening() as listener, patched(provider):
+    with listening(), patched(provider):
         begin(UserConfig(), "find the bridge news").result()
         wait(held.entered, "the search's second step")
         second = begin(UserConfig(), "only this year")
@@ -1416,7 +1408,6 @@ def test_stopping_a_chat_turn_stops_the_search_turn_its_message_opened_minutes_a
     assert (ended.state, ended.stop_reason) == (TurnExecution.CANCELLED, STOP_REASON_PARENT_STOPPED)
     agent = cast("Agent", Agent.by_id(n))
     assert (agent.status, agent.turn_id) == (Agent.CANCELLED, opened.turn_id)
-    assert _statuses(listener.frames, n) == [Agent.RUNNING, Agent.DONE, Agent.RUNNING, Agent.CANCELLED]
     assert _queued(searcher) == []
     assert execution(_USER, second.turn_id).state == TurnExecution.CANCELLED
     assert held.opened and asking.opened and again.opened and provider.unused() == {}
@@ -1573,7 +1564,7 @@ def test_a_stop_of_a_finished_subtask_drops_the_message_waiting_on_its_memory_st
         return text("Stopped it.")
 
     stopping = ChannelProvider(chat=[_find_agent_tools(), message_it, stop_it, after_stop], background=[step])
-    with listening() as listener, patched(stopping):
+    with listening(), patched(stopping):
         memory = MessageProcessor.process(
             memory_step_config(UserSubtaskConfig().on_channel(channel), Transcript.ids_for_turn(channel, turn)),
         )
@@ -1602,4 +1593,3 @@ def test_a_stop_of_a_finished_subtask_drops_the_message_waiting_on_its_memory_st
 
     agent = cast("Agent", Agent.by_id(n))
     assert (agent.status, agent.turn_id) == (Agent.CANCELLED, turn)
-    assert _statuses(listener.frames, n) == [Agent.CANCELLED]

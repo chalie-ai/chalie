@@ -94,12 +94,6 @@ class Agent(Model):
         return cls.filter("spawned_by_channel", channel).order_by("agent_id ASC").get()
 
     @classmethod
-    def active(cls) -> Sequence[Agent]:
-        """Every agent running or waiting for its caller's reply, oldest
-        first."""
-        return cls.filter_in("status", (cls.RUNNING, cls.WAITING)).order_by("agent_id ASC").get()
-
-    @classmethod
     def in_progress(cls, channel: str, turn_id: int, messaged: Sequence[int]) -> list[Agent]:
         """Every agent turn ``turn_id`` on ``channel`` spawned, and every one
         of the agents ``messaged`` — those that turn sent a message — that is

@@ -111,7 +111,7 @@ def test_history_rows_carry_the_same_stamp_shape(db: sqlite3.Connection) -> None
     db.execute("UPDATE transcript SET created_at = ? WHERE id = ?", ("2026-06-14 09:00:00", prior.uid))
     db.commit()
 
-    mp = _open_turn(UserConfig(), "and what about tomorrow")
+    mp = MessageProcessor(UserConfig(), turn_id=prior.turn_id, raw_input="and what about tomorrow")
     prompt = mp.prompt_service.user_prompt()
 
     expected_line = f"[Sun 2026-06-14 11:00] user: {prior_content}"

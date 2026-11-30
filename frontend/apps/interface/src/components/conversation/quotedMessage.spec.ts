@@ -50,7 +50,7 @@ function turn(userContent: string): ConversationTurnBlock {
 let wrapper: VueWrapper | null = null;
 
 function render(userContent: string): HTMLElement {
-  wrapper = mount(TurnView, { props: { block: turn(userContent), type: ConfigType.USER, fullThread: false } });
+  wrapper = mount(TurnView, { props: { block: turn(userContent), type: ConfigType.USER } });
   return wrapper.get('.user-message').element as HTMLElement;
 }
 

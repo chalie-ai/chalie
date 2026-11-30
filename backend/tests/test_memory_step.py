@@ -50,7 +50,7 @@ from services.memory_step_service import (
     _in_scope,
     memory_step_config,
 )
-from tests.helpers import NO_PLAN, is_planning_request
+from tests.helpers import NO_PLAN, SCRIPTED_LABEL, is_label_request, is_planning_request
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider", "real_memory_step")]
 
@@ -109,7 +109,9 @@ class _ScriptedProvider:
     """A scripted double at the ``services.provider_service.build_client``
     seam. Serves STEP requests (recognised by the four-memory-tool set) from
     ``step_script`` and all other requests from ``turn_script``. Each script
-    is consumed one entry per call, the last entry repeating.
+    is consumed one entry per call, the last entry repeating. The call that
+    names the thread once its first turn ends gets a stock label, off both
+    scripts.
 
     ``step_gate`` (optional) parks EVERY step request until the caller sets
     it. Before the set only one step request can exist — the first run's
@@ -137,6 +139,8 @@ class _ScriptedProvider:
     def send(self, request: ProviderRequest) -> ProviderResponse:
         if is_planning_request(request):
             return NO_PLAN
+        if is_label_request(request):
+            return SCRIPTED_LABEL
         self.requests.append(request)
         if _is_step_request(request):
             if self._step_gate is not None:
@@ -193,11 +197,12 @@ def _await_step(timeout_s: float = 15.0) -> None:
     raise AssertionError(f"step did not settle within {timeout_s}s: {'; '.join(hints)}")
 
 
-def _drive_turn(raw_input: str = "hello") -> MessageProcessor:
-    """Construct, begin, and block until the turn settles. Call INSIDE the
-    provider patch: the settle spawns the step daemon, which builds its own
-    client, so the patch must outlive this call."""
-    mp = MessageProcessor(UserConfig(), raw_input=raw_input)
+def _drive_turn(raw_input: str = "hello", turn_id: int = -1) -> MessageProcessor:
+    """Construct, begin, and block until the turn settles — a new thread, or a
+    reply into thread ``turn_id``. Call INSIDE the provider patch: the settle
+    spawns the step daemon, which builds its own client, so the patch must
+    outlive this call."""
+    mp = MessageProcessor(UserConfig(), turn_id=turn_id, raw_input=raw_input)
     mp.begin()
     mp.result()
     return mp
@@ -356,45 +361,51 @@ def test_tool_calling_turn_fires_the_step_once_after_its_execution_row_closes() 
     assert step_rows[0].type is None and step_rows[0].ended_at is not None
 
 
-def test_rapid_settles_coalesce_into_at_most_two_runs() -> None:
-    """Two settles on the same channel in quick succession coalesce into
-    at most two step runs: the first run plus one trailing run.
+def test_settles_while_a_step_runs_wait_one_step_per_thread() -> None:
+    """Settles that land while a step runs wait per thread: a thread settling
+    twice coalesces into one trailing run, and each other thread gets its own
+    run, oldest first, reading its own thread alone.
 
-    Turn 1's step is parked on ``step_gate`` before it can be served; the
-    channel is already marked running by then, so turn 2's settle must land
-    in the pending slot rather than spawn a third run. Releasing the gate
-    lets run 1 finish and the trailing run absorb turn 2. Each run is a
-    2-iteration script (save + prose), so exactly two runs serve exactly
-    four step requests, and the trailing run's ``save_graph`` upsert merges
-    turn 2's provenance into the row run 1 wrote."""
+    Thread alpha's step is parked on ``step_gate`` before it can be served;
+    the channel is already marked running by then, so beta, a reply into beta
+    and gamma all land in the waiting slots rather than spawn runs. Releasing
+    the gate lets alpha's run finish and the trailing runs follow: beta's
+    (covering both of beta's exchanges), then gamma's. Each run is a
+    2-iteration script (save + prose), so exactly three runs serve exactly six
+    step requests, and the ``save_graph`` upserts merge every thread's
+    provenance into the row alpha's run wrote."""
     gate = threading.Event()
     provider = _ScriptedProvider(
         turn_script=[_Say("answer")],
         step_script=[
             _Call(SaveGraph.NAME, {"subject": "probe", "contents": "x"}),
             _Say("done"),
-            _Call(SaveGraph.NAME, {"subject": "probe", "contents": "x"}),
-            _Say("done"),
-        ],
+        ] * 3,
         step_gate=gate,
     )
     with patch(_BUILD_CLIENT, return_value=provider):
-        turn1 = _drive_turn("first")
-        # Turn 1's settle marked the channel running before result() returned,
-        # so this second settle coalesces regardless of step-thread progress.
-        turn2 = _drive_turn("second")
+        alpha = _drive_turn("alpha question")
+        # Alpha's settle marked the channel running before result() returned,
+        # so these settles wait regardless of step-thread progress.
+        beta = _drive_turn("beta question")
+        _drive_turn("beta follow-up", turn_id=beta.turn_id)
+        gamma = _drive_turn("gamma question")
         gate.set()
         _await_step()
 
-    assert turn1.turn_id != turn2.turn_id, "the two settles must be distinct turns"
-    assert len(_step_requests(provider)) == 4, (
-        f"expected exactly 4 step requests (2 runs x 2 iterations), "
-        f"got {len(_step_requests(provider))}"
-    )
+    assert len({alpha.turn_id, beta.turn_id, gamma.turn_id}) == 3, "the three settles must be distinct threads"
+    steps = _step_requests(provider)
+    assert len(steps) == 6, f"expected exactly 6 step requests (3 runs x 2 iterations), got {len(steps)}"
+    windows = ["\n".join(_prev_lines(steps[i])) for i in (0, 2, 4)]
+    assert "alpha question" in windows[0] and "beta" not in windows[0], windows[0]
+    assert "beta question" in windows[1] and "beta follow-up" in windows[1], windows[1]
+    assert "alpha" not in windows[1] and "gamma" not in windows[1], windows[1]
+    assert "gamma question" in windows[2], windows[2]
+    assert "alpha" not in windows[2] and "beta" not in windows[2], windows[2]
     row = MemoryGraphRow.by_subject("probe")
     assert row is not None, "save_graph never wrote the row"
     merged = json.loads(row.sourced_from)
-    for turn in (turn1, turn2):
+    for turn in (alpha, beta, gamma):
         turn_ids = Transcript.ids_for_turn(Channel.USER.value, turn.turn_id)
         assert turn_ids, f"turn {turn.turn_id} had no transcript rows"
         for tid in turn_ids:
@@ -461,17 +472,20 @@ def test_step_sees_the_conversation_capped_to_the_history_limit() -> None:
     """The step reads the transcript above the compaction watermark, newest
     first, capped to ``MemoryStepConfig.history_limit`` rows.
 
-    Six user turns leave twelve rows above the watermark (an input and a
-    settled assistant row each — the step's own turns settle nothing, so they
-    are floored out). The last step must therefore see exactly ten, ending on
-    the newest exchange and no longer reaching the first."""
+    Six exchanges in one thread leave twelve rows above the watermark (an
+    input and a settled assistant row each — the step's own turns settle
+    nothing, so they are floored out). The last step must therefore see
+    exactly ten, ending on the newest exchange and no longer reaching the
+    first."""
     provider = _ScriptedProvider(
         turn_script=[_Say("the answer")],
         step_script=[_Say("recorded")],
     )
     with patch(_BUILD_CLIENT, return_value=provider):
-        for n in range(6):
-            _drive_turn(f"message number {n}")
+        thread = _drive_turn("message number 0").turn_id
+        _await_step()
+        for n in range(1, 6):
+            _drive_turn(f"message number {n}", turn_id=thread)
             _await_step()
 
     last_step = _step_requests(provider)[-1]
@@ -490,10 +504,10 @@ def test_step_is_invisible_to_the_next_turn(
     never leak into the next user turn's message history or the REST thread
     listing.
 
-    Turn 2's request that carries turn 1's answer proves history flows, and
-    must not contain a ``memory``-role row, the saved contents, or the
-    subject. The thread feed must list both real turns (their openers appear
-    as previews) while the step's turn — whose only row is role='memory' —
+    A reply into turn 1's thread carries turn 1's answer, which proves history
+    flows, and must not contain a ``memory``-role row, the saved contents, or
+    the subject. The thread feed must list the thread (its opener appears as the
+    preview) while the step's turn — whose only row is role='memory' —
     never forms a thread."""
     client, _db, _store = authed_client
     provider = _ScriptedProvider(
@@ -504,9 +518,10 @@ def test_step_is_invisible_to_the_next_turn(
         ],
     )
     with patch(_BUILD_CLIENT, return_value=provider):
-        _drive_turn("hello")
+        first = _drive_turn("hello")
         _await_step()
-        _drive_turn("again")
+        _drive_turn("again", turn_id=first.turn_id)
+        _await_step()
 
     turn2_first = next(
         (r for r in provider.requests if not _is_step_request(r) and "first answer" in _texts(r)),
@@ -524,8 +539,55 @@ def test_step_is_invisible_to_the_next_turn(
     assert resp.status_code == 200
     body_str = json.dumps(resp.get_json())
     assert "hello" in body_str, "turn 1's opener missing from the thread feed"
-    assert "again" in body_str, "turn 2's opener missing from the thread feed"
     assert "Lisbon" not in body_str, "memory step content leaked into the thread feed"
+
+
+def test_the_step_after_a_settle_reads_only_the_thread_that_settled(
+    authed_client: tuple[FlaskClient, sqlite3.Connection, object],
+) -> None:
+    """Two threads each hold an exchange; the step that follows the second
+    thread's settle reads that thread's rows alone — nothing of the first —
+    and the first thread's own step read only the first.
+
+    While the second step is parked, the step's own turn is invisible: its
+    ``memory`` row belongs to a turn of its own, shows in neither thread's
+    block nor the thread feed, and it never makes the settled thread's lane look busy."""
+    client, db, _store = authed_client
+    gate = threading.Event()
+    provider = _ScriptedProvider(
+        turn_script=[_Say("alpha answer"), _Say("beta answer")],
+        step_script=[_Say("recorded")],
+    )
+    with patch(_BUILD_CLIENT, return_value=provider):
+        alpha = _drive_turn("alpha question")
+        _await_step()
+        provider._step_gate = gate
+        beta = _drive_turn("beta question")
+        deadline = time.monotonic() + 10
+        while len(_step_requests(provider)) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert len(_step_requests(provider)) == 2, "the second step never reached its model call"
+
+        assert alpha.turn_id != beta.turn_id
+        assert TurnExecution.lane_open(Channel.USER.value, str(UserConfig().type_value()), beta.turn_id) is None
+        assert db.execute("SELECT COUNT(*) FROM transcript WHERE role = 'memory'").fetchone()[0] == 2
+        memory_turns = {r[0] for r in db.execute("SELECT turn_id FROM transcript WHERE role = 'memory'")}
+        assert not memory_turns & {alpha.turn_id, beta.turn_id}, memory_turns
+        for thread in (alpha.turn_id, beta.turn_id):
+            block = client.get(f"/api/threads/{thread}")
+            assert block.status_code == 200, block.get_data(as_text=True)
+            assert "recorded" not in json.dumps(block.get_json())
+        feed = json.dumps(client.get("/api/threads/all").get_json())
+        assert "alpha question" in feed and "beta question" in feed
+        gate.set()
+        _await_step()
+
+    first_step, second_step = _step_requests(provider)[:2]
+    first_window = "\n".join(_prev_lines(first_step))
+    second_window = "\n".join(_prev_lines(second_step))
+    assert "alpha question" in first_window and "beta" not in first_window, first_window
+    assert "beta question" in second_window, second_window
+    assert "alpha" not in second_window, second_window
 
 
 def test_memory_step_config_declares_its_own_posture_and_leaves_the_source_untouched() -> None:

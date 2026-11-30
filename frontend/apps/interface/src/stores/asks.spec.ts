@@ -66,9 +66,9 @@ async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promis
   return new Response(null, { status: 404 });
 }
 
-const mainChat = { type: 'user', turn_id: 7, forked: false };
+const onThread = { type: 'user', turn_id: 7 };
 
-function permissionAsk(id: string, origin: unknown = mainChat) {
+function permissionAsk(id: string, origin: unknown = onThread) {
   return {
     ask_id: id,
     kind: 'permission',
@@ -82,7 +82,7 @@ function handoffAsk(id: string, tabId: string) {
     ask_id: id,
     kind: 'handoff',
     asked_at: '2026-11-20T09:00:00+00:00',
-    data: { tab_id: tabId, reason: 'Please sign in', origin: mainChat },
+    data: { tab_id: tabId, reason: 'Please sign in', origin: onThread },
   };
 }
 
@@ -98,14 +98,14 @@ function questionAsk(id: string, data: object = {}) {
         { label: 'Friday', description: '' },
       ],
       multi_select: false,
-      origin: mainChat,
+      origin: onThread,
       ...data,
     },
   };
 }
 
 /** A sign-in that waits on the code the user types, for the service named. */
-function codeAsk(id: string, service = 'unifi', origin: unknown = mainChat) {
+function codeAsk(id: string, service = 'unifi', origin: unknown = onThread) {
   return {
     ask_id: id,
     kind: 'code',
@@ -200,7 +200,7 @@ describe('asks store — what waits on the user', () => {
           { label: 'Friday', description: 'After 5' },
         ],
         multi_select: true,
-        origin: mainChat,
+        origin: onThread,
       },
     });
     expect(dropped).toEqual(

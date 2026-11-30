@@ -258,7 +258,6 @@ describe('a subtask transcript (channel delegate:subtask)', () => {
           row('7010', 'user', 'find the museum hours', 701, { speaker: 'Task from Chalie' }),
           row('7011', 'user', 'the answer is nine', 701, { speaker: 'Message from Chalie' }),
         ]),
-        fullThread: true,
       },
       attachTo: document.body,
     }));
@@ -281,7 +280,6 @@ describe('a delegate transcript on another channel', () => {
           row('8010', 'user', 'look up the museum hours', 801),
           row('8011', 'user', 'only this year', 801, { speaker: 'Message from Chalie' }),
         ]),
-        fullThread: true,
       },
       attachTo: document.body,
     }));

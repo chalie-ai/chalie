@@ -224,7 +224,7 @@ def _lane_busy(channel: str, thread_id: int, type_: str | None, agent: Agent | N
     lane right now. A subagent's own channel is one lane: busy while the
     subagent runs, the way :func:`_working` sees it. Any other lane is busy
     while an execution of ``type_`` still runs there — lane X, any execution
-    of turn X; lane 0, the thread's opening exchange. A lane with no type —
+    of turn X; lane 0 — a new thread — never. A lane with no type —
     an outside agent's — is busy while a turn that ``role`` opened runs on
     its channel, so the memory step after a turn, which has its own role,
     never holds the next message back."""
@@ -274,8 +274,8 @@ class MessageProcessor:
     ) -> None:
         """Wire instances and flags only — no DB, no WS, no side-effects (I2).
 
-        ``turn_id`` is the caller's request: ``-1`` opens a fresh MAIN turn;
-        a real id (``>= 0``) forks a reply into that existing turn. The
+        ``turn_id`` is the caller's request: ``-1`` opens a fresh thread;
+        a real id (``>= 0``) forks a reply into that existing thread. The
         allocated id is resolved later, synchronously, inside :meth:`begin`."""
         self.config = config
         self.raw_input = raw_input
@@ -379,12 +379,6 @@ class MessageProcessor:
         frame is held until the writes it announces commit."""
         self._send(partial(self.broadcast_as, instance, self.channel, self.config))
 
-    def announce(self, instance: "JsonSerializable") -> None:
-        """Emit ``instance`` to every surface, whatever this turn's channel — a
-        frame about state the whole app shows (an agent's row), not about this
-        turn. Held inside :meth:`_atomic` like :meth:`push_websocket`."""
-        self._send(partial(Websocket.broadcast, instance))
-
     def _send(self, emit: "Callable[[], None]") -> None:
         """Make ``emit`` now, or once the ``_atomic`` block this thread holds
         commits."""
@@ -437,11 +431,20 @@ class MessageProcessor:
     @property
     def fork_view(self) -> bool:
         """True when this turn's history is its own thread's rows (the FORK
-        view) rather than every turn on the channel (the MAIN view): a reply
+        view) rather than every turn on the channel (the MAIN view). Every
+        user-channel turn reads its own thread — a fresh message starts one
+        clean, a reply continues it; any other channel does only for a reply
         into an existing turn. The history read, the compaction watermark and
         the compactor all key on this one answer, so the rows a checkpoint
         folds and the floor that cuts them never sit on different axes."""
-        return self._forked
+        return self._forked or self.channel == Channel.USER
+
+    @property
+    def history_turn_id(self) -> int:
+        """The thread the history view and compaction scope read: this turn's
+        own, or the turn a background step was triggered by (``trigger_turn_id``)
+        when it reads a thread other than the one it writes its rows to."""
+        return self.turn_id if self._trigger_turn_id is None else self._trigger_turn_id
 
     @property
     def origin(self) -> dict[str, object] | None:
@@ -457,7 +460,7 @@ class MessageProcessor:
         if inherited is not None:
             return cast("dict[str, object]", inherited)
         if self.config.BROADCASTS_STATE and self.turn_id != -1:
-            return {"type": self.config.type_value(), "turn_id": self.turn_id, "forked": self._forked}
+            return {"type": self.config.type_value(), "turn_id": self.turn_id}
         return None
 
     @classmethod
@@ -738,11 +741,11 @@ class MessageProcessor:
     def _resume(self, agent: Agent | None) -> None:
         """Move ``agent`` — the subagent whose channel this turn opened on, if
         any — onto this turn as running, inside the caller's transaction, so
-        the turn and its agent's row land together; :meth:`TurnExecutionService.open`
-        then announces the row. A subagent that ended cancelled or failed is
-        never resumed: :meth:`deliver` and :meth:`drain` turn one away in that
-        same transaction before reaching here, so a move that fails here is a
-        broken invariant — it raises, and the transaction rolls back.
+        the turn and its agent's row land together. A subagent that ended
+        cancelled or failed is never resumed: :meth:`deliver` and :meth:`drain`
+        turn one away in that same transaction before reaching here, so a move
+        that fails here is a broken invariant — it raises, and the transaction
+        rolls back.
 
         ``agent`` still holds the turn it last ran, so before the move that
         turn is kept as :attr:`previous_turn_id`, in memory only: this turn's
@@ -948,27 +951,14 @@ class MessageProcessor:
         return not ended_on_message_parent(self.channel, self.turn_id)
 
     def _blocks_waiting(self) -> bool:
-        """Whether a message already waits in a lane this execution blocks —
+        """Whether a message already waits in the lane this execution blocks —
         the plan nudge must not be written over one: the turn ends for the
         waiting message instead, and it opens its own turn next
-        (:meth:`drain`). On a subagent's own channel — one lane, per
-        :func:`_lane_busy` — that lane is 0. On any other channel this turn
-        blocks its own lane ``self.turn_id``; and when it is its thread's
-        opener — its execution's input row is the thread's first row, or it
-        wrote none, the rule :meth:`TurnExecution.lane_open` applies to lane
-        0 — lane 0 is blocked too."""
-        if AgentService.of_channel(self.channel) is not None:
-            return MessageQueue.oldest(self.channel, 0) is not None
-        if MessageQueue.oldest(self.channel, self.turn_id) is not None:
-            return True
-        is_opener = (
-            self.execution is not None
-            and (
-                self.execution.input_id is None
-                or self.execution.input_id == Transcript.first_id(self.channel, self.turn_id)
-            )
-        )
-        return is_opener and MessageQueue.oldest(self.channel, 0) is not None
+        (:meth:`drain`). A turn with a type blocks its own lane
+        ``self.turn_id``; one with none — a subagent's or an outside agent's
+        — works on a channel that is one lane, 0, per :func:`_lane_busy`."""
+        lane = self.turn_id if self.config.type_value() is not None else 0
+        return MessageQueue.oldest(self.channel, lane) is not None
 
     def _send_fitting(self) -> "ProviderResponse":
         """Send this step's request, checking for a cancel before every attempt
@@ -1274,18 +1264,22 @@ class MessageProcessor:
 
     def _post_turn(self, response_text: str) -> None:
         """Dispatch this config's post-turn handler (§4.2), keyed on its stable
-        transcript ``role``. The proactive-suggestion handler additionally
-        requires the genuine ``user`` channel: ScheduledConfig also carries
-        ``role='user'`` but writes to its own channel and does not take the
-        proactive-suggestion path (it self-surfaces in its own thread and the
-        scheduler dock, with no user-channel relay, §13.9). Every handler is
-        isolated — a failure is logged, never propagated, so post-turn work can
-        never fail an otherwise-complete turn."""
+        transcript ``role``. A user-role turn (``user`` or ``schedule``) first
+        names its thread if it has no label yet, now that its first answer has
+        settled. The voice-presynthesis and proactive-suggestion handlers
+        additionally require the genuine ``user`` channel: ScheduledConfig also
+        carries ``role='user'`` but writes to its own channel and does not take
+        the proactive-suggestion path (it self-surfaces in its own thread and
+        the scheduler dock, with no user-channel relay). Every handler
+        is isolated — a failure is logged, never propagated, so post-turn work
+        can never fail an otherwise-complete turn."""
         role = self.config.role
         try:
-            if role == "user" and self.channel == Channel.USER:
-                self._voice_presynthesis()
-                self._proactive_suggestion()
+            if role == "user":
+                self._maybe_fire_gist()
+                if self.channel == Channel.USER:
+                    self._voice_presynthesis()
+                    self._proactive_suggestion()
             elif role == "external_agent":
                 self._disclose_to_human(response_text)
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
@@ -1362,10 +1356,9 @@ class MessageProcessor:
 
     def _disclose_to_human(self, response_text: str) -> None:
         """When an external-agent config opts into looping in the human,
-        deliver a hidden-input message narrating the exchange to the main chat
-        lane, like any other message there: while a turn works on that lane
-        it waits as a hidden row and opens once that turn ends. A no-op for
-        agents that do not."""
+        deliver a hidden-input message narrating the exchange to the chat as a
+        fresh message, so it opens its own thread at once. A no-op for agents
+        that do not."""
         config = cast("_ExternalAgentConfig", self.config)
         if not config._loop_in_human:
             return
@@ -1382,15 +1375,19 @@ class MessageProcessor:
 
     def _setup(self) -> None:
         """Pre-loop setup: work out the waiting reminder once, before the
-        first prompt reads it — less the subagent whose own message opened
-        this turn (:func:`~abilities.message_parent.waiting_reminder`) — seed
+        first prompt reads it — this thread's waiting subagents, less the one
+        whose own message opened this turn
+        (:func:`~abilities.message_parent.waiting_reminder`) — seed
         the always-available tools — and ``message_parent`` on the turn of a
         subagent the chat spawned, the one kind that holds it, which no config
         can tell — read the model and thinking level off the turn's thread,
         gate thinking on the ``user`` channel, seed the turn-zero
-        flashback + any attachments, ingest the reply's parent gist on a fork,
-        then plan the message."""
-        self.waiting_reminder = waiting_reminder(self.channel, cast("int | None", self.metadata.get("tool_call_id")))
+        flashback + any attachments, then plan the message."""
+        self.waiting_reminder = waiting_reminder(
+            self.channel,
+            self.history_turn_id,
+            cast("int | None", self.metadata.get("tool_call_id")),
+        )
         self.active_tools = list(self.config.always_available or [])
         if holds(self.agent):
             self.active_tools.append(MessageParentAbility.NAME)
@@ -1401,7 +1398,6 @@ class MessageProcessor:
         if self.channel == Channel.USER:
             self._run_thinking_gate()
         self._seed_turn_zero()
-        self._maybe_fire_gist()
         self._plan_turn()
 
     def _read_thread_settings(self) -> None:
@@ -1595,21 +1591,16 @@ class MessageProcessor:
             self.dispatch_service.dispatch("read", {"source": saved_path})
 
     def _maybe_fire_gist(self) -> None:
-        """Ingest this thread's gist when it has none stored yet, so the reply
-        prompt carries the thread's condensed context.
-
-        Two threads qualify. A fork, whose parent turn is the thread being
-        replied into. And a schedule fire, which is always a MAIN turn — its
-        ``turn_id`` IS the schedule's id (§13.1), so the gist generated here is
-        the label the scheduler surfaces; without this the schedule channel
-        would never produce one. Other MAIN turns skip this. The ``bulk_get``
-        emptiness check keeps it once-only per thread on both paths; any ingest
-        hiccup is swallowed (best-effort context)."""
-        if not self._forked and self.channel != Channel.SCHEDULE:
-            return
+        """Name this thread after its first answer: when the thread has no
+        label stored yet, launch the label call in the background. Runs after
+        every completed user or schedule turn, so a thread whose first label
+        call failed, or whose first turn crashed, is named on its next
+        completed run; once a label is stored this does nothing. A schedule's
+        thread id is the schedule's id, so the label is the one the scheduler
+        shows. Any failure is logged and never fails the turn."""
         try:
             if not self.gist_service.bulk_get(self.channel, [self.turn_id]):
                 from services.thread_gist_message_processor import maybe_ingest_gist  # noqa: PLC0415
                 maybe_ingest_gist(self.channel, self.turn_id, self.config.type_value())
-        except Exception as exc:  # noqa: BLE001 — gist ingest is best-effort context
-            logger.debug("[MessageProcessor] gist ingest skipped for turn %s: %s", self.turn_id, exc)
+        except Exception as exc:  # noqa: BLE001 — labeling is best-effort; never fail the turn
+            logger.warning("[MessageProcessor] gist ingest skipped for turn %s: %s", self.turn_id, exc)

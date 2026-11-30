@@ -17,8 +17,8 @@ alone and derives its broadcast from the target turn's own row, since the
 canceller holds no MP for the turn it stops.
 
 A subagent's turn also closes its ``agents`` row, in the transaction that
-closes its execution row, on every way it ends; the row's frame goes out once
-that commits (:class:`~services.agent_service.AgentService`).
+closes its execution row, on every way it ends
+(:class:`~services.agent_service.AgentService`).
 """
 
 from __future__ import annotations
@@ -36,11 +36,9 @@ from models.turn_execution import TurnExecution
 from services.agent_service import AgentService
 from services.database import Database
 from services.time_utils import utc_now
-from services.websocket import Websocket
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-    from models.agent import Agent
     from services.processor_config import ProcessorConfig
 
 logger = logging.getLogger(__name__)
@@ -56,11 +54,10 @@ STOP_REASON_PARENT_STOPPED = "parent stopped"
 @dataclass(frozen=True)
 class CancelledTurn:
     """A turn :meth:`TurnExecutionService.stamp_cancelled` closed: its
-    execution row, the agent that turn ended (``None`` when it ended none),
-    and the turn's own tool calls, whose delegate turns are stopped with it."""
+    execution row and the turn's own tool calls, whose delegate turns are
+    stopped with it."""
 
     execution: TurnExecution
-    agent: Agent | None
     calls: list[ToolCall]
 
 
@@ -74,11 +71,7 @@ class TurnExecutionService:
         """Insert this turn's row (state=working), stash it on
         ``self.mp.execution``, and emit the lifecycle frame. ``None`` on a
         write failure (logged) — ``should_stop`` fails open when there is no
-        row to poll. A turn opened on a subagent — its spawn, or a later turn
-        a message resumed it on — first announces its ``agents`` row,
-        committed with its input row."""
-        if self.mp.agent is not None:
-            self.mp.announce(AgentService.frame(self.mp.agent))
+        row to poll."""
         try:
             execution = TurnExecution(
                 channel=self.mp.channel,
@@ -210,7 +203,7 @@ class TurnExecutionService:
         execution.ended_at = utc_now().isoformat()
         execution.stop_reason = stop_reason
         execution.save()
-        agent = AgentService.end(
+        AgentService.end(
             execution.channel, execution.turn_id, execution.state,
             Transcript.last_id(execution.channel, execution.turn_id),
         )
@@ -218,21 +211,18 @@ class TurnExecutionService:
         MessageQueue.filter_in("tool_call_id", [c.id for c in calls]).filter(
             "channel", Channel.USER.value, "!=",
         ).delete()
-        return CancelledTurn(execution=execution, agent=agent, calls=calls)
+        return CancelledTurn(execution=execution, calls=calls)
 
     @classmethod
     def propagate_cancel(cls, cancelled: CancelledTurn) -> None:
         """What follows :meth:`stamp_cancelled` once its transaction commits:
-        the closed row's frame, sent as that turn's own frames are, the frame
-        of the agent it ended, and the cancel of every delegate turn the
-        stopped turn's calls spawned (:meth:`cancel_turn`, each in its own
-        transaction)."""
+        the closed row's frame, sent as that turn's own frames are, and the
+        cancel of every delegate turn the stopped turn's calls spawned
+        (:meth:`cancel_turn`, each in its own transaction)."""
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415 — the MP imports this module
 
         execution = cancelled.execution
         MessageProcessor.broadcast_as(execution, execution.channel, cls._row_config(execution))
-        if cancelled.agent is not None:
-            Websocket.broadcast(AgentService.frame(cancelled.agent))
         # Cascade to every delegate child the caller's tool calls spawned: a
         # child only reads its own row's flag, so it would otherwise run on
         # against a stopped conversation. An already-ended child returns None.
@@ -287,10 +277,9 @@ class TurnExecutionService:
         A subagent's turn that this closes closes its ``agents`` row in the
         same transaction — ``done``, or ``waiting`` when it ended on a message
         to its caller, with its final reply row, ``cancelled`` or ``failed``
-        with the turn's last row (:meth:`_response_id`) — and that
-        row's frame follows the lifecycle frame. A turn whose row :meth:`open`
-        failed to write has no row to close, but its agent still ends here, so
-        it is never left running."""
+        with the turn's last row (:meth:`_response_id`). A turn whose row
+        :meth:`open` failed to write has no row to close, but its agent still
+        ends here, so it is never left running."""
         current: TurnExecution | None = self.mp.execution
         if current is None or current.id is None:
             self._end_agent_without_row(state)
@@ -314,10 +303,8 @@ class TurnExecutionService:
                     .filter("ended_at", None, "IS")
                     .update(ended_at=execution.ended_at, state=state, stop_reason=stop_reason)
                 )
-                agent = (
+                if closed:
                     AgentService.end(execution.channel, execution.turn_id, state, self._response_id(state))
-                    if closed else None
-                )
         except Exception as exc:
             logger.warning("[TurnExecutionService] finish failed for id=%s: %s", current.id, exc)
             return None
@@ -332,8 +319,6 @@ class TurnExecutionService:
             return row
         self.mp.execution = execution
         self.mp.push_websocket(execution)
-        if agent is not None:
-            self.mp.announce(AgentService.frame(agent))
         return execution
 
     def _response_id(self, state: str) -> int | None:
@@ -350,14 +335,11 @@ class TurnExecutionService:
             return
         try:
             with self.mp.db.transaction():
-                agent = AgentService.end(self.mp.channel, self.mp.turn_id, state, self._response_id(state))
+                AgentService.end(self.mp.channel, self.mp.turn_id, state, self._response_id(state))
         except Exception as exc:
             logger.warning(
                 "[TurnExecutionService] ending agent #%s failed: %s", self.mp.agent.agent_id, exc,
             )
-            return
-        if agent is not None:
-            self.mp.announce(AgentService.frame(agent))
 
     def sweep_orphaned(self) -> list[TurnExecution]:
         """Boot-time reconciliation: every row a killed process left open
@@ -369,10 +351,8 @@ class TurnExecutionService:
         rows it closed — so boot can reply to each swept delegate's caller — or
         an empty list if the sweep did not commit. Every ``agents`` row still
         running ends ``failed`` in that transaction — a swept subagent's turn,
-        and one whose turn never got a row to sweep — and each row's frame goes
-        out once it commits."""
+        and one whose turn never got a row to sweep."""
         swept: list[TurnExecution] = []
-        agents: list[Agent] = []
         try:
             with self.mp.db.transaction():
                 for execution in TurnExecution.open_rows():
@@ -381,12 +361,10 @@ class TurnExecutionService:
                     execution.ended_at = utc_now().isoformat()
                     execution.save()
                     swept.append(execution)
-                agents = AgentService.fail_running()
+                AgentService.fail_running()
         except Exception as exc:
             logger.warning("[TurnExecutionService] sweep_orphaned failed: %s", exc)
             return []
-        for agent in agents:
-            Websocket.broadcast(AgentService.frame(agent))
         return swept
 
     def latest_for_turn(self) -> TurnExecution | None:

@@ -2,7 +2,7 @@
 /**
  * The input dock's off-screen asks — feature spec on the real dock.
  *
- * A subagent the chat started can ask for permission after the chat turn that
+ * A subagent a thread started can ask for permission after the thread turn that
  * started it has ended: no live line shows that turn any more, so the ask
  * waits in the input dock. The spec loads the open asks the way the app does
  * on every connect, from the backend's listing, mounts the real OffScreenAsks
@@ -11,8 +11,7 @@
  *
  *   - an ask no live line shows gets one row naming its turn and what it asks,
  *     with Deny, Allow and Open;
- *   - each row says where its ask came from: the chat, a thread or a scheduled
- *     task — a browser hand-off's row too;
+ *   - each row says where its ask came from: a thread or a scheduled task — a browser hand-off's row too;
  *   - Allow and Deny each send their own answer for that ask alone, and its
  *     row goes;
  *   - an answer the server fails on tells the user why and brings its row
@@ -49,9 +48,9 @@ import { useBrowserStore } from '../../stores/browser';
 import type { BrowserTab } from '../../api/browser';
 import { showToast } from '../../utils/toast';
 
-/** The chat turn that started the subagent; it ended before the ask came. */
-const CHAT_TURN = 7;
-const ON_CHAT: AskOrigin = { type: 'user', turn_id: CHAT_TURN, forked: false };
+/** The thread turn that started the subagent; it ended before the ask came. */
+const THREAD_TURN = 7;
+const ON_THREAD: AskOrigin = { type: 'user', turn_id: THREAD_TURN };
 
 const backend = {
   open: [] as object[],
@@ -87,18 +86,18 @@ async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promis
   return json({ error: 'unrouted' }, 404);
 }
 
-/** A subagent's ask on the turn that started it — the chat turn unless given — as the backend lists it. */
-function ask(ask_id: string, action_id: string, summary: string, origin: AskOrigin | null = ON_CHAT) {
+/** A subagent's ask on the turn that started it — the thread turn unless given — as the backend lists it. */
+function ask(ask_id: string, action_id: string, summary: string, origin: AskOrigin | null = ON_THREAD) {
   return { ask_id, kind: 'permission', asked_at: new Date().toISOString(), data: { action_id, summary, origin } };
 }
 
-/** A question the chat asked, as the backend lists it. */
+/** A question a thread asked, as the backend lists it. */
 function question(ask_id: string, text: string, answers: { label: string; description: string }[], multi_select = false) {
   return {
     ask_id,
     kind: 'question',
     asked_at: new Date().toISOString(),
-    data: { question: text, answers, multi_select, origin: ON_CHAT },
+    data: { question: text, answers, multi_select, origin: ON_THREAD },
   };
 }
 
@@ -172,30 +171,30 @@ describe('an ask no live line shows', () => {
 
     expect(rows(w)).toHaveLength(1);
     const row = rows(w)[0];
-    expect(row.find('.activity__origin').text()).toBe(`Chat · #${CHAT_TURN} ·`);
+    expect(row.find('.activity__origin').text()).toBe(`Thread · #${THREAD_TURN} ·`);
     expect(row.find('.activity__label').text()).toBe('Read the ferry booking email');
     expect(row.find('.activity__ask').text()).toBe('Read Email');
     expect(row.text()).toContain('waiting for you');
     expect(row.findAll('button').map((b) => b.text())).toEqual(['Deny', 'Allow', 'Open']);
   });
 
-  it('says where each ask came from: the chat, a thread or a scheduled task', async () => {
+  it('says where each ask came from: a thread or a scheduled task', async () => {
     const w = await mountDock(
       ask('r1', 'email.read', 'Read the ferry booking email'),
-      ask('r2', 'bash.modify_file', 'Write the fare table script', { type: 'user', turn_id: 12, forked: true }),
-      ask('r3', 'email.search', 'Check the timetable inbox', { type: 'scheduled', turn_id: 31, forked: false }),
+      ask('r2', 'bash.modify_file', 'Write the fare table script', { type: 'user', turn_id: 12 }),
+      ask('r3', 'email.search', 'Check the timetable inbox', { type: 'scheduled', turn_id: 31 }),
     );
 
-    expect(origins(w)).toEqual([`Chat · #${CHAT_TURN} ·`, 'Thread · #12 ·', 'Scheduled task · #31 ·']);
+    expect(origins(w)).toEqual([`Thread · #${THREAD_TURN} ·`, 'Thread · #12 ·', 'Scheduled task · #31 ·']);
   });
 
-  it('a browser hand-off the chat asked for says Chat once the person closes the browser panel', async () => {
-    const run = chaliesTab('run', ON_CHAT);
+  it('a browser hand-off a thread asked for says Thread once the person closes the browser panel', async () => {
+    const run = chaliesTab('run', ON_THREAD);
     backend.tabs = [run];
     const w = await mountDock(handoff('h1', run, 'Please sign in'));
 
     expect(labels(w)).toEqual(['Please sign in']);
-    expect(origins(w)).toEqual([`Chat · #${CHAT_TURN} ·`]);
+    expect(origins(w)).toEqual([`Thread · #${THREAD_TURN} ·`]);
   });
 
   it('Allow sends approval for that ask alone, and its row goes', async () => {
@@ -282,7 +281,7 @@ describe('an ask no live line shows', () => {
     await rowNamed(w, 'Read the ferry booking email').find('.activity__stop').trigger('click');
     await flushPromises();
 
-    expect([session.panelThreadId, session.panelType]).toEqual([CHAT_TURN, 'user']);
+    expect([session.panelThreadId, session.panelType]).toEqual([THREAD_TURN, 'user']);
     expect(backend.answers).toEqual([]);
     expect(labels(w)).toEqual(['Read the ferry booking email']);
   });
@@ -293,7 +292,7 @@ describe('an ask no live line shows', () => {
     expect(labels(w)).toEqual(['Read the ferry booking email']);
     expect(w.find('.offscreen-asks').element.lastElementChild?.classList.contains('qcard')).toBe(true);
     expect(title(w)).toBe('Which ferry should I book?');
-    expect(card(w).findAll('.qcard__meta > *').map((x) => x.text())).toEqual([`Chat · #${CHAT_TURN} ·`, 'waiting for you · 0s', 'Open']);
+    expect(card(w).findAll('.qcard__meta > *').map((x) => x.text())).toEqual([`Thread · #${THREAD_TURN} ·`, 'waiting for you · 0s', 'Open']);
     expect(answerButtons(w).map((b) => [b.find('.qcard__badge').text(), ...b.findAll('.qcard__words > span').map((x) => x.text())])).toEqual([
       ['1', 'The 08:15', 'Arrives before noon'],
       ['2', 'The 17:40'],
@@ -453,7 +452,7 @@ describe('an ask no live line shows', () => {
 
     await card(w).find('.qcard__meta .activity__stop').trigger('click');
 
-    expect([session.panelThreadId, session.panelType]).toEqual([CHAT_TURN, 'user']);
+    expect([session.panelThreadId, session.panelType]).toEqual([THREAD_TURN, 'user']);
     expect(backend.answers).toEqual([]);
     expect(title(w)).toBe('Which ferry should I book?');
   });

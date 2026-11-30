@@ -28,9 +28,9 @@ import type { PanelView } from './browser';
 let served: BrowserTab[] = [];
 let servedAsks: object[] = [];
 
-const mainChat: AskOrigin = { type: 'user', turn_id: 7, forked: false };
-const thread: AskOrigin = { type: 'user', turn_id: 9, forked: true };
-const onMainChat: PanelView = { turnId: null, type: 'user' };
+const openThread: AskOrigin = { type: 'user', turn_id: 7 };
+const thread: AskOrigin = { type: 'user', turn_id: 9 };
+const onOpenThread: PanelView = { turnId: 7, type: 'user' };
 const onThread: PanelView = { turnId: 9, type: 'user' };
 
 function handoff(askId: string, tabId: string, origin: AskOrigin) {
@@ -113,16 +113,17 @@ describe('browser store — what a read of the tab list shows', () => {
     expect([store.open, store.selectedTabId]).toEqual([true, run.id]);
   });
 
-  it('opens the panel on a hand-off the main chat asked on the first read after a page load, not on one a thread off screen asked', async () => {
-    const { store, connect } = await loadPage();
-    const fromMain = chaliesTab('main-run', mainChat);
+  it('opens the panel on a hand-off the open thread asked on the first read after a page load, not on one a thread off screen asked', async () => {
+    const { store, connect, registerPanelView } = await loadPage();
+    registerPanelView(() => onOpenThread);
+    const fromOpen = chaliesTab('open-run', openThread);
     const fromThread = chaliesTab('thread-run', thread);
-    served = [usersTab('mine'), fromMain, fromThread];
-    servedAsks = [handoff('h-main', fromMain.id, mainChat), handoff('h-thread', fromThread.id, thread)];
+    served = [usersTab('mine'), fromOpen, fromThread];
+    servedAsks = [handoff('h-open', fromOpen.id, openThread), handoff('h-thread', fromThread.id, thread)];
 
     await connect();
 
-    expect([store.open, store.selectedTabId]).toEqual([true, fromMain.id]);
+    expect([store.open, store.selectedTabId]).toEqual([true, fromOpen.id]);
   });
 
   it('selects a tab Chalie opens for a thread off screen only while the panel is closed, and never opens the panel for it', async () => {
@@ -142,10 +143,11 @@ describe('browser store — what a read of the tab list shows', () => {
     expect([store.open, store.selectedTabId]).toEqual([true, mine.id]);
   });
 
-  it('opens nothing on the first read after a page load for a tab Chalie already had open for the main chat', async () => {
-    const { store } = await loadPage();
+  it('opens nothing on the first read after a page load for a tab Chalie already had open for the open thread', async () => {
+    const { store, registerPanelView } = await loadPage();
+    registerPanelView(() => onOpenThread);
     const mine = usersTab('mine');
-    served = [mine, chaliesTab('run', mainChat)];
+    served = [mine, chaliesTab('run', openThread)];
 
     await store.refresh();
 
@@ -153,9 +155,10 @@ describe('browser store — what a read of the tab list shows', () => {
   });
 
   it('opens the panel once for a tab Chalie opens; once the user closes it, the next read leaves it closed', async () => {
-    const { store } = await loadPage();
+    const { store, registerPanelView } = await loadPage();
+    registerPanelView(() => onOpenThread);
     await store.refresh();
-    const run = chaliesTab('run', mainChat);
+    const run = chaliesTab('run', openThread);
     served = [run];
     await store.refresh();
     expect(store.open).toBe(true);
@@ -188,17 +191,18 @@ describe('browser store — what a read of the tab list shows', () => {
   });
 
   it('a hand-off the user closed the panel on stays on the dock and does not reopen the panel when the list is read again', async () => {
-    const { store, connect, handOff } = await loadPage();
-    served = [usersTab('mine'), chaliesTab('run', mainChat)];
+    const { store, connect, handOff, registerPanelView } = await loadPage();
+    registerPanelView(() => onOpenThread);
+    served = [usersTab('mine'), chaliesTab('run', openThread)];
     await connect();
-    await handOff(handoff('h-run', 'run', mainChat));
+    await handOff(handoff('h-run', 'run', openThread));
     expect([store.open, store.selectedTabId]).toEqual([true, 'run']);
 
     store.closePanel();
     await connect();
 
     expect(store.open).toBe(false);
-    expect(store.awayFrom(onMainChat).map((row) => [row.ask_id, row.data.tab_id])).toEqual([['h-run', 'run']]);
+    expect(store.awayFrom(onOpenThread).map((row) => [row.ask_id, row.data.tab_id])).toEqual([['h-run', 'run']]);
   });
 
   it('when the tab the user is viewing closes, the selection moves to the tab waiting on them, not the first tab', async () => {

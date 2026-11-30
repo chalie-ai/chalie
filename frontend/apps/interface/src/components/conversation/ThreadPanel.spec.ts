@@ -9,6 +9,10 @@
  * (the backend keeps a delegate's transcript only for a while), and must never
  * paint a block that came back from some other channel.
  *
+ * A typed thread's head carries its archive control: archiving the open
+ * thread returns to the list and offers Undo; restoring it keeps it open; and
+ * back returns to the tab the thread is filed under.
+ *
  * Real throughout: ThreadPanel, the real TurnView it registers as its surface,
  * the real turnDom surface registry, the real Pinia session store, the real
  * REST wrappers and shared ApiClient, and the real InputDock where the
@@ -60,11 +64,28 @@ const SETTINGS: Record<string, { provider_id: number; thinking_level: string }> 
 };
 /** The threads the reply dock read settings for, as `type:turnId`, in order. */
 const settingsReads: string[] = [];
+/** The threads filed as archived, as `type:turnId`. */
+const archivedThreads = new Set<string>();
+/** Archive changes the backend took, in order. */
+const archives: { thread: string; archived: boolean }[] = [];
 
-/** The backend, at the network boundary: the thread read, and the reply
- *  dock's model listing and thread-settings read, nothing else. */
-async function fakeBackend(input: RequestInfo | URL): Promise<Response> {
+/** The backend, at the network boundary: the thread read, the reply dock's
+ *  model listing and thread-settings read, and a thread's archive change with
+ *  the archived count read after it, nothing else. */
+async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input), 'http://chalie.test');
+  const archive = /^\/api\/threads\/archive\/(\d+)$/.exec(url.pathname);
+  if (archive && init?.method === 'POST') {
+    const thread = `${url.searchParams.get('type')}:${archive[1]}`;
+    const { archived } = JSON.parse(String(init.body)) as { archived: boolean };
+    archives.push({ thread, archived });
+    if (archived) archivedThreads.add(thread);
+    else archivedThreads.delete(thread);
+    return json({ success: true, result: { turn_id: Number(archive[1]), archived } });
+  }
+  if (url.pathname === '/api/threads/all') {
+    return json({ success: true, result: [], pagination: { page: 1, limit: 1, total: archivedThreads.size } });
+  }
   if (url.pathname === '/api/providers/all') {
     return json({ success: true, result: MODELS, pagination: { page: 1, limit: 100, total: MODELS.length } });
   }
@@ -103,7 +124,7 @@ function delegateBlock(ref: { channel: string; turn_id: number }, messages: Conv
 function userThread(turnId: number, messages: ConversationMessage[]): ConversationTurnBlock {
   return {
     turn_id: turnId, gist: 'Museum planning', preview: messages[0]?.content ?? '', last_activity_at: null,
-    working: false, duration_ms: 0, messages, type: 'user',
+    working: false, duration_ms: 0, messages, type: 'user', archived: archivedThreads.has(`user:${turnId}`),
   };
 }
 
@@ -122,7 +143,7 @@ const ANSWER = msg('121', 'assistant', 'The museum opens at nine.', 12);
 const REFACTOR = [msg('130', 'user', 'Refactor the config parser', 12), msg('131', 'assistant', 'Refactor finished.', 12)];
 const TRIP = [msg('770', 'user', 'Plan the museum trip', 77), msg('771', 'assistant', 'Happy to help plan it.', 77)];
 
-const BACK = 'button[aria-label="Back to conversation"]';
+const BACK = 'button[aria-label="Back to threads"]';
 
 let wrapper: VueWrapper | null = null;
 
@@ -135,6 +156,8 @@ beforeEach(() => {
   setActivePinia(createPinia());
   reads.length = 0;
   settingsReads.length = 0;
+  archivedThreads.clear();
+  archives.length = 0;
   serve = () => {
     throw new Error('no block served');
   };
@@ -164,8 +187,9 @@ describe('opening a delegate transcript', () => {
     expect(panel.text()).toContain('Look up the museum opening hours');
     expect(panel.text()).toContain('The museum opens at nine.');
     expect(panel.text()).not.toContain('Transcript expired');
-    // Read-only: nothing to type into.
+    // Read-only: nothing to type into, and nothing to archive.
     expect(panel.find('textarea').exists()).toBe(false);
+    expect(panel.find('.archive-btn').exists()).toBe(false);
     // The task caption belongs to the first user row only, not to Chalie's answer.
     expect(panel.findAll('.msg-row--chalie').some((r) => r.text().includes('Task from Chalie'))).toBe(false);
   });
@@ -226,7 +250,7 @@ describe('opening a delegate transcript', () => {
     expect(reads).toHaveLength(1);
     expect(session.errorMessage).toBeTruthy();
     // Reported where the user is looking: on the panel, not the dimmed dock under it.
-    expect(panel.find('aside [role="alert"]').text()).toContain(session.errorMessage);
+    expect(panel.find('.thread-panel [role="alert"]').text()).toContain(session.errorMessage);
     expect(panel.find('[aria-busy="true"]').exists()).toBe(false);
     expect(panel.element.querySelector('[data-turn-id]')).toBeNull();
     expect(panel.text()).not.toContain('Transcript expired');
@@ -243,7 +267,7 @@ describe('opening a delegate transcript', () => {
     session.errorMessage = "Couldn't stop the subagent. Try again.";
     await flushPromises();
 
-    const alert = panel.find('aside [role="alert"]');
+    const alert = panel.find('.thread-panel [role="alert"]');
     expect(alert.text()).toContain("Couldn't stop the subagent. Try again.");
 
     await alert.find('button[aria-label="Dismiss error"]').trigger('click');
@@ -343,7 +367,7 @@ describe('moving between transcripts', () => {
     await flushPromises();
     expect(session.panelDelegate).toBeNull();
     expect(session.panelThreadId).toBeNull();
-    expect(panel.find('[role="dialog"]').exists()).toBe(false);
+    expect(panel.find('.thread-panel').exists()).toBe(false);
   });
 
   it('a typed thread shows an error once, above its own reply box, and a delegate opened over it keeps showing it', async () => {
@@ -354,7 +378,7 @@ describe('moving between transcripts', () => {
     await flushPromises();
     session.errorMessage = 'Provider quota exceeded';
     await flushPromises();
-    const alerts = panel.findAll('aside [role="alert"]');
+    const alerts = panel.findAll('.thread-panel [role="alert"]');
     expect(alerts).toHaveLength(1);
     expect(alerts[0].text()).toContain('Provider quota exceeded');
     expect(panel.find('footer [role="alert"]').exists()).toBe(true);
@@ -362,7 +386,7 @@ describe('moving between transcripts', () => {
     session.openDelegatePanel(SEARCH);
     await flushPromises();
     expect(panel.find('textarea').exists()).toBe(false);
-    expect(panel.findAll('aside [role="alert"]').map((a) => a.text())).toEqual(['Provider quota exceeded']);
+    expect(panel.findAll('.thread-panel [role="alert"]').map((a) => a.text())).toEqual(['Provider quota exceeded']);
   });
 
   it("a typed thread opened over another shows its own model, level and draft in the reply box", async () => {
@@ -411,12 +435,93 @@ describe('moving between transcripts', () => {
   });
 });
 
+describe("archiving from a thread's head", () => {
+  const control = (panel: VueWrapper) => panel.get<HTMLButtonElement>('.thread-panel__header .archive-btn');
+  const toastText = (): string | null => document.querySelector('.chalie-toast span')?.textContent ?? null;
+  const undoButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.chalie-toast__undo');
+
+  it('archiving the open thread files it, returns to the active list and offers Undo, which restores it', async () => {
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    expect(control(panel).attributes('aria-label')).toBe('Archive thread');
+
+    await control(panel).trigger('click');
+    await flushPromises();
+
+    expect(archives).toEqual([{ thread: 'user:77', archived: true }]);
+    expect(session.panelThreadId).toBeNull();
+    expect(panel.find('.thread-panel').exists()).toBe(false);
+    expect(session.listArchived).toBe(false);
+    expect(session.archivedCount).toBe(1);
+    expect(toastText()).toBe('Thread archived.');
+
+    undoButton()?.click();
+    await flushPromises();
+    expect(archives).toEqual([{ thread: 'user:77', archived: true }, { thread: 'user:77', archived: false }]);
+    expect(session.archivedCount).toBe(0);
+    expect(session.errorMessage).toBeFalsy();
+  });
+
+  it('an archived thread opened from the Archived tab offers Restore, stays open once restored, and archiving it again returns to the active list', async () => {
+    archivedThreads.add('user:77');
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.showList(true);
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    expect([control(panel).attributes('aria-label'), control(panel).attributes('title')]).toEqual(['Restore thread', 'Restore']);
+
+    await control(panel).trigger('click');
+    await flushPromises();
+
+    expect(archives).toEqual([{ thread: 'user:77', archived: false }]);
+    expect(session.panelThreadId).toBe(77);
+    expect(panel.text()).toContain('Happy to help plan it.');
+    expect(control(panel).attributes('aria-label')).toBe('Archive thread');
+    expect(toastText()).toBe('Restored to your threads.');
+    expect(undoButton()).toBeNull();
+
+    await control(panel).trigger('click');
+    await flushPromises();
+    expect(archives.at(-1)).toEqual({ thread: 'user:77', archived: true });
+    expect(session.panelThreadId).toBeNull();
+    expect(session.listArchived).toBe(false);
+  });
+
+  it('back returns to the tab the open thread is filed under, and a subagent transcript leaves the tab as it was', async () => {
+    archivedThreads.add('user:78');
+    serve = (read) => (read.channel ? delegateBlock(SEARCH, [TASK, ANSWER]) : userThread(read.turnId, TRIP));
+    const { panel, session } = openPanel();
+
+    session.openThreadPanel(78, 'user');
+    await flushPromises();
+    await panel.get(BACK).trigger('click');
+    await flushPromises();
+    expect(session.listArchived).toBe(true);
+
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    await panel.get(BACK).trigger('click');
+    await flushPromises();
+    expect(session.listArchived).toBe(false);
+
+    session.showList(true);
+    session.openDelegatePanel(SEARCH);
+    await flushPromises();
+    await panel.get(BACK).trigger('click');
+    await flushPromises();
+    expect(session.listArchived).toBe(true);
+  });
+});
+
 describe('a scheduled run, as the server sends it', () => {
   /** A stored row with every field the server's message shape carries; the
    *  ones a row does not use arrive as `null`, never absent. */
   function stored(id: string, role: ConversationMessage['role'], content: string, rest: Partial<ConversationMessage>): ConversationMessage {
     return {
-      ...msg(id, role, content, 5), attachments: null, tool_calls: null, segments: null, thread_message: null,
+      ...msg(id, role, content, 5), attachments: null, tool_calls: null, segments: null,
       settled: null, joined: null, speaker: null, voice_state: null, thinking: null, plan: null, ...rest,
     };
   }

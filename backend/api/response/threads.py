@@ -40,8 +40,7 @@ class ThreadSummary(Response):
 
 class TurnBlock(Response):
     """One turn's full block — the single read, every batch entry and the WS
-    refetch all return this shape. Rows past the turn's settle0 carry
-    ``thread_message`` on the message."""
+    refetch all return this shape."""
 
     turn_id: int
     gist: str | None = None
@@ -60,6 +59,8 @@ class TurnBlock(Response):
     #: True when the turn's most recent execution was stopped. Drives the
     #: "stopped" note on a subagent's transcript panel.
     cancelled: bool = False
+    #: True while the thread is archived: hidden from the list, still working.
+    archived: bool = False
 
 
 class ThreadBatch(Response):
@@ -79,6 +80,15 @@ class ThreadSettings(Response):
     #: The thread these settings belong to; null on a channel with no thread
     #: yet, where there is nothing to change until the first message.
     turn_id: int | None
+
+
+class ThreadArchive(Response):
+    """``/api/threads/archive/<turn_id>`` body — whether the thread is now
+    archived."""
+
+    turn_id: int
+    #: True = listed only under Archived until its next row brings it back.
+    archived: bool
 
 
 class TurnExecution(Response):

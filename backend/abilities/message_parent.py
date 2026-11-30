@@ -13,8 +13,9 @@ caller waits for its subagent, so nothing is free to answer a message. The
 processor offers it on such a subagent's turn itself, never through a config,
 since one config runs a subagent whichever caller spawned it.
 
-The message is delivered to the chat (:meth:`MessageProcessor.deliver`): it
-opens a new chat turn, or queues behind the one working. Its row is linked to
+The message is delivered to the thread that spawned the subagent
+(:meth:`MessageProcessor.deliver`): it opens a turn there, or queues behind
+the one working. Its row is linked to
 this call's own ``tool_calls`` id — the subagent's replies are linked to the
 spawning call, which is how the two are told apart. The call returns at once;
 the chat's answer, sent with ``message_subagent``, opens the subagent's next
@@ -115,11 +116,14 @@ class MessageParentAbility(Ability[MessageParentParams]):
         mp = self.mp
         if mp is None:
             raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-        if not holds(mp.agent):
+        if mp.agent is None or not holds(mp.agent):
             return ToolResult.err(UNKNOWN_TOOL.format(tool_name=self.NAME), code="unknown-tool")
         if self.tool_call_id is None:
             raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it without a tool_calls row")
-        MessageProcessor.deliver(UserConfig(), params.message, role=mp.channel, tool_call_id=self.tool_call_id)
+        MessageProcessor.deliver(
+            UserConfig(), params.message, role=mp.channel, thread_id=mp.agent.spawned_in_turn,
+            tool_call_id=self.tool_call_id,
+        )
         return ToolResult.ok(_SENT)
 
 
@@ -263,10 +267,12 @@ def ended_on_message_parent(channel: str, turn_id: int) -> bool:
     return bool(calls) and calls[-1].tool_name == MessageParentAbility.NAME and calls[-1].state == ToolCall.DONE
 
 
-def waiting_reminder(channel: str, opener: int | None) -> str:
+def waiting_reminder(channel: str, thread_id: int, opener: int | None) -> str:
     """:data:`WAITING_REMINDER` naming, oldest first, every subagent
-    ``channel`` spawned that waits for its reply and whose message has reached
-    ``channel`` — less an archived one, which no tool can reply to any more
+    ``channel`` spawned in thread ``thread_id`` that waits for its reply and
+    whose message has reached ``channel`` — a subagent of another thread is
+    that thread's business, and its message lands there — less an archived
+    one, which no tool can reply to any more
     (:meth:`AgentService.archived`), and the one whose message, the
     ``tool_calls`` id ``opener``, opened this turn, since that message already
     asks for the reply — else ``''``. A waiting subagent's last call is the
@@ -276,6 +282,7 @@ def waiting_reminder(channel: str, opener: int | None) -> str:
         for agent in (
             Agent.filter("status", Agent.WAITING)
             .filter("spawned_by_channel", channel)
+            .filter("spawned_in_turn", thread_id)
             .order_by("agent_id ASC")
             .get()
         )

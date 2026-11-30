@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * Session store — feature specs for the DOM-held busy contract (D3): no lane
- * model, no `isSending` flag. Busy/working state for every independent
- * conversation surface (the main spine + each open thread) is derived from
- * the DOM (`utils/turnDom.ts`'s `data-working` attribute + its live-signal
+ * model, no `isSending` flag. Busy/working state for every thread — its row
+ * on the thread list and its open panel — is derived from the DOM (`utils/turnDom.ts`'s `data-working` attribute + its live-signal
  * bookkeeping), not a store-held record.
  *
  * Real DOM (happy-dom — the project's established Vue-mounting environment,
@@ -150,18 +149,26 @@ beforeEach(() => {
 });
 
 describe('sendMessage', () => {
-  /** A registered spine whose rendered DOM is exactly `html`. */
-  async function spineWith(html: string) {
+  /** The thread list, registered the way the app registers it. */
+  async function threadList() {
     const ctx = await freshSession();
-    const spine = document.body.appendChild(document.createElement('div'));
+    const list = document.body.appendChild(document.createElement('div'));
     ctx.turnDom.registerSurface({
-      id: ctx.turnDom.SPINE_SURFACE_ID,
-      type: ConfigType.USER,
-      container: spine,
-      component: {},
+      id: ctx.turnDom.THREAD_LIST_SURFACE_ID, type: ConfigType.USER, container: list, component: {},
     });
-    spine.innerHTML = html;
-    return { ...ctx, spine };
+    return { ...ctx, list };
+  }
+
+  /** Thread `turnId` open in its panel, whose rendered DOM is exactly `html`. */
+  async function openThread(turnId: number, html = '') {
+    const ctx = await freshSession();
+    const panel = document.body.appendChild(document.createElement('div'));
+    ctx.turnDom.registerSurface({
+      id: 'thread-panel', type: ConfigType.USER, container: panel, component: {},
+      accepts: (id) => id === turnId,
+    });
+    panel.innerHTML = html;
+    return { ...ctx, panel };
   }
 
   const OPENED = {
@@ -170,19 +177,33 @@ describe('sendMessage', () => {
     execution: null,
   };
 
-  it('posts a spine send as a new thread, with no join, and mounts its echo', async () => {
-    const { session, spine } = await spineWith('');
+  it('a send from the thread list starts a new thread: it posts no thread id, mounts no echo, and a toast confirms it', async () => {
+    const { session } = await threadList();
     sendMock.mockResolvedValue(OPENED);
 
     await session.sendMessage('hello there');
 
     expect(sendMock).toHaveBeenCalledTimes(1);
     expect(sendMock.mock.calls[0]).toEqual(['hello there', expect.any(Function), [], null, ConfigType.USER]);
-    expect(spine.querySelector('[data-send-echo]')?.textContent).toContain('hello there');
+    expect(document.querySelector('[data-send-echo]')).toBeNull();
+    expect(document.querySelector('.chalie-toast')?.textContent).toBe('New thread started.');
+  });
+
+  it('a new thread whose POST fails shows the error and no toast', async () => {
+    const { session } = await threadList();
+    sendMock.mockImplementationOnce(async (_text: string, onSendFailure: (m: string) => void) => {
+      onSendFailure('Chat request failed.');
+      return null;
+    });
+
+    await session.sendMessage('hello');
+
+    expect(session.errorMessage).toBe('Chat request failed.');
+    expect(document.querySelector('.chalie-toast')).toBeNull();
   });
 
   it('sends the placeholder text when only files are attached', async () => {
-    const { session } = await spineWith('');
+    const { session } = await threadList();
     sendMock.mockResolvedValue(OPENED);
     const file = new File(['x'], 'a.png', { type: 'image/png' });
 
@@ -192,68 +213,50 @@ describe('sendMessage', () => {
   });
 
   it('sends nothing for an empty message', async () => {
-    const { session } = await spineWith('');
+    const { session } = await threadList();
 
     await session.sendMessage('');
 
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it('a reply into an idle thread claims the turn for its thread lane at once', async () => {
-    const { session, spine } = await spineWith('<div data-turn-id="42" data-type="user"></div>');
-    sendMock.mockResolvedValue({ ...OPENED, thread_id: 42 });
-
-    await session.sendMessage('a reply', [], 42, ConfigType.USER);
-
-    expect(sendMock.mock.calls[0]).toEqual(['a reply', expect.any(Function), [], 42, ConfigType.USER]);
-    expect(spine.querySelector('[data-turn-id="42"]')?.getAttribute('data-lane-turn-id')).toBe('42');
-  });
-
-  it('a reply into a working thread leaves its lane claim as it is', async () => {
-    const { session, spine } = await spineWith('<div data-working data-turn-id="42" data-type="user"></div>');
-    sendMock.mockResolvedValue({ queued: true, thread_id: 42, execution: null });
-    queueMock.mockResolvedValue([]);
-
-    await session.sendMessage('a reply while it works', [], 42, ConfigType.USER);
-
-    expect(spine.querySelector('[data-turn-id="42"]')?.hasAttribute('data-lane-turn-id')).toBe(false);
-  });
-
-  it('a send the server kept queued shows as the lane\'s waiting row and drops its echo', async () => {
-    const { session, spine } = await spineWith('<div data-working data-turn-id="7" data-type="user"></div>');
-    const { usePendingStore } = await import('./pending');
-    sendMock.mockResolvedValue({ queued: true, thread_id: 0, execution: null });
-    queueMock.mockResolvedValue([
-      { thread_id: 0, role: 'user', message: 'second message', attachments: [], time: '2026-01-01T00:00:00Z' },
-    ]);
-
-    await session.sendMessage('second message');
-
-    expect(queueMock).toHaveBeenCalledWith(ConfigType.USER);
-    expect(usePendingStore().laneFor(ConfigType.USER, 0).map((r) => r.message)).toEqual(['second message']);
-    expect(spine.querySelector('[data-send-echo]')).toBeNull();
-  });
-
-  it('a send that opened a turn keeps its echo for the turn\'s own content to replace, and reads no queue', async () => {
-    const { session, spine } = await spineWith('');
+  it('a reply that opened a turn posts its thread id and keeps its echo for the turn\'s own content to replace, and reads no queue', async () => {
+    const { session, panel } = await openThread(20);
     sendMock.mockResolvedValue(OPENED);
 
-    await session.sendMessage('hello');
+    await session.sendMessage('hello', [], 20, ConfigType.USER);
 
+    expect(sendMock.mock.calls[0]).toEqual(['hello', expect.any(Function), [], 20, ConfigType.USER]);
     expect(queueMock).not.toHaveBeenCalled();
-    expect(spine.querySelector('[data-send-echo]')).not.toBeNull();
+    expect(panel.querySelector('[data-send-echo]')?.textContent).toContain('hello');
+    expect(document.querySelector('.chalie-toast')).toBeNull();
   });
 
-  it('a failed POST clears the echo and shows the error', async () => {
-    const { session, spine } = await spineWith('');
+  it('a reply the server kept queued shows as the thread\'s waiting row and drops its echo', async () => {
+    const { session, panel } = await openThread(7, '<div data-working data-turn-id="7" data-type="user"></div>');
+    const { usePendingStore } = await import('./pending');
+    sendMock.mockResolvedValue({ queued: true, thread_id: 7, execution: null });
+    queueMock.mockResolvedValue([
+      { thread_id: 7, role: 'user', message: 'second message', attachments: [], time: '2026-01-01T00:00:00Z' },
+    ]);
+
+    await session.sendMessage('second message', [], 7, ConfigType.USER);
+
+    expect(queueMock).toHaveBeenCalledWith(ConfigType.USER);
+    expect(usePendingStore().laneFor(ConfigType.USER, 7).map((r) => r.message)).toEqual(['second message']);
+    expect(panel.querySelector('[data-send-echo]')).toBeNull();
+  });
+
+  it('a reply whose POST fails clears its echo and shows the error', async () => {
+    const { session, panel } = await openThread(20);
     sendMock.mockImplementationOnce(async (_text: string, onSendFailure: (m: string) => void) => {
       onSendFailure('Chat request failed.');
       return null;
     });
 
-    await session.sendMessage('hello');
+    await session.sendMessage('hello', [], 20, ConfigType.USER);
 
-    expect(spine.querySelector('[data-send-echo]')).toBeNull();
+    expect(panel.querySelector('[data-send-echo]')).toBeNull();
     expect(session.errorMessage).toBe('Chat request failed.');
   });
 });
@@ -281,15 +284,16 @@ describe('requestStop — only a message the cancel removes goes back to the doc
   // The real TurnView renders every copy, so the rows a cancel would drop carry
   // the same `data-dropped-on-cancel` marker the app paints: the working turn's
   // trailing user rows nothing has answered, stopping at one that joined it.
-  async function spineRendering(block: ConversationTurnBlock) {
+  async function threadRendering(block: ConversationTurnBlock) {
     const ctx = await freshSession();
     const { default: TurnView } = await import('../components/conversation/TurnView.vue');
-    const spine = document.body.appendChild(document.createElement('div'));
+    const panel = document.body.appendChild(document.createElement('div'));
     ctx.turnDom.registerSurface({
-      id: ctx.turnDom.SPINE_SURFACE_ID, type: ConfigType.USER, container: spine, component: TurnView,
+      id: 'thread-panel', type: ConfigType.USER, container: panel, component: TurnView,
+      accepts: (id) => id === 12,
     });
     ctx.turnDom.upsertTurnToSurfaces(block, ConfigType.USER);
-    return { ...ctx, spine, TurnView };
+    return { ...ctx, panel };
   }
 
   function row(
@@ -322,37 +326,37 @@ describe('requestStop — only a message the cancel removes goes back to the doc
 
   it('a message joined into the turn stays in the transcript after Stop, so it is NOT handed back to the dock', async () => {
     const rows = [row(1, 'user', 'plan my trip to Rome'), row(2, 'user', 'make it three days', { joined: true })];
-    const { session, turnDom, spine } = await spineRendering(turn12(rows, true));
+    const { session, turnDom, panel } = await threadRendering(turn12(rows, true));
     // What the dock hands over: the last user row, read off the DOM before the stop.
-    const restoreText = turnDom.lastUserText(spine);
+    const restoreText = turnDom.lastUserText(panel);
     expect(restoreText).toBe('make it three days');
     // The cancel strands the joined row unread but keeps it, and the opener before it.
     threadMock.mockResolvedValue(turn12(rows, false));
     const { received, stop } = listenForRestores();
 
-    await session.requestStop(12, ConfigType.USER, null, restoreText);
+    await session.requestStop(12, ConfigType.USER, 12, restoreText);
     stop();
 
     expect(received).toEqual([]);
-    expect(Array.from(spine.querySelectorAll('[data-user-text]')).map((r) => (r as HTMLElement).dataset.userText))
+    expect(Array.from(panel.querySelectorAll('[data-user-text]')).map((r) => (r as HTMLElement).dataset.userText))
       .toEqual(['plan my trip to Rome', 'make it three days']);
   });
 
   it('a message the turn already answered stays too: a stop after an interim reply hands nothing back', async () => {
     const rows = [row(1, 'user', 'plan my trip to Rome'), row(2, 'assistant', 'looking at flights first')];
-    const { session, turnDom, spine } = await spineRendering(turn12(rows, true));
+    const { session, turnDom, panel } = await threadRendering(turn12(rows, true));
     threadMock.mockResolvedValue(turn12(rows, false));
     const { received, stop } = listenForRestores();
 
-    await session.requestStop(12, ConfigType.USER, null, turnDom.lastUserText(spine));
+    await session.requestStop(12, ConfigType.USER, 12, turnDom.lastUserText(panel));
     stop();
 
     expect(received).toEqual([]);
   });
 
   it('a cancelled opener the backend strips (nothing after it) IS handed back — once the server accepts the stop, never while it could still refuse it', async () => {
-    const { session, turnDom, spine } = await spineRendering(turn12([row(1, 'user', 'plan my trip to Rome')], true));
-    const restoreText = turnDom.lastUserText(spine);
+    const { session, turnDom, panel } = await threadRendering(turn12([row(1, 'user', 'plan my trip to Rome')], true));
+    const restoreText = turnDom.lastUserText(panel);
     // Nothing answered or joined after the opener: the cancel strips it, and a
     // turn with no rows left is removed from every surface.
     threadMock.mockResolvedValue(turn12([], false));
@@ -360,27 +364,22 @@ describe('requestStop — only a message the cancel removes goes back to the doc
     stopMock.mockImplementationOnce(() => new Promise((resolve) => { accept = resolve; }));
     const { received, stop } = listenForRestores();
 
-    const stopping = session.requestStop(12, ConfigType.USER, null, restoreText);
+    const stopping = session.requestStop(12, ConfigType.USER, 12, restoreText);
     await Promise.resolve();
     expect(received).toEqual([]);
     accept({ cancelled: true, reason: null });
     await stopping;
     stop();
 
-    expect(received).toEqual([{ text: 'plan my trip to Rome', turnId: null }]);
-    expect(turnDom.getTurnEl(12, ConfigType.USER, spine)).toBeNull();
+    expect(received).toEqual([{ text: 'plan my trip to Rome', turnId: 12 }]);
+    expect(turnDom.getTurnEl(12, ConfigType.USER, panel)).toBeNull();
   });
 
   it('what the cancel strips is judged from the copy as it stood before the stop: the cancelled frame that redraws the copy without it lands before the server answers', async () => {
     const opener = [row(1, 'user', 'plan my trip to Rome'), row(2, 'assistant', 'Rome it is', { settled: true })];
-    const { session, turnDom, TurnView } = await spineRendering(turn12(opener, false));
-    const panel = document.body.appendChild(document.createElement('div'));
-    turnDom.registerSurface({
-      id: 'panel', type: ConfigType.USER, container: panel, component: TurnView,
-      props: { fullThread: true }, accepts: (id) => id === 12,
-    });
+    const { session, turnDom, panel } = await threadRendering(turn12(opener, false));
     turnDom.upsertTurnToSurfaces(
-      turn12([...opener, row(3, 'user', 'what about Florence?', { thread_message: true })], true), ConfigType.USER,
+      turn12([...opener, row(3, 'user', 'what about Florence?')], true), ConfigType.USER,
     );
     const restoreText = turnDom.lastUserText(panel);
     // The cancel strips the unanswered reply but keeps the opener, so the
@@ -402,14 +401,9 @@ describe('requestStop — only a message the cancel removes goes back to the doc
 
   it('a stop whose answer is lost after its cancelled frame already redrew the copy still hands the stripped reply back, with no failure banner', async () => {
     const opener = [row(1, 'user', 'plan my trip to Rome'), row(2, 'assistant', 'Rome it is', { settled: true })];
-    const { session, turnDom, TurnView } = await spineRendering(turn12(opener, false));
-    const panel = document.body.appendChild(document.createElement('div'));
-    turnDom.registerSurface({
-      id: 'panel', type: ConfigType.USER, container: panel, component: TurnView,
-      props: { fullThread: true }, accepts: (id) => id === 12,
-    });
+    const { session, turnDom, panel } = await threadRendering(turn12(opener, false));
     turnDom.upsertTurnToSurfaces(
-      turn12([...opener, row(3, 'user', 'what about Florence?', { thread_message: true })], true), ConfigType.USER,
+      turn12([...opener, row(3, 'user', 'what about Florence?')], true), ConfigType.USER,
     );
     const restoreText = turnDom.lastUserText(panel);
     threadMock.mockResolvedValue(turn12(opener, false));
@@ -432,53 +426,20 @@ describe('requestStop — only a message the cancel removes goes back to the doc
   });
 
   it('a failed refetch after the cancel still leaves the opener handed back to the dock', async () => {
-    const { session, turnDom, spine } = await spineRendering(turn12([row(1, 'user', 'plan my trip to Rome')], true));
+    const { session, turnDom, panel } = await threadRendering(turn12([row(1, 'user', 'plan my trip to Rome')], true));
     threadMock.mockRejectedValue(new Error('network down'));
     const { received, stop } = listenForRestores();
 
-    await session.requestStop(12, ConfigType.USER, null, turnDom.lastUserText(spine));
+    await session.requestStop(12, ConfigType.USER, 12, turnDom.lastUserText(panel));
     stop();
 
-    expect(received).toEqual([{ text: 'plan my trip to Rome', turnId: null }]);
-  });
-
-  it('a thread reply\'s joined follow-up is kept by judging the thread panel\'s own copy, since the spine\'s copy hides thread rows', async () => {
-    const opener = [row(1, 'user', 'plan my trip to Rome'), row(2, 'assistant', 'Rome it is', { settled: true })];
-    const { session, turnDom, spine, TurnView } = await spineRendering(turn12(opener, false));
-    const panel = document.body.appendChild(document.createElement('div'));
-    turnDom.registerSurface({
-      id: 'panel', type: ConfigType.USER, container: panel, component: TurnView,
-      props: { fullThread: true }, accepts: (id) => id === 12,
-    });
-    const rows = [
-      ...opener,
-      row(3, 'user', 'what about Florence?', { thread_message: true }),
-      row(4, 'user', 'and Venice?', { thread_message: true, joined: true }),
-    ];
-    turnDom.upsertTurnToSurfaces(turn12(rows, true), ConfigType.USER);
-    // Only the panel shows the thread rows.
-    const restoreText = turnDom.lastUserText(panel);
-    expect(restoreText).toBe('and Venice?');
-    expect(spine.querySelectorAll('[data-user-text]')).toHaveLength(1);
-    // The reply's cancel keeps the joined 'and Venice?' row and what precedes it.
-    threadMock.mockResolvedValue(turn12(rows, false));
-    const { received, stop } = listenForRestores();
-
-    await session.requestStop(12, ConfigType.USER, 12, restoreText);
-    stop();
-
-    expect(received).toEqual([]);
+    expect(received).toEqual([{ text: 'plan my trip to Rome', turnId: 12 }]);
   });
 
   it('a thread reply the turn has not answered is handed back from the panel\'s copy', async () => {
     const opener = [row(1, 'user', 'plan my trip to Rome'), row(2, 'assistant', 'Rome it is', { settled: true })];
-    const { session, turnDom, TurnView } = await spineRendering(turn12(opener, false));
-    const panel = document.body.appendChild(document.createElement('div'));
-    turnDom.registerSurface({
-      id: 'panel', type: ConfigType.USER, container: panel, component: TurnView,
-      props: { fullThread: true }, accepts: (id) => id === 12,
-    });
-    const rows = [...opener, row(3, 'user', 'what about Florence?', { thread_message: true })];
+    const { session, turnDom, panel } = await threadRendering(turn12(opener, false));
+    const rows = [...opener, row(3, 'user', 'what about Florence?')];
     turnDom.upsertTurnToSurfaces(turn12(rows, true), ConfigType.USER);
     threadMock.mockResolvedValue(turn12(opener, false));
     const { received, stop } = listenForRestores();
@@ -577,21 +538,22 @@ describe('requestStop — a stop that fails', () => {
     expect(threadMock).toHaveBeenCalledWith(15, ConfigType.USER);
   });
 
-  /** A spine to render into, with the dock's send echo standing in for the
-   *  message the turn is working on. */
-  async function spineWithEcho(text: string) {
+  /** Thread `turnId` open in its panel, with the dock's send echo standing in
+   *  for the reply the turn is working on. */
+  async function threadWithEcho(turnId: number, text: string) {
     const ctx = await freshSession();
-    const spine = document.body.appendChild(document.createElement('div'));
+    const panel = document.body.appendChild(document.createElement('div'));
     ctx.turnDom.registerSurface({
-      id: ctx.turnDom.SPINE_SURFACE_ID, type: ConfigType.USER, container: spine, component: StubComponent,
+      id: 'thread-panel', type: ConfigType.USER, container: panel, component: StubComponent,
+      accepts: (id) => id === turnId,
     });
-    ctx.sendEcho.mountSendEcho(text, null, ConfigType.USER);
-    expect(spine.querySelector('[data-send-echo]')).not.toBeNull();
-    return { ...ctx, spine };
+    ctx.sendEcho.mountSendEcho(text, turnId, ConfigType.USER);
+    expect(panel.querySelector('[data-send-echo]')).not.toBeNull();
+    return { ...ctx, panel };
   }
 
   it('takes a stop whose answer was lost as accepted when the turn is found stopped: the banner an earlier refusal left comes down, the message goes back to the dock and its echo is gone', async () => {
-    const { session, turnDom, spine } = await spineWithEcho('draft');
+    const { session, turnDom, panel } = await threadWithEcho(16, 'draft');
     vi.spyOn(console, 'error').mockImplementation(() => { /* the lost answer is still logged */ });
     const handBacks: unknown[] = [];
     document.addEventListener('session:turn-interrupted', (e) => { handBacks.push((e as CustomEvent).detail); });
@@ -603,20 +565,20 @@ describe('requestStop — a stop that fails', () => {
       .mockResolvedValue({ ...(stubBlock(16, false) as object), cancelled: true, type: ConfigType.USER });
 
     turnDom.setTurnWorking(16, ConfigType.USER, true);
-    await session.requestStop(16, ConfigType.USER, null, 'draft');
+    await session.requestStop(16, ConfigType.USER, 16, 'draft');
     expect(session.errorMessage).toBe("Couldn't stop and undo. Try again.");
     expect(handBacks).toEqual([]);
 
-    await session.requestStop(16, ConfigType.USER, null, 'draft');
+    await session.requestStop(16, ConfigType.USER, 16, 'draft');
 
     expect(session.errorMessage).toBeNull();
-    expect(handBacks).toEqual([{ text: 'draft', turnId: null }]);
-    expect(spine.querySelector('[data-send-echo]')).toBeNull();
+    expect(handBacks).toEqual([{ text: 'draft', turnId: 16 }]);
+    expect(panel.querySelector('[data-send-echo]')).toBeNull();
     expect(turnDom.isTurnWorking(16, ConfigType.USER)).toBe(false);
   });
 
   it('still says the stop failed when the answer was lost and the turn cannot be re-read: the message and its echo stay put', async () => {
-    const { session, turnDom, spine } = await spineWithEcho('draft');
+    const { session, turnDom, panel } = await threadWithEcho(17, 'draft');
     vi.spyOn(console, 'error').mockImplementation(() => { /* both failures are logged */ });
     const handBacks: unknown[] = [];
     document.addEventListener('session:turn-interrupted', (e) => { handBacks.push((e as CustomEvent).detail); });
@@ -624,11 +586,11 @@ describe('requestStop — a stop that fails', () => {
     threadMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
     turnDom.setTurnWorking(17, ConfigType.USER, true);
-    await session.requestStop(17, ConfigType.USER, null, 'draft');
+    await session.requestStop(17, ConfigType.USER, 17, 'draft');
 
     expect(session.errorMessage).toBe("Couldn't stop and undo. Try again.");
     expect(handBacks).toEqual([]);
-    expect(spine.querySelector('[data-send-echo]')).not.toBeNull();
+    expect(panel.querySelector('[data-send-echo]')).not.toBeNull();
     expect(turnDom.isTurnWorking(17, ConfigType.USER)).toBe(true);
   });
 });
@@ -642,7 +604,7 @@ describe('reconnect reconcile', () => {
       ask_id: 'ask-1',
       kind: 'permission',
       asked_at: '2026-10-07T06:32:11+00:00',
-      data: { action_id: 'email.read', summary: 'Read the inbox', origin: { type: ConfigType.USER, turn_id: 7, forked: true } },
+      data: { action_id: 'email.read', summary: 'Read the inbox', origin: { type: ConfigType.USER, turn_id: 7 } },
     };
     openAsks = [readInbox];
 
@@ -765,22 +727,23 @@ describe('reconnect reconcile', () => {
     expect(session._offlineWorking.has('user:9')).toBe(true);
   });
 
-  it('the settled branch renders the turn\'s real content into the spine surface AND clears a send echo stranded by the outage', async () => {
+  it('the settled branch renders the turn\'s real content into its open thread AND clears a send echo stranded by the outage', async () => {
     const { session, turnDom, sendEcho } = await freshSession();
-    const spineContainer = document.body.appendChild(document.createElement('div'));
+    const panelContainer = document.body.appendChild(document.createElement('div'));
     turnDom.registerSurface({
-      id: turnDom.SPINE_SURFACE_ID,
+      id: 'thread-panel',
       type: ConfigType.USER,
-      container: spineContainer,
+      container: panelContainer,
       component: StubComponent,
+      accepts: (id) => id === 21,
     });
 
     // A send echo was standing in for turn 21's content when the WS dropped
     // mid-turn — the outage swallowed its updated/completed frames (no
     // replay), so nothing else will EVER upsert this turn or clear the echo
     // except this reconcile.
-    sendEcho.mountSendEcho('typed right before the drop', null, ConfigType.USER);
-    expect(spineContainer.querySelector('[data-send-echo]')).not.toBeNull();
+    sendEcho.mountSendEcho('typed right before the drop', 21, ConfigType.USER);
+    expect(panelContainer.querySelector('[data-send-echo]')).not.toBeNull();
 
     session._offlineWorking.add(`${ConfigType.USER}:21`);
     threadMock.mockResolvedValue({
@@ -793,12 +756,12 @@ describe('reconnect reconcile', () => {
 
     // The real content actually rendered — without this, a turn whose
     // frames were lost during the outage would never appear on reconnect.
-    expect(turnDom.getTurnEl(21, ConfigType.USER, spineContainer)).not.toBeNull();
+    expect(turnDom.getTurnEl(21, ConfigType.USER, panelContainer)).not.toBeNull();
     // And the stranded echo is gone — the land hook fired as part of that
     // same upsert, exactly as it would for a live 'updated' frame.
-    expect(spineContainer.querySelector('[data-send-echo]')).toBeNull();
+    expect(panelContainer.querySelector('[data-send-echo]')).toBeNull();
 
-    spineContainer.remove();
+    panelContainer.remove();
   });
 });
 

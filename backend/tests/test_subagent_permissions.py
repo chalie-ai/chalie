@@ -127,7 +127,7 @@ class _Asks:
 
 
 def _origin(kind: str, turn_id: int) -> dict[str, object]:
-    return {"type": kind, "turn_id": turn_id, "forked": False}
+    return {"type": kind, "turn_id": turn_id}
 
 
 def _asked(ask: Ask) -> tuple[object, object]:
@@ -232,7 +232,7 @@ def test_each_mail_search_a_chat_spawned_pim_makes_asks_on_the_chat_after_the_ch
     [pim] = calls_of(db, PimAbility.NAME)
     [reply] = replies(db, pim["id"])
     assert reply["content"] == _NO_MAIL
-    assert reply["turn_id"] != chat.turn_id
+    assert reply["turn_id"] == chat.turn_id
 
 
 def test_a_mail_search_a_scheduled_pim_makes_is_asked_exactly_as_the_schedules_own(

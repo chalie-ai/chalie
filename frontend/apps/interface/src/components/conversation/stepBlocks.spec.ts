@@ -162,7 +162,7 @@ const askedTurn = (): ConversationTurnBlock => turn([USER_ROW], true);
 let mounted: VueWrapper[] = [];
 
 function mountTurn(block: ConversationTurnBlock): VueWrapper {
-  const wrapper = mount(TurnView, { props: { block, type: ConfigType.USER, fullThread: false } });
+  const wrapper = mount(TurnView, { props: { block, type: ConfigType.USER } });
   mounted.push(wrapper);
   return wrapper;
 }
@@ -442,7 +442,7 @@ describe('the running block', () => {
       ask_id,
       kind: 'permission',
       asked_at: new Date().toISOString(),
-      data: { action_id, summary, origin: { type: 'user', turn_id, forked: false } },
+      data: { action_id, summary, origin: { type: 'user', turn_id } },
     };
   }
 
