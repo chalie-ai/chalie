@@ -86,6 +86,11 @@ class Transcript(Model):
 
     _PREVIEW_CHARS: ClassVar[int] = 200
 
+    UNCATEGORISED: ClassVar[str] = "none"
+    """What a feed caller passes as ``project`` for the group no project files:
+    the threads whose ``project_id`` is NULL, a turn with no ``threads`` row of
+    its own included. Any other value of ``project`` is one project's id."""
+
     # ── turn-id allocation (§6.8, atomic in a single-writer begin()) ─────────
 
     @classmethod
@@ -204,13 +209,16 @@ class Transcript(Model):
 
     @classmethod
     def count_turns(cls, channel: str, *, exclude_roles: tuple[str, ...] = (),
-                    query: str = "", archived: bool | None = None) -> int:
+                    query: str = "", archived: bool | None = None,
+                    project: int | str | None = None) -> int:
         """Distinct turn count for a channel (NULL-safe ``_TURN_KEY``) — the
         feed's pagination total. A non-empty ``query`` counts only threads
         matching the search filter; ``archived`` True counts only the archived
-        threads, False only the rest, None both."""
+        threads, False only the rest, None both; ``project`` counts one
+        project's threads, :attr:`UNCATEGORISED` the unfiled ones, None
+        every group."""
         role_filter = "".join(" AND role != ?" for _ in exclude_roles)
-        having, having_params = cls._thread_query_filter(query, archived=archived)
+        having, having_params = cls._thread_query_filter(query, archived=archived, project=project)
         row = cls._bound_connection().execute(
             f"SELECT COUNT(*) FROM (SELECT 1 FROM transcript "
             f"WHERE channel = ?{role_filter} GROUP BY {cls._TURN_KEY}{having})",
@@ -222,6 +230,7 @@ class Transcript(Model):
     def recent_threads(cls, channel: str, *, exclude_roles: tuple[str, ...] = (),
                        limit: int = 20, offset: int = 0, query: str = "",
                        archived: bool | None = None,
+                       project: int | str | None = None,
                        ) -> list[dict[str, object]]:
         """Thread-level metadata for the collapsed feed: one summary per thread
         (turn_id), ordered by last activity (``MAX(id)``). Each dict carries
@@ -230,11 +239,12 @@ class Transcript(Model):
         each form their own singleton thread via ``_TURN_KEY``. A non-empty
         ``query`` restricts the page to threads with a matching user-role row;
         ``archived`` True pages only the archived threads, False only the
-        rest, None both.
+        rest, None both; ``project`` pages one project's threads,
+        :attr:`UNCATEGORISED` the unfiled ones, None every group.
         Page-position facts (total, has-more) come from :meth:`count_turns` —
         the one authority — so this returns the page and nothing else."""
         role_filter = "".join(" AND role != ?" for _ in exclude_roles)
-        having, having_params = cls._thread_query_filter(query, archived=archived)
+        having, having_params = cls._thread_query_filter(query, archived=archived, project=project)
         conn = cls._bound_connection()
         page_keys = [
             int(r[0]) for r in conn.execute(
@@ -522,13 +532,31 @@ class Transcript(Model):
         "COALESCE(MAX(thread_id) IN (SELECT id FROM threads WHERE archived = 1), 0) = ?"
     )
 
+    # A thread is filed under one project at most, so ``project_id = ?`` names
+    # one group and ``project_id IS NOT NULL`` names every thread filed at all —
+    # which makes the Uncategorised group its exact complement. A turn with no
+    # thread of its own (a legacy NULL-turn_id singleton, whose thread was never
+    # written) is filed nowhere, so it belongs to Uncategorised: the COALESCE
+    # reads its NULL membership as 0, which is what the unfiled test wants and
+    # what the project test does not.
+    _PROJECT_HAVING: ClassVar[str] = (
+        "COALESCE(MAX(thread_id) IN (SELECT id FROM threads WHERE project_id = ?), 0) = 1"
+    )
+    _UNFILED_HAVING: ClassVar[str] = (
+        "COALESCE(MAX(thread_id) IN (SELECT id FROM threads WHERE project_id IS NOT NULL), 0) = 0"
+    )
+
     @classmethod
     def _thread_query_filter(cls, query: str, *, archived: bool | None = None,
+                             project: int | str | None = None,
                              ) -> tuple[str, tuple[str | int, ...]]:
         """The feed's HAVING clause over a per-turn GROUP: always drops a
         cancelled reply-less orphan (``_CANCELLED_ORPHAN_HAVING``), keeps only
         the archived threads when ``archived`` is True and only the rest when
-        it is False (``_ARCHIVED_HAVING``; None keeps both), and when ``query`` is non-empty additionally
+        it is False (``_ARCHIVED_HAVING``; None keeps both), keeps only one
+        project's threads when ``project`` is an id and only the unfiled ones
+        when it is :attr:`UNCATEGORISED` (``_PROJECT_HAVING`` /
+        ``_UNFILED_HAVING``; None keeps every group), and when ``query`` is non-empty additionally
         keeps only threads carrying a user-role row OR a thread label matching
         it (case-insensitive substring). Shared by ``recent_threads`` (the
         page) and ``count_turns`` (its ``has_more``) so search and feed run one
@@ -538,6 +566,12 @@ class Transcript(Model):
         if archived is not None:
             conditions.append(cls._ARCHIVED_HAVING)
             params.append(int(archived))
+        if project is not None:
+            if isinstance(project, str):
+                conditions.append(cls._UNFILED_HAVING)
+            else:
+                conditions.append(cls._PROJECT_HAVING)
+                params.append(project)
         query = (query or "").strip()
         if query:
             term = f"%{query}%"

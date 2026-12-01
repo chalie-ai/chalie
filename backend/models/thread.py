@@ -11,17 +11,29 @@
 Active-record row-model. A thread is named by its ``(channel, turn_id)`` pair,
 which is unique; every transcript row the thread holds points at its ``id``.
 It carries what is stored once per thread: its topical label (``summary``),
-the model (``provider_id``) and thinking level its turns run on, and whether
-the user archived it. A new thread starts with the model and level of its
-channel's latest thread.
+the model (``provider_id``) and thinking level its turns run on, whether the
+user archived it, the project (``project_id``) the person files it under, and
+the transcript row (``read_row_id``) it was read up to when the user last
+opened it. A new thread starts with the model and level of its channel's
+latest thread.
 Holds no mp, calls no service (Rule-3 depth).
 """
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 from models.model import Model
+
+
+class ThreadFeedState(NamedTuple):
+    """What one feed row needs off a thread's row: the project it is filed
+    under (None = uncategorised), whether it holds a Chalie row the person has
+    not read yet, and whether it is archived."""
+
+    project_id: int | None
+    unread: bool
+    archived: bool
 
 
 class Thread(Model):
@@ -29,6 +41,7 @@ class Thread(Model):
 
     __columns__: ClassVar[tuple[str, ...]] = (
         "id", "channel", "turn_id", "summary", "provider_id", "thinking_level", "archived",
+        "project_id", "read_row_id",
     )
 
     @classmethod
@@ -41,6 +54,8 @@ class Thread(Model):
     provider_id: int | None
     thinking_level: str
     archived: int
+    project_id: int | None
+    read_row_id: int | None
 
     @classmethod
     def ensure(cls, channel: str, turn_id: int) -> int:
@@ -48,13 +63,15 @@ class Thread(Model):
 
         A thread it creates takes the model and thinking level of the channel's
         latest thread; the channel's first thread has no model, which means the
-        default. Idempotent: a second call for the same pair — another writer on
-        the same turn — returns the same id."""
+        default, and starts read up to nothing (``read_row_id`` 0), so its first
+        answer is unread. Idempotent: a second call for the same pair — another
+        writer on the same turn — returns the same id, and never restamps what
+        the person has already read."""
         connection = cls._bound_connection()
         connection.execute(
-            "INSERT INTO threads (channel, turn_id, provider_id, thinking_level) VALUES (?, ?, "
+            "INSERT INTO threads (channel, turn_id, provider_id, thinking_level, read_row_id) VALUES (?, ?, "
             "(SELECT provider_id FROM threads WHERE channel = ? ORDER BY turn_id DESC LIMIT 1), "
-            "COALESCE((SELECT thinking_level FROM threads WHERE channel = ? ORDER BY turn_id DESC LIMIT 1), 'auto')) "
+            "COALESCE((SELECT thinking_level FROM threads WHERE channel = ? ORDER BY turn_id DESC LIMIT 1), 'auto'), 0) "
             "ON CONFLICT(channel, turn_id) DO NOTHING",
             (channel, turn_id, channel, channel),
         )
@@ -96,6 +113,31 @@ class Thread(Model):
         return cursor.rowcount > 0
 
     @classmethod
+    def set_project(cls, channel: str, turn_id: int, project_id: int | None) -> bool:
+        """File the thread ``(channel, turn_id)`` under a project, or under none
+        when ``project_id`` is None (uncategorised); return False when there is
+        no such thread."""
+        cursor = cls._bound_connection().execute(
+            "UPDATE threads SET project_id = ? WHERE channel = ? AND turn_id = ?",
+            (project_id, channel, turn_id),
+        )
+        return cursor.rowcount > 0
+
+    @classmethod
+    def mark_read(cls, channel: str, turn_id: int) -> bool:
+        """Mark the thread ``(channel, turn_id)`` read up to its newest
+        transcript row, so nothing it holds is unread any more; return False
+        when there is no such thread. A thread with no rows of its own keeps 0,
+        so its first answer is unread again rather than silently read."""
+        cursor = cls._bound_connection().execute(
+            "UPDATE threads SET read_row_id = COALESCE("
+            "(SELECT MAX(id) FROM transcript WHERE channel = ? AND turn_id = ?), 0) "
+            "WHERE channel = ? AND turn_id = ?",
+            (channel, turn_id, channel, turn_id),
+        )
+        return cursor.rowcount > 0
+
+    @classmethod
     def set_summary(cls, channel: str, turn_id: int, summary: str, *, unnamed_only: bool = False) -> bool:
         """Store (or replace) the label of the thread ``(channel, turn_id)``;
         return False when there is no such thread to carry it. ``unnamed_only``
@@ -120,3 +162,25 @@ class Thread(Model):
             (channel, *turn_ids),
         ).fetchall()
         return {int(row[0]): str(row[1]) for row in rows}
+
+    @classmethod
+    def feed_states(cls, channel: str, turn_ids: list[int]) -> dict[int, ThreadFeedState]:
+        """``{turn_id: ThreadFeedState}`` for every thread of ``turn_ids`` on
+        ``channel`` — the collapsed feed's project label and unread flag, read in
+        ONE query for the whole page. A thread is unread when it holds a Chalie
+        (``assistant``) row newer than the row the person last read up to; a
+        thread whose ``read_row_id`` is NULL was carried forward from before the
+        read marker exists and is never unread. A turn of ``turn_ids`` with no
+        thread of its own is simply absent from the map."""
+        if not turn_ids:
+            return {}
+        placeholders = ", ".join("?" for _ in turn_ids)
+        rows = cls._bound_connection().execute(
+            f"SELECT turn_id, project_id, "
+            f"EXISTS (SELECT 1 FROM transcript tr "
+            f"WHERE tr.channel = threads.channel AND tr.turn_id = threads.turn_id "
+            f"AND tr.role = 'assistant' AND tr.id > threads.read_row_id), archived "
+            f"FROM threads WHERE channel = ? AND turn_id IN ({placeholders})",
+            (channel, *turn_ids),
+        ).fetchall()
+        return {int(row[0]): ThreadFeedState(row[1], bool(row[2]), bool(row[3])) for row in rows}

@@ -42,6 +42,7 @@ from api.response.response import Response
 from api.response.threads import ThreadSummary, TurnBlock, TurnExecution, TurnSendResult, TurnStopResult
 from api.thread_scope import ThreadScope
 from exceptions import EndpointError
+from models.thread import Thread
 from models.transcript import Transcript
 from services.turn_execution_service import TurnExecutionService
 from services.turn_serializer_service import get_service as _serializer
@@ -84,12 +85,18 @@ class ThreadsEndpoint(Endpoint):
     _MSG_REQUIRED = "message required"
     _FILE_PLACEHOLDER = "[File attached]"
 
+    _PROJECT_UNCATEGORISED = "none"
+    """The spelling ``project`` takes for the group no project files."""
+
     def get_all(self, page: int = 1, limit: int = 20) -> ResponseReturnValue:
         """The collapsed thread feed, most-recently-active first. A non-empty
         ``q`` restricts it to threads with a matching row; ``archived=1`` lists
         only the archived threads and ``archived=0`` only the rest, while
         leaving it out lists both (a search finds archived threads too).
-        Pagination is identical either way.
+        ``project`` restricts the page to one group: a project id lists only the
+        threads filed under it and ``none`` only the Uncategorised ones, while
+        leaving it out lists every group. The two filters combine, and
+        pagination is identical either way.
 
         Args:
             page: Page number (1-indexed).
@@ -104,6 +111,7 @@ class ThreadsEndpoint(Endpoint):
         if raw not in (None, "0", "1"):
             raise EndpointError("archived must be 0 or 1")
         archived = None if raw is None else raw == "1"
+        project = self._project_filter()
         threads = Transcript.recent_threads(
             scope.channel,
             exclude_roles=self._EXCLUDE_ROLES,
@@ -111,9 +119,11 @@ class ThreadsEndpoint(Endpoint):
             offset=(page - 1) * limit,
             query=query,
             archived=archived,
+            project=project,
         )
         total = Transcript.count_turns(
             scope.channel, exclude_roles=self._EXCLUDE_ROLES, query=query, archived=archived,
+            project=project,
         )
         return ThreadSummary.listing(
             self._summaries(threads, scope), page=page, limit=limit, total=total,
@@ -216,27 +226,53 @@ class ThreadsEndpoint(Endpoint):
 
     # ── internals ─────────────────────────────────────────────────────────
 
+    def _project_filter(self) -> int | str | None:
+        """Parse the ``project`` query arg into what the page is restricted to:
+        None (every group), :attr:`~models.transcript.Transcript.UNCATEGORISED`
+        (only the unfiled threads) or one project's id. Anything else is the
+        same 400 an unusable ``archived`` gets."""
+        raw = request.args.get("project")
+        if raw is None:
+            return None
+        if raw == self._PROJECT_UNCATEGORISED:
+            return Transcript.UNCATEGORISED
+        try:
+            return int(raw)
+        except ValueError as exc:
+            raise EndpointError("project must be none or a project id") from exc
+
     def _summaries(self, threads: list[dict[str, object]], scope: ThreadScope) -> list[ThreadSummary]:
         """Project raw ``recent_threads`` rows into feed DTOs, bulk-injecting
-        each thread's one-sentence gist. Every summary is stamped with the
-        scope's config type so a client refetching a thread found here carries
-        the right type forward. The internal recency sort key is dropped."""
+        each thread's one-sentence gist and, in ONE query keyed by the page's
+        turn ids, the project it is filed under and whether it holds anything
+        unread. Every summary is stamped with the scope's config type so a
+        client refetching a thread found here carries the right type forward.
+        The internal recency sort key and read marker are dropped; a turn with
+        no thread row of its own (a legacy singleton) reads as unfiled and
+        read."""
         if not threads:
             return []
 
         turn_ids = [cast("int", t["turn_id"]) for t in threads if t.get("turn_id") is not None]
         gists = _serializer().bulk_gists(scope.channel, turn_ids)
-        return [
-            ThreadSummary(
-                turn_id=cast("int | None", t.get("turn_id")),
-                last_activity_at=cast("str | None", t.get("last_activity_at")),
-                preview=cast("str", t.get("preview") or ""),
-                row_count=cast("int", t["row_count"]),
-                gist=gists.get(cast("int", t["turn_id"])) if t.get("turn_id") is not None else None,
-                type=scope.type,
+        states = Thread.feed_states(scope.channel, turn_ids)
+        summaries: list[ThreadSummary] = []
+        for t in threads:
+            turn_id = cast("int | None", t.get("turn_id"))
+            state = states.get(turn_id) if turn_id is not None else None
+            summaries.append(
+                ThreadSummary(
+                    turn_id=turn_id,
+                    last_activity_at=cast("str | None", t.get("last_activity_at")),
+                    preview=cast("str", t.get("preview") or ""),
+                    row_count=cast("int", t["row_count"]),
+                    gist=gists.get(turn_id) if turn_id is not None else None,
+                    type=scope.type,
+                    project_id=state.project_id if state is not None else None,
+                    unread=state.unread if state is not None else False,
+                )
             )
-            for t in threads
-        ]
+        return summaries
 
     def _stage_uploads(self, files: Sequence[object]) -> list[str]:
         """Stage each uploaded chat file into tmp-storage and return the tmp

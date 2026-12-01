@@ -12,10 +12,13 @@ nothing.
 ``POST /api/threads/archive/<turn_id>`` with ``{"archived": true}`` moves a
 thread from the list (``/api/threads/all?archived=0``) to the Archived list
 (``?archived=1``); ``{"archived": false}`` brings it back. Leaving the filter
-out lists both, so a search finds archived threads too. Any new row in the thread — the user's
-next message, an agent's late answer — is new activity and brings it back on
-its own. A label landing on the thread is not a row, so it leaves the thread
-where the user put it.
+out lists both, so a search finds archived threads too. An archived thread is
+dead, though: a message into it — the user's next one, an agent's late answer —
+is refused (``ThreadArchived``) and one already queued on it is dropped, so
+nothing brings it back but restoring it. A label landing on the thread is not a
+row, so it leaves the thread where the user put it. While the thread's own turn
+works, or a subagent it spawned works, archiving is refused with a 409 and the
+thread stays unarchived.
 
 Drives the real Flask app (``authed_client``), the real ``TranscriptService``
 through real, inertly-constructed ``MessageProcessor`` instances, the real
@@ -29,12 +32,17 @@ from typing import cast
 import pytest
 from flask.testing import FlaskClient
 
+from abilities.message_subagent import awaits_reply
+from abilities.web_search import WebSearchAbility
 from configs.channels.user import UserConfig
 from controllers.message_processor import MessageProcessor
+from exceptions import ThreadArchived
 from migrations.migration_026_threads_archived import needed
 from migrations.runner import run_all
+from models.agent import Agent
 from models.thread import Thread
 from models.transcript import Transcript
+from services.database import Database
 from services.file_mapper_service import FileMapperService
 
 pytestmark = pytest.mark.unit
@@ -131,35 +139,25 @@ def test_search_finds_archived_threads_unless_asked_for_one_list(db: sqlite3.Con
     assert Transcript.count_turns(_CHANNEL, query="invoice", archived=True) == 1
 
 
-# ── new activity brings it back ──────────────────────────────────────────────
+# ── nothing enters an archived thread ────────────────────────────────────────
 
 
-def test_the_next_message_in_an_archived_thread_brings_it_back(db: sqlite3.Connection) -> None:
+def test_a_message_into_an_archived_thread_is_refused(db: sqlite3.Connection) -> None:
+    """An archived thread is dead: the user's next message into it is refused,
+    nothing is written to it, and it stays archived."""
     assert db is not None  # fixture is taken for its binding side effect (real DB gateway)
     _exchange(8531, "Plan my trip to Lisbon.", "Here is a plan.")
     assert Thread.set_archived(_CHANNEL, 8531, True)
     assert [t.get("turn_id") for t in Transcript.recent_threads(_CHANNEL, archived=False)] == []  # sanity
+    rows = Transcript.filter("channel", _CHANNEL).filter("turn_id", 8531).count()
 
-    follow_up = MessageProcessor(UserConfig(), 8531, "Add a day in Sintra.")  # inert (I2)
-    follow_up.transcript_service.append_input(follow_up.raw_input)
+    with pytest.raises(ThreadArchived):
+        MessageProcessor.deliver(UserConfig(), "hi", role="user", thread_id=8531)
 
-    assert not _is_archived(8531)
-    assert [t.get("turn_id") for t in Transcript.recent_threads(_CHANNEL, archived=False)] == [8531]
-
-
-def test_a_late_answer_in_an_archived_thread_brings_it_back(db: sqlite3.Connection) -> None:
-    """An answer that lands after the user archived the thread — an agent
-    reporting back — is new activity too: the user must see it."""
-    assert db is not None  # fixture is taken for its binding side effect (real DB gateway)
-    _exchange(8541, "Research flights to Tokyo.", "I've asked an agent to look.")
-    assert Thread.set_archived(_CHANNEL, 8541, True)
-
-    late = MessageProcessor(UserConfig(), 8541, "The agent found three flights under 600 EUR.")  # inert (I2)
-    late.transcript_service.append_input(late.raw_input)
-
-    assert not _is_archived(8541)
-    assert Transcript.count_turns(_CHANNEL, archived=False) == 1
-    assert Transcript.count_turns(_CHANNEL, archived=True) == 0
+    assert Transcript.filter("channel", _CHANNEL).filter("turn_id", 8531).count() == rows
+    assert _is_archived(8531)
+    assert Transcript.count_turns(_CHANNEL, archived=True) == 1
+    assert Transcript.count_turns(_CHANNEL, archived=False) == 0
 
 
 def test_a_working_thread_stays_archived_while_its_turn_keeps_writing(db: sqlite3.Connection) -> None:
@@ -221,6 +219,89 @@ def test_a_list_filter_other_than_0_or_1_is_refused(authed_client: AuthedClient)
     resp = client.get("/api/threads/all", query_string={"type": "user", "archived": "yes"})
 
     assert resp.status_code == 400, resp.get_data(as_text=True)
+
+
+def test_a_thread_whose_turn_is_working_cannot_be_archived(authed_client: AuthedClient) -> None:
+    """Archiving a working thread is refused: its turn is still writing, so the
+    thread stays where it is — in the list, unarchived."""
+    client, _db, _store = authed_client
+    working = MessageProcessor(UserConfig(), 8591, "Compare three laptops for me.")  # inert (I2)
+    working.uid = working.transcript_service.append_input(working.raw_input)
+    working.current_transcript_id = working.uid
+    assert working.turn_execution_service.open() is not None  # sanity: a real, open execution row
+
+    resp = client.post("/api/threads/archive/8591", json={"archived": True})
+
+    assert resp.status_code == 409, resp.get_data(as_text=True)
+    assert "This thread is still working" in resp.get_data(as_text=True)
+    assert not _is_archived(8591)
+    assert _feed(client, "1") == ([], 0)
+
+
+def test_a_thread_with_a_working_subagent_cannot_be_archived_until_it_ends(
+    authed_client: AuthedClient,
+) -> None:
+    """A subagent the thread spawned still works after the thread's own turn
+    ended, so the thread cannot be archived yet. Once that agent ends done the
+    same request archives it."""
+    client, _db, _store = authed_client
+    _exchange(8601, "Search the web for bridge news.", "Searching for it.")
+    with Database.transaction():
+        agent = Agent(
+            type=WebSearchAbility.NAME, prompt="find the bridge news", spawned_by_channel=_CHANNEL,
+            spawned_in_turn=8601, turn_id=1, context_id=None,
+        ).insert()
+    assert awaits_reply(_CHANNEL, 8601)  # sanity: the running subagent still owes the thread an answer
+
+    refused = client.post("/api/threads/archive/8601", json={"archived": True})
+
+    assert refused.status_code == 409, refused.get_data(as_text=True)
+    assert "A subagent in this thread is still working" in refused.get_data(as_text=True)
+    assert not _is_archived(8601)
+
+    assert Agent.end(agent.agent_id, agent.turn_id, Agent.DONE, None)
+
+    assert _archive(client, 8601, True) == {"turn_id": 8601, "archived": True}
+    assert _is_archived(8601)
+    assert _feed(client, "1") == ([8601], 1)
+
+
+def test_a_thread_whose_subagent_waits_on_its_reply_cannot_be_archived(
+    authed_client: AuthedClient,
+) -> None:
+    """The subagent the thread spawned has stopped to ask its caller something,
+    so its answer is still to come and the thread cannot be archived yet. Once
+    that agent ends done on the turn its answer comes back on, the same request
+    archives it."""
+    client, _db, _store = authed_client
+    _exchange(8611, "Search the web for ferry news.", "Searching for it.")
+    with Database.transaction():
+        agent = Agent(
+            type=WebSearchAbility.NAME, prompt="find the ferry news", spawned_by_channel=_CHANNEL,
+            spawned_in_turn=8611, turn_id=1, context_id=None,
+        ).insert()
+    # How a turn that stopped on a message to its caller ends its agent: waiting,
+    # keeping the row it ended on — an agent whose ending row is gone is already
+    # archived and owes nothing back.
+    assert Agent.end(agent.agent_id, agent.turn_id, Agent.WAITING, Transcript.last_id(_CHANNEL, 8611))
+    assert awaits_reply(_CHANNEL, 8611)  # sanity: a waiting subagent still owes the thread an answer
+
+    refused = client.post("/api/threads/archive/8611", json={"archived": True})
+
+    assert refused.status_code == 409, refused.get_data(as_text=True)
+    assert "A subagent in this thread is still working" in refused.get_data(as_text=True)
+    assert not _is_archived(8611)
+    assert _feed(client, "1") == ([], 0)
+
+    # The caller's reply takes the waiting agent onto its next turn, and that
+    # turn ends it done: nothing is left to answer for.
+    answer_turn = agent.turn_id + 1
+    assert Agent.resume(agent.agent_id, answer_turn)
+    assert Agent.end(agent.agent_id, answer_turn, Agent.DONE, None)
+
+    assert _archive(client, 8611, True) == {"turn_id": 8611, "archived": True}
+    assert _is_archived(8611)
+    assert _feed(client, "1") == ([8611], 1)
 
 
 # ── the migration ────────────────────────────────────────────────────────────

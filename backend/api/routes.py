@@ -57,7 +57,9 @@ from .actions.snapshot.export import SnapshotExportAction
 from .actions.snapshot.import_ import SnapshotImportAction
 from .actions.threads.archive import ThreadsArchive
 from .actions.threads.batch import ThreadsBatch
+from .actions.threads.project import ThreadsProject
 from .actions.threads.queue import ThreadsQueue
+from .actions.threads.read import ThreadsRead
 from .actions.threads.rename import ThreadsRename
 from .actions.threads.settings import ThreadsSettings
 from .actions.voice.health import VoiceHealthAction
@@ -69,6 +71,7 @@ from .endpoints.lists import Lists
 from .endpoints.mcp_clients import McpClients
 from .endpoints.mcp_settings import McpSettingsEndpoint
 from .endpoints.policies import PoliciesEndpoint
+from .endpoints.projects import Projects
 from .endpoints.providers import Providers
 from .endpoints.scheduler import Scheduler
 from .endpoints.skills import Skills
@@ -109,6 +112,8 @@ ROUTES: tuple[Endpoint, ...] = (
     BlockedAction("policies", "blocked"),
     ResetAction("policies", "reset"),
 
+    Projects("projects"),
+
     Providers("providers"),
     ProviderApiKey("providers", "api-key"),
     ProviderCatalog("providers", "catalog"),
@@ -133,6 +138,8 @@ ROUTES: tuple[Endpoint, ...] = (
     ThreadsEndpoint("threads"),
     ThreadsArchive("threads", "archive"),
     ThreadsRename("threads", "rename"),
+    ThreadsProject("threads", "project"),
+    ThreadsRead("threads", "read"),
     ThreadsBatch("threads", "batch"),
     ThreadsSettings("threads", "settings"),
     ThreadsQueue("threads", "queue"),

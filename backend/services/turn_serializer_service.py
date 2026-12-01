@@ -515,6 +515,7 @@ class TurnSerializerService:
             span = parse_utc(cast("str", rows[-1]["created_at"])) - parse_utc(cast("str", rows[0]["created_at"]))
             duration_ms = int(span.total_seconds() * 1000)
 
+        state = Thread.feed_states(channel, [turn_id]).get(turn_id)
         return {
             "turn_id": turn_id,
             "gist": _bulk_gists(channel, [turn_id]).get(turn_id),
@@ -525,7 +526,9 @@ class TurnSerializerService:
             "messages": messages,
             "type": config_type,
             "channel": channel if config_type is None else None,
-            "archived": bool(thread.archived) if (thread := Thread.of(channel, turn_id)) else False,
+            "archived": state.archived if state else False,
+            "project_id": state.project_id if state else None,
+            "unread": state.unread if state else False,
             **_end_state(latest),
         }
 

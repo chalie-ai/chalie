@@ -206,17 +206,15 @@ class TranscriptService:
         delegate's — stored on the row as the link from the caller's tool call to
         this turn. ``joined`` marks a message sent into the turn while it is
         still working: no frame announces that one, so it pokes every open
-        surface to refetch the turn block itself. A plain input — the user's
-        next message, an agent's late answer — is new activity, so it brings an
-        archived thread back; the rows a working turn writes do not."""
+        surface to refetch the turn block itself. No row brings an archived
+        thread back: a thread the user archived stays archived, and out of the
+        thread list, until they restore it."""
         row_id = self._append(
             content, role=self.mp.config.role, settled=0,
             tool_call_id=str(tool_call_id) if tool_call_id is not None else None, joined=joined,
         )
         if joined:
             self.mp.push_websocket(TurnSignal.updated(self.mp))
-        else:
-            Thread.set_archived(self.mp.channel, self.mp.turn_id, False)
         return row_id
 
     def append_assistant(self, content: str, *, settled: bool) -> int:

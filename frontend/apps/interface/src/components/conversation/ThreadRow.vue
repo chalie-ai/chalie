@@ -1,17 +1,18 @@
-<!-- One collapsed row on the thread list: the thread's label on a single
-     line, the time and its archive control — a click (or
-     Enter/Space) anywhere but that control opens the thread.
+<!-- One collapsed row on the thread list: a dot saying what the thread is doing
+     and its label on a single line — a click (or
+     Enter/Space) anywhere on the row opens the thread.
      It renders none of the thread's messages: those show in the open thread.
      It listens for nothing: working and done live on its own root as
      `data-working` / `data-done`, which turnDom stamps on mount and toggles in
-     place, and the dot and status read them from the stylesheet. -->
+     place, and the dot and the state words inside it read them from the
+     stylesheet — one copy of those words is both the hover tooltip and the
+     row's accessible name, so the row carries no aria-label. -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ConfigType, useAsksStore } from '@chalie/shared';
 import type { ConversationTurnBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { quotePreview } from '../../utils/quoteBlocks';
-import ArchiveButton from './ArchiveButton.vue';
 
 const props = withDefaults(
   defineProps<{ block: ConversationTurnBlock; type?: string }>(),
@@ -30,21 +31,9 @@ const hasAsk = computed<boolean>(() =>
   ),
 );
 
-/** The row this one stands in for: the turn's first user row — the
- *  person's opening words — else the turn's first row. The time reads
- *  off it. */
-const lead = computed(() => {
-  const messages = props.block.messages;
-  return messages.find((m) => m.role === 'user') ?? messages[0] ?? null;
-});
-
 // The thread's one-line name: its gist label, else the clipped preview read
 // as a line of its own, else a plain fallback.
 const title = computed(() => props.block.gist || quotePreview(props.block.preview) || 'Conversation');
-
-// The same field the chat's bubble footer shows as a message's time — the
-// backend localizes it, so no client-side formatting.
-const time = computed(() => lead.value?.timestamp ?? '');
 
 function open(): void {
   session.openThreadPanel(props.block.turn_id, props.type);
@@ -59,21 +48,15 @@ function open(): void {
     tabindex="0"
     :data-turn-id="block.turn_id"
     :data-type="type"
-    :aria-label="title"
     @click="open"
     @keydown.enter.prevent="open"
     @keydown.space.prevent="open"
   >
-    <i class="thread-row__dot" aria-hidden="true"></i>
+    <span class="thread-row__dot"><span class="thread-row__state"></span></span>
     <div class="thread-row__main">
       <div class="thread-row__top">
         <span class="thread-row__title">{{ title }}</span>
-        <span class="thread-row__status">{{ hasAsk ? 'needs you' : '' }}</span>
       </div>
-    </div>
-    <div class="thread-row__side">
-      <span class="thread-row__time">{{ time }}</span>
-      <ArchiveButton :turn-id="block.turn_id" :type="type" :archived="!!block.archived" />
     </div>
   </div>
 </template>
@@ -85,7 +68,7 @@ function open(): void {
 
 .thread-row {
   display: grid;
-  grid-template-columns: 12px 1fr auto;
+  grid-template-columns: 12px 1fr;
   align-items: center;
   column-gap: 14px;
   padding: 12px 8px 12px 16px;
@@ -123,43 +106,27 @@ function open(): void {
   text-overflow: ellipsis;
 }
 
-// "needs you" — or "working…" appended from the turn root's state, which
-// this row does not listen for.
-.thread-row__status {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono);
-  color: var(--muted);
-}
-
-.thread-row__side {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.thread-row__time {
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono);
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-// The dot: idle a hollow marker, done a steady one, working a pink pulse —
-// all read off the turn's own root, which turnDom stamps and toggles in
-// place. Working wins over done; a row waiting on the person wins over both.
+// The dot: nothing at all on a settled, already-seen thread; unseen a solid
+// circle, working a blinking pink one, a row waiting on the person a steady
+// pink one — ask wins over working, working over unseen. All of it is read off
+// the turn's own root, which turnDom stamps and toggles in place. Content-box
+// sizing keeps the padding outside the 7px box, widening the hover target to
+// 12px; the fill stays clipped to the 7px circle inside it, and the state words
+// in it are the tooltip, named by these same state selectors.
 .thread-row__dot {
+  position: relative;
+  box-sizing: content-box;
   width: 7px;
   height: 7px;
+  padding: 2.5px;
   justify-self: center;
+  border-radius: 50%;
   background: transparent;
-  border: 1.5px solid var(--control);
+  background-clip: content-box;
 }
 
 .thread-row[data-done] .thread-row__dot {
-  background: var(--text);
-  border: 0;
+  background-color: var(--text);
 }
 
 .thread-row[data-done] .thread-row__title {
@@ -167,32 +134,67 @@ function open(): void {
 }
 
 .thread-row[data-working] .thread-row__dot {
-  background: var(--pink);
-  border: 0;
+  background-color: var(--pink);
   animation: working 1.4s ease-in-out infinite;
 }
 
-// A row waiting on the person: the ask's colour stands in for the working
-// pink, and its label says what it waits on.
-.thread-row--ask .thread-row__status {
-  color: var(--ask-text);
-}
-
+// A row waiting on the person wears the working pink, steady rather than
+// blinking.
 .thread-row.thread-row--ask .thread-row__dot {
-  background: var(--ask);
-  border: 0;
+  background-color: var(--pink);
   animation: none;
 }
 
-// The working state's label, only when the row is not already saying what
-// it waits on.
-.thread-row[data-working]:not(.thread-row--ask) .thread-row__status::after {
-  content: 'working…';
+// The row's state words, said once: in the accessibility tree they name the row
+// ahead of its title, and on hover this same element becomes the tooltip bubble.
+// Hidden the usual way — never display:none, which would drop it from the tree.
+.thread-row__state {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// Hovering the dot brings the words out of hiding, as a bubble just outside it —
+// only on a row with a state, so a settled, already-seen row shows no bubble.
+.thread-row:is([data-done], [data-working], .thread-row--ask) .thread-row__dot:hover .thread-row__state {
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  left: calc(100% + 4px);
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 1;
+  padding: 2px 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+
+// The words, set by the same states as the fill, in the same order of
+// precedence: ask over working, working over unseen. A settled, already-seen
+// row has none, so it names no state.
+.thread-row[data-done] .thread-row__state::before {
+  content: 'Unread';
+}
+
+.thread-row[data-working] .thread-row__state::before {
+  content: 'Working';
+}
+
+.thread-row.thread-row--ask .thread-row__state::before {
+  content: 'Waiting on you';
 }
 
 @media (max-width: 600px) {
   .thread-row {
-    grid-template-columns: 10px 1fr auto;
+    grid-template-columns: 10px 1fr;
     column-gap: 10px;
     padding: 10px 4px 10px 12px;
   }

@@ -2,6 +2,32 @@
 // layers, loading overlay, keyframes). Component visual detail lives
 // in each SFC's scoped styles. Depends on @chalie/shared/styles/main.scss (tokens).
 
+// Project fills: a project's colour is the background of its label and its
+// feed group header; text on it stays --text. Text contrast is 6.4:1 or more
+// on every fill in both themes.
+:root,
+[data-theme="dark"] {
+  --project-red: #7A2430;
+  --project-orange: #7A3E16;
+  --project-amber: #6B5410;
+  --project-green: #1E5B3A;
+  --project-teal: #145A5A;
+  --project-blue: #1F4A86;
+  --project-violet: #4B3191;
+  --project-slate: #3D4654;
+}
+
+[data-theme="light"] {
+  --project-red: #F4AFB7;
+  --project-orange: #F6BE91;
+  --project-amber: #EFD27A;
+  --project-green: #9FDDB8;
+  --project-teal: #93D8D5;
+  --project-blue: #A9C6F2;
+  --project-violet: #C8B6F5;
+  --project-slate: #BEC5D1;
+}
+
 :root {
   // Layout — the input box and its trays (attachment preview, controls) all
   // share this width so they line up as one stacked unit above the dock.
@@ -224,6 +250,7 @@ body {
   flex-shrink: 0;
   width: 8px;
   height: 8px;
+  border-radius: 50%;
 
   &.working {
     background: var(--pink);
@@ -378,6 +405,7 @@ body {
 .voice-rec-btn__dot {
   width: 10px;
   height: 10px;
+  border-radius: 50%;
   background: var(--deny);
   animation: working 1.4s ease-in-out infinite;
 }

@@ -3,6 +3,9 @@ import type { App, AppContext, Component } from 'vue';
 import TurnView from '../components/conversation/TurnView.vue';
 import type { ConversationTurnBlock, DelegateTurnBlock } from '../api/conversation';
 import { clearLiveTurnsForToolCallsResolved } from './liveActTrail';
+// Called only at run time, never at module load, so the import cycle with
+// driftDispatcher is harmless.
+import { isOpenPanelTurn } from './driftDispatcher';
 
 let appContext: AppContext | null = null;
 
@@ -121,8 +124,9 @@ export function isAnyTurnWorking(type: string): boolean {
   return document.querySelector(`[data-working][data-type="${type}"]`) != null;
 }
 
-/** The thread list's registered surface id — ConversationFeed.vue registers
- *  it; a send echo never lands there (see `resolveScopeContainer`). */
+/** The prefix of the thread list's surface ids, one per group — `thread-list:none`
+ *  and `thread-list:<project id>` — ThreadGroup.vue registers them; a send echo
+ *  never lands there (see `resolveScopeContainer`). */
 export const THREAD_LIST_SURFACE_ID = 'thread-list';
 
 /** `type:turnId` keys marked done (D16, "settled unseen") — the `done`
@@ -229,7 +233,7 @@ export function clearSurfaceContainer(container: HTMLElement): void {
  *  when nothing currently claims the scope — the caller no-ops. */
 export function resolveScopeContainer(threadId: number, type: string): HTMLElement | null {
   for (const surface of _surfaces.values()) {
-    if (surface.id === THREAD_LIST_SURFACE_ID) continue;
+    if (surface.id.startsWith(THREAD_LIST_SURFACE_ID)) continue;
     if (surface.type !== type) continue;
     if (surface.accepts && !surface.accepts(threadId)) continue;
     return surface.container;
@@ -349,20 +353,27 @@ function placeHost(
  *  freshly-rendered block's own `working` flag with any live WS signal
  *  recorded before this element existed (see `_liveWorking` above) — the
  *  live signal wins over a stale snapshot's `false`. This is the mount-time
- *  fix for the gap where `setTurnWorking` no-ops on a not-yet-rendered turn. */
+ *  fix for the gap where `setTurnWorking` no-ops on a not-yet-rendered turn.
+ *  `data-done` (the unread dot) is stamped the same way, from the block's
+ *  server flag plus the live settle record. */
 function stampWorking(host: HTMLElement, block: ConversationTurnBlock, type: string): void {
   const el = getTurnEl(block.turn_id, type, host);
   if (!el) return;
-  const working = block.working || _liveWorking.has(workingKey(block.turn_id, type));
+  const key = workingKey(block.turn_id, type);
+  const working = block.working || _liveWorking.has(key);
   if (working) {
     el.setAttribute('data-working', 'true');
   } else {
     el.removeAttribute('data-working');
   }
-  // Same catch-up for done (D16): a settle recorded while nothing rendered
-  // this turn must surface on its first mount.
-  if (_liveDone.has(workingKey(block.turn_id, type))) {
+  // Unread when the server says so (covers a reload, or a read on another
+  // device) or a settle landed while nothing rendered this turn — never for
+  // the thread open in the panel. A server `false` clears it: read elsewhere.
+  const unseen = block.unread === true && !isOpenPanelTurn(block.turn_id, type);
+  if (_liveDone.has(key) || unseen) {
     el.setAttribute('data-done', 'true');
+  } else if (block.unread === false) {
+    el.removeAttribute('data-done');
   }
 }
 

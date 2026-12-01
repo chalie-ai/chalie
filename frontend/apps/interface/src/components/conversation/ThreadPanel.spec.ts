@@ -9,10 +9,15 @@
  * (the backend keeps a delegate's transcript only for a while), and must never
  * paint a block that came back from some other channel.
  *
- * A typed thread's head carries a menu that archives or renames it: archiving
- * the open thread returns to the list and offers Undo; restoring it keeps it
+ * A typed thread's head carries a menu that archives or renames it, and files it
+ * under one of the person's projects: archiving the open thread returns to the
+ * list and offers Undo; a thread still working cannot be archived, so that item
+ * is disabled; an archived thread is offered Restore only — no Rename, and no
+ * reply dock under it, just the note saying to restore it; restoring keeps it
  * open; renaming edits the title in place; and back returns to the tab the
- * thread is filed under.
+ * thread is filed under. A filed thread wears its project as a label before the
+ * title, in that project's colour; the menu's Project view chooses the label,
+ * takes the thread out of one, or makes a new project with a colour.
  *
  * Real throughout: ThreadPanel, the real TurnView it registers as its surface,
  * the real turnDom surface registry, the real Pinia session store, the real
@@ -26,8 +31,9 @@ import type { VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import ThreadPanel from './ThreadPanel.vue';
 import { useSessionStore } from '../../stores/session';
-import { upsertDelegateTurn } from '../../utils/turnDom';
+import { setTurnWorking, upsertDelegateTurn } from '../../utils/turnDom';
 import type { ConversationMessage, ConversationTurnBlock, DelegateTurnBlock, ToolCallChip } from '../../api/conversation';
+import type { Project } from '../../api/projects';
 
 const SEARCH = { channel: 'delegate:web_search', turn_id: 12 };
 const AGENT = { channel: 'delegate:code_agent', turn_id: 12 };
@@ -73,12 +79,28 @@ const archives: { thread: string; archived: boolean }[] = [];
 const names = new Map<string, string>();
 /** Renames the backend was sent, in order — refused ones too. */
 const renames: { thread: string; name: string }[] = [];
+/** The person's projects, in the order the backend lists them; the store is
+ *  what sorts them A–Z for the menu. */
+const projects: Project[] = [];
+/** The project each thread is filed under, as `type:turnId`; a thread missing
+ *  from it is Uncategorised. */
+const projectOf = new Map<string, number>();
+/** Project moves the backend was sent, in order. */
+const projectMoves: { thread: string; projectId: number | null }[] = [];
 
 /** The backend, at the network boundary: the thread read, the reply dock's
- *  model listing and thread-settings read, and a thread's archive change with
- *  the archived count read after it, nothing else. */
+ *  model listing and thread-settings read, a thread's archive change with the
+ *  archived count read after it, its rename, its move under (or out of) a
+ *  project, and the project listing a menu opens with — plus the create that a
+ *  new-project form posts, with the 409 a taken name gets. Nothing else. */
 async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input), 'http://chalie.test');
+  // Opening a thread marks it read on the server (the feed's unread flag); the
+  // ack is all it answers, and it is not a read, so nothing is recorded.
+  const markRead = /^\/api\/threads\/read\/(\d+)$/.exec(url.pathname);
+  if (markRead && init?.method === 'POST') {
+    return json({ success: true, result: { turn_id: Number(markRead[1]), unread: false } });
+  }
   const archive = /^\/api\/threads\/archive\/(\d+)$/.exec(url.pathname);
   if (archive && init?.method === 'POST') {
     const thread = `${url.searchParams.get('type')}:${archive[1]}`;
@@ -99,6 +121,29 @@ async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promis
   }
   if (url.pathname === '/api/threads/all') {
     return json({ success: true, result: [], pagination: { page: 1, limit: 1, total: archivedThreads.size } });
+  }
+  if (url.pathname === '/api/projects/all') {
+    return json({ success: true, result: projects, pagination: { page: 1, limit: 100, total: projects.length } });
+  }
+  // `-1` is the backend's "no row yet" id. A name another project already holds
+  // — compared case-insensitively — is the 409 the new-project form shows.
+  if (url.pathname === '/api/projects/-1' && init?.method === 'POST') {
+    const { name, colour } = JSON.parse(String(init.body)) as { name: string; colour: string };
+    if (projects.some((project) => project.name.toLowerCase() === name.toLowerCase())) {
+      return json({ error: 'A project with that name already exists.' }, 409);
+    }
+    const project: Project = { id: Math.max(0, ...projects.map((other) => other.id)) + 1, name, colour };
+    projects.push(project);
+    return json({ success: true, result: project }, 201);
+  }
+  const projectMove = /^\/api\/threads\/project\/(\d+)$/.exec(url.pathname);
+  if (projectMove && init?.method === 'POST') {
+    const thread = `${url.searchParams.get('type')}:${projectMove[1]}`;
+    const { project_id: projectId } = JSON.parse(String(init.body)) as { project_id: number | null };
+    projectMoves.push({ thread, projectId });
+    if (projectId == null) projectOf.delete(thread);
+    else projectOf.set(thread, projectId);
+    return json({ success: true, result: { turn_id: Number(projectMove[1]), project_id: projectId } });
   }
   if (url.pathname === '/api/providers/all') {
     return json({ success: true, result: MODELS, pagination: { page: 1, limit: 100, total: MODELS.length } });
@@ -139,6 +184,7 @@ function userThread(turnId: number, messages: ConversationMessage[]): Conversati
   return {
     turn_id: turnId, gist: names.get(`user:${turnId}`) ?? 'Museum planning', preview: messages[0]?.content ?? '', last_activity_at: null,
     working: false, duration_ms: 0, messages, type: 'user', archived: archivedThreads.has(`user:${turnId}`),
+    project_id: projectOf.get(`user:${turnId}`) ?? null,
   };
 }
 
@@ -160,12 +206,19 @@ const TRIP = [msg('770', 'user', 'Plan the museum trip', 77), msg('771', 'assist
 const BACK = 'button[aria-label="Back to threads"]';
 const MENU = 'button[aria-label="Thread options"]';
 
-/** Open the head's menu and pick the item labelled `label`. */
-async function choose(panel: VueWrapper, label: string): Promise<void> {
-  await panel.get(MENU).trigger('click');
+/** Click an item of the menu that is already open, by its label. The Project
+ *  item's views are in the same menu, so getting to them is a click, not a
+ *  fresh open. */
+async function tap(panel: VueWrapper, label: string): Promise<void> {
   const item = panel.findAll('[role="menuitem"]').find((i) => i.text() === label);
   if (!item) throw new Error(`no "${label}" item in the thread menu`);
   await item.trigger('click');
+}
+
+/** Open the head's menu and pick the item labelled `label`. */
+async function choose(panel: VueWrapper, label: string): Promise<void> {
+  await panel.get(MENU).trigger('click');
+  await tap(panel, label);
 }
 
 /** The labels of the head menu's items, read from an opened menu. */
@@ -191,6 +244,9 @@ beforeEach(() => {
   archives.length = 0;
   names.clear();
   renames.length = 0;
+  projects.length = 0;
+  projectOf.clear();
+  projectMoves.length = 0;
   serve = () => {
     throw new Error('no block served');
   };
@@ -477,7 +533,7 @@ describe("archiving from a thread's head", () => {
     const { panel, session } = openPanel();
     session.openThreadPanel(77, 'user');
     await flushPromises();
-    expect(await menuItems(panel)).toEqual(['Archive', 'Rename']);
+    expect(await menuItems(panel)).toEqual(['Archive', 'Rename', 'Project']);
 
     await choose(panel, 'Archive');
     await flushPromises();
@@ -496,14 +552,18 @@ describe("archiving from a thread's head", () => {
     expect(session.errorMessage).toBeFalsy();
   });
 
-  it('an archived thread opened from the Archived tab offers Restore, stays open once restored, and archiving it again returns to the active list', async () => {
+  it('an archived thread opened from the Archived tab offers only Restore and no reply dock, stays open once restored, and archiving it again returns to the active list', async () => {
     archivedThreads.add('user:77');
     serve = () => userThread(77, TRIP);
     const { panel, session } = openPanel();
     session.showList(true);
     session.openThreadPanel(77, 'user');
     await flushPromises();
-    expect(await menuItems(panel)).toEqual(['Restore', 'Rename']);
+    expect(await menuItems(panel)).toEqual(['Restore']);
+    // Nothing can be sent into an archived thread: its dock is gone, and what
+    // stands in its place says why.
+    expect(panel.find('.input-dock').exists()).toBe(false);
+    expect(panel.get('.thread-panel__archived').text()).toBe('Archived. Restore it to reply.');
 
     await choose(panel, 'Restore');
     await flushPromises();
@@ -511,7 +571,10 @@ describe("archiving from a thread's head", () => {
     expect(archives).toEqual([{ thread: 'user:77', archived: false }]);
     expect(session.panelThreadId).toBe(77);
     expect(panel.text()).toContain('Happy to help plan it.');
-    expect(await menuItems(panel)).toEqual(['Archive', 'Rename']);
+    expect(await menuItems(panel)).toEqual(['Archive', 'Rename', 'Project']);
+    // Restored, the thread can be replied to again.
+    expect(panel.find('.input-dock').exists()).toBe(true);
+    expect(panel.find('.thread-panel__archived').exists()).toBe(false);
     expect(toastText()).toBe('Restored to your threads.');
     expect(undoButton()).toBeNull();
 
@@ -520,6 +583,27 @@ describe("archiving from a thread's head", () => {
     expect(archives.at(-1)).toEqual({ thread: 'user:77', archived: true });
     expect(session.panelThreadId).toBeNull();
     expect(session.listArchived).toBe(false);
+  });
+
+  it('a thread still working cannot be archived from its menu', async () => {
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    setTurnWorking(77, 'user', true);
+
+    await panel.get(MENU).trigger('click');
+    const archive = panel.findAll('[role="menuitem"]').find((i) => i.text() === 'Archive');
+    if (!archive) throw new Error('no "Archive" item in the thread menu');
+    expect((archive.element as HTMLButtonElement).disabled).toBe(true);
+    expect(archive.attributes('title')).toBe('Archive once it finishes');
+
+    // A disabled item says so and does nothing, however it is clicked.
+    await archive.trigger('click');
+    await flushPromises();
+    expect(archives).toEqual([]);
+
+    setTurnWorking(77, 'user', false);
   });
 
   it('back returns to the tab the open thread is filed under, and a subagent transcript leaves the tab as it was', async () => {
@@ -602,6 +686,32 @@ describe("renaming from a thread's head", () => {
     expect(session.errorMessage).toBeFalsy();
   });
 
+  it('Escape after a refused name gives up the edit and its error', async () => {
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    const tooLong = 'One two three four five six seven eight nine ten eleven';
+
+    await choose(panel, 'Rename');
+    await flushPromises();
+    await field(panel).setValue(tooLong);
+    await field(panel).trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+
+    expect(renames).toEqual([{ thread: 'user:77', name: tooLong }]);
+    expect(panel.text()).toContain('That name is too long. Try a shorter one.');
+
+    await field(panel).trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+
+    expect(session.errorMessage).toBeFalsy();
+    expect(panel.text()).not.toContain('That name is too long');
+    expect(field(panel).exists()).toBe(false);
+    expect(title(panel)).toBe('Museum planning');
+    expect(renames).toHaveLength(1);
+  });
+
   it('Escape gives up the edit and leaves the thread open; an emptied or unchanged name sends nothing', async () => {
     serve = () => userThread(77, TRIP);
     const { panel, session } = openPanel();
@@ -631,6 +741,129 @@ describe("renaming from a thread's head", () => {
 
     expect(renames).toEqual([]);
     expect(title(panel)).toBe('Museum planning');
+  });
+});
+
+describe('filing a thread under a project', () => {
+  const label = (panel: VueWrapper) => panel.find('.thread-panel__header .thread-panel__project');
+  /** The label's fill, as the token of the project it names. */
+  const fill = (panel: VueWrapper) => (label(panel).element as HTMLElement).style.background;
+  /** The row of the menu's Project view that says the thread is under it. */
+  const filedUnder = (panel: VueWrapper) =>
+    panel.findAll('[role="menuitemradio"]').find((row) => row.attributes('aria-checked') === 'true')?.text();
+  /** Pick a row of the Project view: "No project" or one of the projects. */
+  async function pick(panel: VueWrapper, name: string): Promise<void> {
+    const row = panel.findAll('[role="menuitemradio"]').find((r) => r.text() === name);
+    if (!row) throw new Error(`no "${name}" row in the thread menu's Project view`);
+    await row.trigger('click');
+  }
+
+  const newName = (panel: VueWrapper) => panel.get<HTMLInputElement>('input[aria-label="Project name"]');
+  const create = (panel: VueWrapper) => panel.get('form button[type="submit"]');
+  const menuError = (panel: VueWrapper) => panel.find('.thread-menu [role="alert"]');
+
+  it('a thread filed under a project shows that project as a label before its title, in the project\'s colour; an uncategorised thread shows no label', async () => {
+    const PARIS = [msg('780', 'user', 'Book the Paris hotel', 78), msg('781', 'assistant', 'Which dates?', 78)];
+    projects.push({ id: 1, name: 'Museum trip', colour: 'teal' });
+    projectOf.set('user:77', 1);
+    serve = (read) => (read.turnId === 78 ? userThread(78, PARIS) : userThread(77, TRIP));
+    const { panel, session } = openPanel();
+
+    session.openThreadPanel(78, 'user');
+    await flushPromises();
+    expect(label(panel).exists()).toBe(false);
+
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    expect(label(panel).text()).toBe('Museum trip');
+    expect(fill(panel)).toBe('var(--project-teal)');
+    // Before the title, not after it.
+    expect(label(panel).element.nextElementSibling?.classList.contains('thread-panel__title')).toBe(true);
+  });
+
+  it('a project chosen under Project files the thread there and shows its label, comes back checked when the menu is reopened, and "No project" takes it out again', async () => {
+    projects.push({ id: 1, name: 'Museum trip', colour: 'teal' }, { id: 2, name: 'Flat renovation', colour: 'blue' });
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    expect(label(panel).exists()).toBe(false);
+
+    await choose(panel, 'Project');
+    expect(filedUnder(panel)).toBe('No project');
+
+    await pick(panel, 'Museum trip');
+    await flushPromises();
+
+    expect(projectMoves).toEqual([{ thread: 'user:77', projectId: 1 }]);
+    expect(label(panel).text()).toBe('Museum trip');
+    expect(fill(panel)).toBe('var(--project-teal)');
+    expect(session.errorMessage).toBeFalsy();
+
+    await choose(panel, 'Project');
+    expect(filedUnder(panel)).toBe('Museum trip');
+
+    await pick(panel, 'No project');
+    await flushPromises();
+
+    expect(projectMoves).toEqual([
+      { thread: 'user:77', projectId: 1 },
+      { thread: 'user:77', projectId: null },
+    ]);
+    expect(label(panel).exists()).toBe(false);
+    expect(session.errorMessage).toBeFalsy();
+  });
+
+  it('"New project…" with a typed name and a colour clicked makes that project, files the thread under it, and shows its label', async () => {
+    projects.push({ id: 1, name: 'Museum trip', colour: 'teal' });
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+
+    await choose(panel, 'Project');
+    await tap(panel, 'New project…');
+    await newName(panel).setValue('Saturday removals');
+    await panel.get('button[aria-label="Teal"]').trigger('click');
+    await create(panel).trigger('click');
+    await flushPromises();
+
+    // What the head shows is the project the backend made, with the colour
+    // clicked: the id it filed the thread under, resolved through the listing.
+    expect(projectMoves).toEqual([{ thread: 'user:77', projectId: 2 }]);
+    expect(label(panel).text()).toBe('Saturday removals');
+    expect(fill(panel)).toBe('var(--project-teal)');
+    expect(panel.find('[role="menu"]').exists()).toBe(false);
+    expect(session.errorMessage).toBeFalsy();
+
+    await choose(panel, 'Project');
+    expect(filedUnder(panel)).toBe('Saturday removals');
+  });
+
+  it('a project name the server refuses is shown in the menu and files nothing, and editing the name clears it', async () => {
+    projects.push({ id: 1, name: 'Museum trip', colour: 'teal' });
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+
+    await choose(panel, 'Project');
+    await tap(panel, 'New project…');
+    await newName(panel).setValue('museum TRIP');
+    await create(panel).trigger('click');
+    await flushPromises();
+
+    expect(menuError(panel).text()).toBe('A project with that name already exists.');
+    expect(projectMoves).toEqual([]);
+    expect(label(panel).exists()).toBe(false);
+    // Left where they were, name still typed, to fix it.
+    expect(panel.find('[role="menu"]').exists()).toBe(true);
+    expect(newName(panel).element.value).toBe('museum TRIP');
+    expect(session.errorMessage).toBeFalsy();
+
+    await newName(panel).setValue('museum TRIP, Saturday');
+    await flushPromises();
+    expect(menuError(panel).exists()).toBe(false);
   });
 });
 

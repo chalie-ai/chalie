@@ -43,6 +43,15 @@ let _initialized = false;
 
 const FILE_PLACEHOLDER = '[File attached]';
 
+/** Rename failures. `RENAME_REFUSED` answers the backend's 422 for a name over
+ *  its limit; empty names are never sent. */
+const RENAME_FAILED = "Couldn't rename the thread.";
+const RENAME_REFUSED = 'That name is too long. Try a shorter one.';
+
+/** The last archive, restore or project-change failure shown, so the next
+ *  accepted change clears it. */
+let _changeRefusal = '';
+
 export const useSessionStore = defineStore('session', {
   state: () => ({
     /** `type:turnId` keys that were in flight when the WS dropped. The
@@ -528,6 +537,11 @@ export const useSessionStore = defineStore('session', {
       this.panelThreadId = turnId;
       this.panelType = type;
       setTurnDone(turnId, type, false);
+      // And on the server, so it stays read after a reload and on every
+      // other device. A failed mark must not fail the open; it is logged.
+      void convoApi.markThreadRead(turnId, type).catch((err: unknown) => {
+        console.warn('[Session] Marking thread read failed:', turnId, type, err);
+      });
     },
 
     /**
@@ -565,12 +579,12 @@ export const useSessionStore = defineStore('session', {
     },
 
     /**
-     * Archive a thread — hide it from the list; it keeps working — or restore
-     * it. Archiving the open thread returns to the list, and offers Undo;
-     * restoring keeps an open thread open.
+     * Archive a thread — hide it from the list — or restore it. Archiving the
+     * open thread returns to the list, and offers Undo; restoring keeps an open
+     * thread open. A working thread is never archived: the backend refuses it
+     * (see `_fileThread`), so the toast only ever follows an accepted change.
      */
     async setThreadArchived(turnId: number, type: string, archived: boolean): Promise<void> {
-      const working = isTurnWorking(turnId, type); // read before the list lets go of it
       if (!(await this._fileThread(turnId, type, archived))) return;
       if (!archived) {
         showToast('Restored to your threads.', undefined, 4500);
@@ -580,8 +594,7 @@ export const useSessionStore = defineStore('session', {
         this.closeThreadPanel();
         this.listArchived = false;
       }
-      const message = working ? 'Archived. It keeps working in the background.' : 'Thread archived.';
-      showToast(message, () => void this._fileThread(turnId, type, false), 4500);
+      showToast('Thread archived.', () => void this._fileThread(turnId, type, false), 4500);
     },
 
     /** Send one archive change, then re-read the thread so every surface
@@ -593,11 +606,34 @@ export const useSessionStore = defineStore('session', {
         await convoApi.archive(turnId, archived, type);
       } catch (err) {
         console.error('[Session] Archive change failed:', err);
-        this.errorMessage = failure;
+        // A working thread is refused with 409 and the backend's reason.
+        _changeRefusal = err instanceof HttpError && err.status === 409 && err.error ? err.error : failure;
+        this.errorMessage = _changeRefusal;
         return false;
       }
-      if (this.errorMessage === failure) this.errorMessage = null;
+      if (this.errorMessage === _changeRefusal) this.errorMessage = null;
       void this.refreshArchivedCount();
+      await this._rereadThread(turnId, type);
+      return true;
+    },
+
+    /**
+     * File a thread under a project, or (null) leave it uncategorised. False,
+     * with the dock's error banner up, when the change was refused: an unknown
+     * project is a 422 and an archived thread a 409, both with the backend's
+     * reason.
+     */
+    async setThreadProject(turnId: number, type: string, projectId: number | null): Promise<boolean> {
+      const failure = "Couldn't move the thread.";
+      try {
+        await convoApi.setProject(turnId, projectId, type);
+      } catch (err) {
+        console.error('[Session] Project change failed:', err);
+        _changeRefusal = err instanceof HttpError && err.error ? err.error : failure;
+        this.errorMessage = _changeRefusal;
+        return false;
+      }
+      if (this.errorMessage === _changeRefusal) this.errorMessage = null;
       await this._rereadThread(turnId, type);
       return true;
     },
@@ -605,18 +641,23 @@ export const useSessionStore = defineStore('session', {
     /** Give a thread a name of the user's own. False, with the dock's error
      *  banner up, when the name was refused. */
     async renameThread(turnId: number, type: string, name: string): Promise<boolean> {
-      const failed = "Couldn't rename the thread.";
-      const refused = 'That name is too long. Try a shorter one.'; // empty names are never sent
       try {
         await convoApi.rename(turnId, name, type);
       } catch (err) {
         console.error('[Session] Rename failed:', err);
-        this.errorMessage = err instanceof HttpError && err.status === 422 ? refused : failed;
+        this.errorMessage = err instanceof HttpError && err.status === 422 ? RENAME_REFUSED : RENAME_FAILED;
         return false;
       }
-      if (this.errorMessage === failed || this.errorMessage === refused) this.errorMessage = null;
+      if (this.errorMessage === RENAME_FAILED || this.errorMessage === RENAME_REFUSED) this.errorMessage = null;
       await this._rereadThread(turnId, type);
       return true;
+    },
+
+    /** Give up a rename's error banner — called when the panel leaves the edit
+     *  (Escape, or closing). Clears only what a rename set: any other turn
+     *  error still stands and keeps its claim on the banner. */
+    dismissRenameError(): void {
+      if (this.errorMessage === RENAME_FAILED || this.errorMessage === RENAME_REFUSED) this.errorMessage = null;
     },
 
     /** Re-read a thread after a change to it, so every surface showing it

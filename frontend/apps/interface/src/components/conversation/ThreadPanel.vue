@@ -11,6 +11,7 @@ import type { DelegateRef } from '@chalie/shared';
 import type { ConversationTurnBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { usePendingStore } from '../../stores/pending';
+import { useProjectsStore } from '../../stores/projects';
 import { conversation as convoApi } from '../../api/conversation';
 import {
   registerSurface,
@@ -32,6 +33,7 @@ import DockError from '../layout/DockError.vue';
 const PANEL_SURFACE_ID = 'thread-panel';
 
 const session = useSessionStore();
+const projects = useProjectsStore();
 
 const delegateMode = computed(() => session.panelDelegate != null);
 const open = computed(() => session.threadOpen);
@@ -49,6 +51,10 @@ const heading = ref('Thread');
 /** Whether the open thread is archived: its head offers Restore then, and
  *  back returns to the Archived tab. */
 const archived = ref(false);
+/** The project the open thread is filed under; null is Uncategorised. */
+const projectId = ref<number | null>(null);
+/** Its label, once the projects list has resolved the id. */
+const project = computed(() => projects.byId(projectId.value));
 const hydrated = ref(false);
 /** The open delegate turn came back with no rows: its transcript is gone. */
 const expired = ref(false);
@@ -69,26 +75,40 @@ const backRef = ref<HTMLButtonElement | null>(null);
 /** What had focus when the panel opened; it gets focus back on close. */
 let opener: HTMLElement | null = null;
 
-/** Back to the list, on the tab the thread is filed under. */
+/** Back to the list, on the tab the thread is filed under. Any rename error
+ *  still on the banner goes with it — the edit it belongs to is gone. */
 function close(): void {
+  session.dismissRenameError();
   if (!delegateMode.value) session.showList(archived.value);
   session.closeThreadPanel();
 }
 
-/** The head reads its label and archive state off the thread's latest block. */
+/** The head reads its label, project and archive state off the thread's
+ *  latest block. */
 function applyBlock(block: ConversationTurnBlock): void {
   heading.value = block.gist || quotePreview(block.preview) || 'Thread';
   archived.value = !!block.archived;
+  projectId.value = block.project_id ?? null;
 }
 
-/** Edit the title in place, starting from the name it shows. */
+/** Edit the title in place, starting from the name it shows. An archived
+ *  thread is offered no rename, so this is never reached with one open; the
+ *  guard keeps a stale menu from opening the field anyway. */
 function startRename(): void {
+  if (archived.value) return;
   draftName.value = heading.value;
   renaming.value = true;
   void nextTick(() => {
     nameRef.value?.focus();
     nameRef.value?.select();
   });
+}
+
+/** Give up the edit — and the rename error it was answering, if the banner is
+ *  holding one. */
+function cancelRename(): void {
+  renaming.value = false;
+  session.dismissRenameError();
 }
 
 /** Keep the edited name. An empty or unchanged one keeps the old name; a
@@ -116,6 +136,7 @@ function _teardownSurface(): void {
   renaming.value = false;
   heading.value = 'Thread';
   archived.value = false;
+  projectId.value = null;
   hydrated.value = false;
   expired.value = false;
 }
@@ -275,6 +296,7 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 onMounted(() => {
+  void projects.load(); // the head's project label resolves through this list
   document.addEventListener('keydown', onKeydown);
   document.addEventListener('turn-upserted', onTurnUpserted);
   if (session.panelDelegate != null) void _openDelegate(session.panelDelegate);
@@ -306,6 +328,11 @@ onBeforeUnmount(() => {
         <ArrowLeft :size="16" />
         <span>Threads</span>
       </button>
+      <span
+        v-if="project"
+        class="thread-panel__project"
+        :style="{ background: `var(--project-${project.colour})` }"
+        >{{ project.name }}</span>
       <!-- Escape stops here: it gives up the edit, not the thread. -->
       <input
         v-if="renaming"
@@ -314,7 +341,7 @@ onBeforeUnmount(() => {
         class="thread-panel__title thread-panel__name"
         aria-label="Thread name"
         @keydown.enter.prevent="saveRename"
-        @keydown.escape.stop="renaming = false"
+        @keydown.escape.stop="cancelRename"
         @blur="saveRename"
       />
       <span v-else class="thread-panel__title">{{ heading }}</span>
@@ -323,6 +350,7 @@ onBeforeUnmount(() => {
         :turn-id="session.panelThreadId"
         :type="session.panelType"
         :archived="archived"
+        :project-id="projectId"
         @rename="startRename"
       />
     </header>
@@ -346,21 +374,25 @@ onBeforeUnmount(() => {
       <PendingMessages v-if="pendingLane" :type="pendingLane.type" :thread-id="pendingLane.threadId" />
     </div>
 
-    <!-- A delegate transcript has no dock of its own, and the main dock is
-         hidden while a thread is open, so its errors (a failed stop, a failed
-         load) show here. A thread's own dock shows them itself. -->
-    <DockError v-if="session.panelThreadId == null" class="thread-panel__error" />
+    <!-- Errors show here whenever the panel has no dock of its own to show
+         them in: a delegate transcript (the main dock is hidden while a thread
+         is open, and a transcript has none of its own), or an archived thread.
+         An open thread's own dock shows them itself. -->
+    <DockError v-if="session.panelThreadId == null || archived" class="thread-panel__error" />
 
     <!-- Keyed by thread — its type and turn id, as a turn id is only unique
          within its type: the dock reads its thread's draft, model and level
-         once as it mounts, so a switch to another thread mounts a fresh one. -->
+         once as it mounts, so a switch to another thread mounts a fresh one.
+         An archived thread gets no dock: nothing new can be sent into it until
+         it is restored, so its place says why. -->
     <InputDock
-      v-if="session.panelThreadId != null"
+      v-if="session.panelThreadId != null && !archived"
       :key="`${session.panelType}:${session.panelThreadId}`"
       dock-id="thread_view_dock"
       :turn-id="session.panelThreadId"
       :type="session.panelType"
     />
+    <p v-else-if="archived" class="thread-panel__archived">Archived. Restore it to reply.</p>
   </section>
 </template>
 
@@ -420,6 +452,19 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
+// The project label before the title: the project's own fill, the theme's text.
+.thread-panel__project {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px var(--space-sm);
+  border-radius: var(--radius);
+  color: var(--text);
+  font: 500 var(--fs-mono) var(--font-ui);
+}
+
 // The title as a field: the same type, in the control height.
 .thread-panel__name {
   height: var(--control-h);
@@ -439,6 +484,17 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   max-width: none;
   margin: 0 var(--space-lg) var(--space-md);
+}
+
+// Where an archived thread's dock would be: the dock's gutter, and the dock's
+// height is not owed to anything you can type into — it just says why.
+.thread-panel__archived {
+  margin: 0;
+  padding: 12px 26px;
+  flex-shrink: 0;
+  color: var(--muted);
+  font:
+    400 var(--fs-body) var(--font-ui);
 }
 
 .thread-panel__loader {

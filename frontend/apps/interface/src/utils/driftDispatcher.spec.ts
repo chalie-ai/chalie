@@ -29,9 +29,15 @@ vi.mock('@chalie/shared', () => ({
   ConfigType: { USER: 'user', SCHEDULED: 'scheduled' },
 }));
 
-const { threadMock } = vi.hoisted(() => ({ threadMock: vi.fn() }));
+// `markThreadReadMock` is the read-mark the settle path sends when the settled
+// turn is the one open in the panel (D16's other half) — it must answer a
+// promise, since the dispatcher fires it off without awaiting.
+const { threadMock, markThreadReadMock } = vi.hoisted(() => ({
+  threadMock: vi.fn(),
+  markThreadReadMock: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../api/conversation', () => ({
-  conversation: { thread: threadMock },
+  conversation: { thread: threadMock, markThreadRead: markThreadReadMock },
 }));
 
 const { showToastMock } = vi.hoisted(() => ({ showToastMock: vi.fn() }));
@@ -245,6 +251,9 @@ describe('dispatchDrift — turn_execution frame', () => {
     dispatchDrift(frame({ state: 'completed', turn_id: 21, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     expect(setTurnWorkingMock).toHaveBeenCalledWith(21, 'user', false);
     expect(setTurnDoneMock).toHaveBeenCalledWith(21, 'user', true);
+    // Nobody is reading it, so nothing is marked read on the server — the
+    // unseen mark is exactly what the row should still show.
+    expect(markThreadReadMock).not.toHaveBeenCalled();
     expect(finishTurnMock).toHaveBeenCalledWith(21, 'user');
   });
 
@@ -252,6 +261,10 @@ describe('dispatchDrift — turn_execution frame', () => {
     hooksState.panelThreadId = 21;
     dispatchDrift(frame({ state: 'completed', turn_id: 21, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     expect(setTurnDoneMock).not.toHaveBeenCalled();
+    // The person is reading it, so the reply that just landed is marked read
+    // server-side — otherwise the next load shows an unread dot on a thread
+    // they have already read.
+    expect(markThreadReadMock).toHaveBeenCalledWith(21, 'user');
     expect(finishTurnMock).toHaveBeenCalledWith(21, 'user');
   });
 

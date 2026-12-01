@@ -5,7 +5,7 @@
 
    Flat with soft corners: every control rounds to --radius (6px); every card, the
    plan card and the user's prompt bubble to --radius-card (8px); the loading
-   spinners and the context ring are circles (status dots stay square). No
+   spinners, the context ring and the status dots are circles. No
    gradient, glow, shadow or blur except the weather card's sky, the plan card's
    ground, and the one shadow that lifts the Brain's sticky ask dock off the page
    scrolling under it.

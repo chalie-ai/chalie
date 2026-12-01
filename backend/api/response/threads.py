@@ -26,9 +26,10 @@ from .response import Response
 
 class ThreadSummary(Response):
     """One collapsed feed row: the thread's id, last-activity timestamp, opener
-    preview, row count and one-sentence gist. The internal recency sort key
-    (the latest transcript row id) drives ordering server-side and is not
-    exposed."""
+    preview, row count, one-sentence gist, the project it is filed under and
+    whether it still holds anything unread. The internal recency sort key
+    (the latest transcript row id) and the row it was read up to drive the
+    server-side ordering and flag and are not exposed."""
 
     turn_id: int | None = None
     last_activity_at: str | None = None
@@ -36,6 +37,10 @@ class ThreadSummary(Response):
     row_count: int
     gist: str | None = None
     type: str
+    #: The project the thread is filed under; null is Uncategorised.
+    project_id: int | None = None
+    #: True while the thread holds a Chalie row newer than the one read up to.
+    unread: bool = False
 
 
 class TurnBlock(Response):
@@ -59,8 +64,12 @@ class TurnBlock(Response):
     #: True when the turn's most recent execution was stopped. Drives the
     #: "stopped" note on a subagent's transcript panel.
     cancelled: bool = False
-    #: True while the thread is archived: hidden from the list, still working.
+    #: True while archived: hidden from the list and taking no new messages until restored.
     archived: bool = False
+    #: The project the thread is filed under; null is Uncategorised.
+    project_id: int | None = None
+    #: True when Chalie replied after the person last opened the thread.
+    unread: bool = False
 
 
 class ThreadBatch(Response):
@@ -87,7 +96,7 @@ class ThreadArchive(Response):
     archived."""
 
     turn_id: int
-    #: True = listed only under Archived until its next row brings it back.
+    #: True = hidden from the list, taking nothing new until the user restores it.
     archived: bool
 
 
@@ -97,6 +106,23 @@ class ThreadRename(Response):
     turn_id: int
     #: The thread's label, as the thread list and its open view show it.
     gist: str
+
+
+class ThreadProject(Response):
+    """``/api/threads/project/<turn_id>`` body — where the thread is filed."""
+
+    turn_id: int
+    #: The project it now sits under; null is Uncategorised.
+    project_id: int | None
+
+
+class ThreadRead(Response):
+    """``/api/threads/read/<turn_id>`` body — the thread is read up to its
+    newest row."""
+
+    turn_id: int
+    #: Always false once the mark lands: the thread has nothing unread to show.
+    unread: bool
 
 
 class TurnExecution(Response):

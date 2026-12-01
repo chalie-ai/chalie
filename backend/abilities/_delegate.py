@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from abilities._ability import FOLLOW_UP_BLOCK, Ability, B
 from abilities._result import ToolResult
 from configs.enums.config_type import ConfigTypeEnum
+from exceptions import ThreadArchived
 from models.agent import Agent
 from models.tool_call import ToolCall
 from models.transcript import Transcript
@@ -310,10 +311,15 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
     call_id = AgentService.spawn_call_id(agent)
     if call_id is None:
         raise RuntimeError(f"{name} #{agent.agent_id}: the call that spawned it no longer exists")
-    opened = MessageProcessor.deliver(
-        UserConfig(), text, role=agent.channel, thread_id=agent.spawned_in_turn,
-        tool_call_id=call_id, response_id=response_id,
-    )
+    try:
+        opened = MessageProcessor.deliver(
+            UserConfig(), text, role=agent.channel, thread_id=agent.spawned_in_turn,
+            tool_call_id=call_id, response_id=response_id,
+        )
+    except ThreadArchived:
+        logger.info("[DELEGATE] %s #%d turn %d: thread %d is archived, reply dropped",
+                    name, agent.agent_id, turn_id, agent.spawned_in_turn)
+        return
     logger.info(
         "[DELEGATE] %s #%d turn %d: reply sent to %s (%s)", name, agent.agent_id, turn_id,
         agent.spawned_by_channel, f"turn {opened.turn_id}" if opened is not None else "queued",

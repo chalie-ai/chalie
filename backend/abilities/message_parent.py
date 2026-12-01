@@ -50,6 +50,7 @@ the bare text, so later history shows it alone. There are four cases:
 from __future__ import annotations
 
 import json
+import logging
 from typing import ClassVar
 
 from abilities._ability import Ability
@@ -60,10 +61,13 @@ from configs.enums.channels import Channel
 from configs.enums.param_key import Keys
 from contracts.params.agent_params_bag import MessageParentParams
 from contracts.params.param_bag import ParamBag
+from exceptions import ThreadArchived
 from models.agent import Agent
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from services.agent_service import AgentService
+
+logger = logging.getLogger(__name__)
 
 _SENT = "Message sent."
 _FOLLOW_UP = (
@@ -120,10 +124,14 @@ class MessageParentAbility(Ability[MessageParentParams]):
             raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it on a turn that is not a subagent's")
         if self.tool_call_id is None:
             raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it without a tool_calls row")
-        MessageProcessor.deliver(
-            UserConfig(), params.message, role=mp.channel, thread_id=mp.agent.spawned_in_turn,
-            tool_call_id=self.tool_call_id,
-        )
+        try:
+            MessageProcessor.deliver(
+                UserConfig(), params.message, role=mp.channel, thread_id=mp.agent.spawned_in_turn,
+                tool_call_id=self.tool_call_id,
+            )
+        except ThreadArchived:
+            logger.info("[MESSAGE_PARENT] %s turn %d: thread %d is archived, message dropped",
+                        mp.channel, mp.turn_id, mp.agent.spawned_in_turn)
         return ToolResult.ok(_SENT)
 
 

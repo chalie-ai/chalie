@@ -35,6 +35,7 @@ from typing import cast
 from configs.channels import ScheduledConfig
 from configs.enums.channels import Channel
 from cron.base import ScheduledJob
+from exceptions import ThreadArchived
 from models.scheduled_item import ScheduledItem
 from services.cron_schedule import matches
 from services.time_utils import utc_now
@@ -133,9 +134,13 @@ class ScheduledItemsDispatcherJob(ScheduledJob):
         """
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
-        opened = MessageProcessor.deliver(
-            ScheduledConfig(), message, role=Channel.SCHEDULE.value, thread_id=item_id,
-        )
+        try:
+            opened = MessageProcessor.deliver(
+                ScheduledConfig(), message, role=Channel.SCHEDULE.value, thread_id=item_id,
+            )
+        except ThreadArchived:
+            logger.info(f"{LOG_PREFIX} Skipped schedule {item_id}: its thread is archived")
+            return
         if opened is None:
             logger.info(f"{LOG_PREFIX} Queued schedule {item_id}: its thread is busy or Chalie is locked")
             return

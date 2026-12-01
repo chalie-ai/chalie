@@ -71,6 +71,7 @@ const label = computed(() => {
   flex-shrink: 0;
   width: 6px;
   height: 6px;
+  border-radius: 50%;
   background: var(--pink);
   animation: working 1.4s ease-in-out infinite;
 }

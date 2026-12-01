@@ -207,6 +207,10 @@ export interface ConversationTurnBlock {
   /** True while the thread is archived: hidden from the Active list, still
    *  working. Absent on a delegate block. */
   archived?: boolean;
+  /** True while the thread holds a Chalie row newer than the one the person last read — the feed's unread dot. */
+  unread?: boolean;
+  /** The project the thread is filed under; null is Uncategorised. */
+  project_id?: number | null;
   /** Row-span duration in ms (0 for a single-row turn). */
   duration_ms: number;
   messages: ConversationMessage[];
@@ -263,7 +267,8 @@ export const conversation = {
    * We derive `page = floor(offset/limit)+1` and recompute `has_more` from the
    * server-supplied pagination.total so the consumer's shape is unchanged.
    * `archived` true reads the archived threads, false the active ones; left
-   * out, both.
+   * out, both. `project` reads one group: a project id, or 'none' for the
+   * uncategorised threads; left out, every thread.
    */
   threads(
     limit = 20,
@@ -271,12 +276,14 @@ export const conversation = {
     query?: string,
     type?: string,
     archived?: boolean,
+    project?: number | 'none',
   ): Promise<{ threads: ConversationThread[]; has_more: boolean; threads_returned: number; total: number }> {
     const page = Math.floor((offset ?? 0) / limit) + 1;
     const params = new URLSearchParams({ limit: String(limit), page: String(page) });
     if (query) params.set('q', query);
     if (type) params.set('type', type);
     if (archived !== undefined) params.set('archived', archived ? '1' : '0');
+    if (project !== undefined) params.set('project', String(project));
     return api.get<ListingEnvelope<ConversationThread>>(`/api/threads/all?${params.toString()}`).then((body) => {
       const threads = body.result;
       const total = body.pagination.total;
@@ -308,6 +315,37 @@ export const conversation = {
         { name },
       )
       .then((body) => body.result);
+  },
+
+  /**
+   * POST /api/threads/project/<turn_id>?type= — file the thread under a
+   * project, or (null) leave it uncategorised. An unknown project id is a 422
+   * and an archived thread a 409.
+   */
+  setProject(
+    turnId: number,
+    projectId: number | null,
+    type: string,
+  ): Promise<{ turn_id: number; project_id: number | null }> {
+    return api
+      .post<SingleEnvelope<{ turn_id: number; project_id: number | null }>>(
+        `/api/threads/project/${turnId}?type=${encodeURIComponent(type)}`,
+        { project_id: projectId },
+      )
+      .then((body) => body.result);
+  },
+
+  /**
+   * POST /api/threads/read/<turn_id>?type= — tell the server the person has
+   * read the thread up to its newest row, so its unread dot clears on every
+   * device. There is no body: the turn in the path is the whole request.
+   */
+  markThreadRead(turnId: number, type: string): Promise<void> {
+    return api
+      .post<SingleEnvelope<{ turn_id: number; unread: boolean }>>(
+        `/api/threads/read/${turnId}?type=${encodeURIComponent(type)}`,
+      )
+      .then(() => undefined);
   },
 
   /**

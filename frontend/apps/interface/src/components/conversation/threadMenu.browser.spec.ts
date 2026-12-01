@@ -96,6 +96,12 @@ function serve(route: Route): Promise<void> {
   const file = files.get(url.pathname);
   if (file) return route.fulfill({ contentType: file.type, body: Buffer.from(file.body) });
   if (request.method() === 'POST') {
+    // Opening the thread marks it read on the server. That is the panel open's
+    // own bookkeeping, not something the menu sent, so it is answered but not
+    // recorded — what `posts` counts stays exactly what a click cost.
+    if (url.pathname === `/api/threads/read/${THREAD}`) {
+      return json(route, { success: true, result: { turn_id: THREAD, unread: false } });
+    }
     const body = request.postDataJSON() as Record<string, unknown>;
     posts.push({ path: url.pathname + url.search, body });
     if (url.pathname === `/api/threads/rename/${THREAD}`) {
@@ -123,6 +129,9 @@ function serve(route: Route): Promise<void> {
   }
   if (url.pathname === '/api/threads/all') {
     return json(route, { success: true, result: [], pagination: { page: 1, limit: 1, total: archived ? 1 : 0 } });
+  }
+  if (url.pathname === '/api/projects/all') {
+    return json(route, { success: true, result: [], pagination: { page: 1, limit: 100, total: 0 } });
   }
   if (url.pathname === '/api/providers/all') {
     return json(route, { success: true, result: MODELS, pagination: { page: 1, limit: 100, total: MODELS.length } });

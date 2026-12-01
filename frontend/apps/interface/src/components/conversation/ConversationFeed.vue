@@ -1,69 +1,53 @@
-<!-- The thread list: every person's thread, one collapsed row each, newest at
-     the bottom like a chat. The page opens scrolled to the bottom, and the next
-     older page loads above as the reader nears the top. Its tabs show the active
-     threads or the archived ones, never both.
-     Rendering is delegated entirely to the DOM contract — this component
-     registers the list as a surface and upserts fetched threads
-     through it; it holds no thread data itself. -->
+<!-- The thread list groups every thread under its project — Uncategorised first,
+     then each project A–Z — each group folding under its header and paging
+     itself (ThreadGroup.vue). The page opens scrolled to the bottom; its tabs
+     show the active threads or the archived ones, never both. It holds no
+     thread data itself. -->
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ConfigType, LoadingSkeleton } from '@chalie/shared';
-import { conversation as convoApi } from '../../api/conversation';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
+import type { ConversationTurnBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
-import {
-  clearSurfaceContainer,
-  registerSurface,
-  unregisterSurface,
-  upsertTurnToSurfaces,
-  nextTicket,
-  THREAD_LIST_SURFACE_ID,
-} from '../../utils/turnDom';
-import ThreadRow from './ThreadRow.vue';
-
-const PAGE_SIZE = 10;
+import { useProjectsStore } from '../../stores/projects';
+import ThreadGroup from './ThreadGroup.vue';
 
 const session = useSessionStore();
+const projects = useProjectsStore();
 
-const turnsRef = ref<HTMLElement | null>(null);
+// Uncategorised first, then one group per project — `list` is already sorted A–Z.
+const groups = computed(() => [
+  { key: 'none', projectId: null, title: 'Uncategorised', colour: null },
+  ...projects.list.map((p) => ({ key: String(p.id), projectId: p.id, title: p.name, colour: p.colour })),
+]);
+
+const groupsRef = ref<HTMLElement | null>(null);
+const groupRefs = ref<InstanceType<typeof ThreadGroup>[]>([]);
 // Whether any row is on the list; the empty note shows only once the first
 // load has landed with none.
 const hasRows = ref(false);
 const loaded = ref(false);
 
-// D17 — the pagination cursor (offset/hasMore) is UI-local, owned here.
-const offset = ref(0);
-const hasMoreRef = ref(true);
-
-async function _fetchPage(pageOffset: number): Promise<number> {
-  const archived = session.listArchived;
-  const { threads, has_more } = await convoApi.threads(PAGE_SIZE, pageOffset, undefined, ConfigType.USER, archived);
-  if (archived !== session.listArchived) return 0; // the other tab's page: drop it
-  hasMoreRef.value = has_more;
-  if (!threads.length) return 0;
-
-  const ids = threads.map((t) => t.turn_id).filter((id): id is number => id != null);
-  if (!ids.length) return threads.length;
-
-  // Ticketed: a running turn in this page can settle while the read is out,
-  // and its settle must not be repainted by this older snapshot (see turnDom's
-  // `UpsertOptions.ticket`).
-  const ticket = nextTicket();
-  const { blocks } = await convoApi.batch(ids, ConfigType.USER);
-  for (const block of blocks) {
-    upsertTurnToSurfaces(block, ConfigType.USER, { ticket });
-  }
-  return threads.length;
+/** A block one of the groups claimed for its project, before it renders. A
+ *  thread moves between groups as it is re-filed, so `listed` reads the WHOLE
+ *  list: the archived count moves only when a listed thread leaves the list,
+ *  or a working one joins it. */
+function noteBlock(block: ConversationTurnBlock): void {
+  const keep = !!block.archived === session.listArchived;
+  const listed = groupsRef.value?.querySelector(`[data-turn-id="${block.turn_id}"]`) != null;
+  if (keep ? !listed && block.working : listed) void session.refreshArchivedCount();
 }
 
 /** Registered with the session store (D17) — the store keeps `historyLoading`
- *  and the AuthError handling, this owns the cursor. */
+ *  and the AuthError handling; each group owns its own pages. One group per
+ *  project is mounted here and loading its first page, and the loop covers a
+ *  tab change mid-load, as before. */
 async function _loadRecent(): Promise<void> {
   let archived: boolean;
   do {
     archived = session.listArchived;
-    offset.value = 0;
-    hasMoreRef.value = true;
-    offset.value = await _fetchPage(0);
+    await projects.load();
+    await nextTick(); // let a group per project mount
+    await Promise.all(groupRefs.value.map((group) => group.ready()));
   } while (archived !== session.listArchived); // the tab changed while it loaded
 }
 
@@ -78,38 +62,6 @@ function _atBottom(): boolean {
   return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 150;
 }
 
-// The top of the page is in view: within 150px of it, or the page is too short
-// to scroll at all (no scroll event will ever come to reach it).
-function _topInView(): boolean {
-  const scrollable = document.documentElement.scrollHeight > window.innerHeight + 100;
-  return !scrollable || window.scrollY < 150;
-}
-
-// Older threads load above the oldest one shown: while the top is in view and
-// more remain, fetch the next page and push the reader back down past the rows
-// that appeared above, so their place in the list is kept. Never while a thread
-// is open: the list is hidden then, so its top only looks in view.
-let _paginating = false;
-
-async function _onScrollPaginate(): Promise<void> {
-  if (_paginating) return;
-  _paginating = true;
-  try {
-    while (hasMoreRef.value && !session.historyLoading && !session.threadOpen && _topInView()) {
-      const prevHeight = document.documentElement.scrollHeight;
-      const prevScrollY = window.scrollY;
-      const count = await _fetchPage(offset.value);
-      if (!count) break;
-      offset.value += count;
-      await nextTick();
-      const added = document.documentElement.scrollHeight - prevHeight;
-      if (added > 0) window.scrollTo({ top: prevScrollY + added, behavior: 'instant' });
-    }
-  } finally {
-    _paginating = false;
-  }
-}
-
 // Whether the reader is at the bottom: followed when a thread appears there.
 let _stuck = true;
 
@@ -117,7 +69,6 @@ function _onScroll(): void {
   // While a thread is open the list is hidden, so the scroll position says
   // nothing about where the reader is on it.
   if (!session.threadOpen) _stuck = _atBottom();
-  void _onScrollPaginate();
 }
 
 // Hiding the list for an open thread drops the page to the thread's height and
@@ -134,29 +85,27 @@ watch(
     await nextTick();
     window.scrollTo(0, _listScrollY);
     _stuck = _atBottom();
-    void _onScrollPaginate();
   },
 );
 
-// A tab switch empties the list and loads the other tab's first page.
+// A tab switch remounts every group (its key names the tab) onto the other
+// tab's first page.
 watch(
   () => session.listArchived,
   async () => {
-    if (turnsRef.value) clearSurfaceContainer(turnsRef.value);
     hasRows.value = false;
     _stuck = true;
     void session.refreshArchivedCount();
     await session.loadRecentConversation();
     await nextTick();
     _scrollToBottom();
-    void _onScrollPaginate();
   },
 );
 
 // turnDom dispatches 'turn-upserted' after every render (load, live refetch):
 // track whether the list has any row.
 function onTurnUpserted(): void {
-  const c = turnsRef.value;
+  const c = groupsRef.value;
   if (!c) return;
   hasRows.value = c.querySelector('[data-turn-id]') !== null;
   // A new thread, or one that just gained a message, moves to the bottom: keep
@@ -165,25 +114,6 @@ function onTurnUpserted(): void {
 }
 
 onMounted(async () => {
-  if (turnsRef.value) {
-    registerSurface({
-      id: THREAD_LIST_SURFACE_ID,
-      type: ConfigType.USER,
-      container: turnsRef.value,
-      component: ThreadRow,
-      order: 'activity',
-      // A thread is listed under the tab that matches it; an archive change
-      // or new activity moves it off the other. The archived count moves with
-      // it: when a listed thread leaves, or a working one joins.
-      keeps: (block) => {
-        const keep = !!block.archived === session.listArchived;
-        const listed = turnsRef.value?.querySelector(`[data-turn-id="${block.turn_id}"]`) != null;
-        if (keep ? !listed && block.working : listed) void session.refreshArchivedCount();
-        return keep;
-      },
-    });
-  }
-
   document.addEventListener('turn-upserted', onTurnUpserted);
 
   session.registerHistoryLoader(_loadRecent);
@@ -196,13 +126,11 @@ onMounted(async () => {
   _stuck = true;
 
   window.addEventListener('scroll', _onScroll, { passive: true });
-  void _onScrollPaginate();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', _onScroll);
   document.removeEventListener('turn-upserted', onTurnUpserted);
-  unregisterSurface(THREAD_LIST_SURFACE_ID);
 });
 </script>
 
@@ -218,7 +146,18 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div ref="turnsRef" class="conversation-spine__turns thread-list__rows" />
+    <div ref="groupsRef" class="thread-list__groups">
+      <ThreadGroup
+        v-for="group in groups"
+        :key="`${session.listArchived}:${group.key}`"
+        ref="groupRefs"
+        :project-id="group.projectId"
+        :archived="session.listArchived"
+        :title="group.title"
+        :colour="group.colour"
+        @block="noteBlock"
+      />
+    </div>
 
     <p v-if="loaded && !hasRows && !session.historyLoading" class="thread-list__empty">
       {{ session.listArchived ? 'Nothing archived.' : 'No threads yet. Say something below to start one.' }}
@@ -230,7 +169,7 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .thread-list__head,
-.thread-list__rows,
+.thread-list__groups,
 .thread-list__empty,
 .history-loader {
   width: 100%;
@@ -268,10 +207,10 @@ onBeforeUnmount(() => {
   }
 }
 
-.thread-list__rows {
+.thread-list__groups {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-md);
 }
 
 .thread-list__empty {

@@ -11,6 +11,7 @@ export { scheduler } from './scheduler';
 export { system } from './system';
 export { browser } from './browser';
 export { providers } from './providers';
+export { projects } from './projects';
 export { toggleItem } from './lists';
 
 export { getHost } from '@chalie/shared';

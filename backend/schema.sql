@@ -380,6 +380,20 @@ CREATE INDEX IF NOT EXISTS idx_mcp_client_servers_enabled
     ON mcp_client_servers(enabled);
 
 -- ────────────────────────────────────────────────────────────────
+-- PROJECTS — a per-thread label, for the person only: the model never
+-- sees it. ``colour`` is a key into a fixed set of presets, never a CSS
+-- value.
+-- ────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS projects (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- NOCASE so the person cannot hold "Work" and "work" as two labels: the
+    -- UNIQUE index below rides this collation, so the collision is the
+    -- database's call, not the endpoint's.
+    name   TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    colour TEXT NOT NULL
+);
+
+-- ────────────────────────────────────────────────────────────────
 -- THREADS — one row per conversation thread: a channel's turn. Every
 -- transcript row the thread holds points at it. The transcript writer
 -- creates it with the thread's first row.
@@ -399,8 +413,14 @@ CREATE TABLE IF NOT EXISTS threads (
     -- The thinking level this thread's turns run at: auto|medium|high.
     thinking_level TEXT NOT NULL DEFAULT 'auto',
     -- 1 = the user archived it: hidden from the thread list and listed only
-    -- under Archived. Archiving stops nothing. The thread's next row brings it back.
-    archived       INTEGER NOT NULL DEFAULT 0
+    -- under Archived. A thread can't be archived while it is working, and an
+    -- archived thread takes no new messages until it is restored.
+    archived       INTEGER NOT NULL DEFAULT 0,
+    -- The project the person files this thread under; NULL = uncategorised.
+    project_id     INTEGER,
+    -- The id of the newest transcript row the person had when they last opened
+    -- this thread: anything above it is unread.
+    read_row_id    INTEGER
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_threads_channel_turn ON threads(channel, turn_id);

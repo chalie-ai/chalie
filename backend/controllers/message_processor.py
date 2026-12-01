@@ -96,6 +96,7 @@ from exceptions import (
     ProviderResponseError,
     ProviderRetriesExhaustedError,
     RunAwayLoop,
+    ThreadArchived,
     VaultLockedError,
 )
 from models.agent import Agent
@@ -540,7 +541,11 @@ class MessageProcessor:
         lane idle after and opens at once. A subagent that ended cancelled or
         failed opens no turn again and takes no message: the same transaction
         raises :class:`~exceptions.AgentStopped` before anything is queued or
-        opened. ``origin`` is the sender's surface its prompts land on,
+        opened. A thread the user archived is dead the same way: a message
+        into it — the person's own or any subagent's — raises
+        :class:`~exceptions.ThreadArchived` before anything is queued or
+        opened, and nothing brings it back but a restore. ``origin`` is the
+        sender's surface its prompts land on,
         ``response_id`` the answer row a late reply carries, ``files`` the
         documents-relative paths the message attaches. When it queues, a
         ``message_queue`` signal for the lane goes out after commit when the
@@ -570,6 +575,10 @@ class MessageProcessor:
             agent = AgentService.of_channel(mp.channel)
             if agent is not None and agent.status in (Agent.CANCELLED, Agent.FAILED):
                 raise AgentStopped(agent)
+            if thread_id > 0:
+                thread = ThreadRow.of(mp.channel, thread_id)
+                if thread is not None and thread.archived:
+                    raise ThreadArchived(mp.channel, thread_id)
             busy = _lane_busy(mp.channel, thread_id, config.type_value(), agent, role)
             if busy or sealed or MessageQueue.oldest(mp.channel, thread_id) is not None:
                 queued, idle = True, not busy
@@ -626,7 +635,10 @@ class MessageProcessor:
         else on :func:`_queued_config`, and a reply lane opens as a fork of
         the thread it answers; that caller is handed the opened turn. A
         hidden row opens with no input row, as it would have had it opened
-        at once.
+        at once. A message waiting on a lane whose thread the user archived
+        opens nothing: every row of that lane is dropped and the caller waiting
+        on the peeked one gets :class:`~exceptions.ThreadArchived`, the thread
+        taking nothing until it is restored.
         Never raises: a failure is logged and rolled back, the caller waiting
         on the message gets the error instead of waiting forever, and the
         message stays queued for the next turn end, the next message or the
@@ -653,6 +665,14 @@ class MessageProcessor:
                 agent = AgentService.of_channel(channel)
                 if agent is not None and agent.status in (Agent.CANCELLED, Agent.FAILED):
                     MessageQueue.filter("channel", channel).delete()
+                    return None
+                if lane > 0 and (thread := ThreadRow.of(channel, lane)) is not None and thread.archived:
+                    # A queued message into an archived thread is dropped: that
+                    # lane takes nothing until the user restores the thread.
+                    MessageQueue.filter("channel", channel).filter("thread_id", lane).delete()
+                    dropped = _waiters.pop(cast("int", peeked.id), None)
+                    if dropped is not None:
+                        dropped.future.set_exception(ThreadArchived(channel, lane))
                     return None
                 queued = MessageQueue.oldest(channel, lane)
                 if queued is None or queued.id != peeked.id:

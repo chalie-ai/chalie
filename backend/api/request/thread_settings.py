@@ -46,3 +46,12 @@ class ThreadRenameChange(Request):
         if len(stripped.split()) > MAX_SUMMARY_WORDS:
             raise ValueError(f"A thread name is at most {MAX_SUMMARY_WORDS} words")
         return stripped
+
+
+class ThreadProjectChange(Request):
+    """Body for POST /api/threads/project/<turn_id> — the project the thread is
+    filed under. ``null`` files it under none, which is how the front end's
+    Uncategorised entry works; an unknown id is the handler's refusal, not a
+    shape error, so the field stays unvalidated here."""
+
+    project_id: int | None

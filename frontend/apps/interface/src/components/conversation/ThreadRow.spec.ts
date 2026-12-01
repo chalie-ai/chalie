@@ -3,10 +3,10 @@
  * A thread's row on the thread list — feature spec.
  *
  * Each thread shows as one collapsed row: its label (its opening words until
- * the label lands) on one line, the time, and a dot that says whether
- * it is working, waiting on the person, finished unseen, or settled. A click,
- * Enter or Space opens it; its archive control archives or restores it
- * without opening it. The row listens for nothing: working and done live
+ * the label lands) on one line beside a round dot that says whether it is
+ * working, waiting on the person or finished unseen, and shows nothing once it
+ * is settled. No time, status words or archive control. A click, Enter or
+ * Space opens it. The row listens for nothing: working and done live
  * on its own root, where the render contract stamps and flips them in place,
  * and the stylesheet reads them.
  *
@@ -74,23 +74,27 @@ function part(turnId: number, name: string): string {
   return rowOf(turnId).querySelector(`.thread-row__${name}`)?.textContent?.trim() ?? '';
 }
 
-/** What the reader sees of a row's dot: its fill, its ring, and whether it pulses. */
-function looks(turnId: number): { fill: string; ring: string; pulse: string } {
+/** What the reader sees of a row's dot: its fill, its shape, and whether it pulses. */
+function looks(turnId: number): { fill: string; round: string; pulse: string } {
   const dot = rowOf(turnId).querySelector<HTMLElement>('.thread-row__dot');
   if (!dot) throw new Error(`thread ${turnId} shows no dot`);
   const style = getComputedStyle(dot);
-  return { fill: style.backgroundColor, ring: style.borderTopWidth, pulse: style.animation };
+  return { fill: style.backgroundColor, round: style.borderTopLeftRadius, pulse: style.animation };
 }
 
 describe("a thread's row", () => {
-  it('shows its label and the time on one line, and none of the messages', () => {
+  it('shows its label on one line, and no time, archive control or messages', () => {
     upsertTurnToSurfaces(thread(301), ConfigType.USER);
 
     expect(part(301, 'title')).toBe('Museum hours');
-    expect(part(301, 'time')).toBe('10:00');
+    expect(rowOf(301).textContent?.trim()).toBe('Museum hours');
+    expect(rowOf(301).textContent).not.toContain('10:00');
+    expect(rowOf(301).querySelector('button')).toBeNull();
     expect(rowOf(301).textContent).not.toContain('when does it open?');
     expect(rowOf(301).textContent).not.toContain('At nine.');
-    expect(rowOf(301).getAttribute('aria-label')).toBe('Museum hours');
+    // No aria-label: the row is named by its content, and its title is there.
+    expect(rowOf(301).querySelector('.thread-row__title')?.textContent?.trim()).toBe('Museum hours');
+    expect(rowOf(301).getAttribute('aria-label')).toBeNull();
   });
 
   it('is titled by its opening words until its label lands', () => {
@@ -121,32 +125,6 @@ describe("a thread's row", () => {
     rowOf(313).dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
 
     expect(opened.mock.calls).toEqual([[311, ConfigType.USER], [312, ConfigType.USER], [313, ConfigType.USER]]);
-  });
-
-  it('archives an active thread and restores an archived one from its own control, without opening either', () => {
-    const session = useSessionStore();
-    const opened = vi.spyOn(session, 'openThreadPanel');
-    const filed = vi.spyOn(session, 'setThreadArchived').mockResolvedValue(undefined);
-    upsertTurnToSurfaces(thread(341), ConfigType.USER);
-    upsertTurnToSurfaces({ ...thread(342), archived: true }, ConfigType.USER);
-    const control = (id: number): HTMLButtonElement => {
-      const found = rowOf(id).querySelector<HTMLButtonElement>('.archive-btn');
-      if (!found) throw new Error(`thread ${id} shows no archive control`);
-      return found;
-    };
-
-    expect([control(341).getAttribute('aria-label'), control(341).title]).toEqual(['Archive thread', 'Archive']);
-    expect([control(342).getAttribute('aria-label'), control(342).title]).toEqual(['Restore thread', 'Restore']);
-
-    control(341).click();
-    control(342).click();
-    // A browser turns Enter and Space on a button into its click; the row
-    // must not take those keys as its own and open.
-    control(341).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    control(342).dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
-
-    expect(filed.mock.calls).toEqual([[341, ConfigType.USER, true], [342, ConfigType.USER, false]]);
-    expect(opened).not.toHaveBeenCalled();
   });
 
   it('registers no document listener when it renders, so a settled row carries none', () => {
@@ -190,13 +168,11 @@ describe("a thread's row", () => {
 
     const pulsing = 'working 1.4s ease-in-out infinite';
     expect(seen).toEqual([
-      { fill: 'transparent', ring: '1.5px', pulse: '' },
-      { fill: token('--pink'), ring: '0px', pulse: pulsing },
-      { fill: token('--text'), ring: '0px', pulse: '' },
-      { fill: token('--pink'), ring: '0px', pulse: pulsing },
-      { fill: token('--ask'), ring: '0px', pulse: 'none' },
+      { fill: 'transparent', round: '50%', pulse: '' },
+      { fill: token('--pink'), round: '50%', pulse: pulsing },
+      { fill: token('--text'), round: '50%', pulse: '' },
+      { fill: token('--pink'), round: '50%', pulse: pulsing },
+      { fill: token('--pink'), round: '50%', pulse: 'none' },
     ]);
-    expect(part(335, 'status')).toBe('needs you');
-    expect(part(332, 'status')).toBe('');
   });
 });

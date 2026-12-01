@@ -109,6 +109,7 @@ function cadence(turn: SchedulerTurn): string {
           v-if="phase(turn)"
           class="thread-activity-dot"
           :class="phase(turn) ?? ''"
+          :title="phase(turn) === 'working' ? 'Working' : 'Unread'"
           aria-hidden="true"
         />
       </span>

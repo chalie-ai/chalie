@@ -206,6 +206,23 @@ class AgentStopped(ChalieException):
         self.agent = agent
 
 
+class ThreadArchived(ConflictError):
+    """A message was sent into a thread the user archived, which takes nothing.
+
+    An archived thread is read-only: no row of its own — the person's next
+    message, a subagent's late answer — enters it until the user restores it.
+    Raised by :meth:`MessageProcessor.deliver` inside its transaction, before
+    anything is queued or opened, carrying the ``(channel, turn_id)`` of the
+    thread it was refused on. :meth:`MessageProcessor._drain_lane` refuses the
+    same way for a message already queued there, dropping it.
+    """
+
+    def __init__(self, channel: str, turn_id: int) -> None:
+        super().__init__("This thread is archived. Restore it to continue.")
+        self.channel = channel
+        self.turn_id = turn_id
+
+
 # ── Search layer ──────────────────────────────────────────────────────────────
 
 

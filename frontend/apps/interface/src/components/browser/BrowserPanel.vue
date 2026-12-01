@@ -427,6 +427,7 @@ function onKeydown(e: KeyboardEvent): void {
   flex-shrink: 0;
   width: 8px;
   height: 8px;
+  border-radius: 50%;
   background: var(--pink);
 }
 

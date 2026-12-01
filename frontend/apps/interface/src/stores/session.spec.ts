@@ -62,6 +62,8 @@ const threadMock = vi.fn();
 const stopMock = vi.fn();
 // The waiting-message read a queued send triggers, at the same edge.
 const queueMock = vi.fn();
+// The mark-read a thread panel open sends (fire-and-forget).
+const markReadMock = vi.fn().mockResolvedValue(undefined);
 vi.mock('../api/conversation', () => ({
   conversation: {
     thread: (...args: unknown[]) => threadMock(...args),
@@ -69,6 +71,7 @@ vi.mock('../api/conversation', () => ({
     queue: (...args: unknown[]) => queueMock(...args),
     threads: vi.fn(),
     batch: vi.fn(),
+    markThreadRead: (...args: unknown[]) => markReadMock(...args),
   },
 }));
 

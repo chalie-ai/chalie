@@ -109,10 +109,10 @@ function delegateChannel(data: WsPushEvent): string | null {
 
 /** True when `(turnId, type)` identifies the turn currently open in the
  *  slide-over panel (D16 gate) — the FULL pair must match, since turn_id
- *  alone is only unique PER TYPE. */
-function isOpenPanelTurn(turnId: number, type: string): boolean {
-  const h = hooks();
-  return h.getPanelThreadId() === turnId && h.getPanelType() === type;
+ *  alone is only unique PER TYPE. No hooks registered = no panel open. */
+export function isOpenPanelTurn(turnId: number, type: string): boolean {
+  if (!_hooks) return false;
+  return _hooks.getPanelThreadId() === turnId && _hooks.getPanelType() === type;
 }
 
 /** Runtime membership check backing `isTurnExecutionEvent`'s discriminator — a
@@ -358,6 +358,11 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   }
   if (!isOpenPanelTurn(exec.turn_id, type)) {
     setTurnDone(exec.turn_id, type, true);
+  } else {
+    // Read as it lands: tell the server, or the next load shows it unread.
+    void convoApi.markThreadRead(exec.turn_id, type).catch((err: unknown) => {
+      console.warn('[driftDispatcher] mark-read failed for turn', exec.turn_id, type, err);
+    });
   }
   void h.finishTurn(exec.turn_id, type);
   return true;
