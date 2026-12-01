@@ -25,7 +25,7 @@ import { quotePreview } from '../../utils/quoteBlocks';
 import { preloadRichCards } from '../rich/richRegistry';
 import TurnView from './TurnView.vue';
 import PendingMessages from './PendingMessages.vue';
-import ArchiveButton from './ArchiveButton.vue';
+import ThreadMenu from './ThreadMenu.vue';
 import InputDock from '../layout/InputDock.vue';
 import DockError from '../layout/DockError.vue';
 
@@ -52,6 +52,12 @@ const archived = ref(false);
 const hydrated = ref(false);
 /** The open delegate turn came back with no rows: its transcript is gone. */
 const expired = ref(false);
+/** The title is being edited: it shows as a field holding `draftName`. */
+const renaming = ref(false);
+const draftName = ref('');
+const nameRef = ref<HTMLInputElement | null>(null);
+/** A save is out: Enter followed by the field losing focus saves once. */
+let saving = false;
 
 // `bodyRef` is the scrollable wrapper (kept for scrollTop pinning);
 // `turnsRef` is the DEDICATED surface container — kept separate from the
@@ -75,10 +81,39 @@ function applyBlock(block: ConversationTurnBlock): void {
   archived.value = !!block.archived;
 }
 
+/** Edit the title in place, starting from the name it shows. */
+function startRename(): void {
+  draftName.value = heading.value;
+  renaming.value = true;
+  void nextTick(() => {
+    nameRef.value?.focus();
+    nameRef.value?.select();
+  });
+}
+
+/** Keep the edited name. An empty or unchanged one keeps the old name; a
+ *  refused one stays in the field, with the reason in the error banner. */
+async function saveRename(): Promise<void> {
+  const turnId = session.panelThreadId;
+  if (!renaming.value || saving) return;
+  const name = draftName.value.trim();
+  if (!name || name === heading.value || turnId == null) {
+    renaming.value = false;
+    return;
+  }
+  saving = true;
+  try {
+    if (await session.renameThread(turnId, session.panelType, name)) renaming.value = false;
+  } finally {
+    saving = false;
+  }
+}
+
 /** Tear down the panel's surface registration and unmount its rendered turn. */
 function _teardownSurface(): void {
   unregisterSurface(PANEL_SURFACE_ID);
   if (turnsRef.value) clearSurfaceContainer(turnsRef.value);
+  renaming.value = false;
   heading.value = 'Thread';
   archived.value = false;
   hydrated.value = false;
@@ -271,12 +306,24 @@ onBeforeUnmount(() => {
         <ArrowLeft :size="16" />
         <span>Threads</span>
       </button>
-      <span class="thread-panel__title">{{ heading }}</span>
-      <ArchiveButton
+      <!-- Escape stops here: it gives up the edit, not the thread. -->
+      <input
+        v-if="renaming"
+        ref="nameRef"
+        v-model="draftName"
+        class="thread-panel__title thread-panel__name"
+        aria-label="Thread name"
+        @keydown.enter.prevent="saveRename"
+        @keydown.escape.stop="renaming = false"
+        @blur="saveRename"
+      />
+      <span v-else class="thread-panel__title">{{ heading }}</span>
+      <ThreadMenu
         v-if="session.panelThreadId != null && hydrated"
         :turn-id="session.panelThreadId"
         :type="session.panelType"
         :archived="archived"
+        @rename="startRename"
       />
     </header>
 
@@ -371,6 +418,12 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+// The title as a field: the same type, in the control height.
+.thread-panel__name {
+  height: var(--control-h);
+  margin-left: -12px;
 }
 
 .thread-panel__body {

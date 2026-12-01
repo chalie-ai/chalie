@@ -84,7 +84,7 @@ function transcript(turnId: number, channel: string): DelegateTurnBlock {
     working: false, duration_ms: 0, type: null, channel,
     messages: [{
       id: `${turnId}0`, role: 'user', content: 'The task', timestamp: '2026-01-01 09:00:00',
-      day: '2026-01-01', created_at: STARTED_AT, turn_id: turnId,
+      created_at: STARTED_AT, turn_id: turnId,
     }],
   };
 }
@@ -116,7 +116,7 @@ function serve(...calls: ToolCallDetail[]): ToolCallChip[] {
 
 function row(id: number, role: ConversationMessage['role'], content: string, extra: Partial<ConversationMessage> = {}): ConversationMessage {
   return {
-    id: String(id), role, content, timestamp: '2026-01-01 09:00:00', day: '2026-01-01',
+    id: String(id), role, content, timestamp: '2026-01-01 09:00:00',
     created_at: STARTED_AT, turn_id: TURN, ...extra,
   };
 }

@@ -58,6 +58,7 @@ from .actions.snapshot.import_ import SnapshotImportAction
 from .actions.threads.archive import ThreadsArchive
 from .actions.threads.batch import ThreadsBatch
 from .actions.threads.queue import ThreadsQueue
+from .actions.threads.rename import ThreadsRename
 from .actions.threads.settings import ThreadsSettings
 from .actions.voice.health import VoiceHealthAction
 from .actions.voice.transcribe import VoiceTranscribeAction
@@ -131,6 +132,7 @@ ROUTES: tuple[Endpoint, ...] = (
 
     ThreadsEndpoint("threads"),
     ThreadsArchive("threads", "archive"),
+    ThreadsRename("threads", "rename"),
     ThreadsBatch("threads", "batch"),
     ThreadsSettings("threads", "settings"),
     ThreadsQueue("threads", "queue"),

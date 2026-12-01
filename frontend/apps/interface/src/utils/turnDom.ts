@@ -156,18 +156,25 @@ export function lastUserText(turnHost: ParentNode): string {
 
 // ── D14 — surface registry ───────────────────────────────────────────────────
 
-/** The direction a surface places NEW turn hosts in its container —
- *  `'asc'` (the default): ascending turn_id; `'desc'`: newest first (the
- *  thread list reads that way). An existing host never moves on a
- *  re-upsert — the order only decides where a fresh host lands. */
-export type SurfaceOrder = 'asc' | 'desc';
+/** The direction a surface places its turn hosts in its container —
+ *  `'asc'` (the default): ascending turn_id, and an existing host never moves
+ *  on a re-upsert, the order only deciding where a fresh host lands.
+ *  `'activity'`: ascending by the block's version (its highest message id, the
+ *  `data-version` stamp on the host), tie-broken by turn_id — and because the
+ *  version IS the sort key, a re-upsert whose version rose re-slots its host
+ *  instead of leaving it where it was. That is how the thread list keeps itself
+ *  ordered by last activity: oldest-active at the top, the thread that just
+ *  gained a message at the bottom, matching a backend that pages threads by
+ *  their highest message id. */
+export type SurfaceOrder = 'asc' | 'activity';
 
 /**
  * A registered render target for a ConfigType — the thread list mounts
  * ThreadRow, the thread panel mounts TurnView. `accepts` filters which
  * turn_ids render here (default: every turn of this type). `order` selects
- * where a NEW host is placed (see `SurfaceOrder`, default 'asc' — every
- * surface but the thread list). `keeps` reads the fetched block: when it
+ * where a host is placed — and on an `'activity'` surface re-slots it when its
+ * version rises (see `SurfaceOrder`; default 'asc', every surface but the
+ * thread list). `keeps` reads the fetched block: when it
  * says no, the turn leaves this surface (the thread list drops a thread that
  * moved to the other side of the archive).
  *
@@ -279,11 +286,13 @@ function blockVersion(block: Pick<ConversationTurnBlock, 'messages'>): number {
   return v;
 }
 
-/** Insert or replace a turn block inside `container`, preserving numeric
- *  order — ascending by default, or newest-first when `order` is 'desc'
- *  (the surface's own placement direction, passed through by the surface
- *  fan-out below). Guarded by a monotonic `data-version` stamp on the host
- *  element (the block's highest message id) unless `options.force` is set —
+/** Insert or replace a turn block inside `container`, preserving the
+ *  surface's order — ascending turn_id by default, or ascending by version on
+ *  an `'activity'` surface, where a re-upsert whose version rose also moves
+ *  the existing host to its new slot (the surface's own placement direction,
+ *  passed through by the surface fan-out below). Guarded by a monotonic
+ *  `data-version` stamp on the host element (the block's highest message id)
+ *  unless `options.force` is set —
  *  an incoming block whose version is STRICTLY lower than what's already
  *  rendered is dropped; an equal version re-applies (idempotent self-heal). */
 export function upsertTurn(
@@ -303,9 +312,10 @@ export function upsertTurn(
 }
 
 /** The host a block renders into, version-guarded (see `upsertTurn`): the
- *  existing copy's wrapper, or a new one slotted into `container` in the
- *  surface's turn order (`order`). Null when the block is strictly older
- *  than what is rendered. */
+ *  existing copy's wrapper — re-slotted when the surface sorts by something
+ *  the version feeds directly, i.e. `'activity'` — or a new one placed into
+ *  `container` in the surface's order (`order`). Null when the block is
+ *  strictly older than what is rendered. */
 function placeHost(
   existing: HTMLElement | null,
   container: HTMLElement,
@@ -319,23 +329,18 @@ function placeHost(
     const currentVersion = Number.parseInt(host.dataset.version ?? '-1', 10);
     if (!options.force && currentVersion > version) return null;
     host.dataset.version = String(version);
-    stampDay(host, block);
+    // On an 'activity' surface the version IS the sort key, so a version that
+    // moved (up, or down under `force`) invalidates the slot the host sits in.
+    // Re-inserting it there is a no-op when the version is unchanged. An 'asc'
+    // surface is keyed by turn_id alone, which never changes: its hosts never
+    // move.
+    if (order === 'activity') insertInOrder(container, host, block.turn_id, order);
     return host;
   }
   const host = document.createElement('div');
   host.dataset.version = String(version);
-  stampDay(host, block);
   insertInOrder(container, host, block.turn_id, order);
   return host;
-}
-
-/** Stamp the host's local calendar day (backend-supplied `day` key, formatted
- *  YYYY-MM-DD) so the date-divider reconciler (utils/daymarks.ts) can group
- *  turns by day without re-parsing timestamps. Left unset when no message
- *  carries the key — such a turn simply joins the group above it. */
-function stampDay(host: HTMLElement, block: Pick<ConversationTurnBlock, 'messages'>): void {
-  const day = block.messages[0]?.day;
-  if (day) host.dataset.day = day;
 }
 
 /** Stamp `data-working` on a just-(re)mounted turn's own root element
@@ -477,27 +482,63 @@ function notifyUpserted(
   document.dispatchEvent(new CustomEvent('turn-upserted', { detail }));
 }
 
-/** Find the right slot in `container` so children stay sorted by turn_id —
- *  ascending by default, or newest-first for a `desc` surface (the thread list).
- *  The ascending branch is the original behaviour, unchanged. */
+/** Find the right slot in `container` so children stay sorted by the surface's
+ *  key — ascending turn_id on an `'asc'` surface (the original behaviour,
+ *  unchanged), or ascending by the host's `data-version` on an `'activity'`
+ *  surface, where the turn_id breaks a tie. Also how an `'activity'` host
+ *  MOVES: re-inserting an already-attached node relocates it, and its own entry
+ *  in the scan never compares as strictly after itself, so a host whose version
+ *  did not change stays exactly where it was. */
 function insertInOrder(
   container: HTMLElement,
   host: HTMLElement,
   turnId: number,
   order: SurfaceOrder = 'asc',
 ): void {
-  // The first host that belongs after the new one: a higher id ascending,
-  // a lower one newest-first.
+  // The first host that belongs after the new one: a higher turn_id ascending,
+  // or the first one whose (version, turn_id) sorts after it on an 'activity'
+  // surface.
   const children = Array.from(container.children);
-  const idx = children.findIndex((child) => {
-    const id = readTurnId(child);
-    return id !== null && (order === 'desc' ? id < turnId : id > turnId);
-  });
+  const idx = children.findIndex((child) =>
+    order === 'activity'
+      ? sortsAfterInActivity(child, readVersion(host), turnId)
+      : sortsAfterInTurnId(child, turnId),
+  );
   if (idx === -1) {
     container.appendChild(host);
   } else {
     container.insertBefore(host, children[idx]);
   }
+}
+
+/** True when this child belongs AFTER a host with `turnId` on an `'asc'`
+ *  surface — a strictly higher turn_id. A child with no turn_id has no key to
+ *  compare and is skipped. */
+function sortsAfterInTurnId(child: Element, turnId: number): boolean {
+  const id = readTurnId(child);
+  return id !== null && id > turnId;
+}
+
+/** True when this child belongs AFTER a host of `version`/`turnId` on an
+ *  `'activity'` surface: higher version, or the same version with a higher
+ *  turn_id. A child with no version stamp is skipped, exactly as an
+ *  un-turn-id'd child is on an 'asc' surface. */
+function sortsAfterInActivity(child: Element, version: number | null, turnId: number): boolean {
+  if (version === null) return false;
+  const childVersion = readVersion(child);
+  if (childVersion === null) return false;
+  if (childVersion !== version) return childVersion > version;
+  const id = readTurnId(child);
+  return id !== null && id > turnId;
+}
+
+/** Read the `data-version` stamp off a host wrapper (placed there by
+ *  `placeHost`) — null when this child is not a turn host. */
+function readVersion(el: Element): number | null {
+  const attr = el.getAttribute('data-version');
+  if (attr === null) return null;
+  const num = Number(attr);
+  return Number.isNaN(num) ? null : num;
 }
 
 /** Read `data-turn-id` from an element or its first descendant that carries it. */

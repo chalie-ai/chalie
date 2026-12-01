@@ -1,24 +1,6 @@
 // Conversation component styles. Colors use CSS-var tokens for dark+light (Rule 7).
 // Depends on @chalie/shared/styles/main.scss (tokens, keyframes) + interface.scss loaded first.
 
-// --------------------------------------------------------------------------
-// 0. Date divider — day-group marker in the thread list
-// --------------------------------------------------------------------------
-// A small date label set on the conversation column — the spacing around it
-// separates turns by day, no flanking rule line. Inserted imperatively by
-// utils/daymarks.ts (so it must be GLOBAL, not scoped — imperative nodes carry
-// no scoped-style attr).
-.daymark {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  max-width: var(--dock-width, min(80%, 1200px));
-  margin: 0 auto var(--space-lg);
-  font: 600 var(--fs-mono)/1.2 var(--font-ui);
-  letter-spacing: 0.02em;
-  color: var(--muted);
-}
-
 .speech-form {
   position: relative;
   padding: var(--space-lg);

@@ -52,10 +52,7 @@ class Message(DTO):
     content when the call carried no prose), the turn-zero memory seed on the
     user input row. ``timestamp`` is a
     pre-formatted locale string, not a datetime — a display string carrying no
-    year, so it is never parseable back into a date. ``day`` is the same
-    instant as the user's local calendar day (``YYYY-MM-DD``), the machine-
-    readable key the conversation spine groups its date dividers by; it exists
-    so the client never has to parse ``timestamp``. ``created_at`` is the row's
+    year, so it is never parseable back into a date. ``created_at`` is the row's
     creation instant as ISO-8601 UTC with its offset — the raw time the client
     needs to time one exchange (the turn-level ``duration_ms`` spans the whole
     turn, so it cannot). ``settled`` projects the transcript column on
@@ -85,7 +82,6 @@ class Message(DTO):
     role: str
     content: str
     timestamp: str
-    day: str
     created_at: str
     turn_id: int | None = None
     attachments: list[Attachment] | None = None

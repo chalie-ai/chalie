@@ -61,8 +61,6 @@ export interface ConversationMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
-  /** User-local calendar day `YYYY-MM-DD`, supplied by the backend for divider grouping. */
-  day: string;
   /** The row's creation time, ISO-8601 UTC with its offset — lets the chat time one exchange from its user row to its reply row. */
   created_at: string;
   /**
@@ -295,6 +293,19 @@ export const conversation = {
       .post<SingleEnvelope<{ turn_id: number; archived: boolean }>>(
         `/api/threads/archive/${turnId}?type=${encodeURIComponent(type)}`,
         { archived },
+      )
+      .then((body) => body.result);
+  },
+
+  /**
+   * POST /api/threads/rename/<turn_id>?type= — give a thread a name of the
+   * user's own. A name the server will not take (empty, or too long) is a 422.
+   */
+  rename(turnId: number, name: string, type: string): Promise<{ turn_id: number; gist: string }> {
+    return api
+      .post<SingleEnvelope<{ turn_id: number; gist: string }>>(
+        `/api/threads/rename/${turnId}?type=${encodeURIComponent(type)}`,
+        { name },
       )
       .then((body) => body.result);
   },

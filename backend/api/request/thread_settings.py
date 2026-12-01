@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
+from pydantic import field_validator
+
+from services.gist_service import MAX_SUMMARY_WORDS
+
 from .request import Request
 
 
@@ -20,3 +24,25 @@ class ThreadArchiveChange(Request):
     bring it back to the thread list."""
 
     archived: bool
+
+
+class ThreadRenameChange(Request):
+    """Body for POST /api/threads/rename/<turn_id> — the thread's new name.
+
+    Held to ``MAX_SUMMARY_WORDS``, the ceiling the generated names keep to.
+    A longer name is refused, never shortened."""
+
+    name: str
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip(cls, value: object) -> object:
+        """Trim the name, rejecting one that is empty or over the ceiling."""
+        if not isinstance(value, str):
+            return value
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("A thread name can't be empty")
+        if len(stripped.split()) > MAX_SUMMARY_WORDS:
+            raise ValueError(f"A thread name is at most {MAX_SUMMARY_WORDS} words")
+        return stripped

@@ -3,7 +3,7 @@
  * A thread's row on the thread list — feature spec.
  *
  * Each thread shows as one collapsed row: its label (its opening words until
- * the label lands), the opening line, the time, and a dot that says whether
+ * the label lands) on one line, the time, and a dot that says whether
  * it is working, waiting on the person, finished unseen, or settled. A click,
  * Enter or Space opens it; its archive control archives or restores it
  * without opening it. The row listens for nothing: working and done live
@@ -38,7 +38,7 @@ const SURFACE = 'thread-row-spec';
 /** A settled thread: the person's question and Chalie's answer. */
 function thread(turnId: number, gist: string | null = 'Museum hours'): ConversationTurnBlock {
   const at = '10:00';
-  const msg = { timestamp: at, day: '2026-11-01', created_at: '2026-11-01 10:00:00', turn_id: turnId };
+  const msg = { timestamp: at, created_at: '2026-11-01 10:00:00', turn_id: turnId };
   return {
     turn_id: turnId, gist, preview: 'when does it open?', last_activity_at: '2026-11-01 10:00:00',
     working: false, duration_ms: 1000, type: ConfigType.USER,
@@ -83,12 +83,12 @@ function looks(turnId: number): { fill: string; ring: string; pulse: string } {
 }
 
 describe("a thread's row", () => {
-  it('shows its label, its opening line and the time, and nothing of the answer', () => {
+  it('shows its label and the time on one line, and none of the messages', () => {
     upsertTurnToSurfaces(thread(301), ConfigType.USER);
 
     expect(part(301, 'title')).toBe('Museum hours');
-    expect(part(301, 'snippet')).toBe('when does it open?');
     expect(part(301, 'time')).toBe('10:00');
+    expect(rowOf(301).textContent).not.toContain('when does it open?');
     expect(rowOf(301).textContent).not.toContain('At nine.');
     expect(rowOf(301).getAttribute('aria-label')).toBe('Museum hours');
   });
@@ -101,14 +101,13 @@ describe("a thread's row", () => {
     expect(part(302, 'title')).toBe('Museum hours');
   });
 
-  it("falls back to Chalie's first reply for its line when the thread has no message from the person", () => {
+  it('is titled "Conversation" when the thread has no message from the person', () => {
     const note = thread(303, null);
     note.preview = '';
     note.messages = note.messages.filter((m) => m.role === 'assistant');
 
     upsertTurnToSurfaces(note, ConfigType.USER);
 
-    expect(part(303, 'snippet')).toBe('At nine.');
     expect(part(303, 'title')).toBe('Conversation');
   });
 

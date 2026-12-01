@@ -2,10 +2,11 @@
 /**
  * The thread list — feature spec.
  *
- * Opening the chat lists the 10 most recent threads, newest first, one row
- * each, and reaching the bottom lists the next 10 older ones below them, until
- * none are left. A thread stays on the list until it is archived: a new thread
- * is added at the top and rows refresh, but only archiving takes one off. With
+ * Opening the chat lists the 10 most recent threads, newest at the BOTTOM and
+ * the page scrolled to the bottom, one row each; reaching the top lists the
+ * next 10 older ones above them, until none are left. A thread stays on the
+ * list until it is archived: a new thread is added at the bottom and rows
+ * refresh, but only archiving takes one off. With
  * no threads at all, the list says how to start one. Its tabs list the active
  * threads or the archived ones, never both; archiving offers Undo, and an
  * archived thread offers Restore.
@@ -66,8 +67,8 @@ function block(turnId: number): ConversationTurnBlock {
     turn_id: turnId, gist: null, preview: `Question ${turnId}`, last_activity_at: at,
     working: workingIds.has(turnId), duration_ms: 1000, type: 'user', archived: archivedIds.has(turnId),
     messages: [
-      { id: `${turnId}0`, role: 'user', content: `Question ${turnId}`, timestamp: at, day: '2026-11-01', created_at: at, turn_id: turnId },
-      { id: `${turnId}1`, role: 'assistant', content: `Answer ${turnId}`, timestamp: at, day: '2026-11-01', created_at: at, turn_id: turnId },
+      { id: `${turnId}0`, role: 'user', content: `Question ${turnId}`, timestamp: at, created_at: at, turn_id: turnId },
+      { id: `${turnId}1`, role: 'assistant', content: `Answer ${turnId}`, timestamp: at, created_at: at, turn_id: turnId },
     ],
   };
 }
@@ -134,9 +135,9 @@ function moveTo(y: number): void {
   window.dispatchEvent(new Event('scroll'));
 }
 
-/** The reader scrolls to the very bottom, then waits for what that loads. */
-async function readerReachesBottom(): Promise<void> {
-  moveTo(maxScroll());
+/** The reader scrolls to the very top, then waits for what that loads. */
+async function readerReachesTop(): Promise<void> {
+  moveTo(0);
   await flushPromises();
 }
 
@@ -165,6 +166,12 @@ beforeEach(() => {
   vi.stubGlobal('innerHeight', VIEWPORT);
   vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scrollY);
   vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockImplementation(pageHeight);
+  // The component scrolls the window with either `scrollTo` form; both are
+  // routed through the modelled moveTo, which clamps and fires `scroll`.
+  vi.spyOn(window, 'scrollTo').mockImplementation(
+    ((a?: ScrollToOptions | number, b?: number) =>
+      moveTo(typeof a === 'object' ? (a.top ?? 0) : (b ?? 0))) as typeof window.scrollTo,
+  );
 });
 
 afterEach(() => {
@@ -176,16 +183,16 @@ afterEach(() => {
 });
 
 describe('opening the chat', () => {
-  it('lists only the 10 most recent threads, newest first, each by its opening words', async () => {
+  it('lists only the 10 most recent threads, newest at the bottom, scrolled to the bottom', async () => {
     total = 60;
 
     const list = await openChat();
 
     expect(lists).toEqual([active(1)]);
     expect(batches).toEqual([[60, 59, 58, 57, 56, 55, 54, 53, 52, 51]]);
-    expect(renderedRows()).toEqual([60, 59, 58, 57, 56, 55, 54, 53, 52, 51]);
+    expect(renderedRows()).toEqual([51, 52, 53, 54, 55, 56, 57, 58, 59, 60]);
     expect(list.text()).toContain('Question 60');
-    expect(scrollY).toBe(0);
+    expect(scrollY).toBe(maxScroll());
     expect(list.text()).not.toContain(EMPTY_NOTE);
   });
 
@@ -195,18 +202,21 @@ describe('opening the chat', () => {
     await openChat();
 
     expect(lists).toEqual([active(1)]);
-    expect(renderedRows()).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(renderedRows()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
-  it('keeps listing older pages while short rows leave the bottom in view, since such a page cannot be scrolled', async () => {
-    // Rows of 30px: 30 of them still leave the bottom within reach.
+  it('keeps listing older pages while short rows leave the top in view, since such a page cannot be scrolled', async () => {
+    // Rows of 30px: 10 of them (100 + 300 = 400px) sit under the 800px viewport,
+    // so the page is unscrollable and its top counts as in view; the second page
+    // (700px) too. The third (1000px) makes it scrollable, and restoring the
+    // reader's place puts it at 200px — past the 150px that counts as the top.
     total = 60;
     rowPx = 30;
 
     await openChat();
 
-    expect(lists).toEqual([1, 2, 3, 4].map(active));
-    expect(renderedRows()).toHaveLength(40);
+    expect(lists).toEqual([1, 2, 3].map(active));
+    expect(renderedRows()).toHaveLength(30);
   });
 
   it('says how to start a thread when there are none, and stops saying it once one arrives', async () => {
@@ -225,49 +235,74 @@ describe('opening the chat', () => {
   });
 });
 
-describe('reaching the bottom', () => {
-  it('lists exactly the next 10 older threads below each time, until none are left', async () => {
+describe('reaching the top', () => {
+  it('lists exactly the next 10 older threads above each time, until none are left, keeping the reader in place', async () => {
     total = 25;
     await openChat();
 
-    await readerReachesBottom();
+    await readerReachesTop();
 
     expect(lists).toEqual([active(1), active(2)]);
     expect(batches[1]).toEqual([15, 14, 13, 12, 11, 10, 9, 8, 7, 6]);
-    expect(renderedRows()).toEqual(Array.from({ length: 20 }, (_, i) => 25 - i));
+    expect(renderedRows()).toEqual(Array.from({ length: 20 }, (_, i) => i + 6));
+    // The 10 rows that appeared above pushed the reader down past them.
+    expect(scrollY).toBe(10 * rowPx);
 
-    await readerReachesBottom();
+    await readerReachesTop();
 
     expect(lists.at(-1)).toEqual(active(3));
-    expect(renderedRows()).toEqual(Array.from({ length: 25 }, (_, i) => 25 - i));
+    expect(renderedRows()).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+    expect(scrollY).toBe(5 * rowPx);
 
-    await readerReachesBottom();
+    await readerReachesTop();
 
     expect(lists).toHaveLength(3);
   });
 
-  it('does not list anything while the reader is away from the bottom', async () => {
+  it('does not list anything while the reader is away from the top', async () => {
     total = 60;
     await openChat();
 
+    // Anywhere but the top's 150px: the middle, and just short of the bottom.
     moveTo(1000);
     await flushPromises();
-    moveTo(150);
+    moveTo(maxScroll() - 100);
     await flushPromises();
 
     expect(lists).toHaveLength(1);
   });
 
-  it('puts a new thread at the top and keeps every thread it has listed', async () => {
+  it('puts a new thread at the bottom, keeps every thread it has listed, and keeps a reader at the bottom there', async () => {
     total = 30;
     await openChat();
-    while (lists.length < 3) await readerReachesBottom();
+    while (lists.length < 3) await readerReachesTop();
     expect(renderedRows()).toHaveLength(30);
+
+    moveTo(maxScroll());
+    await flushPromises();
 
     upsertTurnToSurfaces(block(31), ConfigType.USER);
     await flushPromises();
 
-    expect(renderedRows()).toEqual(Array.from({ length: 31 }, (_, i) => 31 - i));
+    expect(renderedRows()).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
+    expect(scrollY).toBe(maxScroll());
+  });
+
+  it('moves a thread that gains a message to the bottom', async () => {
+    // Threads 3..12 are listed; thread 4 is given the newest row of the lot.
+    total = 12;
+    await openChat();
+    expect(renderedRows()).toEqual(Array.from({ length: 10 }, (_, i) => i + 3));
+
+    const gained: ConversationTurnBlock = {
+      ...block(4),
+      messages: [...block(4).messages, { ...block(4).messages[1], id: '9999', content: 'And one more thing' }],
+    };
+    upsertTurnToSurfaces(gained, ConfigType.USER);
+    await flushPromises();
+
+    // It is now the most recently active, so it sits last; the rest stay put.
+    expect(renderedRows()).toEqual([3, 5, 6, 7, 8, 9, 10, 11, 12, 4]);
   });
 });
 
@@ -304,7 +339,7 @@ describe('archiving and restoring', () => {
     await openChat();
 
     expect(lists).toEqual([active(1)]);
-    expect(renderedRows()).toEqual([6, 4, 3, 1]);
+    expect(renderedRows()).toEqual([1, 3, 4, 6]);
     expect(tab('Active').getAttribute('aria-pressed')).toBe('true');
     expect(tab('Archived').getAttribute('aria-pressed')).toBe('false');
     expect(tabLabel('Archived')).toBe('Archived · 2');
@@ -318,7 +353,7 @@ describe('archiving and restoring', () => {
     await click(rowButton(2));
 
     expect(archives).toEqual([{ turnId: 2, archived: true }]);
-    expect(renderedRows()).toEqual([3, 1]);
+    expect(renderedRows()).toEqual([1, 3]);
     expect(toastText()).toBe('Thread archived.');
     expect(tabLabel('Archived')).toBe('Archived · 1');
     expect(session.panelThreadId).toBeNull();
@@ -326,7 +361,7 @@ describe('archiving and restoring', () => {
     await click(undoButton()!);
 
     expect(archives.at(-1)).toEqual({ turnId: 2, archived: false });
-    expect(renderedRows()).toEqual([3, 2, 1]);
+    expect(renderedRows()).toEqual([1, 2, 3]);
     expect(toastText()).toBeNull();
     expect(tabLabel('Archived')).toBe('Archived · 0');
   });
@@ -338,7 +373,7 @@ describe('archiving and restoring', () => {
 
     await click(rowButton(2));
 
-    expect(renderedRows()).toEqual([3, 1]);
+    expect(renderedRows()).toEqual([1, 3]);
     expect(toastText()).toBe('Archived. It keeps working in the background.');
   });
 
@@ -350,7 +385,7 @@ describe('archiving and restoring', () => {
     await click(tab('Archived'));
 
     expect(lists).toEqual([active(1), archivedTab(1)]);
-    expect(renderedRows()).toEqual([5, 2]);
+    expect(renderedRows()).toEqual([2, 5]);
     expect(tab('Archived').getAttribute('aria-pressed')).toBe('true');
     expect(rowButton(5).getAttribute('aria-label')).toBe('Restore thread');
 
@@ -364,7 +399,7 @@ describe('archiving and restoring', () => {
 
     await click(tab('Active'));
 
-    expect(renderedRows()).toEqual([6, 5, 4, 3, 1]);
+    expect(renderedRows()).toEqual([1, 3, 4, 5, 6]);
     expect(rowButton(5).getAttribute('aria-label')).toBe('Archive thread');
   });
 
@@ -385,7 +420,7 @@ describe('archiving and restoring', () => {
     let release!: () => void;
     holdArchived = new Promise((resolve) => { release = resolve; });
     await openChat();
-    expect(renderedRows()).toEqual(Array.from({ length: 10 }, (_, i) => 20 - i));
+    expect(renderedRows()).toEqual(Array.from({ length: 10 }, (_, i) => i + 11));
     let saidEmpty = false;
     const watcher = new MutationObserver(() => {
       saidEmpty ||= (document.body.textContent ?? '').includes(EMPTY_NOTE);
@@ -401,11 +436,11 @@ describe('archiving and restoring', () => {
     expect(saidEmpty).toBe(false);
     expect(lists).toEqual([active(1), archivedTab(1), active(1)]);
     expect(batches.flat().filter((id) => archivedIds.has(id))).toEqual([]);
-    expect(renderedRows()).toEqual(Array.from({ length: 10 }, (_, i) => 20 - i));
+    expect(renderedRows()).toEqual(Array.from({ length: 10 }, (_, i) => i + 11));
 
-    await readerReachesBottom();
+    await readerReachesTop();
 
     expect(lists.at(-1)).toEqual(active(2));
-    expect(renderedRows()).toEqual(Array.from({ length: 20 }, (_, i) => 20 - i));
+    expect(renderedRows()).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
   });
 });

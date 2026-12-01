@@ -96,13 +96,15 @@ class Thread(Model):
         return cursor.rowcount > 0
 
     @classmethod
-    def set_summary(cls, channel: str, turn_id: int, summary: str) -> bool:
+    def set_summary(cls, channel: str, turn_id: int, summary: str, *, unnamed_only: bool = False) -> bool:
         """Store (or replace) the label of the thread ``(channel, turn_id)``;
-        return False when there is no such thread to carry it."""
-        cursor = cls._bound_connection().execute(
-            "UPDATE threads SET summary = ? WHERE channel = ? AND turn_id = ?",
-            (summary, channel, turn_id),
-        )
+        return False when there is no such thread to carry it. ``unnamed_only``
+        stores it only on a thread with no label yet — False then also when the
+        thread already has one."""
+        sql = "UPDATE threads SET summary = ? WHERE channel = ? AND turn_id = ?"
+        if unnamed_only:
+            sql += " AND summary IS NULL"
+        cursor = cls._bound_connection().execute(sql, (summary, channel, turn_id))
         return cursor.rowcount > 0
 
     @classmethod

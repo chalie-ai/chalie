@@ -73,7 +73,7 @@ function stepRow(
   extra: Partial<ConversationMessage> = {},
 ): ConversationMessage {
   return {
-    id: String(id), role: 'assistant', content: '', timestamp: '2026-01-01 10:00:00', day: '2026-01-01',
+    id: String(id), role: 'assistant', content: '', timestamp: '2026-01-01 10:00:00',
     created_at: '2026-01-01T10:00:30Z', turn_id: TURN, settled: false,
     thinking, tool_calls: toolCalls, ...extra,
   };
@@ -81,7 +81,7 @@ function stepRow(
 
 const USER_ROW: ConversationMessage = {
   id: '29', role: 'user', content: 'Compare Malta, Spain and Albania for a quiet winter month.',
-  timestamp: '2026-01-01 10:00:00', day: '2026-01-01', created_at: '2026-01-01T10:00:00Z', turn_id: TURN,
+  timestamp: '2026-01-01 10:00:00', created_at: '2026-01-01T10:00:00Z', turn_id: TURN,
   tool_calls: [
     call(1, 'recall', ''),
     call(2, 'recall', 'Checking memory for Malta/Spain/Albania context'),
@@ -116,7 +116,7 @@ const STEP_ROWS: ConversationMessage[] = [
 
 const ANSWER_ROW: ConversationMessage = {
   id: '58', role: 'assistant', content: '<p>Malta is the easiest quiet winter.</p>',
-  timestamp: '2026-01-01 10:02:48', day: '2026-01-01', created_at: '2026-01-01T10:02:48Z', turn_id: TURN,
+  timestamp: '2026-01-01 10:02:48', created_at: '2026-01-01T10:02:48Z', turn_id: TURN,
   settled: true, thinking: { traces: ['Rank by effort.'], duration_ms: 33023, tokens: 900 },
 };
 

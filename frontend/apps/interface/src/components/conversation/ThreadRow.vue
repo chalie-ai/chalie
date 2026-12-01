@@ -1,5 +1,5 @@
-<!-- One collapsed row on the thread list: the thread's label, the person's
-     opening line, the time and its archive control — a click (or
+<!-- One collapsed row on the thread list: the thread's label on a single
+     line, the time and its archive control — a click (or
      Enter/Space) anywhere but that control opens the thread.
      It renders none of the thread's messages: those show in the open thread.
      It listens for nothing: working and done live on its own root as
@@ -31,8 +31,8 @@ const hasAsk = computed<boolean>(() =>
 );
 
 /** The row this one stands in for: the turn's first user row — the
- *  person's opening words — else the turn's first row. The snippet and the
- *  time both read off it. */
+ *  person's opening words — else the turn's first row. The time reads
+ *  off it. */
 const lead = computed(() => {
   const messages = props.block.messages;
   return messages.find((m) => m.role === 'user') ?? messages[0] ?? null;
@@ -41,9 +41,6 @@ const lead = computed(() => {
 // The thread's one-line name: its gist label, else the clipped preview read
 // as a line of its own, else a plain fallback.
 const title = computed(() => props.block.gist || quotePreview(props.block.preview) || 'Conversation');
-
-// The opening line's text, cut to one line by the stylesheet.
-const snippet = computed(() => (lead.value?.content ?? '').trim());
 
 // The same field the chat's bubble footer shows as a message's time — the
 // backend localizes it, so no client-side formatting.
@@ -73,7 +70,6 @@ function open(): void {
         <span class="thread-row__title">{{ title }}</span>
         <span class="thread-row__status">{{ hasAsk ? 'needs you' : '' }}</span>
       </div>
-      <div class="thread-row__snippet">{{ snippet }}</div>
     </div>
     <div class="thread-row__side">
       <span class="thread-row__time">{{ time }}</span>
@@ -134,14 +130,6 @@ function open(): void {
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   color: var(--muted);
-}
-
-.thread-row__snippet {
-  margin-top: 2px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .thread-row__side {

@@ -303,7 +303,7 @@ describe('requestStop — only a message the cancel removes goes back to the doc
     extra: Partial<ConversationTurnBlock['messages'][number]> = {},
   ): ConversationTurnBlock['messages'][number] {
     return {
-      id: String(id), role, content, timestamp: '2026-01-01 00:00:00', day: '2026-01-01', created_at: '2026-01-01T00:00:00Z', turn_id: 12, ...extra,
+      id: String(id), role, content, timestamp: '2026-01-01 00:00:00', created_at: '2026-01-01T00:00:00Z', turn_id: 12, ...extra,
     };
   }
 

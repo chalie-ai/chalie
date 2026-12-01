@@ -49,7 +49,6 @@ function block(
       role: 'user',
       content: `msg ${id}`,
       timestamp: '2026-01-01 00:00:00',
-      day: '2026-01-01',
       created_at: '2026-01-01T00:00:00Z',
       turn_id: turnId,
     })),
@@ -73,24 +72,92 @@ describe('upsertTurn — creation and ordering', () => {
     expect(Array.from(container.children)).toEqual([h1, h2, h3]);
   });
 
-  it('a surface registered with order:desc places hosts NEWEST FIRST — upsert order 1,3,2 renders 3,2,1', async () => {
+  it("a surface registered with order:activity sorts hosts by version, whatever order they were upserted in", async () => {
     const { registerSurface, upsertTurnToSurfaces, getTurnEl } = await freshTurnDom();
     const container = document.createElement('div');
-    // The shape ConversationFeed gives the thread list: a desc-ordered surface,
+    // The shape the thread list is moving to: an activity-ordered surface,
     // reached through the real fan-out so the option is threaded from the
     // surface down to insertInOrder.
-    registerSurface({ id: 'x', type: 'user', container, component: StubComponent, order: 'desc' });
+    registerSurface({
+      id: 'x', type: 'user', container, component: StubComponent, order: 'activity',
+    });
 
-    upsertTurnToSurfaces(block(1, [10, 11]), 'user');
+    // Upsert order AND turn_id order both differ from the version order
+    // (50/30/10), so only the version can explain the render order.
+    upsertTurnToSurfaces(block(1, [50]), 'user');
     upsertTurnToSurfaces(block(3, [30]), 'user');
-    upsertTurnToSurfaces(block(2, [20, 25]), 'user');
+    upsertTurnToSurfaces(block(2, [10]), 'user');
 
     // The host is the wrapper one level above the component root that
     // getTurnEl (data-keyed) lands on.
     const h1 = getTurnEl(1, 'user', container)!.parentElement!;
     const h2 = getTurnEl(2, 'user', container)!.parentElement!;
     const h3 = getTurnEl(3, 'user', container)!.parentElement!;
-    expect(Array.from(container.children)).toEqual([h3, h2, h1]);
+    expect(h2.dataset.version).toBe('10');
+    expect(Array.from(container.children)).toEqual([h2, h3, h1]);
+  });
+
+  it('order:activity — a re-upsert whose version ROSE moves the existing host to the end', async () => {
+    const { registerSurface, upsertTurnToSurfaces, getTurnEl } = await freshTurnDom();
+    const container = document.createElement('div');
+    registerSurface({
+      id: 'x', type: 'user', container, component: StubComponent, order: 'activity',
+    });
+    upsertTurnToSurfaces(block(1, [10]), 'user');
+    upsertTurnToSurfaces(block(2, [20]), 'user');
+    upsertTurnToSurfaces(block(3, [30]), 'user');
+
+    const h1 = getTurnEl(1, 'user', container)!.parentElement!;
+    const h2 = getTurnEl(2, 'user', container)!.parentElement!;
+    const h3 = getTurnEl(3, 'user', container)!.parentElement!;
+    expect(Array.from(container.children)).toEqual([h1, h2, h3]);
+
+    // Turn 1 gains a message, so it is now the most recently active thread and
+    // drops to the bottom. Unlike an 'asc' surface, the version is part of the
+    // sort key, so the already-mounted host is relocated — the same element,
+    // not a fresh mount.
+    upsertTurnToSurfaces(block(1, [10, 40]), 'user');
+
+    expect(h1.dataset.version).toBe('40');
+    expect(Array.from(container.children)).toEqual([h2, h3, h1]);
+    expect(container.children[2]).toBe(h1);
+  });
+
+  it('order:activity — hosts sharing a version fall back to ascending turn_id, and an equal-version re-upsert stays put', async () => {
+    const { registerSurface, upsertTurnToSurfaces, getTurnEl } = await freshTurnDom();
+    const container = document.createElement('div');
+    registerSurface({
+      id: 'x', type: 'user', container, component: StubComponent, order: 'activity',
+    });
+    upsertTurnToSurfaces(block(7, [20]), 'user');
+    upsertTurnToSurfaces(block(4, [20]), 'user');
+
+    const h4 = getTurnEl(4, 'user', container)!.parentElement!;
+    const h7 = getTurnEl(7, 'user', container)!.parentElement!;
+    expect(Array.from(container.children)).toEqual([h4, h7]);
+
+    // Same version, so nothing moved: the host is re-slotted to the exact slot
+    // it already occupies.
+    upsertTurnToSurfaces(block(7, [20]), 'user');
+    expect(Array.from(container.children)).toEqual([h4, h7]);
+  });
+
+  it("order:asc still never moves an existing host, not even when its version overtakes a later host's", async () => {
+    const { registerSurface, upsertTurnToSurfaces, getTurnEl } = await freshTurnDom();
+    const container = document.createElement('div');
+    registerSurface({ id: 'x', type: 'user', container, component: StubComponent, order: 'asc' });
+    upsertTurnToSurfaces(block(1, [10]), 'user');
+    upsertTurnToSurfaces(block(2, [20]), 'user');
+
+    const h1 = getTurnEl(1, 'user', container)!.parentElement!;
+    const h2 = getTurnEl(2, 'user', container)!.parentElement!;
+
+    // Version 30 now belongs after h2's 20 by the activity key — but an 'asc'
+    // surface is keyed by turn_id alone, so the host stays where it was.
+    upsertTurnToSurfaces(block(1, [10, 30]), 'user');
+
+    expect(h1.dataset.version).toBe('30');
+    expect(Array.from(container.children)).toEqual([h1, h2]);
   });
 });
 

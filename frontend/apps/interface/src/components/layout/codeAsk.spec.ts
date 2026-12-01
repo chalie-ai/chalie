@@ -101,7 +101,7 @@ async function mountDock(...asks: object[]): Promise<VueWrapper> {
 
 const USER_ROW: ConversationMessage = {
   id: '41', role: 'user', content: 'Why is the garage camera offline?',
-  timestamp: '2026-11-20 09:00:00', day: '2026-11-20', created_at: '2026-11-20T09:00:00Z', turn_id: TURN,
+  timestamp: '2026-11-20 09:00:00', created_at: '2026-11-20T09:00:00Z', turn_id: TURN,
 };
 
 /** The asking turn, still working, as the chat shows it. */

@@ -31,7 +31,7 @@ from abilities.web_browse import WebBrowseAbility
 from services.database import Database
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
-from services.locale_service import CHAT_DAY_FMT, CHAT_TIMESTAMP_FMT, format_date
+from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
 from services.rich_media_parser import parse as _parse_rich_media
 from services.time_utils import parse_utc
 from configs.channels import config_for
@@ -138,13 +138,12 @@ def _group_calls_by_transcript(calls: list[dict[str, object]]) -> dict[int, list
 
 
 def _base_message(r: dict[str, object]) -> dict[str, object]:
-    """The role/content/timestamp/day/created_at shape common to every projected message."""
+    """The role/content/timestamp/created_at shape common to every projected message."""
     return {
         "id": str(cast("int", r['id'])),
         "role": r['role'],
         "content": r['content'] or "",
         "timestamp": format_date(cast("str", r['created_at']), CHAT_TIMESTAMP_FMT, for_ui=True) or "",
-        "day": format_date(cast("str", r['created_at']), CHAT_DAY_FMT, for_ui=True) or "",
         # The row's creation instant as ISO-8601 UTC with its offset — the
         # unformatted time a client needs to time ONE exchange (user row → reply
         # row); the block-level duration_ms spans the whole turn, so it cannot.

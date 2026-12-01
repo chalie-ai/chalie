@@ -14,7 +14,7 @@
  */
 import { defineStore } from 'pinia';
 import type { DelegateRef, WsPushEvent } from '@chalie/shared';
-import { AuthError, ConfigType, getWebSocket, useAsksStore } from '@chalie/shared';
+import { AuthError, ConfigType, getWebSocket, HttpError, useAsksStore } from '@chalie/shared';
 import { extractText } from '../composables/useMarkup';
 import { conversation as convoApi } from '../api/conversation';
 import { dispatchDrift, refetchDelegate, registerSessionHooks } from '../utils/driftDispatcher';
@@ -598,13 +598,36 @@ export const useSessionStore = defineStore('session', {
       }
       if (this.errorMessage === failure) this.errorMessage = null;
       void this.refreshArchivedCount();
+      await this._rereadThread(turnId, type);
+      return true;
+    },
+
+    /** Give a thread a name of the user's own. False, with the dock's error
+     *  banner up, when the name was refused. */
+    async renameThread(turnId: number, type: string, name: string): Promise<boolean> {
+      const failed = "Couldn't rename the thread.";
+      const refused = 'That name is too long. Try a shorter one.'; // empty names are never sent
+      try {
+        await convoApi.rename(turnId, name, type);
+      } catch (err) {
+        console.error('[Session] Rename failed:', err);
+        this.errorMessage = err instanceof HttpError && err.status === 422 ? refused : failed;
+        return false;
+      }
+      if (this.errorMessage === failed || this.errorMessage === refused) this.errorMessage = null;
+      await this._rereadThread(turnId, type);
+      return true;
+    },
+
+    /** Re-read a thread after a change to it, so every surface showing it
+     *  renders it afresh. */
+    async _rereadThread(turnId: number, type: string): Promise<void> {
       const ticket = nextTicket();
       try {
         upsertTurnToSurfaces(await convoApi.thread(turnId, type), type, { ticket });
       } catch (err) {
-        console.warn('[Session] Re-read after an archive change failed — the list catches up on its next read:', err);
+        console.warn('[Session] Re-read after a thread change failed — the list catches up on its next read:', err);
       }
-      return true;
     },
 
     /** Open / close the thread-search overlay. */

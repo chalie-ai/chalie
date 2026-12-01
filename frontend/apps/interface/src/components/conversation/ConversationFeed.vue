@@ -1,6 +1,7 @@
-<!-- The thread list: every person's thread, newest first, one collapsed row
-     each, with the next older page loaded as the reader nears the bottom. Its
-     tabs show the active threads or the archived ones, never both.
+<!-- The thread list: every person's thread, one collapsed row each, newest at
+     the bottom like a chat. The page opens scrolled to the bottom, and the next
+     older page loads above as the reader nears the top. Its tabs show the active
+     threads or the archived ones, never both.
      Rendering is delegated entirely to the DOM contract — this component
      registers the list as a surface and upserts fetched threads
      through it; it holds no thread data itself. -->
@@ -17,7 +18,6 @@ import {
   nextTicket,
   THREAD_LIST_SURFACE_ID,
 } from '../../utils/turnDom';
-import { syncDaymarks } from '../../utils/daymarks';
 import ThreadRow from './ThreadRow.vue';
 
 const PAGE_SIZE = 10;
@@ -67,30 +67,57 @@ async function _loadRecent(): Promise<void> {
   } while (archived !== session.listArchived); // the tab changed while it loaded
 }
 
-// The bottom of the list is in view: within 300px of it, or the page is too
-// short to scroll at all (no scroll event will ever come to reach it).
-function _bottomInView(): boolean {
-  return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 300;
+// The list reads bottom-up, so the page opens at its bottom and a row that
+// belongs there is kept in view.
+function _scrollToBottom(): void {
+  window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
 }
 
-// Older threads load below the newest: while the bottom is in view and more
-// remain, fetch the next page, so a page too short to push the bottom out of
-// view is followed by the next one. Never while a thread is open: the list is
-// hidden then, so its bottom only looks in view.
+// The bottom of the page is in view: within 150px of it.
+function _atBottom(): boolean {
+  return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 150;
+}
+
+// The top of the page is in view: within 150px of it, or the page is too short
+// to scroll at all (no scroll event will ever come to reach it).
+function _topInView(): boolean {
+  const scrollable = document.documentElement.scrollHeight > window.innerHeight + 100;
+  return !scrollable || window.scrollY < 150;
+}
+
+// Older threads load above the oldest one shown: while the top is in view and
+// more remain, fetch the next page and push the reader back down past the rows
+// that appeared above, so their place in the list is kept. Never while a thread
+// is open: the list is hidden then, so its top only looks in view.
 let _paginating = false;
 
 async function _onScrollPaginate(): Promise<void> {
   if (_paginating) return;
   _paginating = true;
   try {
-    while (hasMoreRef.value && !session.historyLoading && !session.threadOpen && _bottomInView()) {
+    while (hasMoreRef.value && !session.historyLoading && !session.threadOpen && _topInView()) {
+      const prevHeight = document.documentElement.scrollHeight;
+      const prevScrollY = window.scrollY;
       const count = await _fetchPage(offset.value);
       if (!count) break;
       offset.value += count;
+      await nextTick();
+      const added = document.documentElement.scrollHeight - prevHeight;
+      if (added > 0) window.scrollTo({ top: prevScrollY + added, behavior: 'instant' });
     }
   } finally {
     _paginating = false;
   }
+}
+
+// Whether the reader is at the bottom: followed when a thread appears there.
+let _stuck = true;
+
+function _onScroll(): void {
+  // While a thread is open the list is hidden, so the scroll position says
+  // nothing about where the reader is on it.
+  if (!session.threadOpen) _stuck = _atBottom();
+  void _onScrollPaginate();
 }
 
 // Hiding the list for an open thread drops the page to the thread's height and
@@ -106,6 +133,7 @@ watch(
     }
     await nextTick();
     window.scrollTo(0, _listScrollY);
+    _stuck = _atBottom();
     void _onScrollPaginate();
   },
 );
@@ -116,19 +144,24 @@ watch(
   async () => {
     if (turnsRef.value) clearSurfaceContainer(turnsRef.value);
     hasRows.value = false;
+    _stuck = true;
     void session.refreshArchivedCount();
     await session.loadRecentConversation();
+    await nextTick();
+    _scrollToBottom();
     void _onScrollPaginate();
   },
 );
 
 // turnDom dispatches 'turn-upserted' after every render (load, live refetch):
-// reconcile the day dividers and whether the list has any row.
+// track whether the list has any row.
 function onTurnUpserted(): void {
   const c = turnsRef.value;
   if (!c) return;
-  syncDaymarks(c);
   hasRows.value = c.querySelector('[data-turn-id]') !== null;
+  // A new thread, or one that just gained a message, moves to the bottom: keep
+  // it in view for a reader already there.
+  if (_stuck && !session.threadOpen) _scrollToBottom();
 }
 
 onMounted(async () => {
@@ -138,7 +171,7 @@ onMounted(async () => {
       type: ConfigType.USER,
       container: turnsRef.value,
       component: ThreadRow,
-      order: 'desc',
+      order: 'activity',
       // A thread is listed under the tab that matches it; an archive change
       // or new activity moves it off the other. The archived count moves with
       // it: when a listed thread leaves, or a working one joins.
@@ -158,12 +191,16 @@ onMounted(async () => {
   await session.loadRecentConversation();
   loaded.value = true;
 
-  window.addEventListener('scroll', _onScrollPaginate, { passive: true });
+  await nextTick();
+  _scrollToBottom();
+  _stuck = true;
+
+  window.addEventListener('scroll', _onScroll, { passive: true });
   void _onScrollPaginate();
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('scroll', _onScrollPaginate);
+  window.removeEventListener('scroll', _onScroll);
   document.removeEventListener('turn-upserted', onTurnUpserted);
   unregisterSurface(THREAD_LIST_SURFACE_ID);
 });

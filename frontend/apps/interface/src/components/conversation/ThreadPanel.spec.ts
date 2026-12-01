@@ -9,9 +9,10 @@
  * (the backend keeps a delegate's transcript only for a while), and must never
  * paint a block that came back from some other channel.
  *
- * A typed thread's head carries its archive control: archiving the open
- * thread returns to the list and offers Undo; restoring it keeps it open; and
- * back returns to the tab the thread is filed under.
+ * A typed thread's head carries a menu that archives or renames it: archiving
+ * the open thread returns to the list and offers Undo; restoring it keeps it
+ * open; renaming edits the title in place; and back returns to the tab the
+ * thread is filed under.
  *
  * Real throughout: ThreadPanel, the real TurnView it registers as its surface,
  * the real turnDom surface registry, the real Pinia session store, the real
@@ -68,6 +69,10 @@ const settingsReads: string[] = [];
 const archivedThreads = new Set<string>();
 /** Archive changes the backend took, in order. */
 const archives: { thread: string; archived: boolean }[] = [];
+/** The names threads were given, by `type:turnId`; a thread read serves its name. */
+const names = new Map<string, string>();
+/** Renames the backend was sent, in order — refused ones too. */
+const renames: { thread: string; name: string }[] = [];
 
 /** The backend, at the network boundary: the thread read, the reply dock's
  *  model listing and thread-settings read, and a thread's archive change with
@@ -82,6 +87,15 @@ async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promis
     if (archived) archivedThreads.add(thread);
     else archivedThreads.delete(thread);
     return json({ success: true, result: { turn_id: Number(archive[1]), archived } });
+  }
+  const rename = /^\/api\/threads\/rename\/(\d+)$/.exec(url.pathname);
+  if (rename && init?.method === 'POST') {
+    const thread = `${url.searchParams.get('type')}:${rename[1]}`;
+    const { name } = JSON.parse(String(init.body)) as { name: string };
+    renames.push({ thread, name });
+    if (name.trim().split(/\s+/).length > 10) return json({ error: 'Invalid request body — name: too long' }, 422);
+    names.set(thread, name.trim());
+    return json({ success: true, result: { turn_id: Number(rename[1]), gist: name.trim() } });
   }
   if (url.pathname === '/api/threads/all') {
     return json({ success: true, result: [], pagination: { page: 1, limit: 1, total: archivedThreads.size } });
@@ -111,7 +125,7 @@ async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promis
 }
 
 function msg(id: string, role: ConversationMessage['role'], content: string, turnId: number): ConversationMessage {
-  return { id, role, content, timestamp: '2026-01-01 00:00:00', day: '2026-01-01', created_at: '2026-01-01T00:00:00Z', turn_id: turnId };
+  return { id, role, content, timestamp: '2026-01-01 00:00:00', created_at: '2026-01-01T00:00:00Z', turn_id: turnId };
 }
 
 function delegateBlock(ref: { channel: string; turn_id: number }, messages: ConversationMessage[], working = false): DelegateTurnBlock {
@@ -123,7 +137,7 @@ function delegateBlock(ref: { channel: string; turn_id: number }, messages: Conv
 
 function userThread(turnId: number, messages: ConversationMessage[]): ConversationTurnBlock {
   return {
-    turn_id: turnId, gist: 'Museum planning', preview: messages[0]?.content ?? '', last_activity_at: null,
+    turn_id: turnId, gist: names.get(`user:${turnId}`) ?? 'Museum planning', preview: messages[0]?.content ?? '', last_activity_at: null,
     working: false, duration_ms: 0, messages, type: 'user', archived: archivedThreads.has(`user:${turnId}`),
   };
 }
@@ -144,6 +158,23 @@ const REFACTOR = [msg('130', 'user', 'Refactor the config parser', 12), msg('131
 const TRIP = [msg('770', 'user', 'Plan the museum trip', 77), msg('771', 'assistant', 'Happy to help plan it.', 77)];
 
 const BACK = 'button[aria-label="Back to threads"]';
+const MENU = 'button[aria-label="Thread options"]';
+
+/** Open the head's menu and pick the item labelled `label`. */
+async function choose(panel: VueWrapper, label: string): Promise<void> {
+  await panel.get(MENU).trigger('click');
+  const item = panel.findAll('[role="menuitem"]').find((i) => i.text() === label);
+  if (!item) throw new Error(`no "${label}" item in the thread menu`);
+  await item.trigger('click');
+}
+
+/** The labels of the head menu's items, read from an opened menu. */
+async function menuItems(panel: VueWrapper): Promise<string[]> {
+  await panel.get(MENU).trigger('click');
+  const labels = panel.findAll('[role="menuitem"]').map((i) => i.text());
+  await panel.get(MENU).trigger('click');
+  return labels;
+}
 
 let wrapper: VueWrapper | null = null;
 
@@ -158,6 +189,8 @@ beforeEach(() => {
   settingsReads.length = 0;
   archivedThreads.clear();
   archives.length = 0;
+  names.clear();
+  renames.length = 0;
   serve = () => {
     throw new Error('no block served');
   };
@@ -189,7 +222,7 @@ describe('opening a delegate transcript', () => {
     expect(panel.text()).not.toContain('Transcript expired');
     // Read-only: nothing to type into, and nothing to archive.
     expect(panel.find('textarea').exists()).toBe(false);
-    expect(panel.find('.archive-btn').exists()).toBe(false);
+    expect(panel.find(MENU).exists()).toBe(false);
     // The task caption belongs to the first user row only, not to Chalie's answer.
     expect(panel.findAll('.msg-row--chalie').some((r) => r.text().includes('Task from Chalie'))).toBe(false);
   });
@@ -436,7 +469,6 @@ describe('moving between transcripts', () => {
 });
 
 describe("archiving from a thread's head", () => {
-  const control = (panel: VueWrapper) => panel.get<HTMLButtonElement>('.thread-panel__header .archive-btn');
   const toastText = (): string | null => document.querySelector('.chalie-toast span')?.textContent ?? null;
   const undoButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.chalie-toast__undo');
 
@@ -445,9 +477,9 @@ describe("archiving from a thread's head", () => {
     const { panel, session } = openPanel();
     session.openThreadPanel(77, 'user');
     await flushPromises();
-    expect(control(panel).attributes('aria-label')).toBe('Archive thread');
+    expect(await menuItems(panel)).toEqual(['Archive', 'Rename']);
 
-    await control(panel).trigger('click');
+    await choose(panel, 'Archive');
     await flushPromises();
 
     expect(archives).toEqual([{ thread: 'user:77', archived: true }]);
@@ -471,19 +503,19 @@ describe("archiving from a thread's head", () => {
     session.showList(true);
     session.openThreadPanel(77, 'user');
     await flushPromises();
-    expect([control(panel).attributes('aria-label'), control(panel).attributes('title')]).toEqual(['Restore thread', 'Restore']);
+    expect(await menuItems(panel)).toEqual(['Restore', 'Rename']);
 
-    await control(panel).trigger('click');
+    await choose(panel, 'Restore');
     await flushPromises();
 
     expect(archives).toEqual([{ thread: 'user:77', archived: false }]);
     expect(session.panelThreadId).toBe(77);
     expect(panel.text()).toContain('Happy to help plan it.');
-    expect(control(panel).attributes('aria-label')).toBe('Archive thread');
+    expect(await menuItems(panel)).toEqual(['Archive', 'Rename']);
     expect(toastText()).toBe('Restored to your threads.');
     expect(undoButton()).toBeNull();
 
-    await control(panel).trigger('click');
+    await choose(panel, 'Archive');
     await flushPromises();
     expect(archives.at(-1)).toEqual({ thread: 'user:77', archived: true });
     expect(session.panelThreadId).toBeNull();
@@ -513,6 +545,92 @@ describe("archiving from a thread's head", () => {
     await panel.get(BACK).trigger('click');
     await flushPromises();
     expect(session.listArchived).toBe(true);
+  });
+});
+
+describe("renaming from a thread's head", () => {
+  const field = (panel: VueWrapper) => panel.find<HTMLInputElement>('input[aria-label="Thread name"]');
+  const title = (panel: VueWrapper) => panel.get('.thread-panel__header .thread-panel__title').text();
+
+  it('Rename turns the title into a field holding its name; Enter keeps the new name once and the title shows it', async () => {
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    expect(title(panel)).toBe('Museum planning');
+
+    await choose(panel, 'Rename');
+    await flushPromises();
+    expect(field(panel).element.value).toBe('Museum planning');
+    expect(document.activeElement).toBe(field(panel).element);
+    expect(panel.find('[role="menu"]').exists()).toBe(false);
+
+    await field(panel).setValue('  Museum trip, Saturday  ');
+    await field(panel).trigger('keydown', { key: 'Enter' });
+    await field(panel).trigger('blur'); // Enter, then the field loses focus: one save
+    await flushPromises();
+
+    expect(renames).toEqual([{ thread: 'user:77', name: 'Museum trip, Saturday' }]);
+    expect(field(panel).exists()).toBe(false);
+    expect(title(panel)).toBe('Museum trip, Saturday');
+    expect(session.errorMessage).toBeFalsy();
+  });
+
+  it('a name the server refuses stays in the field with the reason shown, and a shorter one then saves', async () => {
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    const tooLong = 'One two three four five six seven eight nine ten eleven';
+
+    await choose(panel, 'Rename');
+    await flushPromises();
+    await field(panel).setValue(tooLong);
+    await field(panel).trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+
+    expect(renames).toEqual([{ thread: 'user:77', name: tooLong }]);
+    expect(field(panel).element.value).toBe(tooLong);
+    expect(session.errorMessage).toBe('That name is too long. Try a shorter one.');
+    expect(panel.text()).toContain('That name is too long. Try a shorter one.');
+
+    await field(panel).setValue('One two three');
+    await field(panel).trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+
+    expect(title(panel)).toBe('One two three');
+    expect(session.errorMessage).toBeFalsy();
+  });
+
+  it('Escape gives up the edit and leaves the thread open; an emptied or unchanged name sends nothing', async () => {
+    serve = () => userThread(77, TRIP);
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+
+    await choose(panel, 'Rename');
+    await flushPromises();
+    await field(panel).setValue('Something else');
+    await field(panel).trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(field(panel).exists()).toBe(false);
+    expect(session.panelThreadId).toBe(77);
+    expect(title(panel)).toBe('Museum planning');
+
+    await choose(panel, 'Rename');
+    await flushPromises();
+    await field(panel).setValue('   ');
+    await field(panel).trigger('blur');
+    await flushPromises();
+    expect(field(panel).exists()).toBe(false);
+
+    await choose(panel, 'Rename');
+    await flushPromises();
+    await field(panel).trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+
+    expect(renames).toEqual([]);
+    expect(title(panel)).toBe('Museum planning');
   });
 });
 

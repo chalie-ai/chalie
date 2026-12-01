@@ -40,7 +40,6 @@ function asMessage(row: ConversationQueuedMessage, index: number): ConversationM
     attachments: row.attachments,
     timestamp: row.time,
     created_at: row.time,
-    day: '',
     turn_id: null,
     reply_from: row.reply_from ?? null,
   };

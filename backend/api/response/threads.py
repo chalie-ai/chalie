@@ -91,6 +91,14 @@ class ThreadArchive(Response):
     archived: bool
 
 
+class ThreadRename(Response):
+    """``/api/threads/rename/<turn_id>`` body — the thread's new name."""
+
+    turn_id: int
+    #: The thread's label, as the thread list and its open view show it.
+    gist: str
+
+
 class TurnExecution(Response):
     """One turn's DB-backed lifecycle row, returned by ``POST /api/threads/<turn_id>``.
 

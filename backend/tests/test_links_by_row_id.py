@@ -35,7 +35,6 @@ from exceptions import ContextLimit
 from models.provider_response import ProviderResponse
 from models.transcript import Transcript
 from services.provider_api import ProviderApiRequest
-from services.thread_gist_message_processor import maybe_ingest_gist
 from tests._tool_result_harness import built
 from tests.test_turn_join import (
     _drain,
@@ -84,13 +83,11 @@ def _compact(mp: MessageProcessor, provider: _Provider, summary: str) -> None:
 
 
 def _labelled_thread(client: FlaskClient, provider: _Provider, question: str, label: str) -> int:
-    """Open a thread through the send endpoint and run it to the end, then run
-    the real label step on it, the model writing ``label``."""
-    provider.script(_say("Happy to help."))
+    """Open a thread through the send endpoint and run it to the end; the
+    real label step its first answer fires names it, the model writing
+    ``label``."""
+    provider.script(_say("Happy to help."), _say(label))
     turn_id = cast("int", _opened(_post(client, -1, question))["turn_id"])
-    _drain()
-    provider.script(_say(label))
-    maybe_ingest_gist(_CHANNEL, turn_id, UserConfig().type_value())
     _drain()
     return turn_id
 

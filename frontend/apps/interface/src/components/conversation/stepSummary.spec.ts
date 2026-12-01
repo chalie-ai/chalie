@@ -66,7 +66,7 @@ function row(
   extra: Partial<ConversationMessage> = {},
 ): ConversationMessage {
   return {
-    id: String(id), role, content, timestamp: '2026-01-01 09:00:00', day: '2026-01-01',
+    id: String(id), role, content, timestamp: '2026-01-01 09:00:00',
     created_at: '2026-01-01T09:00:00Z', turn_id: turnId, ...extra,
   };
 }

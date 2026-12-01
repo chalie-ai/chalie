@@ -192,7 +192,7 @@ function serveStoredCalls(): void {
 function callsMessage(toolCalls: ToolCalls): ConversationMessage {
   return {
     id: '3011', role: 'assistant', content: '', timestamp: '2026-01-01 00:00:01',
-    day: '2026-01-01', created_at: '2026-01-01T00:00:00Z', turn_id: TURN, tool_calls: toolCalls,
+    created_at: '2026-01-01T00:00:00Z', turn_id: TURN, tool_calls: toolCalls,
   };
 }
 
@@ -200,13 +200,13 @@ function callsMessage(toolCalls: ToolCalls): ConversationMessage {
  *  `callsMessage`'s row, with real content and its own id. */
 const ANSWER: ConversationMessage = {
   id: '3012', role: 'assistant', content: 'The museum opens at nine.',
-  timestamp: '2026-01-01 00:00:02', day: '2026-01-01', created_at: '2026-01-01T00:00:02Z',
+  timestamp: '2026-01-01 00:00:02', created_at: '2026-01-01T00:00:02Z',
   turn_id: TURN, settled: true,
 };
 
 function turnWith(working: boolean, toolCalls: ToolCalls, answer?: ConversationMessage): ConversationTurnBlock {
   const messages: ConversationMessage[] = [
-    { id: '3010', role: 'user', content: 'When does the museum open?', timestamp: '2026-01-01 00:00:00', day: '2026-01-01', created_at: '2026-01-01T00:00:00Z', turn_id: TURN },
+    { id: '3010', role: 'user', content: 'When does the museum open?', timestamp: '2026-01-01 00:00:00', created_at: '2026-01-01T00:00:00Z', turn_id: TURN },
     { ...callsMessage(toolCalls), content: 'Let me look that up.' },
     ...(answer ? [answer] : []),
   ];
