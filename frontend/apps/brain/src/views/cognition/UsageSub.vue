@@ -69,6 +69,7 @@ const summaryCards = computed(() => {
 });
 
 interface ChartBar {
+  bucket: string;
   label: string;
   input: number;
   output: number;
@@ -78,6 +79,7 @@ const chartData = computed((): ChartBar[] => {
   return Object.entries(bucketMap.value)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([bucket, v]) => ({
+      bucket,
       label:
         usageWindow.value === 'hour' || usageWindow.value === 'day'
           ? bucket.slice(11, 16)
@@ -107,54 +109,28 @@ const tableSlots = computed((): SlotRow[] => buildTableSlots(bucketMap.value, us
 
 const tableHeader = computed((): string => tableHeaderFor(usageWindow.value));
 
-interface BarGeom {
-  x: number;
-  outputY: number;
-  outputH: number;
-  inputY: number;
-  inputH: number;
-  barW: number;
+interface ChartColumn {
+  bucket: string;
   label: string;
+  inputPct: number;
+  outputPct: number;
   showLabel: boolean;
-  labelX: number;
-  labelY: number;
 }
 
-// The SVG stretches its viewBox to the container width, so the viewBox width
-// stays fixed: sized from the data, one bar would scale up to fill the row.
-const CHART_W = 600;
-const MAX_BAR_W = 32;
+// At most this many axis labels, so they stay legible however many bars there are.
+const MAX_AXIS_LABELS = 8;
 
-const chartGeom = computed(() => {
+const chartColumns = computed((): ChartColumn[] => {
   const chart = chartData.value;
-  if (chart.length === 0) return null;
-  const maxVal = Math.max(...chart.map((d) => (d.input || 0) + (d.output || 0)), 1);
-  const slotW = CHART_W / chart.length;
-  const barW = Math.min(MAX_BAR_W, slotW * 0.8);
-  const h = 160;
-  const labelH = 40;
-  const showEvery = chart.length > 20 ? Math.ceil(chart.length / 15) : 1;
-
-  const bars: BarGeom[] = chart.map((d, i) => {
-    const inputH = ((d.input || 0) / maxVal) * h;
-    const outputH = ((d.output || 0) / maxVal) * h;
-    const x = i * slotW + (slotW - barW) / 2;
-    const showLabel = i % showEvery === 0;
-    return {
-      x,
-      outputY: h - inputH - outputH,
-      outputH,
-      inputY: h - inputH,
-      inputH,
-      barW,
-      label: d.label ?? '',
-      showLabel,
-      labelX: x + barW / 2,
-      labelY: h + 6,
-    };
-  });
-
-  return { bars, h, labelH };
+  const maxVal = Math.max(...chart.map((d) => d.input + d.output), 1);
+  const showEvery = Math.ceil(chart.length / MAX_AXIS_LABELS);
+  return chart.map((d, i) => ({
+    bucket: d.bucket,
+    label: d.label,
+    inputPct: (d.input / maxVal) * 100,
+    outputPct: (d.output / maxVal) * 100,
+    showLabel: i % showEvery === 0,
+  }));
 });
 </script>
 
@@ -189,53 +165,26 @@ const chartGeom = computed(() => {
 
     <div class="stat-grid">
       <div v-for="card in summaryCards" :key="card.label" class="stat-card">
-        <div class="stat-value">{{ card.value }}</div>
-        <div class="stat-label">{{ card.label }}</div>
+        <div class="lbl">{{ card.label }}</div>
+        <div class="stat-value" :title="card.value">{{ card.value }}</div>
       </div>
     </div>
 
-    <template v-if="chartGeom">
-      <div class="chart-wrap">
-        <!-- eslint-disable-next-line vue/html-self-closing -->
-        <svg
-          class="usage-chart"
-          role="img"
-          :aria-label="chartLabel"
-          :viewBox="`0 0 ${CHART_W} ${chartGeom.h + chartGeom.labelH}`"
-          preserveAspectRatio="none"
-        >
-          <g v-for="bar in chartGeom.bars" :key="bar.label">
-            <rect
-              :x="bar.x"
-              :y="bar.outputY"
-              :width="bar.barW"
-              :height="bar.outputH"
-              class="bar-output"
-            />
-            <rect
-              :x="bar.x"
-              :y="bar.inputY"
-              :width="bar.barW"
-              :height="bar.inputH"
-              class="bar-input"
-            />
-            <text
-              v-if="bar.showLabel"
-              :x="bar.labelX"
-              :y="bar.labelY"
-              class="bar-label"
-              :transform="`rotate(45 ${bar.labelX} ${bar.labelY})`"
-            >
-              {{ bar.label }}
-            </text>
-          </g>
-        </svg>
-      </div>
+    <div v-if="chartColumns.length > 0" class="usage-chart-card">
       <div class="chart-legend">
-        <span class="legend-input">Input</span>
         <span class="legend-output">Output</span>
+        <span class="legend-input">Input</span>
       </div>
-    </template>
+      <div class="usage-chart" role="img" :aria-label="chartLabel">
+        <div v-for="col in chartColumns" :key="col.bucket" class="usage-col">
+          <div class="usage-stack">
+            <span class="bar-output" :style="{ height: `${col.outputPct}%` }" />
+            <span class="bar-input" :style="{ height: `${col.inputPct}%` }" />
+          </div>
+          <span class="bar-label">{{ col.showLabel ? col.label : '' }}</span>
+        </div>
+      </div>
+    </div>
 
     <table v-if="tableSlots.length > 0" class="usage-table">
       <thead>
