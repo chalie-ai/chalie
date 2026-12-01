@@ -37,6 +37,7 @@ from services.llm_clients.ollama import OllamaClient
 from services.llm_clients.openai import OpenAIClient
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
 from services.llm_clients.openrouter import OpenRouterClient
+from services.llm_clients.strata import StrataClient
 from services.llm_clients.vllm import VllmClient
 from services.llm_clients.xai import XaiClient
 from services.llm_clients.zhipu import ZhipuClient
@@ -72,6 +73,7 @@ PROVIDER_CLASSES: tuple[type[ProviderClient], ...] = (
     OllamaClient,
     LlamaCppClient,
     VllmClient,
+    StrataClient,
     OpenAICompatibleClient,
 )
 

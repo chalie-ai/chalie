@@ -88,6 +88,20 @@ class TestPerPlatformReasoningScale:
         client = VllmClient({"platform": "vllm", "model": "m", "host": "http://127.0.0.1:1/v1"})
         assert client._thinking_native(ThinkingLevel.LOW) == "low"
 
+    def test_strata_sends_its_own_ceiling_at_max(self) -> None:
+        """Strata's scale runs to 'max', but on its Qwen family 'high' and
+        'max' both land on 'xhigh' while Hy4-Flash and Inkling keep them apart.
+        Every family reads 'max' as its top, so MAX sends it — and NONE is a
+        real off switch there, unlike xAI's floor."""
+        from services.llm_clients.strata import StrataClient
+
+        client = StrataClient({"platform": "strata", "model": "m", "host": "http://127.0.0.1:1/v1"})
+
+        assert client._thinking_native(ThinkingLevel.LOW) == "low"
+        assert client._thinking_native(ThinkingLevel.HIGH) == "high"
+        assert client._thinking_native(ThinkingLevel.MAX) == "max"
+        assert client._thinking_native(ThinkingLevel.NONE) == "none"
+
     def test_base_client_still_answers_openai_vocabulary(self) -> None:
         """The escape hatch serves uncharacterised hosts, so it keeps the
         protocol originator's spelling — and LOW stays absent there."""
@@ -124,11 +138,11 @@ class TestPerPlatformReasoningScale:
             f"declared but wired to no platform: {sorted(declared - wired)}"
         )
 
-    # Five vendors default their reasoning effort to the TOP of their own
+    # Six vendors default their reasoning effort to the TOP of their own
     # scale. On those, this module's usual "LOW = send no flag, take the
     # default" convention hands the *most* thinking to the level named least —
     # silently, with no error to notice. Every one of them must spell LOW out.
-    TOP_DEFAULT_PLATFORMS = ("vllm", "xai", "deepseek", "zhipu", "moonshot")
+    TOP_DEFAULT_PLATFORMS = ("vllm", "strata", "xai", "deepseek", "zhipu", "moonshot")
 
     @pytest.mark.parametrize("platform", TOP_DEFAULT_PLATFORMS)
     def test_low_is_spelled_out_where_the_vendor_default_is_the_ceiling(
