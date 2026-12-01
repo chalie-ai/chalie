@@ -19,7 +19,6 @@ import WorldSub from './views/cognition/WorldSub.vue';
 import PersonalitySub from './views/cognition/PersonalitySub.vue';
 import ErrorsSub from './views/cognition/ErrorsSub.vue';
 import UsageSub from './views/cognition/UsageSub.vue';
-import CompactionSub from './views/cognition/CompactionSub.vue';
 import PoliciesChatSub from './views/policies/ChatSub.vue';
 import PoliciesBackgroundSub from './views/policies/BackgroundSub.vue';
 import PoliciesExternalSub from './views/policies/ExternalSub.vue';
@@ -43,8 +42,6 @@ export const router = createRouter({
         { path: 'personality', name: 'cognition-personality', component: PersonalitySub },
         { path: 'errors', name: 'cognition-errors', component: ErrorsSub },
         { path: 'usage', name: 'cognition-usage', component: UsageSub },
-        // Legacy omitted 'compaction', coercing it to memory; registered so it resolves.
-        { path: 'compaction', name: 'cognition-compaction', component: CompactionSub },
       ],
     },
 

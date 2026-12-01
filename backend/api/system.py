@@ -19,14 +19,11 @@ from flask import request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
-from configs.enums.channels import Channel
-from models.compaction import Compaction
 from models.memory_graph import MemoryGraphRow
 from models.memory_map import MemoryMapRow
 from models.tool_call import ToolCall
 from services.file_mapper_service import FileMapperService
 from services.llm_log_service import LlmLogService, VALID_WINDOWS
-from services.locale_service import format_date
 from services.time_utils import utc_now
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH  # Written exclusively by utils/logger.py in the same process
 from .auth import require_auth, require_session
@@ -34,7 +31,6 @@ from .dto import Error, expects, register_dto, responds
 from .dto.boundary import error
 from .dto.health import ClientTelemetry, Health
 from .dto.network import NetworkState, NetworkUpdate, NetworkUpdateResult
-from .dto.observability_compaction import CompactionRecord, CompactionView
 from .dto.observability_errors import ErrorsList, LogError
 from .dto.observability_records import RecordsPage
 from .dto.observability_tools import ToolUsage, ToolUsageList
@@ -78,8 +74,6 @@ _SYSTEM_DTOS = (
     RecordsPage,
     ToolUsage,
     ToolUsageList,
-    CompactionRecord,
-    CompactionView,
     WriteQueueStats,
     LogError,
     ErrorsList,
@@ -392,32 +386,6 @@ class ObservabilityWorldStateResource(Resource):
         except Exception:
             logger.exception("[REST API] observability/world-state error")
             return error("Failed to retrieve world state", 500)
-
-
-@system_ns.route("/observability/compaction")
-class ObservabilityCompactionResource(Resource):
-    @require_session
-    @system_ns.response(200, "Compaction view", model=_S["CompactionView"])
-    @system_ns.response(500, "Failed to retrieve compaction summary", model=_S["Error"])
-    @responds(CompactionView, code=200)
-    def get(self) -> CompactionView | ResponseReturnValue:
-        """Continuity-compaction synthesis for the chat ('user') channel (read-only)."""
-        try:
-            # MAIN-spine checkpoint: the watermark is a transcript row id, and
-            # ``latest_main`` only returns a checkpoint that carries one.
-            record = Compaction.latest_main(Channel.USER.value)
-            if record is None:
-                return CompactionView(compaction=None)
-            return CompactionView(
-                compaction=CompactionRecord(
-                    summary=record.content,
-                    compacted_up_to_id=cast("int", record.compacted_up_to_id),
-                    compacted_at=format_date(record.created_at, for_ui=True) or "",
-                ),
-            )
-        except Exception:
-            logger.exception("[REST API] observability/compaction error")
-            return error("Failed to retrieve compaction summary", 500)
 
 
 @system_ns.route("/observability/write-queue")

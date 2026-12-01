@@ -6,8 +6,6 @@ import pytest
 from flask.testing import FlaskClient
 
 from api.system import health_ns, system_ns
-from configs.enums.channels import Channel
-from models.compaction import Compaction
 from models.memory_graph import MemoryGraphRow
 from models.memory_map import MemoryMapRow
 from services.memory_store import MemoryStore
@@ -202,98 +200,6 @@ class TestSystemAPI:
             assert 'tool_name' in tool
             assert 'count' in tool
             assert 'last_used_at' in tool
-
-
-    # GET /system/observability/compaction
-
-    @staticmethod
-    def _seed_compaction(db: sqlite3.Connection, *, channel: str, summary: str,
-                         created_at: str, compacted_up_to: int = 42) -> int:
-        """Seed a compaction the way production does: the real
-        ``Compaction.write`` writer appends a row to the dedicated ``compactions``
-        table on the MAIN axis (``opening_id`` NULL). The table default fills
-        ``created_at``; we then pin the known timestamp under test so the API's
-        date-formatting asserts against a fixed value. Returns ``compacted_up_to``
-        — the row-id watermark the endpoint surfaces as ``compacted_up_to_id``."""
-        Compaction.write(channel, None, compacted_up_to, summary)
-        db.execute(
-            "UPDATE compactions SET created_at = ? WHERE id = "
-            "(SELECT MAX(id) FROM compactions WHERE channel = ? AND opening_id IS NULL)",
-            (created_at, channel),
-        )
-        db.commit()
-        return compacted_up_to
-
-    def test_observability_compaction_returns_null_when_none(self, client: FlaskClient, db: sqlite3.Connection) -> None:
-        """No compaction rows → 200 with {"compaction": null} (drives the empty-state card)."""
-        resp = client.get('/api/system/observability/compaction')
-        assert resp.status_code == 200
-        assert resp.get_json() == {'compaction': None}
-
-    def test_observability_compaction_returns_summary_and_formatted_timestamp(self, client: FlaskClient, db: sqlite3.Connection) -> None:
-        """A success compaction on the 'user' channel surfaces its summary, watermark, and a
-        backend-formatted timestamp (locale_service, for_ui — UTC fallback with no telemetry)."""
-        watermark = self._seed_compaction(
-            db, channel=Channel.USER.value,
-            summary='Earlier turns condensed here.',
-            created_at='2026-01-01 00:00:01',
-        )
-        resp = client.get('/api/system/observability/compaction')
-        assert resp.status_code == 200
-        comp = resp.get_json()['compaction']
-        assert comp is not None
-        assert comp['summary'] == 'Earlier turns condensed here.'
-        # compacted_up_to_id surfaces the stored row-id watermark.
-        assert comp['compacted_up_to_id'] == watermark
-        # Timestamp is pre-formatted server-side; tests have no telemetry → UTC.
-        assert comp['compacted_at'] == '2026-01-01 00:00'
-
-    def test_observability_compaction_formats_production_iso_timestamp(self, client: FlaskClient, db: sqlite3.Connection) -> None:
-        """transcript.created_at is a free-form TEXT column that may hold an ISO-8601
-        string with a 'T' separator and a '+00:00' offset. The tab must render it as a
-        clean human-readable string with NO 'T', NO offset, and NO 'Z' (the exact
-        regression the UI scenario guards)."""
-        self._seed_compaction(
-            db, channel=Channel.USER.value,
-            summary='Condensed.',
-            created_at='2026-05-30T22:45:01.123456+00:00',
-        )
-        resp = client.get('/api/system/observability/compaction')
-        assert resp.status_code == 200
-        compacted_at = resp.get_json()['compaction']['compacted_at']
-        assert compacted_at == '2026-05-30 22:45'
-        assert 'T' not in compacted_at
-        assert '+' not in compacted_at and not compacted_at.endswith('Z')
-
-    def test_observability_compaction_channel_isolation(self, client: FlaskClient, db: sqlite3.Connection) -> None:
-        """A compaction on a non-user channel must never appear in the chat tab."""
-        self._seed_compaction(
-            db, channel='subagent',
-            summary='subagent only',
-            created_at='2026-01-01 00:00:01',
-        )
-        resp = client.get('/api/system/observability/compaction')
-        assert resp.status_code == 200
-        assert resp.get_json()['compaction'] is None
-
-    def test_observability_compaction_latest_wins(self, client: FlaskClient, db: sqlite3.Connection) -> None:
-        """When several compactions exist on a scope, the newest (highest-id) row
-        in the compactions table wins (Compaction.latest_main orders by id DESC). The
-        compactor only writes a row when summary extraction succeeds, so there is
-        no failure-row state to filter — the latest row is always canonical."""
-        self._seed_compaction(
-            db, channel=Channel.USER.value,
-            summary='old summary', created_at='2026-01-01 00:00:01', compacted_up_to=10,
-        )
-        new_watermark = self._seed_compaction(
-            db, channel=Channel.USER.value,
-            summary='new summary', created_at='2026-01-02 00:00:01', compacted_up_to=20,
-        )
-        resp = client.get('/api/system/observability/compaction')
-        assert resp.status_code == 200
-        comp = resp.get_json()['compaction']
-        assert comp['summary'] == 'new summary'
-        assert comp['compacted_up_to_id'] == new_watermark
 
 
     # GET /ready

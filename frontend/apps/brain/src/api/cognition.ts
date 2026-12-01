@@ -8,7 +8,6 @@
  * POST /settings/personality                                     → update personality (legacy PUT → POST)
  * GET  /system/observability/errors                              → recent errors
  * GET  /system/observability/token-usage?window=&type=           → token usage
- * GET  /system/observability/compaction                          → compaction summary
  */
 import { api } from '@chalie/shared';
 
@@ -98,13 +97,6 @@ export interface UsageResponse {
   [key: string]: unknown;
 }
 
-export interface CompactionEntry {
-  compacted_at?: string | null;
-  compacted_up_to_id?: number | null;
-  summary: string;
-  [key: string]: unknown;
-}
-
 export const cognition = {
   memory(params: {
     source?: string;
@@ -146,9 +138,5 @@ export const cognition = {
     const p = new URLSearchParams({ window });
     if (type) p.set('type', type);
     return api.get(`/api/system/observability/token-usage?${p.toString()}`);
-  },
-
-  compaction(): Promise<{ compaction: CompactionEntry | null }> {
-    return api.get('/api/system/observability/compaction');
   },
 };
