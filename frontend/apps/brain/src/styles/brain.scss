@@ -191,7 +191,7 @@ body {
 }
 
 .wordmark-sub {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   text-transform: uppercase;
@@ -368,7 +368,7 @@ body {
 
 // Open asks, pinned to the bottom of the window over the page as it scrolls,
 // across the content column: the chat's off-screen ask rows in their muted
-// mono type. Their own row ends the page, so its last content scrolls clear.
+// 12px type. Their own row ends the page, so its last content scrolls clear.
 .ask-dock {
   grid-area: asks;
   position: sticky;
@@ -379,7 +379,7 @@ body {
   gap: var(--space-sm);
   min-width: 0;
   max-width: 100%;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   line-height: 1.55;
   color: var(--muted);
@@ -546,7 +546,7 @@ body {
 }
 
 .provider-meta {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   margin-top: 2px;
@@ -564,7 +564,7 @@ body {
   align-items: center;
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius);
-  font: 500 var(--fs-mono)/1 var(--font-mono);
+  font: 500 var(--fs-mono)/1 var(--font-ui);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   background: var(--surface-2);
@@ -645,7 +645,7 @@ input[type='checkbox'] {
   th {
     text-align: left;
     padding: 8px 12px;
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-size: var(--fs-mono);
     font-weight: 600;
     text-transform: uppercase;
@@ -749,7 +749,7 @@ input[type='checkbox'] {
 .bar-label {
   height: var(--fs-mono);
   margin-top: var(--space-sm);
-  font: 500 var(--fs-mono)/1 var(--font-mono);
+  font: 500 var(--fs-mono)/1 var(--font-ui);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -757,7 +757,7 @@ input[type='checkbox'] {
 .chart-legend {
   display: flex;
   gap: var(--space-md);
-  font: 500 var(--fs-mono)/1.2 var(--font-mono);
+  font: 500 var(--fs-mono)/1.2 var(--font-ui);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -781,7 +781,7 @@ input[type='checkbox'] {
 
   td {
     padding: var(--space-sm) 12px;
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-size: var(--fs-mono);
   }
 
@@ -1005,7 +1005,7 @@ input[type='checkbox'] {
   padding: 0 12px;
   height: var(--control-h);
   background: var(--surface-2);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   font-weight: 600;
   color: var(--muted);
@@ -1154,7 +1154,7 @@ input[type='checkbox'] {
 
 .cp-section {
   padding: 10px 18px 4px;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   font-weight: 600;
   text-transform: uppercase;
@@ -1297,7 +1297,7 @@ input[type='checkbox'] {
 
 .blocked-list { margin-top: var(--space-sm); }
 .blocked-item { gap: var(--space-sm); padding: var(--space-sm) var(--space-md); }
-.blocked-time { margin-left: auto; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-mono); }
+.blocked-time { margin-left: auto; color: var(--muted); font-family: var(--font-ui); font-size: var(--fs-mono); }
 
 .mcp-settings { display: flex; flex-direction: column; gap: 16px; max-width: 600px; }
 .mcp-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; }
@@ -1306,7 +1306,7 @@ input[type='checkbox'] {
 .mcp-status-error { color: var(--deny-text); }
 
 .mcp-section-title {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   font-weight: 600;
   text-transform: uppercase;
@@ -1331,7 +1331,7 @@ input[type='checkbox'] {
 }
 
 .mcp-out-name { font-size: var(--fs-body); font-weight: 600; color: var(--text); }
-.mcp-out-host { font-family: var(--font-mono); font-size: var(--fs-mono); color: var(--muted); }
+.mcp-out-host { font-family: var(--font-ui); font-size: var(--fs-mono); color: var(--muted); }
 .mcp-out-badges { display: flex; gap: var(--space-sm); flex-shrink: 0; }
 .mcp-out-card-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
 .mcp-out-card-editing { padding: var(--space-md); }
@@ -1409,7 +1409,7 @@ input[type='checkbox'] {
 .list-card-actions { display: flex; gap: var(--space-sm); }
 .list-card-actions .btn { position: relative; }
 .list-chev { display: inline-flex; }
-.list-count { font-family: var(--font-mono); font-size: var(--fs-mono); color: var(--muted); padding: 1px 6px; background: var(--surface-2); }
+.list-count { font-family: var(--font-ui); font-size: var(--fs-mono); color: var(--muted); padding: 1px 6px; background: var(--surface-2); }
 
 .list-items { padding: 0 16px 12px; }
 
@@ -1434,7 +1434,7 @@ input[type='checkbox'] {
 .schedule-message { font-size: var(--fs-body); font-weight: 500; margin-bottom: 4px; }
 
 .schedule-meta {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   display: flex;
@@ -1464,7 +1464,7 @@ input[type='checkbox'] {
 .world-tag {
   display: inline-block;
   padding: 1px 6px;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   font-weight: 600;
   background: var(--surface-2);
@@ -1489,7 +1489,7 @@ input[type='checkbox'] {
 
 .error-list { display: flex; flex-direction: column; gap: var(--space-xs); }
 .error-item { padding: var(--space-sm) var(--space-md); gap: var(--space-sm); align-items: flex-start; }
-.error-time { font-size: var(--fs-mono); color: var(--muted); white-space: nowrap; flex-shrink: 0; font-family: var(--font-mono); }
+.error-time { font-size: var(--fs-mono); color: var(--muted); white-space: nowrap; flex-shrink: 0; font-family: var(--font-ui); }
 .error-msg { font-size: var(--fs-body); color: var(--muted); }
 
 .doc-content {

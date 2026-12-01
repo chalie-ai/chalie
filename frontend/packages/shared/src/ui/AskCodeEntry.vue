@@ -69,7 +69,7 @@ function send(): void {
 }
 
 .activity__code-label {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   white-space: nowrap;

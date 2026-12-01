@@ -171,7 +171,7 @@ function open(): void {
   padding: 2px 6px;
   background: var(--surface-2);
   color: var(--text);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   border-radius: var(--radius);
   pointer-events: none;

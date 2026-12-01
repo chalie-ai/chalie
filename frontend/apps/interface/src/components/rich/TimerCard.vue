@@ -393,8 +393,9 @@ onBeforeUnmount((): void => {
 }
 
 .timer-card__time {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   letter-spacing: 0.04em;
 

@@ -189,7 +189,7 @@ function onKeydown(e: KeyboardEvent): void {
 </template>
 
 <style scoped>
-/* A dock's own type is the asks' muted mono; the card is read as body text. */
+/* A dock's own type is the asks' muted 12px; the card is read as body text. */
 .qcard {
   width: 100%;
   font: 400 var(--fs-body) / 1.55 var(--font-ui);
@@ -230,12 +230,13 @@ function onKeydown(e: KeyboardEvent): void {
   align-items: center;
   column-gap: var(--space-sm);
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
-/* In the card's mono meta line, Open stays an underlined word in that line's
+/* In the card's 12px meta line, Open stays an underlined word in that line's
    type rather than the activity line's filled text button. */
 .qcard__meta .activity__stop {
   height: auto;
@@ -256,7 +257,7 @@ function onKeydown(e: KeyboardEvent): void {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   white-space: nowrap;
@@ -318,7 +319,7 @@ function onKeydown(e: KeyboardEvent): void {
   width: var(--control-h);
   height: var(--control-h);
   background: var(--surface);
-  font: 500 var(--fs-mono) / 1 var(--font-mono);
+  font: 500 var(--fs-mono) / 1 var(--font-ui);
   color: var(--muted);
 }
 
@@ -339,7 +340,7 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 .qcard__description {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -365,7 +366,7 @@ function onKeydown(e: KeyboardEvent): void {
 
 .qcard__hint {
   margin: 6px 0 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   text-align: center;

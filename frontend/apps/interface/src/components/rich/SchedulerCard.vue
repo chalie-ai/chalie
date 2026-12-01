@@ -104,7 +104,7 @@ const metaText = computed((): string => {
 }
 
 .scheduler-card__when-day {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -119,7 +119,7 @@ const metaText = computed((): string => {
 }
 
 .scheduler-card__when-mon {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -134,7 +134,7 @@ const metaText = computed((): string => {
 }
 
 .scheduler-card__meta {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   letter-spacing: 0.04em;

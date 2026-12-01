@@ -170,7 +170,7 @@ describe('the question card in the input dock under a real mouse and keyboard', 
     await card().waitFor();
   }
 
-  it("reads in the app's own type and sizes: a 20px title, 15px answers over 12px mono descriptions, 32px badges, rows parted by fill alone", async () => {
+  it("reads in the app's own type and sizes: a 20px title, 15px answers over 12px Inter descriptions, 32px badges, rows parted by fill alone", async () => {
     await load(question('q0', 'Which ferry should I book?', ['The 08:15', 'The 17:40']));
     const look = await page.evaluate(() => {
       const css = (sel: string) => getComputedStyle(document.querySelector(sel)!);
@@ -188,7 +188,7 @@ describe('the question card in the input dock under a real mouse and keyboard', 
     expect(look).toEqual({
       title: ['20px', '600', expect.stringMatching(/Inter/)],
       label: '15px',
-      description: ['12px', expect.stringMatching(/mono/i)],
+      description: ['12px', expect.stringMatching(/Inter/)],
       badge: [32, 32],
       rowBorder: 'none',
       rowHeight: expect.any(Number),

@@ -276,7 +276,7 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
   gap: 0.25rem;
 }
 .cron-field label {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   text-transform: uppercase;

@@ -103,7 +103,7 @@
   padding: 0;
   background: none;
   cursor: pointer;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.01em;
   color: var(--muted);
@@ -148,7 +148,7 @@
   padding: 1px 0;
   background: none;
   cursor: pointer;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   line-height: 1.4;
   letter-spacing: -0.005em;
@@ -185,7 +185,7 @@
   align-items: center;
   gap: 12px;
   margin-top: 10px;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.02em;
   color: var(--muted);
@@ -354,7 +354,7 @@
 }
 
 // Off-screen asks in the dock, at the composer's width: each a raised card
-// (AskRow) whose wait text keeps the live line's muted mono type.
+// (AskRow) whose wait text keeps the live line's muted 12px type.
 .offscreen-asks {
   display: flex;
   flex-direction: column;
@@ -362,7 +362,7 @@
   width: 100%;
   max-width: var(--dock-width);
   margin: 0 auto;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
 }

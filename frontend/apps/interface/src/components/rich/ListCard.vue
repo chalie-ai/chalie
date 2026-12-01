@@ -103,7 +103,7 @@ async function onToggle(item: ListItem): Promise<void> {
 }
 
 .list-card__progress {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   letter-spacing: 0.06em;

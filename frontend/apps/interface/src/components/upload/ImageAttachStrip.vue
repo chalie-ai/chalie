@@ -157,7 +157,7 @@ onBeforeUnmount(() => {
   }
 
   &__doc-name {
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-size: var(--fs-mono);
     color: var(--muted);
     text-align: center;

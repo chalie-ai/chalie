@@ -79,7 +79,7 @@ const dayLabel = computed<string>(() => DAYS[now.getDay()]);
 
 const timeLabel = computed<string>(() => formatClock(now));
 
-/** Mono line under the numeral: "<condition> · feels <n>°", the feels part
+/** The 12px line under the numeral: "<condition> · feels <n>°", the feels part
     dropping out when feels_like_c is missing. */
 const subline = computed<string>(() => {
   const feels =
@@ -324,7 +324,7 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
 
 .weather-card__subline {
   margin-top: 10px;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -332,7 +332,7 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
 }
 
 .weather-card__loc {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -361,7 +361,7 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
   gap: 6px;
   padding: 5px 9px;
   background: var(--cell);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--text);
 
@@ -417,7 +417,7 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
 }
 
 .weather-card__hour-temp {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -430,7 +430,7 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
 }
 
 .weather-card__hour-label {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   font-variant-numeric: tabular-nums;

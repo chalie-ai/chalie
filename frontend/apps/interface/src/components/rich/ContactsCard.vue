@@ -225,7 +225,7 @@ const listContacts = computed<Contact[]>(() => {
   gap: 6px;
   padding: 4px 10px;
   background: var(--surface-2);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   text-decoration: none;

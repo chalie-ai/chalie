@@ -256,7 +256,7 @@ onBeforeUnmount(() => {
   padding: 0 10px;
   border-radius: 4px;
   color: var(--muted);
-  font: 500 var(--fs-mono) / 1 var(--font-mono);
+  font: 500 var(--fs-mono) / 1 var(--font-ui);
 
   &:disabled {
     opacity: 0.5;

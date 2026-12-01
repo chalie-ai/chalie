@@ -174,7 +174,7 @@ const dayGroups = computed<DayGroup[]>(() => {
 }
 
 .calendar-card__when-day {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -189,7 +189,7 @@ const dayGroups = computed<DayGroup[]>(() => {
 }
 
 .calendar-card__when-mon {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -204,7 +204,7 @@ const dayGroups = computed<DayGroup[]>(() => {
 }
 
 .calendar-card__meta {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   letter-spacing: 0.04em;
@@ -244,7 +244,7 @@ const dayGroups = computed<DayGroup[]>(() => {
 }
 
 .calendar-card__day-label {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -261,7 +261,7 @@ const dayGroups = computed<DayGroup[]>(() => {
 }
 
 .calendar-card__row-time {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   font-weight: 500;

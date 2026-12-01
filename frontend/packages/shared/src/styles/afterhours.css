@@ -106,7 +106,7 @@
   --radius:       6px;       /* every control's corners */
   --radius-card:  8px;       /* every card's corners, and a segmented control's track */
   --icon:         16px;      /* every inline icon */
-  --fs-mono:      0.75rem;   /* 12px: mono labels, times, counts */
+  --fs-mono:      0.75rem;   /* 12px: labels, times, counts */
   --fs-body:      0.9375rem; /* 15px: all reading and control text */
   --fs-title:     1.25rem;   /* 20px: page and card titles */
 }
@@ -210,9 +210,9 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 }
 ::file-selector-button:hover { background: var(--cell); }
 
-/* Mono label: times, keys, section labels. */
+/* 12px label: times, keys, section labels. */
 .lbl {
-  font: 500 var(--fs-mono)/1.2 var(--font-mono);
+  font: 500 var(--fs-mono)/1.2 var(--font-ui);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -222,7 +222,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   padding: 5px 7px;
   border-radius: var(--radius);
   background: var(--surface-2);
-  font: 500 var(--fs-mono)/1 var(--font-mono);
+  font: 500 var(--fs-mono)/1 var(--font-ui);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);

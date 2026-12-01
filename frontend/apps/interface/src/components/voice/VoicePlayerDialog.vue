@@ -535,7 +535,7 @@ function _unbindKeyboard(): void {
 }
 
 .voice-player__time {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
   white-space: nowrap;

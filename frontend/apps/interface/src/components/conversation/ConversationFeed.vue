@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
   button {
     height: 28px;
     padding: 0 10px;
-    font: 500 var(--fs-mono) / 1 var(--font-mono);
+    font: 500 var(--fs-mono) / 1 var(--font-ui);
     color: var(--muted);
     border-radius: 4px;
 
