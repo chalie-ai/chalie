@@ -52,7 +52,7 @@ _BUSY_QUESTION = "plan my week"
 # Two subagents, as the ``role`` their messages to the chat carry.
 _SEARCH = "delegate:web_search:1"
 _BROWSE = "delegate:web_browse:2"
-_TURN_THREAD_NAMES = ("skill-suggest", "thread-gist")
+_TURN_THREAD_NAMES = ("thread-gist",)
 _TURN_THREAD_PREFIXES = ("turn-", "memory-step-")
 
 

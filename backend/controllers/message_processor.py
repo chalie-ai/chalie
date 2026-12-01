@@ -134,8 +134,6 @@ logger = logging.getLogger(__name__)
 
 #: Provider resend budget — three attempts before a turn surfaces as failed.
 _MAX_PROVIDER_ATTEMPTS = 3
-#: Real tool-calls a ``user`` turn must make before a proactive-skill scan fires.
-_PROACTIVE_SUGGESTION_MIN_CALLS = 4
 
 #: Runaway-loop thresholds. A turn has no iteration cap, so a model stuck
 #: re-emitting the same tool call or the same prose would loop until the context
@@ -1286,11 +1284,11 @@ class MessageProcessor:
         """Dispatch this config's post-turn handler (§4.2), keyed on its stable
         transcript ``role``. A user-role turn (``user`` or ``schedule``) first
         names its thread if it has no label yet, now that its first answer has
-        settled. The voice-presynthesis and proactive-suggestion handlers
-        additionally require the genuine ``user`` channel: ScheduledConfig also
-        carries ``role='user'`` but writes to its own channel and does not take
-        the proactive-suggestion path (it self-surfaces in its own thread and
-        the scheduler dock, with no user-channel relay). Every handler
+        settled. The voice-presynthesis handler additionally requires the
+        genuine ``user`` channel: ScheduledConfig also carries ``role='user'``
+        but writes to its own channel and does not pre-synthesise speech (it
+        self-surfaces in its own thread and the scheduler dock, with no
+        user-channel relay). Every handler
         is isolated — a failure is logged, never propagated, so post-turn work
         can never fail an otherwise-complete turn."""
         role = self.config.role
@@ -1299,7 +1297,6 @@ class MessageProcessor:
                 self._maybe_fire_gist()
                 if self.channel == Channel.USER:
                     self._voice_presynthesis()
-                    self._proactive_suggestion()
             elif role == "external_agent":
                 self._disclose_to_human(response_text)
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
@@ -1361,18 +1358,6 @@ class MessageProcessor:
             target=VoiceTranscriptService.instance().synthesize_settled,
             args=(settle_id,), daemon=True,
         ).start()
-
-    def _proactive_suggestion(self) -> None:
-        """After a ``user`` turn that made enough real tool calls, hand the act
-        trail to the skill-suggestion pass. Compaction calls do not count toward
-        the threshold."""
-        count = sum(1 for c in self.tool_call_service.by_turn() if c.tool_name != "chat_history_compactor")
-        if count < _PROACTIVE_SUGGESTION_MIN_CALLS:
-            return
-        rendered = self.prompt_service.act_trail()
-        act_trail = rendered.split("\n") if rendered else []
-        from services.skill_suggestion_message_processor import maybe_suggest_skill  # noqa: PLC0415
-        maybe_suggest_skill(act_trail, self.raw_input, self.channel, self.turn_id)
 
     def _disclose_to_human(self, response_text: str) -> None:
         """When an external-agent config opts into looping in the human,

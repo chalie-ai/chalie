@@ -27,8 +27,8 @@ import soundfile as sf
 import services.tmp_storage as tmp_storage
 from abilities.text_to_speech import MAX_CLIPS
 from configs.channels.external_agent import EAMPConfig
-from configs.channels.skill_suggestion import SkillSuggestionConfig
 from configs.channels.user import UserConfig
+from configs.channels.user_synthesis import UserSynthesisConfig
 from controllers.message_processor import MessageProcessor
 from services.processor_config import ProcessorConfig
 from services.voice_transcript_service import VoiceTranscriptService
@@ -169,7 +169,7 @@ def test_a_message_that_is_not_text_is_refused(db: sqlite3.Connection, temp_dir:
 def test_outside_agents_and_the_background_mind_may_make_a_clip_too(
     db: sqlite3.Connection, temp_dir: Path,
 ) -> None:
-    for config in (EAMPConfig("reviewer", "sample-project", False), SkillSuggestionConfig()):
+    for config in (EAMPConfig("reviewer", "sample-project", False), UserSynthesisConfig()):
         result = _speak(_SPEECH, config)
         if _models_installed():
             _assert_spoken_clip(result, temp_dir)

@@ -4,7 +4,7 @@ Real MessageProcessor turns against a real SQLite database — only the provider
 transport (``build_client``) is patched, per the test_turn_handover /
 test_memory_step conventions. The scripted double routes each request by the
 opening line of its system prompt (content-addressed, never by call ordinal:
-post-turn daemons such as skill-suggest and thread-gist send through the same
+post-turn daemons such as thread-gist send through the same
 transport, so ordinals are racy), and the main-channel refusal that triggers a
 real ContextLimit recovery is likewise addressed by content — the first main
 send whose body carries the marker text, refused exactly once.
@@ -63,7 +63,7 @@ _HANDOVER_MARK = TurnHandoverConfig().system_prompt.splitlines()[0]
 _COMPACTION_MARK = ChatHistoryCompactionConfig().system_prompt.splitlines()[0]
 
 #: Background threads a test must outwait before asserting on shared state.
-_BACKGROUND_THREAD_NAMES = ("skill-suggest", "thread-gist", "user-synthesis-generator")
+_BACKGROUND_THREAD_NAMES = ("thread-gist", "user-synthesis-generator")
 
 
 def _system_of(dto: object) -> str:

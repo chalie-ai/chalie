@@ -50,7 +50,6 @@ pytestmark = pytest.mark.unit
 
 _MIGRATED_PREFIXES = (
     "/api/lists",
-    "/api/skills",
     "/api/policies",
     "/api/wrappers",
     "/api/mcp-clients",
@@ -225,17 +224,17 @@ class TestUnimplementedVerbDocuments401And405Only:
 
 
 class TestDeclaredExtrasDocumentRealHandlerStatuses:
-    def test_skill_copy_post_documents_conflict_unprocessable_and_unavailable(
+    def test_thread_archive_post_documents_not_found_and_conflict(
         self, swagger_spec: dict[str, object]
     ) -> None:
-        # SkillCopy.post really emits 409 (duplicate copy title), 422 (only
-        # curated skills can be copied — semantic, no request_dto involved) and
-        # 503 (skills database unavailable), all via the envelope builders, so
-        # its DocumentedResponse.extras must surface each against ErrorEnvelope.
-        responses = _at(swagger_spec, "paths", "/api/skills/copy/{id}", "post", "responses")
-        for status in ("409", "422", "503"):
+        # ThreadsArchive.post really emits 404 (no such thread) and 409 (the
+        # thread or one of its subagents is still working), both via the
+        # envelope builders, so its DocumentedResponse.extras must surface each
+        # against ErrorEnvelope.
+        responses = _at(swagger_spec, "paths", "/api/threads/archive/{id}", "post", "responses")
+        for status in ("404", "409"):
             assert _ref(responses, status, "schema") == "#/definitions/ErrorEnvelope"
-        assert _ref(responses, "200", "schema") == "#/definitions/SkillResponseEnvelope"
+        assert _ref(responses, "200", "schema") == "#/definitions/ThreadArchiveEnvelope"
 
 
 class TestNeverEmitted404IsNotDocumented:
@@ -257,21 +256,21 @@ class TestNeverEmitted404IsNotDocumented:
 
 class TestActionPostDocuments201OnlyWhenItCanCreate:
     def test_non_creating_action_post_documents_200_only(self, swagger_spec: dict[str, object]) -> None:
-        # SkillToggle.post flips an existing skill's enabled flag and only
+        # ThreadsArchive.post flips an existing thread's archived flag and only
         # ever 200s — a 201 here would be an impossible status, so the Action
         # default (_post_may_create=False) must keep it out of the doc.
-        responses = _at(swagger_spec, "paths", "/api/skills/toggle/{id}", "post", "responses")
+        responses = _at(swagger_spec, "paths", "/api/threads/archive/{id}", "post", "responses")
         assert "201" not in responses
-        assert _ref(responses, "200", "schema") == "#/definitions/SkillToggleResponseEnvelope"
+        assert _ref(responses, "200", "schema") == "#/definitions/ThreadArchiveEnvelope"
 
     def test_creating_action_post_keeps_its_real_201(self, swagger_spec: dict[str, object]) -> None:
-        # SkillCopy.post genuinely creates the user copy and returns 201, so
+        # ListItems.post genuinely creates the list item and returns 201, so
         # its _post_may_create opt-in must keep both success codes documented.
         # Endpoint POSTs keep 200+201 by default (asserted in
         # TestPostWithRequestDtoDocumentsExpectAnd422).
-        responses = _at(swagger_spec, "paths", "/api/skills/copy/{id}", "post", "responses")
-        assert _ref(responses, "200", "schema") == "#/definitions/SkillResponseEnvelope"
-        assert _ref(responses, "201", "schema") == "#/definitions/SkillResponseEnvelope"
+        responses = _at(swagger_spec, "paths", "/api/lists/items/{id}", "post", "responses")
+        assert _ref(responses, "200", "schema") == "#/definitions/ListItemResponseEnvelope"
+        assert _ref(responses, "201", "schema") == "#/definitions/ListItemResponseEnvelope"
 
 
 class TestEveryRefInMigratedNamespacesResolves:

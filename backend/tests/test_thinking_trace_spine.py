@@ -47,7 +47,7 @@ class _RecordingProvider:
 
     Past the end of the script it returns a benign terminal (no-tool, empty
     text) response — a completed ``user`` turn spawns a fire-and-forget
-    skill-suggestion turn (``_proactive_suggestion``) that makes its own
+    thread-label turn (``_maybe_fire_gist``) that makes its own
     provider call on a daemon thread this test does not script for. This
     tolerance is benign: the spine only ever reads the request body for
     assertions inside the patched scope, and the recorded-request list grows

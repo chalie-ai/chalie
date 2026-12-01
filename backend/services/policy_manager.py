@@ -10,8 +10,8 @@ The seed file (policy_defaults.json) is the single source of truth for the
 policy table. ``apply_seed`` converges the table to the seed on every boot: it
 INSERT-OR-IGNOREs every seeded row, then DELETES every row whose permission is
 neither in the seed nor an MCP tool permission. Retiring an ability needs only
-a seed-file edit — never a migration. The seed is exhaustive (87 permissions ×
-3 channels = 261 rows), so matching on the permission column alone is correct
+a seed-file edit — never a migration. The seed is exhaustive (83 permissions ×
+3 channels = 249 rows), so matching on the permission column alone is correct
 and complete.
 
 A small set of tools (``INTERNAL``) ALWAYS bypass the gate regardless of channel
@@ -67,10 +67,10 @@ VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 # stale rows for them so this frozenset stays the single source of truth.
 INTERNAL = frozenset({
     "agent_status", "browser", "chalie_docs", "chat_history_compactor", "code_agent",
-    "delete_graph", "find_skills", "find_tools", "image_preview", "list_agents", "mcp_tools",
+    "delete_graph", "find_tools", "image_preview", "list_agents", "mcp_tools",
     "message_parent", "message_subagent", "news", "pim", "plan", "read", "recall",
     "review_tool_calls", "review_transcript", "save_graph", "save_map",
-    "save_synthesis", "search", "skill_manager", "stop_subagent", "subtask", "web_browse",
+    "save_synthesis", "search", "stop_subagent", "subtask", "web_browse",
     "web_fetch", "web_search",
 })
 

@@ -70,7 +70,7 @@ _DONE = ProviderResponse(text="Done.", model="scripted", tool_calls=None)
 class _ScriptedProvider:
     """Replays one scripted ``ProviderResponse`` per ``send()`` call, in order;
     past the end of the script it returns a benign terminal response (a
-    completed user turn spawns a post-turn suggestion call it does not script)."""
+    completed user turn spawns a thread-label call it does not script)."""
 
     _TERMINAL = ProviderResponse(text="", model="scripted-unknown-params", tool_calls=None)
 

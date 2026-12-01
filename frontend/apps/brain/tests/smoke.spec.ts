@@ -14,7 +14,6 @@ const NAV_IDS = [
   'lists',
   'capabilities',
   'policies',
-  'skills',
   'mcp',
   'import-export',
 ] as const;

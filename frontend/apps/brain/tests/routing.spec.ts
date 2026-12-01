@@ -33,15 +33,6 @@ test.describe('Brain SPA — routing & deep-link reload', () => {
     });
   });
 
-  test('Skills deep link + reload renders skill cards', async ({ page }) => {
-    await deepLinkSurvivesReload(page, '/brain/skills', async () => {
-      await expect(page).toHaveURL(/\/brain\/skills(\/|$|\?)/);
-      await expect(page.getByRole('heading', { name: 'Skills', exact: true })).toBeVisible();
-      // Curated skills ship with the install → at least one card must render.
-      await expect(page.locator('.skill-card').first()).toBeVisible();
-    });
-  });
-
   test('Import / Export deep link + reload', async ({ page }) => {
     await deepLinkSurvivesReload(page, '/brain/import-export', async () => {
       await expect(page).toHaveURL(/\/brain\/import-export(\/|$|\?)/);

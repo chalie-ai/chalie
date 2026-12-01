@@ -36,8 +36,8 @@ from abilities._registry import AbilityRegistry
 from abilities.find_tools import FindToolsAbility
 from abilities.imessage import ImessageAbility
 from configs.channels.external_agent import EAMPConfig
-from configs.channels.skill_suggestion import SkillSuggestionConfig
 from configs.channels.user import UserConfig
+from configs.channels.user_synthesis import UserSynthesisConfig
 from controllers.message_processor import MessageProcessor
 from models.tool_call import ToolCall
 from services.memory_store import MemoryStore
@@ -393,7 +393,7 @@ def test_an_outside_agent_or_a_background_process_cannot_send(
 ) -> None:
     _connect(client, osascript)
 
-    for config in (EAMPConfig("reviewer", "sample-project", False), SkillSuggestionConfig()):
+    for config in (EAMPConfig("reviewer", "sample-project", False), UserSynthesisConfig()):
         result = _send("Message from a process the user is not watching", config)
         assert "status=success" not in result, result
 

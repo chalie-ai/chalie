@@ -1,6 +1,5 @@
 import type { FunctionalComponent } from 'vue';
 import {
-  BookOpen,
   Brain,
   Calendar,
   DatabaseBackup,
@@ -55,7 +54,6 @@ export const NAV: NavItem[] = [
       { id: 'external', label: 'External agent' },
     ],
   },
-  { id: 'skills', label: 'Skills', icon: BookOpen, group: 'system' },
   { id: 'mcp', label: 'MCP', icon: Server, group: 'system' },
   { id: 'import-export', label: 'Import / Export', icon: DatabaseBackup, group: 'system' },
   { id: 'system', label: 'System', icon: Network, group: 'system' },

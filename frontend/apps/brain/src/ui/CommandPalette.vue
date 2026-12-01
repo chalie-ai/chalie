@@ -4,7 +4,6 @@ import type { FunctionalComponent } from 'vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
-  BookOpen,
   Calendar,
   ChartLine,
   DatabaseBackup,
@@ -59,7 +58,6 @@ const ALL_ITEMS: CPItem[] = [
     icon: ShieldCheck,
     path: '/policies/external',
   },
-  { kind: 'Jump', label: 'Skills', icon: BookOpen, path: '/skills' },
   { kind: 'Jump', label: 'MCP', icon: Server, path: '/mcp' },
   { kind: 'Jump', label: 'Import / Export', icon: DatabaseBackup, path: '/import-export' },
 ];

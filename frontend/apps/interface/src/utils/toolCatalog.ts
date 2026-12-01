@@ -3,8 +3,7 @@
  * its icon, its phrase for one and for {n}, and the argument naming what it
  * acts on, so calls on the same value count once. A kind is a tool, or a tool
  * and its `action` argument. `plan` is hidden — the plan card shows it — and
- * so are `find_tools` and `find_skills`, which only load tools and playbooks
- * and mean nothing to the person.
+ * so is `find_tools`, which only loads tools and means nothing to the person.
  * Every tool that starts a subagent counts in one group, as agents spawned —
  * spawning while the step runs — whichever tool it is; its own row keeps its
  * subagent type's icon. A kind also names the
@@ -15,8 +14,8 @@ import {
   Calendar, CalendarClock, CalendarCog, CalendarPlus, CalendarSearch, CalendarX, Camera, CircleStop, CloudSun,
   Contact, Eraser, Eye, FileCode, FileDown, FilePenLine, FilePlus, FileSearch, FileText, FolderInput, FolderPlus,
   Forward, Globe, Hand, History, House, Image, Images, ListChecks, ListTodo, Lock, Mail, MailCheck, MailOpen,
-  MessageCircleQuestionMark, MessageSquare, MessagesSquare, MonitorSmartphone, MousePointerClick, Newspaper, NotebookPen,
-  PackageSearch, Palette, Paperclip, Plug, Reply, Router, Search, Send, Sparkles, SquarePen, SquareTerminal,
+  MessageCircleQuestionMark, MessageSquare, MessagesSquare, MonitorSmartphone, MousePointerClick, Newspaper,
+  PackageSearch, Palette, Paperclip, Plug, Reply, Router, Search, Send, SquarePen, SquareTerminal,
   TextCursorInput, TextSearch, Timer, Trash2, Unplug, UserRoundPen, Wrench,
 } from '@lucide/vue';
 import type { LucideIcon } from '@lucide/vue';
@@ -63,14 +62,6 @@ const agent = (key: string, view: CallView): CallKind => ({
   running: { one: 'spawning 1 agent', many: 'spawning {n} agents' },
 });
 
-const skillKinds = (tool: string): CallKind[] => [
-  kind(`${tool}.create`, NotebookPen, 'created 1 skill', 'created {n} skills', 'title'),
-  kind(`${tool}.edit`, NotebookPen, 'edited 1 skill', 'edited {n} skills', 'title'),
-  kind(`${tool}.delete`, NotebookPen, 'deleted 1 skill', 'deleted {n} skills', 'title'),
-  kind(`${tool}.read`, NotebookPen, 'read 1 skill', 'read {n} skills', 'title'),
-  times(`${tool}.list`, NotebookPen, 'listed skills'),
-];
-
 const KINDS: CallKind[] = [
   { ...times('plan', ListTodo, 'updated the plan'), hidden: true },
   { ...kind('bash', SquareTerminal, 'ran 1 command', 'ran {n} commands'), view: 'command' },
@@ -94,7 +85,6 @@ const KINDS: CallKind[] = [
   times('recall', Brain, 'checked memory'),
   times('review_tool_calls', History, 'reviewed earlier tool calls'),
   times('review_transcript', MessagesSquare, 'reviewed the conversation'),
-  { ...times('find_skills', Sparkles, 'looked for a skill'), hidden: true },
   { ...times('find_tools', PackageSearch, 'looked for tools'), hidden: true },
   times('weather', CloudSun, 'checked the weather'),
   times('user_device', MonitorSmartphone, 'checked your device'),
@@ -169,8 +159,6 @@ const KINDS: CallKind[] = [
   kind('schedule.update', CalendarClock, 'updated 1 schedule', 'updated {n} schedules', 'item_id'),
   kind('schedule.enable', CalendarClock, 'turned on 1 schedule', 'turned on {n} schedules', 'item_id'),
   kind('schedule.disable', CalendarClock, 'paused 1 schedule', 'paused {n} schedules', 'item_id'),
-  ...skillKinds('skill_builder'),
-  ...skillKinds('skill_manager'),
   times('mcp_manager.list', Plug, 'listed MCP servers'),
   kind('mcp_manager.add', Plug, 'connected 1 server', 'connected {n} servers', 'name'),
   kind('mcp_manager.enable', Plug, 'enabled 1 server', 'enabled {n} servers', 'name'),

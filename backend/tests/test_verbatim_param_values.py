@@ -66,7 +66,7 @@ class _ScriptedProvider:
 
     Past the end of the script it returns a benign terminal (no-tool, empty)
     response rather than raising: a completed ``user`` turn spawns a
-    fire-and-forget skill-suggestion turn that makes its own provider call on a
+    fire-and-forget thread-label turn that makes its own provider call on a
     daemon thread this test does not script for."""
 
     _TERMINAL = ProviderResponse(text="", model="scripted-verbatim", tool_calls=None)

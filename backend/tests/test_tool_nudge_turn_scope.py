@@ -187,9 +187,7 @@ def test_nudge_shows_on_every_later_step_of_the_turn(db: sqlite3.Connection) -> 
 def test_nudge_is_gone_on_the_next_turn(db: sqlite3.Connection) -> None:
     """A reply in the same thread — a new turn that shares the thread's
     ``turn_id`` — rebuilds its context from the transcript: its prompt carries
-    no trace of the earlier turn's nudge. The skill-suggestion pass that follows
-    it reads the thread's stored rows, so it sees the probe's bare result and
-    no nudge either."""
+    no trace of the earlier turn's nudge."""
     assert db is not None
     mp_1, provider_1 = _nudged_turn()
     assert provider_1.bodies[1].count(_BLOCK) == 1  # the nudge did show in turn 1
@@ -200,12 +198,8 @@ def test_nudge_is_gone_on_the_next_turn(db: sqlite3.Connection) -> None:
     provider_2 = _ScriptedProvider(_answer("Second answer."))
     _run(provider_2, "and now?", turn_id=mp_1.turn_id)
 
-    # bodies[0] is the reply's only step; the thread's stored calls reach the
-    # skill-suggestion threshold, so its pass is the next request.
+    # bodies[0] is the reply's only step.
     assert _NUDGE not in provider_2.bodies[0]
-    skill_pass = [b for b in provider_2.bodies if "## Completed ACT Loop Trail" in b]
-    assert len(skill_pass) == 1
-    assert "nudge probe done" in skill_pass[0]
     assert all(_NUDGE not in body for body in provider_2.bodies)
 
 

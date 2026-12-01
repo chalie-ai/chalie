@@ -349,7 +349,7 @@ def turn_threads() -> list[threading.Thread]:
     spawns (post-turn work, the memory step)."""
     return [
         t for t in threading.enumerate()
-        if t.name in ("skill-suggest", "thread-gist") or t.name.startswith(("turn-", "memory-step-"))
+        if t.name == "thread-gist" or t.name.startswith(("turn-", "memory-step-"))
     ]
 
 

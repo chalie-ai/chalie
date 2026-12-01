@@ -12,8 +12,7 @@ dissolved ``SettingsService`` (owner ruling: settings need no service).
 Sensitive settings (``is_sensitive = 1``) are sealed through the vault
 (AES-256-GCM) as a base64 blob in ``encrypted_value``; non-sensitive settings
 are plain text in ``value``. This is the one owner-sanctioned model that
-imports :mod:`services.vault_service` directly (mirrors the ``Database``/
-``FileMapperService`` carve-out on :class:`~models.skill.Skill`) — a locked
+imports :mod:`services.vault_service` directly — a locked
 vault must fail exactly as loudly here as it did through the service:
 :meth:`get_value`/:meth:`set` propagate
 :exc:`~services.vault_service.VaultLockedError` unchanged.

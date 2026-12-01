@@ -409,9 +409,8 @@ def test_boot_tells_a_cut_off_subtask_s_caller_once_and_a_cut_off_memory_step_no
     trying to send one."""
     first = Held(text(_ANSWER))
     subtask: list[Entry] = [first, dies]
-    # The first thread's tool calls set off the skill-suggestion pass, which
-    # saves nothing; then the memory step dies.
-    background: list[Entry] = [text("Not reusable."), dies]
+    # The memory step dies.
+    background: list[Entry] = [dies]
     provider = ChannelProvider(
         chat=[
             _START, text("Started it."), text("Got the reply."),

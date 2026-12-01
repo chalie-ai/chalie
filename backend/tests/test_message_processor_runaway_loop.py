@@ -60,7 +60,7 @@ class _ScriptedProvider:
 
     Past the end of the script it returns a benign terminal (no-tool, empty)
     response rather than raising: a completed ``user`` turn spawns a
-    fire-and-forget skill-suggestion turn (``_proactive_suggestion``) that makes
+    fire-and-forget thread-label turn (``_maybe_fire_gist``) that makes
     its own provider call on a daemon thread this test does not script for. This
     tolerance cannot mask a guard failure — the runaway measures each end the
     turn CRASHED, and a guard that failed to fire would instead consume this

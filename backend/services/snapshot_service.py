@@ -2,7 +2,7 @@
 
 Produces a single standard ``.zip`` that is a complete clone of the running
 instance (the WAL-folded SQLite databases, the vault key-material backups, the
-document store, the user skills, and the VERSION marker), and restores such a
+document store, and the VERSION marker), and restores such a
 clone with a true wipe-and-replace at the next boot.
 
 Restore is two-phase so a half-finished swap can never corrupt a live instance:
@@ -69,14 +69,12 @@ _PRE_RESTORE_PREFIX = ".pre-restore-"
 # path; tree kinds carry a relative sub-path under a destination directory.
 _KIND_CHALIE_DB = "chalie_db"
 _KIND_MCP_TOOLS = "mcp_tools"
-_KIND_SKILLS = "skills"
 _KIND_SECURE = "secure"
 _KIND_DOCUMENTS = "documents"
-_KIND_SKILLS_USER = "skills_user"
 _KIND_VERSION = "version"
 
-# The three WAL-folded SQLite databases, in (kind, destination-helper) form.
-_SINGLE_FILE_DB_KINDS = (_KIND_CHALIE_DB, _KIND_MCP_TOOLS, _KIND_SKILLS)
+# The two WAL-folded SQLite databases, in (kind, destination-helper) form.
+_SINGLE_FILE_DB_KINDS = (_KIND_CHALIE_DB, _KIND_MCP_TOOLS)
 
 # SQLite WAL-mode sidecars. The staged DBs are WAL-folded (no sidecars), so on
 # swap the live sidecars must be cleared away from the destination or a fresh
@@ -85,7 +83,7 @@ _SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm")
 
 # KINDs whose members are tree-relative (an arcname under a destination dir),
 # as opposed to single-file kinds that map straight to one destination path.
-_TREE_KINDS = (_KIND_SECURE, _KIND_DOCUMENTS, _KIND_SKILLS_USER)
+_TREE_KINDS = (_KIND_SECURE, _KIND_DOCUMENTS)
 
 # Every artifact KIND this build understands. VERSION is one of them — it is
 # exported, checksum-verified and read — but it is the only known KIND that is
@@ -116,7 +114,6 @@ class SnapshotService:
         routes = {
             _KIND_CHALIE_DB: self._restored_database_path(snapshot_version),
             _KIND_MCP_TOOLS: self._fm.get_mcp_tools_db_path(),
-            _KIND_SKILLS: self._fm.get_skills_db_path(),
         }
         return routes[kind]
 
@@ -162,7 +159,6 @@ class SnapshotService:
         roots = {
             _KIND_SECURE: self._fm.get_secure_dir(),
             _KIND_DOCUMENTS: self._fm.get_documents_path(),
-            _KIND_SKILLS_USER: self._fm.get_user_skills_path(),
         }
         return roots[kind]
 
@@ -220,7 +216,7 @@ class SnapshotService:
     def _assemble_export(self, staged: Path) -> dict[str, object]:
         """Lay every artifact into *staged* and return the manifest dict.
 
-        WAL-folds the three DBs, copies the secure/documents/skills_user trees,
+        WAL-folds the two DBs, copies the secure/documents trees,
         and copies the VERSION marker, recording KIND + arcname + sha256 for
         each member.
         """
@@ -231,11 +227,10 @@ class SnapshotService:
         return {"version": _MANIFEST_VERSION, "artifacts": entries}
 
     def _stage_single_file_dbs(self, staged: Path, entries: list[dict[str, object]]) -> None:
-        """WAL-fold each of the three databases into the staging dir."""
+        """WAL-fold each of the two databases into the staging dir."""
         sources = {
             _KIND_CHALIE_DB: self._fm.get_db_path(),
             _KIND_MCP_TOOLS: self._fm.get_mcp_tools_db_path(),
-            _KIND_SKILLS: self._fm.get_skills_db_path(),
         }
         for kind in _SINGLE_FILE_DB_KINDS:
             src = sources[kind]
@@ -248,11 +243,10 @@ class SnapshotService:
             entries.append(self._entry(kind, arcname, target))
 
     def _stage_trees(self, staged: Path, entries: list[dict[str, object]]) -> None:
-        """Copy the secure / documents / skills_user trees into staging."""
+        """Copy the secure / documents trees into staging."""
         roots = {
             _KIND_SECURE: self._fm.get_secure_dir(),
             _KIND_DOCUMENTS: self._fm.get_documents_path(),
-            _KIND_SKILLS_USER: self._fm.get_user_skills_path(),
         }
         for kind, root in roots.items():
             if not root.is_dir():

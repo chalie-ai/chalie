@@ -222,9 +222,7 @@ def _point_instance_at(monkeypatch: pytest.MonkeyPatch, data: Path) -> None:
     monkeypatch.setattr(FileMapperService, "_DATA_DIR", data)
     monkeypatch.setattr(FileMapperService, "_SECURE_DIR", data / "secure")
     monkeypatch.setattr(FileMapperService, "_DOCUMENTS_DIR", data / "docs")
-    monkeypatch.setattr(FileMapperService, "_USER_SKILLS_DIR", data / "skills" / "user")
     monkeypatch.setattr(FileMapperService, "get_version_path", lambda *_: data / "VERSION")
-    monkeypatch.setattr(FileMapperService, "get_skills_db_path", lambda *_: data / "unused-skills.sqlite")
     monkeypatch.setattr(
         FileMapperService, "get_mcp_tools_db_path", lambda *_: data / "unused-mcp-tools.sqlite"
     )

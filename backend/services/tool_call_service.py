@@ -24,8 +24,8 @@ child turn it spawned, read off that turn's input row.
 is shown may carry more — a follow-up block, a loop-guard steer — and that
 text lives only on this instance (:meth:`shown`), which lives exactly as long
 as one exchange: it is shown on every later step of that exchange and never
-stored, so no later reader (the interface, a hand-over, a skill draft, a later
-turn) ever sees it.
+stored, so no later reader (the interface, a hand-over, a later turn) ever
+sees it.
 """
 
 from __future__ import annotations

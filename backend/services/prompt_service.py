@@ -15,11 +15,11 @@ names the config it was ported from.
 Memory boundary (§3.11): every structured user-context read goes through a
 sibling service — never a raw ``data_graph`` read here.
 
-Cross-turn / cross-channel reads (skill-building's trigger-turn tool trail,
-thread-gist's opener rows) are the trigger turn's identity — a DIFFERENT
-(channel, turn_id) than the one in flight — carried on ``self.mp._trigger_channel``
-/ ``self.mp._trigger_turn_id`` (§4.3, added by F1). A service reads its own
-models, so those go straight through ``ToolCall`` / ``Transcript`` classmethods.
+Cross-turn / cross-channel reads (thread-gist's opener rows) are the trigger
+turn's identity — a DIFFERENT (channel, turn_id) than the one in flight —
+carried on ``self.mp._trigger_channel`` / ``self.mp._trigger_turn_id``. A
+service reads its own models, so those go straight through ``Transcript``
+classmethods.
 
 ``self.mp.turn_handover`` is read by :meth:`_handover` to gate the post-compaction
 continuity banner; the banner carries the first-person hand-over summary produced
@@ -51,7 +51,6 @@ from configs.enums.channels import Channel, delegate_type
 from exceptions import UnroutedPromptChannel
 from models.agent import Agent
 from models.plan_task import PlanTask
-from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
@@ -74,7 +73,6 @@ logger = logging.getLogger(__name__)
 
 _CHANNEL_USER = Channel.USER
 _CHANNEL_SCHEDULE = Channel.SCHEDULE
-_CHANNEL_SKILLS_BUILDING = Channel.SKILLS_BUILDING
 _CHANNEL_THREAD_GIST = Channel.DELEGATE_THREAD_GIST
 _CHANNEL_VISION = Channel.DELEGATE_VISION
 _CHANNEL_WEB_BROWSE = Channel.DELEGATE_WEB_BROWSE
@@ -319,8 +317,6 @@ class PromptService:
             return self._memory_hygiene_prompt()
         if channel == _CHANNEL_MEMORY_STEP:
             return self._memory_step_prompt()
-        if channel == _CHANNEL_SKILLS_BUILDING:
-            return self._skill_suggestion_prompt()
         if channel == _CHANNEL_THREAD_GIST:
             return self._thread_gist_prompt()
         if channel == _CHANNEL_WEB_BROWSE:
@@ -739,27 +735,6 @@ class PromptService:
         if trail:
             parts.append(trail)
         return "\n\n".join(parts)
-
-    # ── SkillSuggestionConfig (channel="skills_building") ────────────────────
-
-    def _skill_suggestion_prompt(self) -> str:
-        """``SkillSuggestionConfig.get_user_prompt``: the trigger turn's original
-        request and its FULL tool-call trail — every ``ToolCall.by_turn`` row
-        rendered ``[tool] params → result`` with NO compaction filtering (this
-        channel judges the raw workflow, unlike :meth:`act_trail`)."""
-        trigger_channel = self.mp._trigger_channel
-        trigger_turn_id = self.mp._trigger_turn_id
-        rows: list[ToolCall] = []
-        if trigger_channel is not None and trigger_turn_id is not None:
-            rows = ToolCall.by_turn(trigger_channel, trigger_turn_id)
-        parts = [
-            f"## Original User Request\n{self.mp.raw_input or ''}",
-            f"\n## Completed ACT Loop Trail ({len(rows)} iterations)",
-        ]
-        parts.extend(
-            f"[{row.tool_name}] {row.params or '{}'} → {row.result or ''}" for row in rows
-        )
-        return "\n".join(parts)
 
     # ── ThreadGistConfig (channel="delegate:thread_gist") ────────────────────
 

@@ -83,7 +83,7 @@ class _ScriptedProvider:
 
     Past the end of the script it returns a benign terminal (no-tool) response
     rather than raising: a completed ``user`` turn spawns a fire-and-forget
-    skill-suggestion turn (``_proactive_suggestion``) that makes its own provider
+    thread-label turn (``_maybe_fire_gist``) that makes its own provider
     call on a daemon thread this test does not script for. Its text is NON-empty
     on purpose — an empty completion is steered and then crashes the turn with
     EmptyCompletionLoop (message_processor.py:355), which would fill this test's

@@ -1,8 +1,7 @@
 """Thread-gist daemon fire — launches a delegate MP that gists one thread.
 
-Mirrors ``skill_suggestion_message_processor``: a fire-and-forget daemon thread
-that runs the gist delegate through the sanctioned entry
-(``MessageProcessor.process(...).result()``), tagging the run with the trigger
+A fire-and-forget daemon thread that runs the gist delegate through the
+sanctioned entry (``MessageProcessor.process(...).result()``), tagging the run with the trigger
 thread's ``(channel, turn_id)`` via ``metadata`` so ``PromptService`` can read
 the thread's opening message and first reply from the DB, then upserts the
 resulting gist.

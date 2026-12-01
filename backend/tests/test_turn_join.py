@@ -57,7 +57,7 @@ from tests.helpers import NO_PLAN, is_planning_request
 pytestmark = pytest.mark.unit
 
 _CHANNEL = "user"
-_DRAIN_NAMES = ("skill-suggest", "thread-gist")
+_DRAIN_NAMES = ("thread-gist",)
 _DRAIN_PREFIXES = ("turn-", "memory-step-")
 
 AuthedClient = tuple[FlaskClient, sqlite3.Connection, object]
@@ -120,8 +120,8 @@ class _Provider:
 
 
 def _drain(timeout_s: float = 10.0) -> None:
-    """Join every daemon a turn spawns — the drive thread, the post-turn
-    suggestion, the thread label and the memory step — so the turn has fully
+    """Join every daemon a turn spawns — the drive thread, the thread label
+    and the memory step — so the turn has fully
     settled and nothing leaks into the next test."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:

@@ -41,8 +41,8 @@ import capabilities.telegram_capability.capability as capability_module
 import services.vault_service as vault_module
 from abilities.telegram import TelegramAbility
 from configs.channels.external_agent import EAMPConfig
-from configs.channels.skill_suggestion import SkillSuggestionConfig
 from configs.channels.user import UserConfig
+from configs.channels.user_synthesis import UserSynthesisConfig
 from controllers.message_processor import MessageProcessor
 from services.memory_store import MemoryStore
 from services.processor_config import ProcessorConfig
@@ -609,7 +609,7 @@ def test_an_outside_agent_or_a_background_process_cannot_send(
     _connect(client, telegram)
     assert _connected(client) is True
 
-    for config in (EAMPConfig("reviewer", "sample-project", False), SkillSuggestionConfig()):
+    for config in (EAMPConfig("reviewer", "sample-project", False), UserSynthesisConfig()):
         result = _send("Message from a process the user is not watching", config)
         assert "status=success" not in result, result
 

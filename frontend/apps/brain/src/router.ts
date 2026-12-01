@@ -8,7 +8,6 @@ import SchedulerView from './views/SchedulerView.vue';
 import ListsView from './views/ListsView.vue';
 import CapabilitiesView from './views/CapabilitiesView.vue';
 import PoliciesView from './views/PoliciesView.vue';
-import SkillsView from './views/SkillsView.vue';
 import McpView from './views/McpView.vue';
 import ImportExportView from './views/ImportExportView.vue';
 import SystemView from './views/SystemView.vue';
@@ -63,7 +62,6 @@ export const router = createRouter({
       ],
     },
 
-    { path: '/skills', name: 'skills', component: SkillsView },
     { path: '/mcp', name: 'mcp', component: McpView },
     { path: '/import-export', name: 'import-export', component: ImportExportView },
     { path: '/system', name: 'system', component: SystemView },

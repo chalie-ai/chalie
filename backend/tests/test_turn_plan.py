@@ -31,8 +31,8 @@ from flask.testing import FlaskClient
 
 import services.provider_service as provider_service
 from abilities.code_agent import CodeAgentAbility
-from abilities.find_skills import FindSkillsAbility
 from abilities.find_tools import FindToolsAbility
+from abilities.mcp_manager import McpManagerAbility
 from abilities.pim import PimAbility
 from abilities.plan import PlanAbility
 from abilities.recall import Recall
@@ -83,7 +83,7 @@ _MIGRATION_KEY = "plan-tasks-table-v1"
 class _PlanningProvider:
     """Replays scripted responses to the turn's own requests — every request
     that offers the plan tool — and records each one's tool names and body.
-    Any other call (the thread label, the post-turn suggestion) gets a benign
+    Any other call (the thread label) gets a benign
     terminal reply and is not recorded, so the script is the turn's alone.
     ``hold_at(n)`` parks the n-th recorded request until ``release`` is set,
     signalling ``entered`` first."""
@@ -211,7 +211,7 @@ def test_a_new_message_is_planned_first_then_worked_with_its_plan_in_view(
     assert _PLANNING_INSTRUCTION in prepass
     assert _PLANNING_CALLS_AND_LOADS in prepass
     catalogue = prepass.split("[tool_catalogue]", 1)[1]
-    assert f"- `{FindSkillsAbility.NAME}`:" in catalogue
+    assert f"- `{McpManagerAbility.NAME}`:" in catalogue
     assert f"- `{FindToolsAbility.NAME}`:" not in catalogue  # callable now, not a tool for later
     assert f"Tools `{FindToolsAbility.NAME}` can load:" in catalogue
     assert f"`{SearchFilesAbility.NAME}`" in catalogue
@@ -275,7 +275,7 @@ def test_a_planning_call_to_any_other_tool_is_never_run(
     client, _db, _store = authed_client
     caplog.set_level(logging.WARNING)
     provider.script(
-        _calls({"name": FindSkillsAbility.NAME, "input": {"query": "weather"}}),
+        _calls({"name": McpManagerAbility.NAME, "input": {"action": "list"}}),
         _say("It is sunny."),
     )
     turn_id = cast("int", _opened(_post(client, -1, "what is the weather?"))["turn_id"])
@@ -284,7 +284,7 @@ def test_a_planning_call_to_any_other_tool_is_never_run(
     assert provider.tools == [_PLANNING, frozenset(UserConfig().always_available)]
     assert _NO_PLAN in provider.bodies[1]
     assert [c.tool_name for c in ToolCall.by_turn(_CHANNEL, turn_id)] == [Recall.NAME]  # the memory seed alone
-    assert f"planning skipped calls to ['{FindSkillsAbility.NAME}']" in caplog.text
+    assert f"planning skipped calls to ['{McpManagerAbility.NAME}']" in caplog.text
     assert _assistant_rows(turn_id) == [("It is sunny.", 1)]
 
 

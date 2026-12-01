@@ -194,12 +194,9 @@ _EXPECTED_NON_DISCOVERABLE = frozenset({
     "delete_graph",            # memory step only
     "recall",                  # memory-v3 — model's only memory surface
     "find_tools",              # the discovery entry point itself
-    "find_skills",             # framework — always_available only
-
     "mcp_manager",             # framework — always_available only
     "chat_history_compactor",  # internal — dispatched programmatically
     "save_synthesis",          # user-synthesis generator only
-    "skill_manager",           # system variant — SkillSuggestionConfig only
     "email",                   # personal info — pim delegate only
     "calendar",                # personal info — pim delegate only
     "contacts",                # personal info — pim delegate only

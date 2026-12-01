@@ -82,7 +82,7 @@ async function confirmImport(): Promise<void> {
       <h4 class="section-head">Export a full snapshot</h4>
       <p class="panel-desc">
         Downloads a single .zip that is a complete clone of this instance — databases, documents,
-        skills, and secrets. Set a password to encrypt it with AES-256.
+        and secrets. Set a password to encrypt it with AES-256.
       </p>
       <label class="form-label"
         >Password (optional)

@@ -51,8 +51,6 @@ from .actions.providers.test import ProviderTest
 from .actions.providers.vision import ProviderVision
 from .actions.scheduler.turns import SchedulerTurns
 from .actions.settings.personality import PersonalityAction
-from .actions.skills.copy import SkillCopy
-from .actions.skills.toggle import SkillToggle
 from .actions.snapshot.export import SnapshotExportAction
 from .actions.snapshot.import_ import SnapshotImportAction
 from .actions.threads.archive import ThreadsArchive
@@ -74,7 +72,6 @@ from .endpoints.policies import PoliciesEndpoint
 from .endpoints.projects import Projects
 from .endpoints.providers import Providers
 from .endpoints.scheduler import Scheduler
-from .endpoints.skills import Skills
 from .endpoints.threads import ThreadsEndpoint
 from .endpoints.tool_calls import ToolCallsEndpoint
 from .endpoints.wrappers import WrappersEndpoint
@@ -127,10 +124,6 @@ ROUTES: tuple[Endpoint, ...] = (
     SchedulerTurns("scheduler", "turns"),
 
     PersonalityAction("settings", "personality"),
-
-    Skills("skills"),
-    SkillCopy("skills", "copy"),
-    SkillToggle("skills", "toggle"),
 
     SnapshotExportAction("snapshot", "export"),
     SnapshotImportAction("snapshot", "import"),

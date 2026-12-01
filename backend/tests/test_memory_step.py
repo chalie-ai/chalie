@@ -420,7 +420,6 @@ def test_out_of_scope_settles_fire_nothing(db: sqlite3.Connection) -> None:
     other subagent's are not — then drives a real out-of-scope one-shot (``compaction``) and
     verifies that no step requests were served and no role='memory' rows
     were written."""
-    assert _in_scope("skills_building") is False
     assert _in_scope("delegate:pim") is False
     assert _in_scope("delegate:web_search:12") is False
     assert _in_scope("delegate:subtask") is False

@@ -24,19 +24,13 @@ snapshot walk also reaches:
 
 * ``_DATA_DIR`` — so ``.pending-restore`` / ``.snapshot-staging`` /
   ``mcp_tools.sqlite`` land under ``tmp_path``, never the real repo ``data/``.
-* ``_DOCUMENTS_DIR`` / ``_USER_SKILLS_DIR`` — the two tree KINDs the export
-  walks; neither is derived from ``_DATA_DIR`` at call time (both are
-  separate class attributes resolved once at class-load time), so each needs
-  its own redirect.
-* ``get_version_path`` / ``get_skills_db_path`` — overridden to a path that
-  does not exist. Neither is derived from ``_DATA_DIR`` either: VERSION lives
-  at the repo ROOT and ``skills.sqlite`` is a real checked-in asset under
-  ``abilities/assets/``. Left unredirected, export would stage them (harmless,
-  read-only) but restore's ``_swap_in`` would then move the REAL repo VERSION
-  file and the REAL checked-in ``skills.sqlite`` into an aside directory and
-  back — mutating tracked repo files mid-test. Pointing both at a
-  non-existent path makes export's ``if not src.exists(): continue/return``
-  skip them cleanly instead.
+* ``_DOCUMENTS_DIR`` — the tree KIND the export walks; it is not derived
+  from ``_DATA_DIR`` at call time (a separate class attribute resolved once
+  at class-load time), so it needs its own redirect.
+* ``get_version_path`` — overridden to a path that does not exist. It is not
+  derived from ``_DATA_DIR`` either (VERSION lives at the repo ROOT), so
+  pointing it at a non-existent path makes export's ``if not src.exists()``
+  skip it cleanly instead of staging the real repo file.
 
 ``get_db_path`` is already redirected by the ``db`` fixture to the per-test
 SQLite file, independently of ``_DATA_DIR`` — the ``chalie_db`` artifact
@@ -65,13 +59,11 @@ def _redirect_snapshot_paths(monkeypatch: pytest.MonkeyPatch, data_dir: Path) ->
     docstring for why each one is needed."""
     monkeypatch.setattr(FileMapperService, "_DATA_DIR", data_dir)
     monkeypatch.setattr(FileMapperService, "_DOCUMENTS_DIR", data_dir / "docs")
-    monkeypatch.setattr(FileMapperService, "_USER_SKILLS_DIR", data_dir / "skills" / "user")
-    # Neither is computed from _DATA_DIR — override directly (same style the
-    # `db` fixture uses for get_db_path in conftest.py) to a path that does
-    # not exist, so both KINDs are cleanly skipped rather than staged from
-    # (and later swapped over) the real repo files.
+    # Not computed from _DATA_DIR — override directly (same style the `db`
+    # fixture uses for get_db_path in conftest.py) to a path that does not
+    # exist, so the KIND is cleanly skipped rather than staged from the real
+    # repo file.
     monkeypatch.setattr(FileMapperService, "get_version_path", lambda *_: data_dir / "VERSION")
-    monkeypatch.setattr(FileMapperService, "get_skills_db_path", lambda *_: data_dir / "unused-skills.sqlite")
 
 
 def test_documents_tree_round_trips_byte_identical_through_export_and_restore(

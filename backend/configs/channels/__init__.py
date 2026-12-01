@@ -13,7 +13,6 @@ from __future__ import annotations
 from configs.channels._common import DEFAULT_ALWAYS_AVAILABLE
 from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
-from configs.channels.skill_suggestion import SkillSuggestionConfig
 from configs.channels.subtask import (
     ExternalAgentSubtaskConfig,
     ScheduledSubtaskConfig,
@@ -50,7 +49,6 @@ __all__ = [
     "ProcessorConfig",
     "ScheduledConfig",
     "ScheduledSubtaskConfig",
-    "SkillSuggestionConfig",
     "ThreadGistConfig",
     "UserConfig",
     "UserSubtaskConfig",

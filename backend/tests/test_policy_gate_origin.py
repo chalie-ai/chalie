@@ -95,8 +95,8 @@ def _tool(name: str, **params: object) -> dict[str, object]:
 
 class _ScriptedProvider:
     """Replays one ``ProviderResponse`` per ``send()``; past the script it answers
-    a benign terminal so the post-turn daemon turns (skill suggestion, thread
-    gist) this test does not script for still terminate."""
+    a benign terminal so the post-turn daemon turn (the thread gist) this test
+    does not script for still terminates."""
 
     _TERMINAL = ProviderResponse(text="", model="scripted-gate-origin", tool_calls=None)
 

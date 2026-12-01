@@ -44,7 +44,7 @@ Call = tuple[int, ThinkingLevel]
 class _Recorder:
     """Builds a client per provider config, as the real factory does, and
     records ``(provider id, thinking level)`` for every chat call one makes.
-    Helper calls (thread labels, skill suggestions) are not chat calls and are
+    Helper calls (thread labels) are not chat calls and are
     not recorded: they are not the thread's turn."""
 
     def __init__(self) -> None:
