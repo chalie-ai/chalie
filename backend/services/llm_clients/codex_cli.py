@@ -208,10 +208,16 @@ def _parse_jsonl(stdout: str) -> tuple[str, dict[str, Optional[int]], list[str],
         elif obj_type == "turn.completed":
             usage_data = obj.get("usage", {})
             if isinstance(usage_data, dict):
-                usage["tokens_input"] = usage_data.get("input_tokens")
+                # input_tokens includes cached_input_tokens; the response
+                # contract keeps the two disjoint.
+                input_tokens = usage_data.get("input_tokens")
+                cached = usage_data.get("cached_input_tokens")
+                usage["tokens_input"] = (
+                    input_tokens - (cached or 0) if isinstance(input_tokens, int) else None
+                )
                 usage["tokens_output"] = usage_data.get("output_tokens")
                 usage["tokens_thinking"] = usage_data.get("reasoning_output_tokens")
-                usage["tokens_cache_read"] = usage_data.get("cached_input_tokens")
+                usage["tokens_cache_read"] = cached
 
         # Upstream errors
         elif obj_type == "error":

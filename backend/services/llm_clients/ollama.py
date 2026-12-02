@@ -230,13 +230,14 @@ class OllamaClient(ProviderClient):
         return 'thinking' in cast(list[object], payload.get('capabilities', []))
 
     def _build_payload(self, system: str, api_messages: list[dict[str, object]], tools: Optional[list[dict[str, object]]],
-                       thinking_mode: ThinkingLevel) -> dict[str, object]:
+                       thinking_mode: ThinkingLevel, max_tokens: int) -> dict[str, object]:
         """Build the /api/chat payload dict."""
         payload: dict[str, object] = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}] + api_messages,
             "stream": False,
             "keep_alive": self._keep_alive,
+            "options": {"num_predict": max_tokens},
         }
         if tools:
             payload["tools"] = [
@@ -283,7 +284,7 @@ class OllamaClient(ProviderClient):
         """Transform DTO → Ollama /api/chat → ProviderApiResponse."""
         url = f"{self.host}/api/chat"
         api_messages = _ollama_convert_messages(dto.messages)
-        payload = self._build_payload(dto.system, api_messages, dto.tools, dto.thinking_mode)
+        payload = self._build_payload(dto.system, api_messages, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
 
         start = time.time()
         try:

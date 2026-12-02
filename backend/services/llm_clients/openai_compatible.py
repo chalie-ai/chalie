@@ -250,6 +250,13 @@ class OpenAICompatibleClient(ProviderClient):
     #: field. Vendor extension: official OpenAI rejects unknown top-level keys.
     SENDS_THINKING_EXTRA_BODY: ClassVar[bool] = True
 
+    #: The body field that caps the reply's length. Every send carries it:
+    #: a self-hosted server left uncapped can generate until the window is
+    #: full, and the next request then overflows. ``max_tokens`` is the
+    #: spelling every OpenAI-protocol host accepts; a vendor that has retired
+    #: it names its replacement here.
+    OUTPUT_CAP_FIELD: ClassVar[str] = 'max_tokens'
+
     #: This vendor's ``reasoning_effort`` vocabulary, keyed by ThinkingLevel.
     #: A level absent from the map sends no flag and takes the vendor default.
     #:
@@ -446,6 +453,7 @@ class OpenAICompatibleClient(ProviderClient):
         create_kwargs: dict[str, object] = {
             'model': self.model,
             'messages': [{"role": "system", "content": dto.system}] + api_messages,
+            self.OUTPUT_CAP_FIELD: dto.resolve_max_tokens(),
         }
         if dto.tools:
             create_kwargs['tools'] = self._build_openai_tools(dto.tools)
@@ -501,12 +509,17 @@ class OpenAICompatibleClient(ProviderClient):
             prefill_ms = None
             decode_ms = None
 
+        # prompt_tokens counts the whole prompt, cached part included; the
+        # response contract keeps the two disjoint (see ProviderResponse.context_tokens).
+        prompt_tokens = cast(_COMPLETION_USAGE, response.usage).prompt_tokens
+        tokens_input = prompt_tokens - (tokens_cache_read or 0)
+
         log_fn = logger.info if (text and text.strip()) or tool_calls else logger.warning
         log_fn(
             "[%s] model=%s tokens=%d+%d latency=%dms finish=%s%s",
             type(self).__name__,
             response.model,
-            cast(_COMPLETION_USAGE, response.usage).prompt_tokens,
+            prompt_tokens,
             cast(_COMPLETION_USAGE, response.usage).completion_tokens,
             latency_ms,
             finish_reason,
@@ -517,7 +530,7 @@ class OpenAICompatibleClient(ProviderClient):
             text=text,
             model=response.model,
             provider='openai',
-            tokens_input=cast(_COMPLETION_USAGE, response.usage).prompt_tokens,
+            tokens_input=tokens_input,
             tokens_output=cast(_COMPLETION_USAGE, response.usage).completion_tokens,
             tokens_thinking=_reasoning,
             tokens_cache_read=tokens_cache_read,

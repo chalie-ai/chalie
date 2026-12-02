@@ -193,14 +193,14 @@ class TestOllamaThinkPayload:
         client = OllamaClient({"host": "http://127.0.0.1:1", "model": "m"})
         client._show_payload = {"capabilities": ["thinking"]}
 
-        none_payload = client._build_payload("s", [], None, ThinkingLevel.NONE)
+        none_payload = client._build_payload("s", [], None, ThinkingLevel.NONE, 8000)
         assert none_payload.get("think") is False
 
-        low_payload = client._build_payload("s", [], None, ThinkingLevel.LOW)
+        low_payload = client._build_payload("s", [], None, ThinkingLevel.LOW, 8000)
         assert "think" not in low_payload
 
         for level in (ThinkingLevel.MEDIUM, ThinkingLevel.HIGH, ThinkingLevel.MAX):
-            payload = client._build_payload("s", [], None, level)
+            payload = client._build_payload("s", [], None, level, 8000)
             assert payload.get("think") is True
 
     def test_think_absent_when_not_supported(self) -> None:
@@ -211,8 +211,19 @@ class TestOllamaThinkPayload:
 
         for level in (ThinkingLevel.NONE, ThinkingLevel.LOW,
                       ThinkingLevel.MEDIUM, ThinkingLevel.HIGH, ThinkingLevel.MAX):
-            payload = client._build_payload("s", [], None, level)
+            payload = client._build_payload("s", [], None, level, 8000)
             assert "think" not in payload, f"Unexpected 'think' for level={level}"
+
+    def test_reply_length_is_capped_on_every_send(self) -> None:
+        """Ollama generates until its window is full unless ``num_predict`` caps
+        it, so the cap the request resolved must reach the payload."""
+        from services.llm_clients.ollama import OllamaClient
+
+        client = OllamaClient({"host": "http://127.0.0.1:1", "model": "m"})
+        client._show_payload = {}
+
+        payload = client._build_payload("s", [], None, ThinkingLevel.LOW, 4096)
+        assert payload["options"] == {"num_predict": 4096}
 
 
 # ---------------------------------------------------------------------------

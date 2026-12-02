@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 
     class _GenCfg(TypedDict, total=False):
         system_instruction: str
+        max_output_tokens: int
         response_mime_type: str
         tools: list[object]
         thinking_config: object
@@ -282,8 +283,8 @@ class GeminiClient(ProviderClient):
             )
 
     def _build_gen_config(self, genai: "_Genai", system: str, tools: Optional[list[dict[str, object]]],
-                          thinking_mode: ThinkingLevel) -> "_GenCfg":
-        cfg: "_GenCfg" = {'system_instruction': system}
+                          thinking_mode: ThinkingLevel, max_output_tokens: int) -> "_GenCfg":
+        cfg: "_GenCfg" = {'system_instruction': system, 'max_output_tokens': max_output_tokens}
         if self._format == 'json' and not tools:
             cfg['response_mime_type'] = 'application/json'
         if tools:
@@ -429,7 +430,7 @@ class GeminiClient(ProviderClient):
         start = time.time()
 
         contents = _gemini_convert_messages(dto.messages)
-        gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode)
+        gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
 
         with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
             response = self._generate_with_fallback(self._get_client(genai, http), genai, contents, gen_cfg)
@@ -443,12 +444,14 @@ class GeminiClient(ProviderClient):
             )
 
         usage = getattr(response, 'usage_metadata', None)
-        tokens_input = getattr(usage, 'prompt_token_count', None) if usage else None
+        prompt_tokens = getattr(usage, 'prompt_token_count', None) if usage else None
         tokens_output = getattr(usage, 'candidates_token_count', None) if usage else None
         tokens_thinking = getattr(usage, 'thoughts_token_count', None) if usage else None
         # Gemini reports cached_content_token_count on usage_metadata when
-        # a prompt cache hit occurred; absent otherwise.
+        # a prompt cache hit occurred; absent otherwise. prompt_token_count
+        # includes it, and the response contract keeps the two disjoint.
         tokens_cache_read = getattr(usage, 'cached_content_token_count', None) if usage else None
+        tokens_input = None if prompt_tokens is None else prompt_tokens - (tokens_cache_read or 0)
 
         logger.info(
             "[GeminiClient] model=%s tokens=%s+%s latency=%dms%s",

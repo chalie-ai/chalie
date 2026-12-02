@@ -8,10 +8,12 @@ that gap — it reads ``transcript_service.read()``, which floors every turn at 
 ``settle0`` and therefore skips the in-flight turn entirely.
 
 This pass owns exactly that gap. It reads the turn currently in flight — its
-transcript rows plus each tool call's result as the model was shown it (its
-follow-up nudge included, which is never stored), deliberately unfiltered by the
-compaction watermark, because the watermark marks precisely what is about to be
-erased — and asks the model to write itself a first-person hand-over.
+input rows, the hand-over an earlier compaction in this turn left, and the
+transcript rows and tool calls written since that compaction, each call's result
+as the model was shown it (its follow-up nudge included, which is never stored)
+— and asks the model to write itself a first-person hand-over. Work from before
+an earlier compaction is not read again: that compaction's hand-over already
+carries it, and re-reading it would grow the request with every compaction.
 
 Never raises and never returns empty: any failure, and any empty model output,
 falls back to a pointer at the last input row so the erasure is never left
@@ -72,32 +74,43 @@ class TurnHandoverService:
         """Build the hand-over request body.
 
         The body is the in-flight turn's transcript rows followed by each of
-        its tool calls' results as the model was shown them. It is a strict subset of the turn the provider has
-        already been carrying — one turn's rows, no system history, no tools —
-        so it cannot be larger than a request that provider already accepted.
-        Nothing is sized and nothing is dropped. Returns None when the turn has
-        nothing to hand over.
+        its tool calls' results as the model was shown them, floored at the
+        turn's last ``chat_history_compactor`` marker the way the act trail is:
+        calls at or below it, and assistant and hand-over rows at or below the
+        row it anchors to, are dropped. The hand-over that compaction left is
+        written after that row, so it stays and carries the earlier work. Input rows
+        (the task and any message joined into the turn) always stay. What is
+        left is what the model has been carrying since that compaction, minus
+        the system prompt and history. Returns None when the turn has nothing
+        to hand over.
 
-        The compaction marker itself is skipped: a previous compaction in this
-        same turn leaves a ``chat_history_compactor`` row whose result is
-        bookkeeping, not turn work. Memory-step input rows (``role='memory'``)
-        are skipped for the same reason — plumbing, not turn content.
+        The marker itself is skipped: its result is bookkeeping, not turn
+        work. Memory-step input rows (``role='memory'``) are skipped for the
+        same reason — plumbing, not turn content.
         """
         from abilities.chat_history_compactor import ChatHistoryCompactor  # noqa: PLC0415
+
+        calls = mp.tool_call_service.by_turn()
+        markers = [call for call in calls if call.tool_name == ChatHistoryCompactor.NAME]
+        last_compaction = max((cast("int", call.id) for call in markers), default=0)
+        cutoff = max((call.transcript_id for call in markers), default=0)
 
         lines: list[str] = []
         for row in mp.transcript_service.turn_rows():
             fields = row.to_dict()
-            if fields.get("role") == "memory":
+            role = cast("str", fields.get("role") or "unknown")
+            if role == "memory":
+                continue
+            if role in ("assistant", "compaction") and cast("int", row.id) <= cutoff:
                 continue
             content = cast("str", fields.get("content") or "").replace("\n", " ").strip()
             if content:
-                lines.append(f"{cast('str', fields.get('role') or 'unknown')}: {content}")
+                lines.append(f"{role}: {content}")
 
         tools = [
             f"[{call.tool_name}] {call.params} → {mp.tool_call_service.shown(call) or ''}"
-            for call in mp.tool_call_service.by_turn()
-            if call.tool_name != ChatHistoryCompactor.NAME
+            for call in calls
+            if call.tool_name != ChatHistoryCompactor.NAME and cast("int", call.id) > last_compaction
         ]
         if not lines and not tools:
             return None

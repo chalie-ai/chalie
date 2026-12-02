@@ -51,6 +51,7 @@ from services.llm_clients.thinking_map import ANTHROPIC_NONE_THINKING, ANTHROPIC
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
+    is_token_limit_message,
     native_message,
     without_native,
 )
@@ -248,6 +249,13 @@ class AnthropicClient(ProviderClient):
             if status == 413:
                 raise ContextLimit(
                     f"Anthropic rejected payload (HTTP 413): {exc}",
+                    provider='anthropic',
+                ) from exc
+            # An over-window prompt is a 400 invalid_request_error whose
+            # message says "prompt is too long".
+            if status == 400 and is_token_limit_message(str(exc)):
+                raise ContextLimit(
+                    f"Anthropic rejected prompt size (HTTP 400): {exc}",
                     provider='anthropic',
                 ) from exc
             if 'thinking' in str(exc).lower() and 'thinking' in create_kwargs:

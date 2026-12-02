@@ -252,7 +252,9 @@ class TestCodexCliProvider:
         assert resp.stop_reason == 'stop'
         assert resp.tool_calls is None          # chat-only, always
         # usage from turn.completed
-        assert resp.tokens_input == 8762
+        # input_tokens (8762) counts the cached part too; the response keeps
+        # the two disjoint, so only the uncached remainder is input.
+        assert resp.tokens_input == 8762 - 7552
         assert resp.tokens_output == 31
         assert resp.tokens_thinking == 23
         assert resp.tokens_cache_read == 7552

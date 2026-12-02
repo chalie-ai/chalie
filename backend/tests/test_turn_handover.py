@@ -6,7 +6,7 @@ its ``settle0`` and therefore skips the unsettled turn entirely. The hand-over
 pass owns exactly that gap — it reads the turn currently in flight and asks the
 model to write itself a first-person hand-over BEFORE the erasure lands.
 
-Six claims, one per branch the hand-over actually carries:
+Seven claims, one per branch the hand-over actually carries:
 
 1. the hand-over is captured before the compaction marker exists — observed at
    the moment of the hand-over send, which is the only moment the ordering is
@@ -23,7 +23,11 @@ Six claims, one per branch the hand-over actually carries:
    carries most real compactions, and the one that had no continuity slot at
    all before this work;
 6. a second compaction in the same turn carries the first hand-over forward,
-   because ``turn_rows()`` is unfloored.
+   because the hand-over row lands after the row the compaction marker anchors
+   to, so the floor in claim 7 keeps it;
+7. a later hand-over request reads only what followed the turn's last
+   compaction — the input rows and that compaction's hand-over stay, the work
+   before it does not — so the request stops growing with every compaction.
 
 Drives the real production entry point (construct inertly, ``begin()``,
 ``result()``) against the real, fully-migrated SQLite DB, with the real
@@ -31,7 +35,8 @@ Drives the real production entry point (construct inertly, ``begin()``,
 ``TurnExecution`` state machine all running. The only substitution is the LLM
 network boundary — ``services.provider_service.build_client``, the same seam
 ``test_context_limit_recovery.py`` uses — because the whole point is to script
-when the provider refuses a request for length.
+when the provider refuses a request for length. Claim 7 needs no model at all:
+it reads the request body the pass builds from real rows.
 """
 
 import sqlite3
@@ -50,6 +55,8 @@ from models.provider_response import ProviderResponse
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
+from services.time_utils import utc_now
+from services.turn_handover_service import TurnHandoverService
 from tests.helpers import drain_background_turns
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider")]
@@ -298,11 +305,12 @@ def test_handover_reaches_the_model_through_the_schedule_prompt() -> None:
 def test_second_compaction_carries_the_first_handover_forward(db: sqlite3.Connection) -> None:
     """Two compactions in one turn: the second hand-over sees the first.
 
-    ``_fit`` reads ``turn_rows()``, which is UNFLOORED — it returns every row of
-    the turn including the ``role='compaction'`` hand-over the first compaction
-    wrote. So continuity chains instead of restarting from whatever survived the
-    second erasure. A ``_fit`` switched to the floored ``read()`` would return
-    nothing here and the chain would break.
+    ``_fit`` reads ``turn_rows()`` floored at the last compaction marker's
+    anchor row, and the first compaction's ``role='compaction'`` hand-over is
+    written after that row — so it survives the floor and continuity chains
+    instead of restarting from whatever survived the second erasure. A ``_fit``
+    switched to the settled-only ``read()`` would return nothing here and the
+    chain would break.
     """
     assert db is not None
     first = "First hand-over: I was mid-migration."
@@ -320,3 +328,69 @@ def test_second_compaction_carries_the_first_handover_forward(db: sqlite3.Connec
         f"{provider.handover_bodies[1]!r}"
     )
     assert len(_handover_rows(db, mp.channel)) == 2, "each compaction writes its own row"
+
+
+def _row(channel: str, turn_id: int, role: str, content: str) -> int:
+    """Save one row of the turn and return its id."""
+    return cast("int", Transcript(
+        channel=channel, role=role, content=content, turn_id=turn_id,
+        settled=1 if role == "assistant" else 0, xml_migrated=1, deliberation_score=0.0,
+    ).save().id)
+
+
+def _call(transcript_id: int, tool_name: str, result: str) -> None:
+    """Save one finished tool call anchored to *transcript_id*."""
+    now = utc_now().isoformat()
+    ToolCall(
+        transcript_id=transcript_id, tool_name=tool_name, params="{}",
+        result=result, summary="", created_at=now, ended_at=now, state=ToolCall.DONE,
+    ).save()
+
+
+def test_handover_request_reads_only_what_followed_the_last_compaction(
+    db: sqlite3.Connection,
+) -> None:
+    """A later hand-over request does not re-read work an earlier one carries.
+
+    The rows are written in the order production writes them: on a length
+    refusal the hand-over row lands, then the compaction marker is dispatched
+    anchored to the assistant row of the moment. After two compactions the
+    request must hold the input rows, the second hand-over and what came after
+    it — nothing the second hand-over already summarises. Before the floor every
+    earlier step, result and hand-over rode along again, so the request grew
+    with every compaction until it no longer fit.
+    """
+    from controllers.message_processor import MessageProcessor
+    from services.tool_call_service import ToolCallService
+    from services.transcript_service import TranscriptService
+
+    assert db is not None
+    channel, turn_id = "web:handover-floor", 7
+    uid = _row(channel, turn_id, "user", "migrate the db")
+    first = _row(channel, turn_id, "assistant", "ASSIST-ONE")
+    _call(first, "shell", "RESULT-ONE")
+    _row(channel, turn_id, "compaction", "HANDOVER-ONE")
+    _call(first, ChatHistoryCompactor.NAME, "compacted")
+    _row(channel, turn_id, "user", "also back it up")
+    second = _row(channel, turn_id, "assistant", "ASSIST-TWO")
+    _call(second, "shell", "RESULT-TWO")
+    _row(channel, turn_id, "compaction", "HANDOVER-TWO")
+    _call(second, ChatHistoryCompactor.NAME, "compacted")
+    third = _row(channel, turn_id, "assistant", "ASSIST-THREE")
+    _call(third, "shell", "RESULT-THREE")
+
+    mp = object.__new__(MessageProcessor)
+    mp.channel, mp.turn_id, mp.uid = channel, turn_id, uid
+    mp.transcript_service = TranscriptService(mp)
+    mp.tool_call_service = ToolCallService(mp)
+    body = TurnHandoverService._fit(mp)
+
+    assert body is not None
+    for kept in ("migrate the db", "also back it up", "HANDOVER-TWO",
+                 "ASSIST-THREE", "RESULT-THREE"):
+        assert kept in body, f"{kept!r} missing from the hand-over request: {body!r}"
+    for dropped in ("HANDOVER-ONE", "ASSIST-ONE", "RESULT-ONE",
+                    "ASSIST-TWO", "RESULT-TWO", "compacted"):
+        assert dropped not in body, (
+            f"{dropped!r} predates the last compaction and was read again: {body!r}"
+        )

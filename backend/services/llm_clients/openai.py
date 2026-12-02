@@ -115,6 +115,9 @@ class OpenAIClient(OpenAICompatibleClient):
     # keys, so the vendor-extension thinking toggle must never be sent here.
     SENDS_THINKING_EXTRA_BODY: ClassVar[bool] = False
 
+    # max_tokens is deprecated here and refused by the reasoning models.
+    OUTPUT_CAP_FIELD: ClassVar[str] = 'max_completion_tokens'
+
     # /models returns id/object/created/owned_by and nothing else — no size
     # field exists to read, which is why the probe below never consults one.
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()
