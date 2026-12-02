@@ -389,9 +389,10 @@ class DispatchService:
         ran every minute.
 
         Not checked: an outside (MCP) tool whose schema lists no parameters, which
-        leaves nothing to check against, and the turn-zero seed, whose params are
-        built by code and carry the framework's ``_auto`` marker. A built-in tool
-        that declares no parameters refuses every key."""
+        leaves nothing to check against, and calls made by code under the
+        ``seeding_turn_zero`` flag (the turn-zero seed, the plan read after a
+        compaction), whose params the framework builds. A built-in tool that
+        declares no parameters refuses every key."""
         if self.mp.seeding_turn_zero:
             return None
         properties = ability.get_parameters().get("properties")

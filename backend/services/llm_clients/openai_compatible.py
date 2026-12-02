@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
     class _ToolCall(Protocol):
         id: str
+        type: str
         function: _ToolFunction
 
     class _ChatMessage(Protocol):
@@ -71,6 +72,8 @@ from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
     is_token_limit_message,
+    native_message,
+    without_native,
 )
 
 logger = logging.getLogger(__name__)
@@ -156,7 +159,10 @@ def _openai_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
     """Convert normalised messages to OpenAI format."""
     result: "list[_Msg]" = []
     for msg in messages:
-        if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        native = native_message(msg, 'openai')
+        if native is not None:
+            result.append(native)
+        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append({
                 "role": "assistant",
                 "content": msg.get('content') or None,
@@ -190,8 +196,30 @@ def _openai_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
                 })
                 result.append({"role": msg['role'], "content": parts})
             else:
-                result.append(msg)
+                result.append(without_native(msg))
     return result
+
+
+def _native_message(msg: "_ChatMessage") -> "_Msg":
+    """The reply as the server sent it: content before any think-strip, the
+    server's reasoning under whichever field it used (``reasoning`` and/or
+    ``reasoning_content``), and each call's arguments string untouched — a
+    re-parsed or re-serialised copy would differ from what the server cached."""
+    native: "_Msg" = {"role": "assistant", "content": msg.content}
+    for field in ("reasoning", "reasoning_content"):
+        reasoning = getattr(msg, field, None)
+        if reasoning is not None:
+            native[field] = reasoning
+    if msg.tool_calls:
+        native["tool_calls"] = [
+            {
+                "id": tc.id,
+                "type": tc.type,
+                "function": {"name": tc.function.name, "arguments": tc.function.arguments},
+            }
+            for tc in msg.tool_calls
+        ]
+    return native
 
 
 class OpenAICompatibleClient(ProviderClient):
@@ -500,6 +528,7 @@ class OpenAICompatibleClient(ProviderClient):
             stop_reason=finish_reason,
             thinking_block=thinking_block,
             response_code=200,
+            native=_native_message(cast("_ChatMessage", msg)),
         )
 
     def get_context_limit(self) -> int | None:

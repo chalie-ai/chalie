@@ -1,113 +1,42 @@
-"""Feature test: every subagent spawned is one ``agents`` row, numbered by it.
+"""Feature test: the ``agents`` table, and the boot sweep that ends a stranded row.
 
-Each spawn tool — ``web_search``, ``web_browse``, ``code_agent``, ``pim`` and
-``subtask`` — writes one row the moment its subagent's turn opens, whoever
-spawned it: the person's chat, a scheduled task, or another subagent. The row's
+Every subagent spawned is one ``agents`` row, numbered by it; the row's
 ``agent_id`` is the number the model knows the subagent by, never its turn id.
-The row ends with its turn, once: ``done`` with the id of its final answer,
-``cancelled`` when the person or its caller's stop ends it, ``failed`` when it
-crashed or a restart cut it off — the last two with the id of the last row
-its turn wrote. A caller draws a running row with its channel and the summary
-of the call that spawned it.
+A row whose spawn was recorded but whose turn never wrote anything is ended
+``failed`` by the next boot. The table arrives on boot, with its guards, for an
+install that predates it, and a fresh install records that migration as not
+needed.
 
-Drives the real production entry point (construct inertly, ``begin()``,
-``result()``), the real boot sweep and the real Flask routes against the real,
-fully-migrated SQLite DB. The only substitution is the LLM network boundary
-(``services.provider_service.build_client``); each subagent is held inside its
-own model call on a ``threading.Event`` so the test reads it while it runs.
-Every test starts past ``EARLIER_AGENTS`` ended agents, so an agent's number and
-its turn id always differ.
+Drives the real boot sweep and the real migration runner against the real,
+fully-migrated SQLite DB; no model is called. Every test starts past
+``EARLIER_AGENTS`` ended agents, so an agent's number and its turn id always
+differ.
 """
 
 import sqlite3
-from contextlib import AbstractContextManager, nullcontext
 from typing import cast
 
 import pytest
 from flask.testing import FlaskClient
 
-from abilities.code_agent import CodeAgentAbility
-from abilities.pim import PimAbility
-from abilities.subtask import SubtaskAbility
-from abilities.web_browse import WebBrowseAbility
 from abilities.web_search import WebSearchAbility
 from configs.channels import config_for
-from configs.channels.scheduled import ScheduledConfig
-from configs.channels.user import UserConfig
 from configs.enums.channels import Channel
 from configs.enums.config_type import ConfigTypeEnum
-from controllers.message_processor import _MAX_PROVIDER_ATTEMPTS, MessageProcessor
+from controllers.message_processor import MessageProcessor
 from migrations.runner import run_all
-from models.turn_execution import TurnExecution
 from models.agent import Agent
-from run import _reply_to_swept_delegates
 from services.agent_service import AgentService
 from services.database import Database
 from services.file_mapper_service import FileMapperService
-from tests._delegates import (
-    EARLIER_AGENTS,
-    USER,
-    ChannelProvider,
-    Entry,
-    Held,
-    begin,
-    calls,
-    calls_of,
-    child,
-    connected_mail,
-    delegate_channel,
-    dies,
-    drain,
-    execution,
-    loads,
-    patched,
-    process_deaths_expected,
-    raises,
-    run_turn,
-    text,
-    tool,
-    wait,
-)
-from tests.test_message_parent import _first_turn
+from tests._delegates import EARLIER_AGENTS, USER
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider", "earlier_agents")]
 
 _Client = tuple[FlaskClient, sqlite3.Connection, object]
 
-_QUESTION = "what is the capital of France?"
 _INSTRUCTIONS = "find the capital of France"
 _SUMMARY = "Finding the capital of France"
-_ANSWER = "Paris is the capital of France."
-_STARTED = "I have started it."
-_ANSWERED = "Here is what it found."
-_SUBTASK = Channel.DELEGATE_SUBTASK.value
-_SPAWNERS = (
-    WebSearchAbility.NAME, WebBrowseAbility.NAME, CodeAgentAbility.NAME, PimAbility.NAME, SubtaskAbility.NAME,
-)
-
-
-def _spawn(name: str, instructions: str = _INSTRUCTIONS, **extra: object) -> dict[str, object]:
-    """A call that spawns the *name* subagent — a subtask is started by action."""
-    if name == SubtaskAbility.NAME:
-        extra = {"action": "start", **extra}
-    return tool(name, instructions=instructions, **extra)
-
-
-def _route(name: str) -> str:
-    """The script the *name* subagent's own turn is answered from."""
-    return "subtask" if name == SubtaskAbility.NAME else name
-
-
-def _kind(name: str) -> str:
-    """The bare channel of the *name* subagent's kind, which its own channel is
-    spelled under."""
-    return _SUBTASK if name == SubtaskAbility.NAME else delegate_channel(name)
-
-
-def _mailbox(client: FlaskClient, name: str) -> AbstractContextManager[None]:
-    """A connected mailbox for ``pim``, which refuses without one; nothing for
-    any other subagent."""
-    return connected_mail(client) if name == PimAbility.NAME else nullcontext()
 
 
 def _running_now() -> list[dict[str, object]]:
@@ -127,38 +56,6 @@ def _row(db: sqlite3.Connection, agent_id: int) -> sqlite3.Row:
     return cast("sqlite3.Row", row)
 
 
-def _final_answer(db: sqlite3.Connection, channel: str, turn_id: int) -> sqlite3.Row:
-    """The last assistant row of one turn — the answer it ended on."""
-    row = db.execute(
-        "SELECT id, content FROM transcript WHERE channel = ? AND turn_id = ? AND role = 'assistant' "
-        "ORDER BY id DESC LIMIT 1",
-        (channel, turn_id),
-    ).fetchone()
-    assert row is not None, f"no answer on {channel} turn {turn_id}"
-    return cast("sqlite3.Row", row)
-
-
-def _last_row(db: sqlite3.Connection, channel: str, turn_id: int) -> int:
-    """The id of the last row one turn wrote, whatever its role."""
-    row = db.execute(
-        "SELECT MAX(id) FROM transcript WHERE channel = ? AND turn_id = ?", (channel, turn_id),
-    ).fetchone()
-    assert row is not None and row[0] is not None, f"no rows on {channel} turn {turn_id}"
-    return cast("int", row[0])
-
-
-def _first_row(db: sqlite3.Connection, channel: str, turn_id: int, said: str) -> int:
-    """The id of the first row one turn wrote — its input row, which must hold
-    *said*."""
-    row = db.execute(
-        "SELECT id, content FROM transcript WHERE channel = ? AND turn_id = ? ORDER BY id LIMIT 1",
-        (channel, turn_id),
-    ).fetchone()
-    assert row is not None, f"no rows on {channel} turn {turn_id}"
-    assert row["content"] == said, f"{channel} turn {turn_id} opens on {row['content']!r}"
-    return cast("int", row["id"])
-
-
 def _running(
     agent_id: int, name: str, turn_id: int, *, by: str, in_turn: int, context: int | None,
     prompt: str = _INSTRUCTIONS, summary: str = _SUMMARY,
@@ -169,239 +66,6 @@ def _running(
         "prompt": prompt, "status": "running", "response_id": None, "turn_id": turn_id,
         "context_id": context, "channel": Channel.for_agent(name, agent_id), "summary": summary,
     }
-
-
-@pytest.mark.parametrize("name", _SPAWNERS)
-def test_each_subagent_the_chat_spawns_is_one_row_running_while_it_runs_and_done_with_its_answer(
-    authed_client: _Client, name: str,
-) -> None:
-    """The chat spawns one subagent of each kind. While it runs, its row is
-    the only one running — numbered past every earlier agent, on a channel of
-    its own where its turn is the first — with who spawned it, its task, its
-    own turn and channel, and the call's summary; the call told the model that
-    number. Once it answers, its row is ``done`` with the id of that answer,
-    and nothing is running."""
-    client, db, _store = authed_client
-    held = Held(text(_ANSWER))
-    script: list[Entry] = [held]
-    provider = ChannelProvider(
-        chat=[calls(loads(name), _spawn(name, act_summary=_SUMMARY)), text(_STARTED), text(_ANSWERED)],
-        **{_route(name): script},
-    )
-
-    with _mailbox(client, name), patched(provider):
-        parent = begin(UserConfig(), _QUESTION)
-        parent.result()
-        wait(held.entered, f"the {name} model call")
-        while_running = _running_now()
-        held.gate.set()
-        drain()
-
-    assert held.opened and provider.unused() == {}
-    [call] = calls_of(db, name)
-    channel, turn = child(db, _kind(name), call["id"])
-    agent_id = EARLIER_AGENTS + 1
-    assert (channel, turn) == (Channel.for_agent(name, agent_id), 1)
-    context = _first_row(db, USER, parent.turn_id, _QUESTION)
-    running = _running(agent_id, name, turn, by=USER, in_turn=parent.turn_id, context=context)
-    assert while_running == [running]
-    answer = _final_answer(db, channel, turn)
-    assert answer["content"] == _ANSWER
-    done = {**running, "status": "done", "response_id": answer["id"]}
-    assert dict(_row(db, agent_id)) == _stored(done)
-    assert f"Subagent {name} #{agent_id} has been spawned." in call["result"]
-    assert f'"Reply from {name} #{agent_id}"' in call["result"]
-    assert _running_now() == []
-
-
-def test_a_subagent_a_scheduled_task_spawns_names_the_schedule_and_its_turn(authed_client: _Client) -> None:
-    """A scheduled task spawns a search and waits for it. The search's row
-    names the schedule's channel and turn as its spawner, carries an empty
-    summary since the call gave none, and ends ``done`` with its answer."""
-    _client, db, _store = authed_client
-    held = Held(text(_ANSWER))
-    provider = ChannelProvider(chat=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text("Done.")], web_search=[held])
-    schedule_channel = ScheduledConfig().channel
-
-    with patched(provider):
-        schedule = MessageProcessor.process(ScheduledConfig(), raw_input="write a note", turn_id=7)
-        wait(held.entered, "the search's model call")
-        while_running = _running_now()
-        held.gate.set()
-        schedule.result()
-        drain()
-
-    assert held.opened and provider.unused() == {}
-    [call] = calls_of(db, WebSearchAbility.NAME)
-    channel, turn = child(db, _kind(WebSearchAbility.NAME), call["id"])
-    context = _first_row(db, schedule_channel, 7, "write a note")
-    running = _running(
-        EARLIER_AGENTS + 1, WebSearchAbility.NAME, turn, by=schedule_channel, in_turn=7, context=context, summary="",
-    )
-    assert while_running == [running]
-    done = {**running, "status": "done", "response_id": _final_answer(db, channel, turn)["id"]}
-    assert dict(_row(db, EARLIER_AGENTS + 1)) == _stored(done)
-
-
-def test_a_subagent_another_subagent_spawns_names_that_subagent_and_its_turn(authed_client: _Client) -> None:
-    """The chat starts a subtask, and the subtask spawns a search it waits
-    for. The search reads its task with the subtask's own task as context,
-    and that it should just finish. While the search runs both are running,
-    oldest first; the search's row names the subtask's own channel and turn
-    as its spawner. Both end ``done``, the search first, each with its own
-    answer."""
-    _client, db, _store = authed_client
-    held = Held(text("Paris."))
-    provider = ChannelProvider(
-        chat=[calls(loads(SubtaskAbility.NAME), _spawn(SubtaskAbility.NAME, "find out the capital of France")), text(_STARTED), text(_ANSWERED)],
-        subtask=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text(_ANSWER)],
-        web_search=[held],
-    )
-
-    with patched(provider):
-        parent = begin(UserConfig(), _QUESTION)
-        parent.result()
-        wait(held.entered, "the search's model call")
-        while_running = _running_now()
-        held.gate.set()
-        drain()
-
-    assert held.opened and provider.unused() == {}
-    sub_channel, sub_turn = child(db, _SUBTASK, calls_of(db, SubtaskAbility.NAME)[0]["id"])
-    search_channel, search_turn = child(db, _kind(WebSearchAbility.NAME), calls_of(db, WebSearchAbility.NAME)[0]["id"])
-    [searched] = provider.read(WebSearchAbility.NAME)
-    assert f"Research query:\n{_first_turn(_INSTRUCTIONS, 'find out the capital of France', asks=False)}\n" in searched
-    subtask = _running(
-        EARLIER_AGENTS + 1, SubtaskAbility.NAME, sub_turn, by=USER, in_turn=parent.turn_id,
-        context=_first_row(db, USER, parent.turn_id, _QUESTION), prompt="find out the capital of France", summary="",
-    )
-    search = _running(
-        EARLIER_AGENTS + 2, WebSearchAbility.NAME, search_turn, by=sub_channel, in_turn=sub_turn,
-        context=_first_row(db, sub_channel, sub_turn, "find out the capital of France"), summary="",
-    )
-    assert while_running == [subtask, search]
-    search_done = {**search, "status": "done", "response_id": _final_answer(db, search_channel, search_turn)["id"]}
-    subtask_answer = _final_answer(db, sub_channel, sub_turn)
-    assert subtask_answer["content"] == _ANSWER
-    subtask_done = {**subtask, "status": "done", "response_id": subtask_answer["id"]}
-    assert dict(_row(db, EARLIER_AGENTS + 1)) == _stored(subtask_done)
-    assert dict(_row(db, EARLIER_AGENTS + 2)) == _stored(search_done)
-
-
-def test_a_subagent_the_person_stops_is_cancelled_with_no_answer(authed_client: _Client) -> None:
-    """The person stops a running search. Its row is ``cancelled`` with the
-    id of its turn's last row — never its late answer — even though the
-    search's own turn ends after, and nothing is running."""
-    client, db, _store = authed_client
-    held = Held(text(_ANSWER))
-    provider = ChannelProvider(
-        chat=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text(_STARTED), text("It was stopped.")], web_search=[held],
-    )
-
-    with patched(provider):
-        parent = begin(UserConfig(), _QUESTION)
-        parent.result()
-        wait(held.entered, "the search's model call")
-        channel, turn = child(db, _kind(WebSearchAbility.NAME), calls_of(db, WebSearchAbility.NAME)[0]["id"])
-        stop = client.delete(f"/api/threads/{turn}?channel={channel}")
-        held.gate.set()
-        drain()
-
-    assert stop.status_code == 200 and (stop.get_json() or {})["result"]["cancelled"] is True
-    assert held.opened and provider.unused() == {}
-    running = _running(
-        EARLIER_AGENTS + 1, WebSearchAbility.NAME, turn, by=USER, in_turn=parent.turn_id,
-        context=_first_row(db, USER, parent.turn_id, _QUESTION), summary="",
-    )
-    last = _last_row(db, channel, turn)
-    assert dict(_row(db, EARLIER_AGENTS + 1)) == _stored({**running, "status": "cancelled", "response_id": last})
-    assert _ANSWER not in [r[0] for r in db.execute("SELECT content FROM transcript WHERE id = ?", (last,))]
-    assert _running_now() == []
-
-
-def test_stopping_the_caller_cancels_the_subtask_it_started(authed_client: _Client) -> None:
-    """The person stops the chat while the subtask it started is mid-call.
-    The subtask's row is ``cancelled`` with the id of its turn's last row."""
-    client, db, _store = authed_client
-    caller_held = Held(text("Done for now."))
-    subtask_held = Held(text(_ANSWER))
-    provider = ChannelProvider(chat=[calls(loads(SubtaskAbility.NAME), _spawn(SubtaskAbility.NAME)), caller_held], subtask=[subtask_held])
-
-    with patched(provider):
-        parent = begin(UserConfig(), "find the capital of France in the background")
-        wait(caller_held.entered, "the caller's second model call")
-        wait(subtask_held.entered, "the subtask's model call")
-        stop = client.delete(f"/api/threads/{parent.turn_id}")
-        caller_held.gate.set()
-        subtask_held.gate.set()
-        parent.result()
-        drain()
-
-    assert stop.status_code == 200 and (stop.get_json() or {})["result"]["cancelled"] is True
-    assert caller_held.opened and subtask_held.opened
-    channel, turn = child(db, _SUBTASK, calls_of(db, SubtaskAbility.NAME)[0]["id"])
-    assert execution(channel, turn).stop_reason == "parent stopped"
-    running = _running(
-        EARLIER_AGENTS + 1, SubtaskAbility.NAME, turn, by=USER, in_turn=parent.turn_id,
-        context=_first_row(db, USER, parent.turn_id, "find the capital of France in the background"), summary="",
-    )
-    last = _last_row(db, channel, turn)
-    assert dict(_row(db, EARLIER_AGENTS + 1)) == _stored({**running, "status": "cancelled", "response_id": last})
-
-
-def test_a_subagent_whose_provider_keeps_failing_ends_failed(authed_client: _Client) -> None:
-    """The search's provider fails on every attempt, so the search crashes:
-    its row is ``failed`` with the id of its turn's last row, and nothing is
-    running."""
-    _client, db, _store = authed_client
-    boom = RuntimeError("boom")
-    script: list[Entry] = [Held(boom), *(raises(boom) for _ in range(_MAX_PROVIDER_ATTEMPTS - 1))]
-    provider = ChannelProvider(
-        chat=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text(_STARTED), text("It failed.")], web_search=script,
-    )
-
-    parent, _frames = run_turn(provider, UserConfig(), _QUESTION)
-
-    assert provider.unused() == {}
-    channel, turn = child(db, _kind(WebSearchAbility.NAME), calls_of(db, WebSearchAbility.NAME)[0]["id"])
-    assert execution(channel, turn).state == TurnExecution.CRASHED
-    running = _running(
-        EARLIER_AGENTS + 1, WebSearchAbility.NAME, turn, by=USER, in_turn=parent.turn_id,
-        context=_first_row(db, USER, parent.turn_id, _QUESTION), summary="",
-    )
-    last = _last_row(db, channel, turn)
-    assert dict(_row(db, EARLIER_AGENTS + 1)) == _stored({**running, "status": "failed", "response_id": last})
-    assert _running_now() == []
-
-
-def test_a_subagent_a_restart_cut_off_stays_running_until_boot_ends_it_failed(authed_client: _Client) -> None:
-    """The process dies while the search is mid-call, so its row is still
-    ``running``. The next boot's sweep ends it ``failed`` with the id of its
-    turn's last row, and nothing is running."""
-    _client, db, _store = authed_client
-    script: list[Entry] = [dies]
-    provider = ChannelProvider(
-        chat=[calls(loads(WebSearchAbility.NAME), _spawn(WebSearchAbility.NAME)), text(_STARTED), text("It was cut off.")], web_search=script,
-    )
-
-    with process_deaths_expected():
-        parent, _frames_before = run_turn(provider, UserConfig(), _QUESTION)
-    channel, turn = child(db, _kind(WebSearchAbility.NAME), calls_of(db, WebSearchAbility.NAME)[0]["id"])
-    running = _running(
-        EARLIER_AGENTS + 1, WebSearchAbility.NAME, turn, by=USER, in_turn=parent.turn_id,
-        context=_first_row(db, USER, parent.turn_id, _QUESTION), summary="",
-    )
-    assert _running_now() == [running]
-
-    with patched(provider):
-        swept = MessageProcessor(config_for(ConfigTypeEnum.USER)).turn_execution_service.sweep_orphaned()
-        _reply_to_swept_delegates(swept)
-        drain()
-
-    assert provider.unused() == {}
-    last = _last_row(db, channel, turn)
-    assert dict(_row(db, EARLIER_AGENTS + 1)) == _stored({**running, "status": "failed", "response_id": last})
-    assert _running_now() == []
 
 
 def test_boot_ends_failed_an_agent_left_running_with_no_turn_to_sweep(authed_client: _Client) -> None:

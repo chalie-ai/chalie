@@ -85,6 +85,7 @@ if TYPE_CHECKING:
         candidates: "list[_Candidate] | None"
 
     class _FunctionCall(Protocol):
+        id: "str | None"
         name: str
         args: dict[str, object]
 
@@ -92,6 +93,8 @@ if TYPE_CHECKING:
         text: str
         function_call: "_FunctionCall | None"
         thought: bool
+
+        def model_dump(self, *, exclude_none: bool) -> dict[str, object]: ...
 
     class _Content(Protocol):
         parts: "list[_Part] | None"
@@ -110,19 +113,17 @@ from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
     is_token_limit_message,
+    native_message,
 )
 
 logger = logging.getLogger(__name__)
 
 def _gemini_tool_response(msg: dict[str, object]) -> dict[str, object]:
     return {
-        "role": "user",
-        "parts": [{
-            "function_response": {
-                "name": msg.get('name', ''),
-                "response": {"content": msg.get('content', '')},
-            }
-        }],
+        "function_response": {
+            "name": msg.get('name', ''),
+            "response": {"content": msg.get('content', '')},
+        }
     }
 
 
@@ -151,10 +152,18 @@ def _gemini_plain_parts(msg: dict[str, object], role: str) -> dict[str, object]:
 def _gemini_convert_messages(messages: list[dict[str, object]]) -> list[dict[str, object]]:
     """Convert normalised messages to Gemini content format."""
     result: list[dict[str, object]] = []
-    for msg in messages:
+    for index, msg in enumerate(messages):
         role = "model" if msg['role'] == 'assistant' else cast(str, msg['role'])
-        if msg['role'] == 'tool':
-            result.append(_gemini_tool_response(msg))
+        native = native_message(msg, 'gemini')
+        if native is not None:
+            result.append(native)
+        elif msg['role'] == 'tool':
+            # Gemini wants every call of one model turn answered in one user
+            # turn, one function_response part per call.
+            if index and messages[index - 1]['role'] == 'tool':
+                cast(list[dict[str, object]], result[-1]['parts']).append(_gemini_tool_response(msg))
+            else:
+                result.append({"role": "user", "parts": [_gemini_tool_response(msg)]})
         elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append(_gemini_assistant_parts(msg))
         else:
@@ -178,10 +187,25 @@ def _accumulate_part(part: object, text_parts: list[str], tool_calls: list[dict[
     fc = getattr(part, 'function_call', None)
     if fc:
         tool_calls.append({
-            'id': f"gemini_{cast('_FunctionCall', fc).name}_{uuid4().hex[:8]}",
+            'id': getattr(fc, 'id', None) or f"gemini_{cast('_FunctionCall', fc).name}_{uuid4().hex[:8]}",
             'name': cast("_FunctionCall", fc).name,
             'input': dict(cast("_FunctionCall", fc).args) if cast("_FunctionCall", fc).args else {},
         })
+
+
+def _native_content(response: "_GenResponse") -> Optional[dict[str, object]]:
+    """The candidate's parts as received, thought signatures included — Gemini
+    needs them back beside the calls they came with. Raw bytes are kept:
+    the request side validates these dicts straight into ``types.Part``."""
+    if not response.candidates:
+        return None
+    return {
+        "role": "model",
+        "parts": [
+            part.model_dump(exclude_none=True)
+            for part in cast("_Content", response.candidates[0].content).parts or []
+        ],
+    }
 
 
 class GeminiClient(ProviderClient):
@@ -445,6 +469,7 @@ class GeminiClient(ProviderClient):
             stop_reason=finish_reason,
             thinking_block=thinking_block,
             response_code=200,
+            native=_native_content(cast("_GenResponse", response)),
         )
 
     def get_context_limit(self) -> int | None:

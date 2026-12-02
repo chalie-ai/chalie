@@ -39,6 +39,8 @@ from exceptions import (
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
+    native_message,
+    without_native,
 )
 
 logger = logging.getLogger(__name__)
@@ -91,7 +93,10 @@ def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
     """Convert normalised messages to Ollama format (OpenAI-compatible)."""
     result: list[dict[str, object]] = []
     for msg in messages:
-        if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        native = native_message(msg, 'ollama')
+        if native is not None:
+            result.append(native)
+        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append({
                 "role": "assistant",
                 "content": msg.get('content', ''),
@@ -111,7 +116,7 @@ def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
                     "images": [cast(dict[str, object], img)['data']],
                 })
             else:
-                result.append(msg)
+                result.append(without_native(msg))
     return result
 
 
@@ -125,7 +130,8 @@ def _parse_chat_response(data: dict[str, object], default_model: str) -> Provide
     if raw_tool_calls:
         tool_calls = [
             {
-                'id': f"ollama_{cast(dict[str, object], cast(dict[str, object], tc).get('function', {})).get('name', 'unknown')}_{uuid4().hex[:8]}",
+                'id': cast(dict[str, object], tc).get('id')
+                or f"ollama_{cast(dict[str, object], cast(dict[str, object], tc).get('function', {})).get('name', 'unknown')}_{uuid4().hex[:8]}",
                 'name': cast(dict[str, object], cast(dict[str, object], tc).get('function', {})).get('name', ''),
                 'input': cast(dict[str, object], cast(dict[str, object], tc).get('function', {})).get('arguments', {}),
             }
@@ -150,6 +156,7 @@ def _parse_chat_response(data: dict[str, object], default_model: str) -> Provide
         stop_reason='tool_use' if tool_calls else 'end_turn',
         thinking_block=thinking_block,
         response_code=200,
+        native=msg,
     )
 
 

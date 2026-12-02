@@ -43,9 +43,7 @@ _BUILD_CLIENT = "services.provider_service.build_client"
 class _ScriptedProvider:
     """A real functional double at the network boundary: implements the thin
     client protocol and answers every send with one benign terminal response
-    (non-empty text, no tool calls), counting the sends. A turn on a config that
-    pins the plan tool makes two CHAT calls — the planning pre-pass, then one
-    loop step — and each is one ledger row; the rest make one. A user turn that
+    (non-empty text, no tool calls), counting the sends; each send is one ledger row. A user turn that
     ends on an unnamed thread also launches the call that names it, counted
     apart in ``labels``. The text must be
     non-empty: an empty completion trips the processor's empty-completion steer,

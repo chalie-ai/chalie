@@ -76,11 +76,9 @@ from threading import Thread, get_ident
 from typing import TYPE_CHECKING, Literal, Protocol, cast, overload
 
 from abilities._delegate import agent_config, replies_late, reply_to_caller, replying_tools
-from abilities.find_tools import FindToolsAbility
 from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds, waiting_reminder
 from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
-from abilities.recall import Recall
 from configs.channels import config_for
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
@@ -176,10 +174,6 @@ _CONTEXT_LIMIT_RECOVERY_LIMIT = 3
 #: ``[tool_name] {params}`` (``PromptService.act_trail``): the model copying the
 #: trail's format into its text, not prose for the user.
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
-# The planning pre-pass offers only these tools, and sends at most this many
-# requests: room for a recall or a tool lookup before the plan, never an open loop.
-_PLANNING_TOOLS = (Recall.NAME, PlanAbility.NAME, FindToolsAbility.NAME)
-_PLANNING_STEP_LIMIT = 3
 
 
 def _without_echoed_calls(text: str, tool_calls: list[dict[str, object]]) -> str:
@@ -300,9 +294,6 @@ class MessageProcessor:
         self.provider_id: int | None = None
         self.turn_handover: str = ""
         self.seeding_turn_zero: bool = False
-        # Raised while the planning pre-pass runs (``_plan_turn``): the prompt
-        # then asks for a plan instead of showing one.
-        self.planning: bool = False
         self._placed_attachments: list[str] = []
         self._trigger_channel: str | None = cast("str | None", self.metadata.get("trigger_channel"))
         self._trigger_turn_id: int | None = cast("int | None", self.metadata.get("trigger_turn_id"))
@@ -325,10 +316,15 @@ class MessageProcessor:
 
         # Empty-completion guard — scoped to this turn_execution like the tallies
         # above: counts completions with no tool calls and no text on a turn with
-        # no tool activity at all; the flag arms a one-shot steer for the next
-        # _build_messages.
+        # no tool activity at all.
         self._empty_completions: int = 0
-        self._empty_completion_steer: bool = False
+        # This execution's request so far, built at its first send and only
+        # ever appended to: a model that reuses its cache only on an exact
+        # prefix match would re-read a re-rendered prompt from the start on
+        # every step. Emptied when a compaction rewrites the history it opens
+        # with, so the next send builds it afresh.
+        self._system: str = ""
+        self._conversation: list[dict[str, object]] = []
         # Raised when the plan nudge is sent, lowered by a step that calls a
         # tool other than the plan; while raised the exchange is not nudged
         # again.
@@ -875,16 +871,19 @@ class MessageProcessor:
         and returning that last call's response for :meth:`_settle` to store.
 
         Send through :meth:`_send_fitting` (compacting on ``ContextLimit``)
-        → if the call made no tool calls, return it unstored; otherwise drop
-        any line of its text that echoes one of its own calls in the act
-        trail's notation, store its own assistant row with settled=0 — empty
-        when the call carried no prose — so the call's tool calls and thinking
-        trace anchor to it, dispatch the calls, and return it if it answered by
+        → if the call made no tool calls, add it to the conversation and
+        return it unstored; otherwise drop any line of its text that echoes
+        one of its own calls in the act trail's notation, store its own
+        assistant row with settled=0 — empty when the call carried no prose —
+        so the call's tool calls and thinking trace anchor to it, add it to the
+        conversation, dispatch the calls, and return it if it answered by
         closing its plan (:meth:`_closes_plan`); else recurse. A call that ran
         a tool other than the plan lets the exchange be nudged again
-        (:meth:`_owes_nudge`). A retried send and the empty-completion steer
-        write no row and take nothing in: the plan nudge is consumed only once
-        a call and all its tools have returned. A cancel observed before any
+        (:meth:`_owes_nudge`). A retried send writes no row and takes nothing
+        in; the empty-completion steer writes no row either and joins the
+        conversation with the empty call's thinking trace, the call itself
+        left out: the plan nudge is consumed only once a call and all its
+        tools have returned. A cancel observed before any
         send aborts the
         whole turn. A cancel requested while a call is in flight aborts that
         call (:meth:`ProviderService._abort_on_stop`), but one whose response
@@ -904,8 +903,8 @@ class MessageProcessor:
                 # turn. A turn that DID run tools may still finish silently —
                 # background channels end that way by design.
                 # A thinking-only response still carries evidence: persist its
-                # trace (before the loop guard can raise) so the steered retry
-                # re-reads it via the act trail instead of re-deriving blind.
+                # trace (before the loop guard can raise) and hand it back with
+                # the steer, so the retry re-reads it instead of re-deriving blind.
                 self._capture_thinking_trace(response)
                 self._empty_completions += 1
                 if self._empty_completions > _EMPTY_COMPLETION_STEER_LIMIT:
@@ -918,13 +917,19 @@ class MessageProcessor:
                     "[MessageProcessor] turn %s: empty completion %s/%s — steering a retry",
                     self.turn_id, self._empty_completions, _EMPTY_COMPLETION_STEER_LIMIT,
                 )
-                self._empty_completion_steer = True
+                trace = response.thinking_block
+                self._append(
+                    f"[thinking]{trace}[end_thinking]\n\n{_EMPTY_COMPLETION_STEER}"
+                    if trace and trace.strip() else _EMPTY_COMPLETION_STEER
+                )
                 return self._step()
+            self._append_reply(response, response.text or "")
             return response
         response.text = _without_echoed_calls(response.text, tool_calls)
         self._guard_runaway(response.text, tool_calls)
         self._store(response.text, settled=False)
         self._capture_thinking_trace(response)
+        self._append_reply(response, response.text)
         self._dispatch_tools(tool_calls)
         if self._closes_plan(response.text, tool_calls):
             return response
@@ -934,15 +939,15 @@ class MessageProcessor:
 
     def _closes_plan(self, text: str, tool_calls: list[dict[str, object]]) -> bool:
         """Whether a call that made tool calls is still the turn's answer: it
-        wrote prose, its calls only updated plan tasks, and no task is left
-        open — the plan instruction's close-with-the-answer. Read once those
-        calls have run, so an update that failed never passes for a closed
+        wrote prose, its calls only updated or advanced plan tasks, and no task
+        is left open — the plan instruction's close-with-the-answer. Read once
+        those calls have run, so a call that failed never passes for a closed
         plan."""
         if not (text or "").strip() or self.uid is None:
             return False
         if any(
             call["name"] != PlanAbility.NAME
-            or cast("dict[str, object]", call["input"]).get(Keys.action) != "update"
+            or cast("dict[str, object]", call["input"]).get(Keys.action) not in ("update", "advance")
             for call in tool_calls
         ):
             return False
@@ -985,7 +990,10 @@ class MessageProcessor:
         here, so a hit that survives it is not a retry — it is a request that
         cannot be made to fit (one oversized turn, a window smaller than the
         prompt itself) — and it is let out after
-        ``_CONTEXT_LIMIT_RECOVERY_LIMIT`` attempts rather than spun on."""
+        ``_CONTEXT_LIMIT_RECOVERY_LIMIT`` attempts rather than spun on. A
+        compaction rewrites the history the conversation opened with, so the
+        next attempt builds it afresh (:meth:`_build_messages`), with the
+        message's plan read back into it (:meth:`_read_plan_back`)."""
         while True:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
@@ -996,6 +1004,8 @@ class MessageProcessor:
                 if self._context_limit_hits > _CONTEXT_LIMIT_RECOVERY_LIMIT:
                     raise
                 limit.recover()
+                self._conversation = []
+                self._read_plan_back()
                 continue
             self._context_limit_hits = 0
             if self.turn_execution_service.should_stop():
@@ -1049,7 +1059,8 @@ class MessageProcessor:
     def _consume_joined(self) -> None:
         """Take in every message joined since the last boundary: file it under
         the assistant row the model just wrote, so the act trail shows it after
-        that row's tool calls — the order the model sees it in."""
+        that row's tool calls — the order the model sees it in — and tell it to
+        the model in the same words, after that reply and its tool results."""
         rows = Transcript.joined_since(self.channel, self.turn_id, self._consumed_through)
         if not rows:
             return
@@ -1058,6 +1069,8 @@ class MessageProcessor:
             raise RuntimeError(f"turn {self.turn_id}: joined messages arrived with no row to file them under")
         self.consumed_joins.setdefault(anchor, []).extend(rows)
         self._consumed_through = cast("int", rows[-1].id)
+        for row in rows:
+            self._append(self.prompt_service.joined_line(row))
 
     def _offer_replying_tools(self, rows: Sequence[Transcript]) -> None:
         """Activate, on a turn whose message is a delegate's late reply, the
@@ -1116,7 +1129,8 @@ class MessageProcessor:
 
     def _build_request(self) -> ProviderRequest:
         """Assemble this step's provider-neutral request off the prompt and tool
-        services (§4)."""
+        services: the system prompt and conversation this execution
+        opened with (:meth:`_build_messages`), and the tools offered now."""
         from abilities._registry import AbilityRegistry  # noqa: PLC0415
         tools = AbilityRegistry.build_tools(self)
         thinking_str = self.provider_service.resolve_thinking_mode()
@@ -1124,8 +1138,10 @@ class MessageProcessor:
             level = ThinkingLevel(thinking_str or "low")
         except ValueError:
             level = ThinkingLevel.LOW
+        if not self._conversation:
+            self._system = self.prompt_service.system_prompt()
         return ProviderRequest(
-            system=self.prompt_service.system_prompt(),
+            system=self._system,
             messages=self._build_messages(),
             type=self._provider_type(),
             tools=tools or None,
@@ -1143,18 +1159,42 @@ class MessageProcessor:
         return ProviderType.CHAT
 
     def _build_messages(self) -> list[dict[str, object]]:
-        """The single user message for this step: the assembled user prompt
-        (history + tool-result re-feed live inside ``prompt_service``) wrapped by
-        the compaction checkpoint, plus this turn's image when one is attached."""
-        body = self.compaction_service.checkpoint(self.prompt_service.user_prompt())
-        if self._empty_completion_steer:
-            self._empty_completion_steer = False
-            body += "\n\n" + _EMPTY_COMPLETION_STEER
-        message: dict[str, object] = {"role": "user", "content": body}
-        image = self.prompt_service.image()
-        if image is not None:
-            message["image"] = image
-        return [message]
+        """This execution's conversation. Its first send opens it with one user
+        message: the assembled user prompt (history + tool-result re-feed live
+        inside ``prompt_service``) wrapped by the compaction checkpoint, plus
+        this turn's image when one is attached. Every later step only appends
+        to it — each reply as received (:meth:`_append_reply`), its tool
+        results (:meth:`_dispatch_tools`), and whatever the loop tells the
+        model in between (:meth:`_append`)."""
+        if not self._conversation:
+            message: dict[str, object] = {
+                "role": "user",
+                "content": self.compaction_service.checkpoint(self.prompt_service.user_prompt()),
+            }
+            image = self.prompt_service.image()
+            if image is not None:
+                message["image"] = image
+            self._conversation.append(message)
+        return list(self._conversation)
+
+    def _append_reply(self, response: "ProviderResponse", text: str) -> None:
+        """Add a reply that said or called anything to the conversation:
+        ``text`` and its tool calls for a provider of another family, and the
+        message exactly as received for a request back to the one that sent
+        it."""
+        if not text.strip() and not response.tool_calls:
+            return
+        message: dict[str, object] = {"role": "assistant", "content": text}
+        if response.tool_calls:
+            message["tool_calls"] = response.tool_calls
+        if response.native is not None:
+            message["native"] = {"provider": response.provider, "message": response.native}
+        self._conversation.append(message)
+
+    def _append(self, content: str) -> None:
+        """Tell the model ``content`` as the next user message of this
+        execution's conversation."""
+        self._conversation.append({"role": "user", "content": content})
 
     # ── transcript writes ──────────────────────────────────────────────────────
 
@@ -1270,13 +1310,19 @@ class MessageProcessor:
 
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
         """Run each tool call in order, checking for a cancel before every one so
-        a stop lands between tools rather than mid-turn."""
+        a stop lands between tools rather than mid-turn, and add what the model
+        is shown for each to the conversation under the call's id — every call
+        a reply makes is answered, or the provider rejects the next request."""
         for call in tool_calls:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
-            self.dispatch_service.dispatch_model_call(
-                cast("str", call["name"]), cast("dict[str, object]", call["input"]),
-            )
+            name = cast("str", call["name"])
+            self._conversation.append({
+                "role": "tool",
+                "tool_call_id": call["id"],
+                "name": name,
+                "content": self.dispatch_service.dispatch_model_call(name, cast("dict[str, object]", call["input"])),
+            })
 
     # ── turn end ───────────────────────────────────────────────────────────────
 
@@ -1386,8 +1432,8 @@ class MessageProcessor:
         the always-available tools — and ``message_parent`` on the turn of a
         subagent the chat spawned, the one kind that holds it, which no config
         can tell — read the model and thinking level off the turn's thread,
-        gate thinking on the ``user`` channel, seed the turn-zero
-        flashback + any attachments, then plan the message."""
+        gate thinking on the ``user`` channel, and seed the turn-zero
+        flashback + any attachments."""
         self.waiting_reminder = waiting_reminder(
             self.channel,
             self.history_turn_id,
@@ -1403,7 +1449,6 @@ class MessageProcessor:
         if self.channel == Channel.USER:
             self._run_thinking_gate()
         self._seed_turn_zero()
-        self._plan_turn()
 
     def _read_thread_settings(self) -> None:
         """Take this turn's model and thinking level from its thread row. A
@@ -1421,55 +1466,6 @@ class MessageProcessor:
             ThreadRow.set_settings(self.channel, self.turn_id, self.provider_id, thread.thinking_level)
         level = thread.thinking_level
         self.thinking_override = level if level in ("medium", "high") else None
-
-    def _plan_turn(self) -> None:
-        """The planning pre-pass: before the loop's first step, the model plans
-        the message with only ``recall``, ``plan`` and — where the config pins
-        it — ``find_tools`` callable, while ``PromptService`` shows it the
-        planning instruction and every other tool as a catalogue. Runs on a
-        config that plans (:func:`~abilities.plan.plans`), for a message with an
-        input row. Stops once a plan is stored, when the model calls no tool it
-        may call, or after ``_PLANNING_STEP_LIMIT`` sends; a message left
-        unplanned reaches the loop with the instruction to create its plan first.
-
-        A tool ``find_tools`` loads while planning is held back until planning
-        ends, so the pre-pass never runs it, and is offered from the loop's
-        first step on — the loop need not look it up again.
-
-        Writes no assistant row and no thinking trace and leaves the runaway
-        tallies alone: its calls anchor to the input row, where the act trail
-        shows them to the loop. A call to any other tool is logged, not run, and,
-        with nothing run, the next send would repeat this one, so planning ends
-        there."""
-        message_id = self.uid
-        if not plans(self.config) or message_id is None:
-            return
-        pinned = self.active_tools
-        offered = [name for name in pinned if name in _PLANNING_TOOLS]
-        loaded: list[str] = []
-        self.planning = True
-        try:
-            for _ in range(_PLANNING_STEP_LIMIT):
-                self.active_tools = list(offered)
-                tool_calls = self._send_fitting().tool_calls
-                if not tool_calls:
-                    return
-                allowed = [call for call in tool_calls if call["name"] in offered]
-                if len(allowed) < len(tool_calls):
-                    logger.warning(
-                        "[MessageProcessor] turn %s: planning skipped calls to %s",
-                        self.turn_id,
-                        sorted({cast("str", call["name"]) for call in tool_calls} - set(offered)),
-                    )
-                if not allowed:
-                    return
-                self._dispatch_tools(allowed)
-                loaded += [name for name in self.active_tools if name not in offered and name not in loaded]
-                if PlanTask.next_position(message_id) > 1:
-                    return
-        finally:
-            self.active_tools = pinned + [name for name in loaded if name not in pinned]
-            self.planning = False
 
     def _run_thinking_gate(self) -> None:
         """Pick this turn's thinking level: an explicit override wins outright;
@@ -1515,6 +1511,20 @@ class MessageProcessor:
                 from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
                 with ThreadPoolExecutor(max_workers=min(len(attachments), 8)) as pool:
                     list(pool.map(self._seed_upload_attachment, attachments))
+        finally:
+            self.seeding_turn_zero = False
+
+    def _read_plan_back(self) -> None:
+        """After a compaction, read the message's plan as the model would. The
+        prompt never shows the plan, and the compaction drops the calls that
+        built it from the trail; this read lands after the compaction, so the
+        rebuilt trail shows the plan as it stands. Dispatched like the turn-zero
+        seed, under its flag: recorded on the trail, never a live pill."""
+        if not plans(self.config) or self.uid is None or PlanTask.next_position(self.uid) == 1:
+            return
+        self.seeding_turn_zero = True
+        try:
+            self.dispatch_service.dispatch(PlanAbility.NAME, {Keys.action: "read"})
         finally:
             self.seeding_turn_zero = False
 

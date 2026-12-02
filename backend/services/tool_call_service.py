@@ -16,7 +16,8 @@ joining ``transcript`` on (channel, turn_id) inside ``ToolCall.by_turn``, so
 ``tool_calls`` carries no turn_id/channel column of its own. Every write
 emits the row's live frame (``ToolCall.to_json`` — ``params`` ride it, the
 result does not) gated by ``self.mp.push_websocket`` and silenced
-outright for the turn-zero memory seed (§6.10); a terminal one is followed by
+outright for the turn-zero memory seed and the plan read back after a
+compaction; a terminal one is followed by
 the turn's ``updated`` refetch poke. A delegate tool's frame also names the
 child turn it spawned, read off that turn's input row.
 
@@ -244,7 +245,8 @@ class ToolCallService:
 
     def _emit(self, call: ToolCall) -> None:
         """The sole tool-frame emitter. Silenced outright while the turn-zero
-        seed phase runs (§6.10, ``mp.seeding_turn_zero``) — the seed must never
+        seed phase runs (``mp.seeding_turn_zero``) or the plan is read
+        back after a compaction — the framework's own calls must never
         surface a live pill; the broadcast-state gate itself lives in
         ``mp.push_websocket``. Sets the transient envelope (``type``/``turn_id``)
         on the row before pushing; ``delegate`` is set by the callers that may

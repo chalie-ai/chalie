@@ -34,7 +34,6 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 from abilities._delegate import replies_late, reply_follow_up
-from abilities._registry import AbilityRegistry
 from abilities.code_agent import CodeAgentAbility
 from abilities.find_tools import FindToolsAbility
 from abilities.message_parent import chat_turn, first_turn, later_turn
@@ -50,7 +49,6 @@ from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
 from exceptions import UnroutedPromptChannel
 from models.agent import Agent
-from models.plan_task import PlanTask
 from models.transcript import Transcript
 from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
@@ -105,55 +103,24 @@ _HANDOVER_FRAME = (
     "pending list.\n\n{handover}"
 )
 
-#: Under the plan block on every step of a message's exchange: how to keep the
-#: plan current. The block is re-read from the database each step, so a status
-#: change shows on the very next request. A step's tool calls run in order, so
-#: a status change riding just before the call it tracks costs no step of its
-#: own and shows while that call runs. The closing updates ride with the
-#: answer, which still ends the turn (``MessageProcessor._closes_plan``).
-_PLAN_INSTRUCTION = (
-    "Above is your plan for the current message: your own scratchpad for "
-    "staying on track. The user already sees it, so never describe, restate or "
-    "recap it in what you write. Keep it current as you work, but never spend "
-    "a response on the plan alone. Tool calls in one response run in order, "
-    "so put each status change in the same response as the work it tracks, "
-    "just before that work's call: "
-    f'{PlanAbility.NAME}(action="update", task=<number>, status="in_progress") as a '
-    'task starts, status="done" once it is finished, "cancelled" when it is no '
-    "longer needed. When new work appears — including a message the user sends "
-    f'while you work — add it with {PlanAbility.NAME}(action="add"). Close the '
-    "tasks still open in the same response as your final answer: that response "
-    "ends your turn. A response's text comes before its tool calls and nothing "
-    "follows them, so write the whole answer first, never a line saying you "
-    "are about to give it."
+#: Added after the body on a config that plans (:func:`~abilities.plan.plans`).
+#: The prompt never shows the plan, so the system block stays the same from
+#: step to step; the model reads the plan from the tool's own results. The
+#: middle sentence goes only to a config that pins ``find_tools``.
+_PLAN_FIRST = (
+    "\n\nWhen the user asks you to perform a multi-step process always use the "
+    f"`{PlanAbility.NAME}` tool first and make a plan on how you'll be tackling the work."
 )
-#: The planning pre-pass's ask (``mp.planning``), shown above the catalogue of
-#: the tools the model will have once its plan is saved, and followed by what
-#: it may call right now (``_PLANNING_CALLS`` or ``_PLANNING_CALLS_AND_LOADS``).
-_PLANNING_INSTRUCTION = (
-    "Based on the user message and the memory available, identify a plan of "
-    "action. Your plan should be between 1 & 10 steps. The plan should include "
-    "the specific tasks you will need to perform to complete the task the user "
-    f"asked you to perform. Use the '{PlanAbility.NAME}' tool to organise your thought and keep "
-    "a to-do list of tasks in between compaction."
+_LOAD_WITH_PLAN = (
+    f" Load all the tools you may need via `{FindToolsAbility.NAME}` in the same step "
+    f"when you submit the `{PlanAbility.NAME}`."
 )
-_PLANNING_CALLS = (
-    f"Right now you can call only `{Recall.NAME}`, to look up more memory, and `{PlanAbility.NAME}`: "
-    f'save the plan with {PlanAbility.NAME}(action="create"). The tools in the catalogue below '
-    "become available once the plan is saved — plan with them in mind, but do "
-    "not call them now."
+_KEEP_PLAN_CURRENT = (
+    " The plan keeps the user informed about your progress so make sure to keep "
+    "each plan item updated to its current state whenever a plan item is "
+    "completed, in progress or cancelled. Update the plan in the same step as "
+    "the work it reports on, never in a step of its own."
 )
-#: For a config that pins ``find_tools``: the tools it loads while planning
-#: are offered from the first step on, so loading them in the response that
-#: saves the plan spares the turn a step spent looking them up.
-_PLANNING_CALLS_AND_LOADS = (
-    f"Right now you can call only `{Recall.NAME}`, to look up more memory, `{FindToolsAbility.NAME}`, "
-    f"to load tools from the list below, and `{PlanAbility.NAME}`: save the plan with "
-    f'{PlanAbility.NAME}(action="create"). Load the tools your plan needs with {FindToolsAbility.NAME} '
-    "in the same response that saves the plan — they are ready the moment it is saved. The other "
-    "tools in the catalogue become available then too — plan with them in mind, but do not call them now."
-)
-_NO_PLAN = f'You have no plan for the current message yet — create one first with {PlanAbility.NAME}(action="create").'
 
 #: Added after the body on a turn whose subagent calls are answered
 #: later (``replies_late``): hand longer work to a subagent, end the turn, and
@@ -223,7 +190,8 @@ class PromptService:
     # ── public dispatch (channel-keyed, zero-param) ─────────────────────────
 
     def system_prompt(self) -> str:
-        """The turn's system instruction block: the per-channel body, the
+        """The turn's system instruction block: the per-channel body, how to
+        plan on a config that plans, the
         hand-off section on a turn whose subagent calls are answered later
         (``replies_late``: the person's chat, never a subtask though it
         shares its body), the shared response-format
@@ -232,6 +200,9 @@ class PromptService:
         the user's locale line on every channel — the one place all
         system-prompt assembly and placeholder substitution lands."""
         base = self._system_prompt_body()
+        if plans(self.mp.config):
+            loads = FindToolsAbility.NAME in self.mp.config.always_available
+            base += _PLAN_FIRST + (_LOAD_WITH_PLAN if loads else "") + _KEEP_PLAN_CURRENT
         if replies_late(self.mp.config.type()):
             base += _KEEPING_THE_CHAT_MOVING
         if self.mp.config.RENDERS_HTML:
@@ -290,15 +261,6 @@ class PromptService:
         return UserSynthesisRow.latest_content() or _USER_DEFINITION_FALLBACK
 
     def user_prompt(self) -> str:
-        """The turn's user-message body (:meth:`_channel_prompt`), followed by
-        the current message's plan (:meth:`_plan_section`) on a config that
-        plans. The plan goes last so the history and trail above it stay a
-        stable, cacheable prefix while its statuses change."""
-        body = self._channel_prompt()
-        plan = self._plan_section()
-        return f"{body}\n\n{plan}" if plan else body
-
-    def _channel_prompt(self) -> str:
         """The turn's user-message body, ported from each config's
         ``get_user_prompt``.
 
@@ -473,10 +435,7 @@ class PromptService:
 
         def joined_after(tid: int) -> None:
             lead_in(tid)
-            parts.extend(
-                f"[{self._format_ts(row.created_at)}] {speaker(row) or 'user'}: {row.content}"
-                for row in joins[tid]
-            )
+            parts.extend(self.joined_line(row) for row in joins[tid])
 
         # Traces anchored to rows that never got a call (an empty-completion
         # steer at the exchange input row) precede every call-bearing anchor
@@ -506,47 +465,12 @@ class PromptService:
             joined_after(pending.pop())
         return "\n".join(parts)
 
+    def joined_line(self, row: Transcript) -> str:
+        """A message joined into the working turn, stamped like this turn's
+        own input line: how the act trail shows it and how the loop tells it."""
+        return f"[{self._format_ts(row.created_at)}] {speaker(row) or 'user'}: {row.content}"
+
     # ── dispatch + safe-fragment helpers ─────────────────────────────────────
-
-    def _plan_section(self) -> str:
-        """The current message's plan as a ``[plan]`` block plus how to keep it
-        current, or the instruction to create one when there is none yet.
-        Read from the database on every step, keyed by this exchange's input
-        row, so it reflects the latest update and leaves the context once the
-        exchange settles. ``""`` when the config does not plan
-        (:func:`~abilities.plan.plans`) or the turn has no input row."""
-        if not plans(self.mp.config) or self.mp.uid is None:
-            return ""
-        if self.mp.planning:
-            return self._planning_section()
-        tasks = PlanTask.for_transcript(self.mp.uid)
-        if not tasks:
-            return _NO_PLAN
-        lines = "\n".join(f"{t.position}. [{t.status}] {t.title} — {t.task}" for t in tasks)
-        return f"[plan]\n{lines}\n[end:plan]\n{_PLAN_INSTRUCTION}"
-
-    def _planning_section(self) -> str:
-        """The planning pre-pass's ask: the instruction and what may be called
-        now, then every tool the config pins beyond ``recall``, ``plan`` and
-        ``find_tools`` as a catalogue the model plans with but cannot call yet
-        — and, when it pins ``find_tools``, the roster that tool loads from,
-        which the model may load from while it plans."""
-        pinned = self.mp.config.always_available
-        loads = FindToolsAbility.NAME in pinned
-        lines: list[str] = []
-        for name in pinned:
-            if name in (Recall.NAME, PlanAbility.NAME, FindToolsAbility.NAME):
-                continue
-            try:
-                ability = AbilityRegistry.get(name)
-            except KeyError:  # build_tools logs an unknown pinned name every request
-                continue
-            lines.append(f"- `{name}`: {ability.get_search_tooltip() or ability.get_summary()}")
-        catalogue = "\n".join(lines)
-        if loads:
-            catalogue += f"\n\nTools `{FindToolsAbility.NAME}` can load:\n{FindToolsAbility.tools_index()}"
-        calls = _PLANNING_CALLS_AND_LOADS if loads else _PLANNING_CALLS
-        return f"{_PLANNING_INSTRUCTION}\n\n{calls}\n\n[tool_catalogue]\n{catalogue}\n[end:tool_catalogue]"
 
     def _channel(self) -> str:
         """The dispatch key: the config's ``prompt_channel`` override, or its

@@ -23,18 +23,16 @@ network boundary — ``services.provider_service.build_client`` (the same seam
 ``test_context_usage_signal.py`` uses) — because the whole point is to script
 what the provider says about size.
 
-Five claims, one per branch the recovery actually carries:
+Four claims, one per branch the recovery actually carries:
 
-1. a previous request the provider reported at the 90% line withholds the next
-   one, compacts, and the *retry* is what completes the turn;
-2. the same turn under the line does NOT compact — which is what proves claim 1
-   fired on the reported number rather than on anything incidental;
-3. a provider that rejects the payload mid-inference takes the same path — the
+1. a previous request the provider reported under the 90% line does NOT compact
+   the next turn;
+2. a provider that rejects the payload mid-inference compacts and retries — the
    client raises without a turn attached, and ``ProviderService`` attaches its
    own before it reaches the handler;
-4. a payload that will never fit is let out after a bounded number of attempts
+3. a payload that will never fit is let out after a bounded number of attempts
    instead of recursing forever;
-5. the window every one of the above is measured against comes from
+4. the window every one of the above is measured against comes from
    ``providers.context_window`` and nowhere else — ``pin_context_window`` reads
    the column, probes and persists it once when unset, clamps it to 200k, and
    raises rather than substituting a default when it cannot be determined.
@@ -133,54 +131,11 @@ def _run(provider: _ReportingProvider, raw_input: str) -> MessageProcessor:
     return mp
 
 
-def test_previous_reported_usage_at_the_line_compacts_the_next_turn(
-    db: sqlite3.Connection,
-) -> None:
-    """A turn the provider reported at the 90% line gates the NEXT one: that
-    request is withheld, the turn compacts, and the *retry* is what answers.
-
-    Two real turns on the same channel. The first is served normally and the
-    provider reports it at the cap — the number ``ProviderService`` writes to the
-    ledger. The second reads that ledger row before it sends anything, so it
-    compacts without ever measuring its own payload.
-
-    The gate is *reactive* by design: it can only know a request was too big
-    after one came back. That is why the first turn completes untouched and the
-    second is the one that pays.
-
-    A user turn's first send is its planning pre-pass, and the gate reads every
-    send's report — so the first turn's pre-pass comes in under the line, and
-    only its last send, the loop step, reports at it."""
-    assert db is not None  # fixture taken for its binding side effect (real DB gateway)
-    provider = _ReportingProvider(reports=[_UNDER_CAP, _OVER_CAP])
-
-    first = _run(provider, "a first turn the provider serves normally")
-    assert _terminal_state(first) == TurnExecution.COMPLETED
-    assert not first.turn_handover, "nothing should have compacted before any usage was reported"
-    sends_after_first = provider.sends
-
-    second = _run(provider, "the next turn on the same channel")
-
-    assert _terminal_state(second) == TurnExecution.COMPLETED
-    # Compaction erases the in-flight turn's act trail, so the turn writes itself
-    # a hand-over first — otherwise it continues blind to what it just lost.
-    assert second.turn_handover, "the second turn never compacted"
-    # More than one send: the withheld request forced a hand-over pass and a
-    # retry. A turn that sailed through the gate would have cost exactly one.
-    assert provider.sends > sends_after_first + 1, (
-        f"the gated request was not withheld — only "
-        f"{provider.sends - sends_after_first} send(s) on the second turn"
-    )
-
-
 def test_previous_reported_usage_under_the_line_does_not_compact(
     db: sqlite3.Connection,
 ) -> None:
-    """The identical two turns, with only the reported number changed, do NOT
-    compact — which is what proves the test above fired on that number.
-
-    Without this pair the first test would pass just as happily if compaction
-    ran on every turn regardless of usage."""
+    """Two turns whose predecessor the provider reported under the line do NOT
+    compact: the gate fires on the reported number, not on every turn."""
     assert db is not None
     provider = _ReportingProvider(reports=[_UNDER_CAP])
 

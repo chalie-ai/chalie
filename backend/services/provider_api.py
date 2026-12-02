@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Optional, cast
 
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
@@ -35,6 +35,26 @@ def is_token_limit_message(text: str | None) -> bool:
     Owns the casefold so no caller can match case-sensitively by accident.
     """
     return any(s in (text or '').lower() for s in TOKEN_LIMIT_STRINGS)
+
+
+def native_message(msg: dict[str, object], provider: str) -> Optional[dict[str, object]]:
+    """The assistant message *msg* was received as, when *provider* sent it.
+
+    Re-sending a reply exactly as it arrived keeps the provider's cached prefix
+    valid; a client of another family has no use for it and reads the neutral
+    fields instead.
+    """
+    native = msg.get("native")
+    if isinstance(native, dict) and native.get("provider") == provider:
+        return cast("dict[str, object]", native["message"])
+    return None
+
+
+def without_native(msg: dict[str, object]) -> dict[str, object]:
+    """*msg* without its received copy, which no wire format accepts."""
+    if "native" not in msg:
+        return msg
+    return {key: value for key, value in msg.items() if key != "native"}
 
 
 @dataclass
@@ -118,3 +138,7 @@ class ProviderApiResponse:
     decode_ms: Optional[float] = None
     thinking_block: Optional[str] = None
     response_code: Optional[int] = None
+    # The assistant message exactly as the provider sent it, so a later
+    # request in the same execution can send it back byte for byte and the
+    # provider's cached prefix stays reusable.
+    native: Optional[dict[str, object]] = None

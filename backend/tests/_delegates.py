@@ -28,16 +28,14 @@ from __future__ import annotations
 
 import json
 import logging
-import socketserver
 import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import NamedTuple, NoReturn, cast
+from typing import NamedTuple, cast
 from unittest.mock import patch
 
-from flask.testing import FlaskClient
 
 import services.vault_service as _vault_mod
 from abilities.find_tools import FindToolsAbility
@@ -54,9 +52,9 @@ from models.provider_response import ProviderResponse
 from models.turn_execution import TurnExecution
 from services.processor_config import ProcessorConfig
 from services.tool_call_service import ToolCallService
-from services.vault_service import _vault_state, get_vault_service
+from services.vault_service import _vault_state
 from services.websocket import Websocket
-from tests.helpers import NO_PLAN, SCRIPTED_LABEL, is_label_request, is_planning_request
+from tests.helpers import SCRIPTED_LABEL, is_label_request
 
 # ProviderService builds its thin transport client via this factory call — the
 # real network boundary (see test_message_processor_runaway_loop.py).
@@ -140,23 +138,11 @@ class Held:
         return self._outcome
 
 
-def raises(exc: Exception) -> Callable[[], ProviderResponse]:
-    """A script entry whose provider call fails with *exc*."""
-    def entry() -> ProviderResponse:
-        raise exc
-    return entry
-
-
 class ProcessDeath(BaseException):
     """The process dying mid-call. Raised from a provider call it is no
     ``Exception``, so nothing in the turn catches it: the turn's thread ends
     with its execution row still open and nothing reported — what a killed
     process leaves behind for the next boot to sweep."""
-
-
-def dies() -> NoReturn:
-    """A script entry whose provider call is the last thing its process does."""
-    raise ProcessDeath
 
 
 @contextmanager
@@ -275,8 +261,6 @@ class ChannelProvider:
         return "chat"
 
     def send(self, dto: ProviderRequest) -> ProviderResponse:
-        if is_planning_request(dto):
-            return NO_PLAN
         text, names = _shape(dto)
         route = self._route(dto, text, names)
         with self._lock:
@@ -332,16 +316,6 @@ class ChannelProvider:
         test that has already failed."""
         for held in self._held:
             held.gate.set()
-
-
-def as_sent(definition: dict[str, object] | None) -> tuple[str, object, frozenset[str]]:
-    """A tool definition as a request carried it: its description, the choices
-    its ``action`` parameter offers, and the names of all its parameters."""
-    assert definition is not None, "the tool was not sent on this request"
-    schema = cast("dict[str, object]", definition["input_schema"])
-    properties = cast("dict[str, dict[str, object]]", schema["properties"])
-    action = properties.get("action", {})
-    return str(definition["description"]), action.get("enum"), frozenset(properties)
 
 
 def turn_threads() -> list[threading.Thread]:
@@ -458,72 +432,11 @@ def listening(on_frame: Callable[[dict[str, object]], None] | None = None) -> It
         Websocket._disconnect(listener)
 
 
-class _ImapPeer(socketserver.StreamRequestHandler):
-    """The least an IMAP server says for a mailbox to connect: a greeting, its
-    capabilities, a login accepted and a logout. Any other command is refused,
-    so a connect that starts asking for more fails instead of passing on an
-    answer this peer never meant."""
-
-    def handle(self) -> None:
-        self.wfile.write(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
-        for raw in self.rfile:
-            tag, _, rest = raw.decode().strip().partition(" ")
-            command = rest.split(" ", 1)[0].upper()
-            if command == "CAPABILITY":
-                self.wfile.write(f"* CAPABILITY IMAP4rev1\r\n{tag} OK done\r\n".encode())
-            elif command == "LOGIN":
-                self.wfile.write(f"{tag} OK done\r\n".encode())
-            elif command == "LOGOUT":
-                self.wfile.write(f"* BYE\r\n{tag} OK done\r\n".encode())
-                return
-            else:
-                self.wfile.write(f"{tag} BAD unexpected\r\n".encode())
-
-
-class _ImapServer(socketserver.ThreadingTCPServer):
-    daemon_threads = True
-
-
 def _forget_vault() -> None:
     """Drop the process's unlocked vault key and its service, so no other
     test inherits the vault one test unlocked."""
     _vault_state.dek = None
     _vault_mod._vault_service_instance = None
-
-
-@contextmanager
-def connected_mail(client: FlaskClient) -> Iterator[None]:
-    """A mailbox connected the way a person connects one — through the
-    capability setup route, which probes the mail server and connects — for
-    the duration of the block. The mail server is an IMAP peer on loopback;
-    the vault the credentials are stored in is this test's own, unlocked for
-    the block and dropped after it. On the way out the mailbox is disconnected
-    through the product's own route, which removes the stored credentials."""
-    server = _ImapServer(("127.0.0.1", 0), _ImapPeer)
-    serving = threading.Thread(target=server.serve_forever, name="imap-peer", daemon=True)
-    serving.start()
-    _forget_vault()
-    vault = get_vault_service()
-    vault.initialize("test-vault-password")
-    vault.unlock("test-vault-password")
-    try:
-        host, port = cast("tuple[str, int]", server.server_address)
-        setup = client.post(
-            "/api/capabilities/setup/mail",
-            json={"email": "person@example.test", "password": "app-password",
-                  "imap_host": host, "imap_port": port, "imap_tls": "0"},
-        )
-        assert setup.status_code == 204, setup.data
-        for first_sync in [t for t in threading.enumerate() if t.name == "cap-init-mail"]:
-            first_sync.join(timeout=WAIT_S)
-            assert not first_sync.is_alive(), "the mailbox's first sync did not end"
-        yield
-    finally:
-        client.post("/api/capabilities/disconnect/mail")
-        server.shutdown()
-        server.server_close()
-        serving.join(timeout=WAIT_S)
-        _forget_vault()
 
 
 def run_turn(
@@ -578,14 +491,6 @@ def child(db: sqlite3.Connection, kind: str, call_id: int) -> Child:
     return Child(cast("str", found["channel"]), cast("int", found["turn_id"]))
 
 
-def kind_rows(db: sqlite3.Connection, kind: str) -> int:
-    """How many transcript rows the subagents of *kind* (that kind's bare
-    channel) wrote, each on its own channel, all told."""
-    return cast("int", db.execute(
-        "SELECT COUNT(*) FROM transcript WHERE channel >= ? AND channel < ?", (f"{kind}:", f"{kind};"),
-    ).fetchone()[0])
-
-
 def agent_number(channel: str) -> int:
     """The number the model knows the subagent running on *channel* by — its
     row's ``agent_id``; the row must exist, with *channel* as its own. Read on
@@ -633,30 +538,5 @@ def execution(channel: str, turn_id: int) -> TurnExecution:
     return found
 
 
-def execution_states(channel: str, turn_id: int) -> list[str]:
-    """The state of every execution of one turn, oldest first: a thread a reply
-    is sent into runs once per message, all under the same turn id."""
-    runs = TurnExecution.filter("channel", channel).filter("turn_id", turn_id).get()
-    return [e.state for e in sorted(runs, key=lambda e: int(e.id or 0))]
-
-
-def block(client: FlaskClient, path: str) -> dict[str, object]:
-    """GET *path* and return the thread block under ``result``."""
-    response = client.get(path)
-    assert response.status_code == 200, response.data
-    return cast("dict[str, object]", cast("dict[str, object]", response.get_json())["result"])
-
-
 def messages(thread: dict[str, object]) -> list[dict[str, object]]:
     return cast("list[dict[str, object]]", thread["messages"])
-
-
-def chips(thread: dict[str, object]) -> list[dict[str, object]]:
-    return [
-        chip for message in messages(thread)
-        for chip in cast("list[dict[str, object]]", message.get("tool_calls") or [])
-    ]
-
-
-def chip(thread: dict[str, object], tool_name: str) -> dict[str, object]:
-    return next(c for c in chips(thread) if c["tool_name"] == tool_name)

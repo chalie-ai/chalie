@@ -42,6 +42,10 @@ class ProviderResponse(Serializable):
     decode_ms: Optional[float] = None
     thinking_block: Optional[str] = None
     response_code: Optional[int] = None
+    # The assistant message exactly as the provider sent it, so a later
+    # request in the same execution can send it back byte for byte and the
+    # provider's cached prefix stays reusable.
+    native: Optional[dict[str, object]] = None
 
     @property
     def context_tokens(self) -> Optional[int]:

@@ -51,6 +51,8 @@ from services.llm_clients.thinking_map import ANTHROPIC_NONE_THINKING, ANTHROPIC
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
+    native_message,
+    without_native,
 )
 
 logger = logging.getLogger(__name__)
@@ -97,7 +99,10 @@ def _anthropic_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
     i = 0
     while i < len(messages):
         msg = messages[i]
-        if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        native = native_message(msg, 'anthropic')
+        if native is not None:
+            result.append(native)
+        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append(_assistant_tool_block(msg))
         elif msg['role'] == 'tool':
             tool_results: "list[_Msg]" = []
@@ -114,9 +119,31 @@ def _anthropic_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
         elif msg.get('image'):
             result.append(_image_block(msg))
         else:
-            result.append(msg)
+            result.append(without_native(msg))
         i += 1
     return result
+
+
+def _cache_last_block(messages: "list[_Msg]") -> "list[_Msg]":
+    """*messages* with a cache breakpoint on the last block of the last
+    message, so the next request of the same execution — which extends this
+    one — reads everything up to here from cache, not only the system prompt.
+    Built on copies: a received reply re-sent verbatim must stay unmarked."""
+    if not messages:
+        return messages
+    last = messages[-1]
+    content = last['content']
+    blocks: "list[_Msg]" = (
+        [{"type": "text", "text": content}] if isinstance(content, str) else list(cast("list[_Msg]", content))
+    )
+    blocks[-1] = {**blocks[-1], "cache_control": {"type": "ephemeral"}}
+    return [*messages[:-1], {**last, "content": blocks}]
+
+
+def _native_message(response: "_anthropic_mod.types.Message") -> "_Msg":
+    """The reply as received: every block, signed and redacted thinking
+    included, which the API requires back unchanged beside its tool calls."""
+    return {"role": "assistant", "content": [block.to_dict() for block in response.content]}
 
 
 def _parse_content_blocks(content: Sequence[object]) -> tuple[str, Optional[list[dict[str, object]]], Optional[str]]:
@@ -248,11 +275,12 @@ class AnthropicClient(ProviderClient):
             else dto.system
         )
 
+        messages = _anthropic_convert_messages(dto.messages)
         create_kwargs: dict[str, object] = {
             'model': self.model,
             'max_tokens': max_out,
             'system': system,
-            'messages': _anthropic_convert_messages(dto.messages),
+            'messages': _cache_last_block(messages) if dto.cache_prefix else messages,
             **({'tools': dto.tools} if dto.tools else {}),
             **self._thinking_native(dto.thinking_mode, max_out),
         }
@@ -286,6 +314,7 @@ class AnthropicClient(ProviderClient):
             stop_reason=stop_reason,
             thinking_block=thinking_block,
             response_code=200,
+            native=_native_message(response),
         )
 
     def get_context_limit(self) -> int | None:

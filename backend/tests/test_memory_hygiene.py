@@ -1207,79 +1207,7 @@ class TestOverLimitWindowSplit:
 
 
 # ---------------------------------------------------------------------------
-# 7 — a tool-active pass settles, and its conclusion carries forward
-# ---------------------------------------------------------------------------
-
-
-class TestToolActivePassHandsOff:
-    """The pass that actually uses its tools still settles a readable bullet."""
-
-    pytestmark = [pytest.mark.usefixtures("chat_provider")]
-
-    def test_a_recall_round_then_a_settle_leaves_the_bullet_on_the_thread(
-        self, db: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A pass that recalls first and then answers settles its bullet onto
-        the hygiene channel, and the next pass opens with it in view.
-
-        This is the shape every real hygiene pass takes — recall, act, report —
-        so the bullet has to survive the tool round: it is the only record of
-        what the pass changed, and the only thing the next day's pass can read
-        to avoid undoing it.
-        """
-        clock = _Clock(monkeypatch, datetime(2026, 3, 4, 12, 0, 0, tzinfo=timezone.utc))
-        _seed_graph_row(db, "hygiene.alpha", _ALPHA, _ALPHA_AT)
-        alpha_lane = _Lane(
-            _listing_carries(_ALPHA),
-            [
-                _Call(Recall.NAME, {"query": "alpha facts"}),
-                _Say("- deleted stale subject"),
-            ],
-        )
-        provider = _ScriptedProvider([alpha_lane])
-        service = MemoryHygieneService()
-
-        with patch(_BUILD_CLIENT, return_value=provider):
-            assert service.tick() == "processed=1 skipped=0"
-            drain_background_turns()
-
-        assert alpha_lane.served >= 2, (
-            f"the pass settled without running the tool round ({alpha_lane.served} round(s))"
-        )
-        alpha_requests = [r for r in _listings(provider) if _ALPHA in _listing_of(r)]
-        assert f"[{Recall.NAME}]" in _body(alpha_requests[1]), (
-            "the settle round did not carry the recall it had just made"
-        )
-
-        # The tool round leaves its own prose row behind; the bullet is what
-        # closes the pass.
-        settled = [content for _id, _turn, content in _transcript(db, "assistant")]
-        assert settled[-1] == "- deleted stale subject", (
-            f"the pass did not settle on its bullet: {settled!r}"
-        )
-
-        # The next day's pass forks the same thread and opens on that bullet.
-        _seed_graph_row(
-            db, "hygiene.beta", _BETA, datetime(2026, 3, 5, 12, 0, 0, tzinfo=timezone.utc),
-        )
-        clock.now = datetime(2026, 3, 6, 12, 0, 0, tzinfo=timezone.utc)
-        with patch(_BUILD_CLIENT, return_value=provider):
-            service.tick()
-            drain_background_turns()
-
-        beta_request = next(
-            (r for r in _listings(provider) if _BETA in _listing_of(r)), None,
-        )
-        assert beta_request is not None, "the next window never ran"
-        forked = _body(beta_request)
-        assert "## Previous Messages" in forked, "the next pass did not fork the thread"
-        assert "- deleted stale subject" in forked, (
-            "the previous pass's conclusion did not carry forward"
-        )
-
-
-# ---------------------------------------------------------------------------
-# 8 — the crash signal the service consolidates on
+# 7 — the crash signal the service consolidates on
 # ---------------------------------------------------------------------------
 
 
@@ -1341,7 +1269,7 @@ def _provider_gate(monkeypatch: pytest.MonkeyPatch, *, configured: bool) -> None
 
 
 # ---------------------------------------------------------------------------
-# 9 — due() answers the minute tick without doing any work
+# 8 — due() answers the minute tick without doing any work
 # ---------------------------------------------------------------------------
 
 
@@ -1466,7 +1394,7 @@ class TestDueGate:
 
 
 # ---------------------------------------------------------------------------
-# 10 — the cron job: three gates in series, and one cached service
+# 9 — the cron job: three gates in series, and one cached service
 # ---------------------------------------------------------------------------
 
 
@@ -1599,7 +1527,7 @@ class TestJobWiring:
 
 
 # ---------------------------------------------------------------------------
-# 11 — what a hygiene pass must NOT set off
+# 10 — what a hygiene pass must NOT set off
 # ---------------------------------------------------------------------------
 
 

@@ -31,6 +31,7 @@ from api.dto.attachment import Attachment
 from services.turn_serializer_service import _fetch_attachments_for_transcripts
 from configs.channels import UserConfig
 from controllers.message_processor import MessageProcessor
+from models.provider_response import ProviderResponse
 from models.tool_call import ToolCall
 from services.file_index_service import FileIndexService
 from services.file_mapper_service import FileMapperService
@@ -46,6 +47,29 @@ if TYPE_CHECKING:
     AuthedClient = tuple[FlaskClient, sqlite3.Connection, MemoryStore]
 
 pytestmark = pytest.mark.unit
+
+
+class _ScriptedProvider:
+    """Replays one scripted ``ProviderResponse`` per ``send()``, in order, and
+    records every request DTO. Past the end of the script it returns an empty
+    terminal — under the empty-completion guard a zero-tool turn hitting it
+    repeatedly CRASHES (never hangs), so the overflow tolerance for unscripted
+    post-turn daemon turns still terminates them."""
+
+    _TERMINAL = ProviderResponse(text="", model="scripted-overflow", tool_calls=None)
+
+    def __init__(self, *responses: ProviderResponse) -> None:
+        self._responses = list(responses)
+        self.requests: list[object] = []
+
+    def get_context_limit(self) -> int:
+        return 200000
+
+    def send(self, dto: object) -> ProviderResponse:
+        self.requests.append(dto)
+        if len(self.requests) > len(self._responses):
+            return self._TERMINAL
+        return self._responses[len(self.requests) - 1]
 
 
 def _png_with_text(text: str) -> bytes:
@@ -252,11 +276,7 @@ def test_link_rows_exist_before_the_working_frame_is_broadcast(
     thread after an ingest that takes ~9s for an image."""
     from services.database import Database
     from models.turn_execution import TurnExecution
-    from models.provider_response import ProviderResponse
     from tests.helpers import drain_background_turns
-    from tests.test_message_processor_empty_completion import (
-        _ScriptedProvider,
-    )
 
     _redirect_docs_and_index(tmp_path, monkeypatch)
     staged = _stage_attachment("agenda.txt", b"Board agenda: three items.")

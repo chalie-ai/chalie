@@ -4,12 +4,15 @@ The multi-action shape (see :mod:`contracts.params.list_params_bag`): a plain
 router reads ``action`` once and fans out to one frozen leaf per action.
 
 * ``create`` / ``add`` carry ``tasks`` — a non-empty array of
-  ``{"title", "task"}`` objects, both non-blank. A weak model often serialises
-  the array, so a JSON-array STRING is parsed. ``create`` holds 1 to
-  :data:`MAX_PLAN_TASKS` tasks; ``add`` appends any number.
+  ``{"title", "task", "status"?}`` objects, ``title`` and ``task`` non-blank,
+  ``status`` todo when absent, so a re-plan can carry finished work over. A
+  weak model often serialises the array, so a JSON-array STRING is parsed.
+  ``create`` holds 1 to :data:`MAX_PLAN_TASKS` tasks; ``add`` appends any number.
 * ``update`` carries ``task`` — the 1-based task number (a digit string is
-  accepted) — and ``status``, one of :class:`PlanTaskStatus`; ``-`` and spaces
-  fold to ``_`` so ``in-progress`` lands.
+  accepted) — and ``status``, one of :class:`PlanTaskStatus`. In every status,
+  ``-`` and spaces fold to ``_`` so ``in-progress`` lands.
+* ``advance`` carries ``task`` — the number of the task just finished, read
+  as ``update`` reads it. ``read`` carries nothing.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from contracts.params.param_bag import ParamBag
 
 MAX_PLAN_TASKS = 10
 
-_ACTIONS = ("create", "add", "update")
+_ACTIONS = ("create", "add", "update", "advance", "read")
 _STATUSES = tuple(status.value for status in PlanTaskStatus)
 _TASKS_HINT = (
     "pass 'tasks' as a JSON array of objects, e.g. "
@@ -39,11 +42,19 @@ class PlanTaskDraft:
 
     title: str
     task: str
+    status: PlanTaskStatus
+
+
+def _status(raw: object) -> PlanTaskStatus | None:
+    """``raw`` as a status, or ``None`` when it names none."""
+    folded = raw.strip().lower().replace("-", "_").replace(" ", "_") if isinstance(raw, str) else ""
+    return PlanTaskStatus(folded) if folded in _STATUSES else None
 
 
 def _tasks(params: dict[str, object]) -> list[PlanTaskDraft] | ToolResult:
     """``tasks`` as drafts: a non-empty array whose every element carries a
-    non-blank ``title`` and ``task``; the first bad element is named."""
+    non-blank ``title`` and ``task`` and, if any, a known ``status``; the first
+    bad element is named."""
     raw = params.get(Keys.tasks)
     if isinstance(raw, str):
         try:
@@ -64,8 +75,28 @@ def _tasks(params: dict[str, object]) -> list[PlanTaskDraft] | ToolResult:
                 code="invalid-tasks",
                 hint=_TASKS_HINT,
             )
-        drafts.append(PlanTaskDraft(title=title.strip(), task=task.strip()))
+        raw_status = item.get(Keys.status)
+        status = PlanTaskStatus.TODO if raw_status is None else _status(raw_status)
+        if status is None:
+            return ToolResult.err(
+                f"Task {i} has an unknown status: {raw_status!r}.", code="invalid-status", valid=_STATUSES,
+            )
+        drafts.append(PlanTaskDraft(title=title.strip(), task=task.strip(), status=status))
     return drafts
+
+
+def _task_number(params: dict[str, object]) -> int | ToolResult:
+    """``params['task']`` as a 1-based task number, or the refusal to show."""
+    raw_task = params.get(Keys.task)
+    if isinstance(raw_task, str) and raw_task.strip().isdigit():
+        raw_task = int(raw_task)
+    if not isinstance(raw_task, int) or isinstance(raw_task, bool) or raw_task < 1:
+        return ToolResult.err(
+            "'task' must be the task's number (1, 2, 3…).",
+            code="invalid-param",
+            hint="pass 'task' as the number shown before the task in the plan.",
+        )
+    return raw_task
 
 
 class PlanParamsBag(ParamBag):
@@ -83,6 +114,10 @@ class PlanParamsBag(ParamBag):
                 return PlanAddParams.from_params(params)
             case "update":
                 return PlanUpdateParams.from_params(params)
+            case "advance":
+                return PlanAdvanceParams.from_params(params)
+            case "read":
+                return PlanReadParams.from_params(params)
             case unknown:
                 return ToolResult.err(
                     f"Unknown plan action: {unknown!r}.", code="unknown-action", valid=_ACTIONS,
@@ -130,19 +165,38 @@ class PlanUpdateParams(PlanParamsBag):
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        raw_task = params.get(Keys.task)
-        if isinstance(raw_task, str) and raw_task.strip().isdigit():
-            raw_task = int(raw_task)
-        if not isinstance(raw_task, int) or isinstance(raw_task, bool) or raw_task < 1:
-            return ToolResult.err(
-                "'task' must be the task's number (1, 2, 3…).",
-                code="invalid-param",
-                hint="pass 'task' as the number shown before the task in the plan.",
-            )
+        raw_task = _task_number(params)
+        if isinstance(raw_task, ToolResult):
+            return raw_task
         raw_status = params.get(Keys.status)
-        folded = raw_status.strip().lower().replace("-", "_").replace(" ", "_") if isinstance(raw_status, str) else ""
-        if folded not in _STATUSES:
+        status = _status(raw_status)
+        if status is None:
             return ToolResult.err(
                 f"Unknown status: {raw_status!r}.", code="invalid-status", valid=_STATUSES,
             )
-        return cls(task=raw_task, status=PlanTaskStatus(folded))
+        return cls(task=raw_task, status=status)
+
+
+@dataclass(frozen=True, slots=True)
+class PlanAdvanceParams(PlanParamsBag):
+    """``task`` — the 1-based number of the task just finished; the next task
+    still to do starts. The number keeps each advance a distinct call, so a long
+    plan never reads as the same call repeated."""
+
+    task: int
+
+    @classmethod
+    def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
+        raw_task = _task_number(params)
+        if isinstance(raw_task, ToolResult):
+            return raw_task
+        return cls(task=raw_task)
+
+
+@dataclass(frozen=True, slots=True)
+class PlanReadParams(PlanParamsBag):
+    """No parameters: the plan as it stands."""
+
+    @classmethod
+    def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
+        return cls()

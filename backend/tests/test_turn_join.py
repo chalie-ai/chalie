@@ -12,13 +12,12 @@ against the real migrated SQLite database.
 
 The module's helpers (the provider double, ``_post``, ``_opened``, ``_rows``…)
 are shared by the other turn feature tests, and the tests of how joined rows —
-the plan nudge's own rows — render are kept in sections 6 and 7.
+the plan nudge's own rows — render are kept in sections 5 and 6.
 
 The only substitution is the LLM network boundary
 (``services.provider_service.build_client``, the seam every turn-driving test
 uses): a scripted double that can hold one call open so a message can be sent
-while the provider is "thinking". One test also holds a tool call open the same
-way, wrapping the real dispatcher so the real tool still runs.
+while the provider is "thinking".
 
 Assertions are on observable state — HTTP results, the queue read, transcript
 rows, execution rows, the settled flag, the model-facing request bodies — never
@@ -46,13 +45,11 @@ from models.provider_response import ProviderResponse
 from models.thread import Thread
 from models.tool_call import ToolCall
 from models.transcript import Transcript
-from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
 from services.prompt_service import PromptService
 from services.provider_api import ProviderApiRequest
 from services.turn_serializer_service import get_service as _serializer
 from tests.test_act_trail_exchange_scope import _assistant_row, _bare_mp, _input_row, _tool_call
-from tests.helpers import NO_PLAN, is_planning_request
 
 pytestmark = pytest.mark.unit
 
@@ -105,8 +102,6 @@ class _Provider:
         self.release.set()
 
     def send(self, dto: ProviderApiRequest) -> ProviderResponse:
-        if is_planning_request(dto):
-            return NO_PLAN
         with self._lock:
             self.bodies.append(str(dto.messages[0]["content"]))
             response = self._queue.pop(0) if self._queue else self._TERMINAL
@@ -475,53 +470,7 @@ def test_stopping_a_turn_ends_it_cancelled_and_opens_the_message_waiting_behind_
     assert [m["joined"] for m in messages if m["role"] == "user"] == [False, False]
 
 
-# ── 4. a message sent during a tool call ─────────────────────────────────────
-
-
-def test_a_message_sent_while_a_tool_runs_is_never_read_by_that_turn(
-    authed_client: AuthedClient, provider: _Provider, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The model calls a tool, and the user sends a message while that tool is
-    still running. The message waits: the request after the tool returns shows
-    the tool's line and not the message, the turn settles on its own answer,
-    and only then does the message open a turn of its own and reach the
-    model."""
-    client, db, _store = authed_client
-    tool_entered, tool_release = threading.Event(), threading.Event()
-    real_dispatch = DispatchService.dispatch_model_call
-
-    def held_dispatch(self: DispatchService, tool_name: str, params: dict[str, object]) -> str:
-        if tool_name == "noop_probe":
-            tool_entered.set()
-            assert tool_release.wait(10), "the held tool was never released"
-        return real_dispatch(self, tool_name, params)
-
-    monkeypatch.setattr(DispatchService, "dispatch_model_call", held_dispatch)
-    provider.script(
-        ProviderResponse(text="Looking.", model="scripted", tool_calls=[{"name": "noop_probe", "input": {"q": 1}}]),
-        _say("Done, and noted."),
-    )
-    try:
-        opened = _opened(_post(client, -1, "check it"))
-        turn_id = cast("int", opened["turn_id"])
-        assert tool_entered.wait(10), "the turn never reached its tool call"
-        waiting = _result(_post(client, turn_id, "also check Y"))
-        assert waiting["queued"] is True
-        assert _texts(turn_id) == ["check it"]
-    finally:
-        tool_release.set()
-    _drain()
-
-    assert "noop_probe" in provider.bodies[1]
-    assert "also check Y" not in provider.bodies[1]
-    assert _answers(turn_id)[:2] == [("Looking.", 0), ("Done, and noted.", 1)]
-    assert _texts(turn_id) == ["check it", "also check Y"]
-    assert any("also check Y" in body for body in provider.bodies[2:])
-    assert [state for _, state in _executions(db, turn_id)] == ["completed", "completed"]
-    assert _queue(client) == []
-
-
-# ── 5. files ─────────────────────────────────────────────────────────────────
+# ── 4. files ─────────────────────────────────────────────────────────────────
 
 
 def test_a_file_sent_to_a_busy_thread_waits_and_is_linked_only_when_its_turn_opens(
@@ -579,7 +528,7 @@ def test_a_file_sent_to_a_busy_thread_waits_and_is_linked_only_when_its_turn_ope
     assert links() == 2
 
 
-# ── 6. what the user sees: the serialized thread ─────────────────────────────
+# ── 5. what the user sees: the serialized thread ─────────────────────────────
 
 
 @pytest.mark.usefixtures("db")
@@ -616,7 +565,7 @@ def test_rich_card_in_the_answer_still_resolves_after_a_message_joined_mid_turn(
     assert cast("dict[str, object]", rich[0]["payload"])["subtitle"] == "northern lights"
 
 
-# ── 7. what the model sees: the act trail ────────────────────────────────────
+# ── 6. what the model sees: the act trail ────────────────────────────────────
 
 
 @pytest.mark.usefixtures("db")

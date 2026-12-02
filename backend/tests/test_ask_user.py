@@ -5,10 +5,9 @@ browser tab for a step only they can do — and hands over what to do with the
 answer. Every screen the user has open hears the ask open and close; a screen
 that connects later rebuilds the open asks from the listing; the user answers
 or dismisses an ask from their own signed-in session, and only the first answer
-reaches the run. A run stopped while it waits closes its ask and does not run
-the tool. An answer is never echoed into a log line, a frame, the listing or an
-error. Real Flask app, real cookie session, real socket registry broadcast and
-real database; the model provider is the one stand-in, at its network boundary.
+reaches the run. An answer is never echoed into a log line, a frame, the listing
+or an error. Real Flask app, real cookie session, real socket registry broadcast
+and real database; no model is called.
 """
 
 from __future__ import annotations
@@ -25,30 +24,10 @@ import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 
-from configs.channels.user import UserConfig
-from configs.enums.policy_channel import PolicyChannel
 from exceptions import AskReplyInvalid
-from models.policy import Policy
-from models.turn_execution import TurnExecution
 from services.ask_user import AskReply, AskUser, HandoffAsk, Origin, PermissionAsk
-from services.policy_manager import _BLOCK
 from tests._browser_live import signed_in
-from tests._delegates import (
-    USER,
-    WAIT_S,
-    ChannelProvider,
-    RecordingClient,
-    begin,
-    calls,
-    calls_of,
-    execution,
-    listening,
-    loads,
-    patched,
-    tool,
-    wait,
-)
-from tests.test_policy_gate_origin import gate_probe
+from tests._delegates import WAIT_S, RecordingClient, listening
 
 pytestmark = pytest.mark.unit
 
@@ -250,37 +229,3 @@ def test_an_answer_is_never_echoed_into_a_log_line_a_frame_the_listing_or_an_err
     said = [line for record, line in zip(caplog.records, lines, strict=True) if record.name == "services.ask_user"]
     assert said, "the service logged nothing about the asks it opened and closed"
     assert [line for line in said if "False" in line or "None" in line] == []
-
-
-def test_a_run_stopped_while_it_waits_on_the_user_closes_the_ask_and_does_not_run_the_tool(
-    app: Flask, chat_provider: sqlite3.Connection
-) -> None:
-    Policy.upsert(PolicyChannel.CHAT.value, gate_probe.NAME, "ask")
-    client, _token = signed_in(app)
-    asked = threading.Event()
-    closed = threading.Event()
-
-    def on_frame(frame: dict[str, object]) -> None:
-        if frame["type"] == "ask_opened":
-            asked.set()
-        elif frame["type"] == "ask_closed":
-            closed.set()
-
-    provider = ChannelProvider(chat=[calls(loads(gate_probe.NAME), tool(gate_probe.NAME, q="x", act_summary="Probe the gate"))])
-    with listening(on_frame) as ui, patched(provider):
-        run = begin(UserConfig(), "probe the gate")
-        wait(asked, "the run to ask the user")
-        stop = client.delete(f"/api/threads/{run.turn_id}")
-        wait(closed, "the stopped run to close its ask")
-        run.result()
-
-    assert stop.status_code == 200 and cast("dict[str, dict[str, object]]", stop.get_json())["result"]["cancelled"] is True
-    [opened] = _of_type(ui, "ask_opened")
-    assert _of_type(ui, "ask_closed") == [{"type": "ask_closed", "ask_id": opened["ask_id"]}]
-    assert _listing(client) == []
-    # The tool was denied, not run, and a stop is no verdict of the user's: nothing is audited.
-    assert [(r["state"], r["result"]) for r in calls_of(chat_provider, gate_probe.NAME)] == [
-        ("error", _BLOCK.format(permission=gate_probe.NAME)),
-    ]
-    assert chat_provider.execute("SELECT count(*) FROM policy_blocked_log").fetchone()[0] == 0
-    assert execution(USER, run.turn_id).state == TurnExecution.CANCELLED

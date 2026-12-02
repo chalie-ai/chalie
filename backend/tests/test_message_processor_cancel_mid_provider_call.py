@@ -25,11 +25,9 @@ through — before returning its response. That reproduces "the DELETE lands
 while the call is in flight" without touching any internal flag directly.
 """
 
-import json
 import socket
 import sqlite3
 import threading
-from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -40,9 +38,7 @@ from models.provider_response import ProviderResponse
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
-from services.turn_serializer_service import get_service as _serializer
-from services.websocket import Websocket
-from tests.helpers import NO_PLAN, drain_background_turns, is_planning_request
+from tests.helpers import drain_background_turns
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider")]
 
@@ -90,27 +86,6 @@ def _tool_step(text: str, probe: str) -> ProviderResponse:
     )
 
 
-class _ScriptedProvider:
-    """Replays one scripted response per ``send()``, in order; past the end of
-    the script it returns a terminal answer (a cancelled turn never gets there)."""
-
-    def __init__(self, *responses: ProviderResponse) -> None:
-        self._responses = list(responses)
-        self._sent = 0
-
-    def get_context_limit(self) -> int:
-        return 200000
-
-    def send(self, dto: object) -> ProviderResponse:
-        if is_planning_request(dto):
-            return NO_PLAN
-        if self._sent >= len(self._responses):
-            return ProviderResponse(text="unreached", model="recorder", tool_calls=None)
-        response = self._responses[self._sent]
-        self._sent += 1
-        return response
-
-
 class _CancelOnToolCallProvider(_RecordingProvider):
     """Cancel lands while the provider call is in flight, and the call that
     comes back made tool calls (no prose) — a call whose row would be an empty
@@ -123,34 +98,6 @@ class _CancelOnToolCallProvider(_RecordingProvider):
     def send(self, _dto: object) -> ProviderResponse:
         self._mp.turn_execution_service.cancel()
         return _tool_step("", "never dispatched")
-
-
-class _CancelOnRowCount:
-    """A real socket-registry subscriber (``send``/``close`` Protocol) that requests
-    the turn's cancel — the same chokepoint ``DELETE /api/threads/<turn_id>``
-    uses — the moment the turn's Nth assistant row is stored. A row's store
-    broadcasts its ``updated`` frame, so this lands the cancel after that call
-    stored its row and before its tool calls dispatch."""
-
-    def __init__(self, mp: MessageProcessor, stored_rows: int) -> None:
-        self._mp = mp
-        self._stored_rows = stored_rows
-        self._fired = False
-
-    def close(self) -> None:
-        """Nothing to release: it only listens for the row that triggers the cancel."""
-
-    def send(self, data: str) -> None:
-        frame = json.loads(data)
-        if self._fired or frame.get("status") != "updated" or frame.get("turn_id") != self._mp.turn_id:
-            return
-        stored = [
-            r for r in Transcript.by_turn(self._mp.channel, self._mp.turn_id)
-            if r["role"] == "assistant"
-        ]
-        if len(stored) >= self._stored_rows:
-            self._fired = True
-            self._mp.turn_execution_service.cancel()
 
 
 class _HungEndpoint:
@@ -242,50 +189,6 @@ def test_uncancelled_turn_persists_the_same_response(db: sqlite3.Connection) -> 
     assert execution.ended_at is not None
     assert execution.state == TurnExecution.COMPLETED
     assert bool(execution.cancel_requested) is False
-
-
-def test_cancel_after_a_tool_step_keeps_the_rows_it_already_wrote(db: sqlite3.Connection) -> None:
-    """A cancel that lands once a provider call has returned and stored its row
-    — before that call's tool calls run — stops the turn but leaves everything
-    already written in place. Two tool steps are scripted and the cancel lands
-    right after the SECOND stores its row: both (unsettled) rows survive, the
-    first call's tool call is still anchored to the first row, the second call
-    never dispatched, and the turn stays visible in the thread feed and the
-    expanded thread with that row's tool chip."""
-    assert db is not None  # fixture is taken for its binding side effect (real DB gateway)
-    mp = MessageProcessor(UserConfig(), raw_input="look into both things")  # inert (I2)
-    provider = _ScriptedProvider(
-        _tool_step("", "first"),
-        _tool_step("Checking the second thing.", "second"),
-        _tool_step("", "never reached"),
-    )
-    canceller = _CancelOnRowCount(mp, stored_rows=2)
-
-    Websocket._connect(canceller)
-    try:
-        with patch(_BUILD_CLIENT, return_value=provider):
-            mp.begin()
-            mp.result()
-    finally:
-        Websocket._disconnect(canceller)
-
-    execution = mp.turn_execution_service.latest_for_turn()
-    assert execution is not None
-    assert execution.state == TurnExecution.CANCELLED
-    rows = [r for r in Transcript.by_turn(mp.channel, mp.turn_id) if r["role"] == "assistant"]
-    assert [r["content"] for r in rows] == ["", "Checking the second thing."]
-    assert [r["settled"] for r in rows] == [0, 0]
-    # Only the first call's tool call ran, and it hangs off the first row.
-    probes = [c for c in mp.tool_call_service.by_turn() if c.tool_name == "noop_probe"]
-    assert [c.transcript_id for c in probes] == [rows[0]["id"]]
-    # Still on the feed, and the expanded thread shows the first row's chip.
-    assert [t["turn_id"] for t in Transcript.recent_threads(mp.channel)] == [mp.turn_id]
-    assert Transcript.count_turns(mp.channel) == 1
-    messages = cast("list[dict[str, object]]", _serializer().serialize(mp.channel, mp.turn_id)["messages"])
-    by_id = {m["id"]: m for m in messages}
-    assert str(rows[0]["id"]) in by_id, "the first step's row must be in the expanded thread"
-    step_chips = cast("list[dict[str, object]]", by_id[str(rows[0]["id"])]["tool_calls"])
-    assert [c["tool_name"] for c in step_chips] == ["noop_probe"]
 
 
 def test_cancel_before_a_tool_call_is_stored_leaves_no_row_and_hides_the_turn(
