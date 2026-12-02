@@ -5,6 +5,7 @@
  * owned by WebSocketService / stores/session.ts and are NOT exposed here.
  */
 
+export { agents } from './agents';
 export { conversation } from './conversation';
 export { voice } from './voice';
 export { scheduler } from './scheduler';

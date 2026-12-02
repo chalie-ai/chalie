@@ -37,6 +37,7 @@ import { usePendingStore } from './pending';
 import { useNotificationsStore } from './notifications';
 import { registerPanelView, useBrowserStore } from './browser';
 import { useVoiceTranscriptsStore } from './voiceTranscripts';
+import { useAgentsStore } from './agents';
 
 /** Guard: init() must be idempotent (HMR / Vue StrictMode). */
 let _initialized = false;
@@ -142,6 +143,9 @@ export const useSessionStore = defineStore('session', {
       ws.onConnect(() => {
         void this._reconcileWorking();
         void this._refreshRunningSubagents();
+        // The Activity drawer's agents: re-read in full on every connect,
+        // then kept current by the agent_changed frame.
+        void useAgentsStore().refresh();
         // And every thread's waiting rows, on every type — a reply's into
         // any thread, a schedule's fire: a message that queued
         // behind the dead socket — or before this client's first read, on

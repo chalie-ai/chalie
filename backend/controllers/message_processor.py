@@ -374,6 +374,12 @@ class MessageProcessor:
         frame is held until the writes it announces commit."""
         self._send(partial(self.broadcast_as, instance, self.channel, self.config))
 
+    def announce(self, instance: "JsonSerializable") -> None:
+        """Emit ``instance`` to every surface, whatever this turn's channel — a
+        frame about state the whole app shows (an agent's row), not about this
+        turn. Held inside :meth:`_atomic` like :meth:`push_websocket`."""
+        self._send(partial(Websocket.broadcast, instance))
+
     def _send(self, emit: "Callable[[], None]") -> None:
         """Make ``emit`` now, or once the ``_atomic`` block this thread holds
         commits."""

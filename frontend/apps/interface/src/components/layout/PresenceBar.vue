@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { Brain, CalendarClock, Globe, Moon, Search, Sun } from '@lucide/vue';
+import { Bot, Brain, CalendarClock, Globe, Moon, Search, Sun } from '@lucide/vue';
 import { useSessionStore } from '../../stores/session';
 import { useBrowserStore } from '../../stores/browser';
+import { useAgentsStore } from '../../stores/agents';
 import { ChalieMark, ConfigType, webPlatformAdapter, useTheme } from '@chalie/shared';
 import { emit } from '../../composables/useEventBus';
 import { hasDoneScheduled, isAnyTurnWorking } from '../../utils/turnDom';
@@ -22,6 +23,7 @@ function onTurnStateChanged(): void {
 const session = useSessionStore();
 
 const browser = useBrowserStore();
+const agents = useAgentsStore();
 
 function toggleBrowser(): void {
   if (browser.open) browser.closePanel();
@@ -74,6 +76,16 @@ onBeforeUnmount(() => {
         <CalendarClock :size="16" aria-hidden="true" />
       </button>
       <button
+        v-if="agents.active.length > 0"
+        id="taskDrawerBtn"
+        class="btn-icon has-activity"
+        aria-label="Activity"
+        title="Activity"
+        @click="agents.open()"
+      >
+        <Bot :size="16" aria-hidden="true" />
+      </button>
+      <button
         id="browserBtn"
         class="btn-icon"
         :class="{ 'has-activity': browser.waiting }"
@@ -103,7 +115,8 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 // Pink cue on a dock button: the scheduler's when any scheduled turn is
-// "done" (settled unseen), the browser's while a tab waits for the user. The
+// "done" (settled unseen), the Activity button's while it shows (an agent is
+// running or waiting), the browser's while a tab waits for the user. The
 // icon SVG inherits this via currentColor, so setting it on the button
 // cascades to the icon.
 .has-activity {

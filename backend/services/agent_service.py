@@ -17,7 +17,8 @@ status: a running one with its stopped turn, through :meth:`end`, one that
 already ended through :meth:`cancel`. :meth:`last_output` is what the agent last
 gave, worked out on read; :meth:`archived` is whether an ended one is past
 managing. :meth:`view` is the row plus what a caller needs to
-draw it (its channel, and the summary of the call that started it). Mp-less
+draw it (its channel, and the summary of the call that started it);
+:meth:`frame` carries that on the wire whenever a row is written. Mp-less
 (Rule-3 depth): its callers hold the transaction.
 """
 
@@ -31,6 +32,7 @@ from models.agent import Agent
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
+from models.ws_message import WsMessage
 from services.time_utils import parse_utc, utc_now
 
 
@@ -162,3 +164,8 @@ class AgentService:
         """The row as plain data, plus the subagent's channel and the summary
         the spawning call gave (:meth:`summary`)."""
         return {**agent.to_dict(), "channel": agent.channel, "summary": cls.summary(agent)}
+
+    @classmethod
+    def frame(cls, agent: Agent) -> WsMessage:
+        """The frame sent each time an agent's row is written."""
+        return WsMessage(type="agent_changed", agent=cls.view(agent))
