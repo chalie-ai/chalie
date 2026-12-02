@@ -4,7 +4,7 @@
      Registers its body as a DOM-contract surface (D14) and fetches its own
      turn via REST — no buffer read for rendering. -->
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
 import { ArrowLeft } from '@lucide/vue';
 import type { DelegateRef } from '@chalie/shared';
@@ -28,6 +28,7 @@ import TurnView from './TurnView.vue';
 import PendingMessages from './PendingMessages.vue';
 import ThreadMenu from './ThreadMenu.vue';
 import InputDock from '../layout/InputDock.vue';
+import { HAS_DOCK } from '../../utils/hasDock';
 import DockError from '../layout/DockError.vue';
 
 const PANEL_SURFACE_ID = 'thread-panel';
@@ -51,6 +52,10 @@ const heading = ref('Thread');
 /** Whether the open thread is archived: its head offers Restore then, and
  *  back returns to the Archived tab. */
 const archived = ref(false);
+
+// Replies here offer a speaker button only while this panel has an input dock
+// (the TTS player lives in one): not for an archived thread or a transcript.
+provide(HAS_DOCK, computed(() => session.panelThreadId != null && !archived.value));
 /** The project the open thread is filed under; null is Uncategorised. */
 const projectId = ref<number | null>(null);
 /** Its label, once the projects list has resolved the id. */

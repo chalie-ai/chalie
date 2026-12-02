@@ -15,7 +15,6 @@ import InputDock from './components/layout/InputDock.vue';
 import LoadingOverlay from './components/layout/LoadingOverlay.vue';
 import AgentsDrawer from './components/overlays/AgentsDrawer.vue';
 import SchedulerDock from './components/overlays/SchedulerDock.vue';
-import VoicePlayerDialog from './components/voice/VoicePlayerDialog.vue';
 
 const { init: initTheme } = useTheme();
 const session = useSessionStore();
@@ -99,9 +98,8 @@ onBeforeUnmount(() => {
   <!-- Teleport target for dialogs -->
   <div id="overlayRoot"></div>
 
-  <!-- AgentsDrawer, SchedulerDock and VoicePlayerDialog self-render and
-       self-subscribe to their stores and bus events. -->
+  <!-- AgentsDrawer and SchedulerDock self-render and self-subscribe to their
+       stores and bus events. -->
   <AgentsDrawer />
   <SchedulerDock />
-  <VoicePlayerDialog />
 </template>

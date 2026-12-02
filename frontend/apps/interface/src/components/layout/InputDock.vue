@@ -37,6 +37,7 @@ import {
 } from '../../utils/quoteBlocks';
 import OffScreenAsks from './OffScreenAsks.vue';
 import DockError from './DockError.vue';
+import VoicePlayerDialog from '../voice/VoicePlayerDialog.vue';
 import { Plus, Mic, Send, ChevronDown, ChevronLeft, ChevronRight } from '@lucide/vue';
 
 /**
@@ -444,6 +445,14 @@ onBeforeUnmount(() => {
 
     <!-- Quote blocks made from replies, waiting to go out with the next message. -->
     <QuoteComposer :blocks="blocks" @remove="removeBlock" />
+
+    <!-- The TTS player. Every dock mounts one, and it opens only for a play
+         started in its own lane: the speak event carries the row's
+         `data-dock-scope` (none in the main feed, the thread id in a thread
+         panel), this instance answers only to its own turnId. It sits above the
+         compose row and is inset like .input-dock__inner, so it lines up with
+         the mic and send buttons. -->
+    <VoicePlayerDialog :dock-scope="turnId" />
 
     <div class="input-dock__outer">
       <div class="input-dock__inner">

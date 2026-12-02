@@ -1,6 +1,6 @@
 <template>
-  <!-- Non-modal dialog: uses show(), not showModal(). -->
-  <dialog ref="dialogEl" class="voice-player-overlay">
+  <!-- Non-modal: opened with show(), never showModal(). A row of the input dock. -->
+  <dialog ref="dialogEl" class="voice-player">
     <LoadingSkeleton
       v-if="uiState === 'loading'"
       class="voice-player__loading"
@@ -66,11 +66,16 @@
 
 <script setup lang="ts">
 /**
- * VoicePlayerDialog — singleton non-modal TTS player.
+ * VoicePlayerDialog — non-modal TTS player row, mounted inside an InputDock.
  *
- * Player state is kept in local refs (not the Pinia voice store) because this
- * self-contained singleton never needs to expose playback state to other
- * components — it only talks to itself and the event bus.
+ * Every dock mounts one (the main composer's and an open thread's reply dock
+ * coexist), and only the one whose `dockScope` matches the scope the speaker
+ * button was pressed in reacts: the main feed carries no `data-dock-scope`
+ * (null), a thread panel's rows carry its thread id — the same value the
+ * panel's dock is mounted with as `turnId`.
+ *
+ * Player state is kept in local refs (not the Pinia voice store) because the
+ * row is self-contained — it only talks to itself and the event bus.
  */
 
 import { onBeforeUnmount, onMounted, ref } from 'vue';
@@ -79,6 +84,15 @@ import type { WakeLockHandle } from '@chalie/shared';
 import { webPlatformAdapter, LoadingSkeleton } from '@chalie/shared';
 import { on } from '../../composables/useEventBus';
 import { voice } from '../../api/voice';
+
+/**
+ * `dockScope` is this dock's lane: the InputDock passes its `turnId` — the
+ * thread id of an in-panel reply dock, null for the main composer — which is
+ * exactly what the row's `data-dock-scope` resolves to.
+ */
+const props = withDefaults(defineProps<{ dockScope?: number | null }>(), {
+  dockScope: null,
+});
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const playBtnEl = ref<HTMLButtonElement | null>(null);
@@ -118,7 +132,14 @@ let _boundKeydown: ((e: KeyboardEvent) => void) | null = null;
 let _unsubSpeak: (() => void) | null = null;
 
 onMounted(() => {
-  _unsubSpeak = on('chalie:speak-message', ({ transcriptId }) => {
+  _unsubSpeak = on('chalie:speak-message', ({ transcriptId, dockScope }) => {
+    // Only the dock the play was started in shows the player: the event carries
+    // the row's `data-dock-scope`, this instance carries its own. A play started
+    // elsewhere stops this one, so only one plays at a time.
+    if (dockScope !== props.dockScope) {
+      _close();
+      return;
+    }
     void _open(transcriptId);
   });
 });
@@ -429,35 +450,34 @@ function _unbindKeyboard(): void {
 </script>
 
 <style scoped lang="scss">
-.voice-player-overlay {
-  position: fixed;
-  top: 1.5rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 900;
+/* A row of the input dock, stacked above the compose row. Its box matches
+   .input-dock__outer's — same dock width, auto-centred — less the 2px padding
+   of .input-dock__inner, so its edges are the mic button's left edge and the
+   send button's right edge. */
+.voice-player {
+  // A dialog's UA sheet gives it position:absolute with insets, fit-content
+  // sizing, a border and a 1em padding — none of which belong in a flow row.
+  position: static;
+  inset: auto;
+  width: calc(var(--dock-width) - 4px);
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0 auto var(--space-sm);
+  padding: 0;
+  border: 0;
+  outline: none;
   background: var(--surface);
-  padding: 0.75rem 1rem;
+  color: var(--text);
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--text);
-  min-width: 280px;
-
-  margin: 0;
-  border: 0;
-  max-width: none;
-  max-height: none;
-  outline: none;
-
-  &::backdrop {
-    background: transparent;
-  }
 }
 
-/* Our `display: flex` above overrides the UA `dialog:not([open]){display:none}`
-   rule, so a closed dialog would render permanently over the input dock. Re-gate
-   visibility on the native `open` attribute. */
-.voice-player-overlay:not([open]) {
+/* Our `display: flex` overrides the UA `dialog:not([open]){display:none}` rule,
+   so a closed player would still hold its row in the dock. Re-gate on `open`. */
+.voice-player:not([open]) {
   display: none;
 }
 

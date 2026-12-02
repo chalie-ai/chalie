@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, inject, ref } from 'vue';
 import type { ConversationMessage } from '../../api/conversation';
+import { HAS_DOCK } from '../../utils/hasDock';
+import { readDomContext } from '../../utils/domContext';
 import { messagePlaintext } from '../../utils/speech';
 import { formatElapsed } from '../../utils/time';
 import { emit as busEmit } from '../../composables/useEventBus';
@@ -21,7 +23,10 @@ const voiceStore = useVoiceTranscriptsStore();
 // Only the row that CLOSES a turn is spoken, so only it gets a button — the
 // mid-turn "let me check…" rows have no audio and never will.
 const transcriptId = computed(() => Number(props.message.id));
-const canSpeak = computed(() => !!props.message.settled && Number.isFinite(transcriptId.value));
+const hasDock = inject(HAS_DOCK, computed(() => true));
+const canSpeak = computed(
+  () => hasDock.value && !!props.message.settled && Number.isFinite(transcriptId.value),
+);
 
 // Live state wins over the snapshot this message was fetched with; null means
 // nothing has been attempted, which is normal for history that predates
@@ -41,13 +46,24 @@ const speakLabel = computed(() => {
   return 'Read this message aloud';
 });
 
+// The dock the player belongs in: the row's own `data-dock-scope` (set by an
+// open thread panel; absent in the main feed) travels with the speak event so
+// only that dock renders it. See InputDock + VoicePlayerDialog.
+const metaWrapRef = ref<HTMLDivElement | null>(null);
+function dockScopeOfRow(): number | null {
+  return readDomContext(metaWrapRef.value).dockScope;
+}
+
 // A row with stored audio opens the player straight away. One with no attempt
 // on record has to start the pipeline first — the GET does that and answers
 // 202, and the pipeline's own WS frames drive the button from there.
 async function onSpeak(): Promise<void> {
   if (speakDisabled.value) return;
   if (voiceState.value === 'ready') {
-    busEmit('chalie:speak-message', { transcriptId: transcriptId.value });
+    busEmit('chalie:speak-message', {
+      transcriptId: transcriptId.value,
+      dockScope: dockScopeOfRow(),
+    });
     return;
   }
   voiceStore.record(transcriptId.value, 'pending');
@@ -55,7 +71,10 @@ async function onSpeak(): Promise<void> {
     const resp = await voice.transcript(transcriptId.value);
     if (resp.ok) {
       voiceStore.record(transcriptId.value, 'ready');
-      busEmit('chalie:speak-message', { transcriptId: transcriptId.value });
+      busEmit('chalie:speak-message', {
+        transcriptId: transcriptId.value,
+        dockScope: dockScopeOfRow(),
+      });
       return;
     }
     // 202 leaves it pending — the pipeline is running and will push its own
@@ -80,7 +99,7 @@ function onCopy(): void {
 </script>
 
 <template>
-  <div class="speech-form__meta-wrap">
+  <div ref="metaWrapRef" class="speech-form__meta-wrap">
     <div class="speech-form__meta">
       <span class="speech-form__timestamp">{{ message.timestamp }}</span>
 
