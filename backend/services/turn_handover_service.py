@@ -7,13 +7,24 @@ vanish with nothing left in their place. ``chat_history_compactor`` cannot fill
 that gap — it reads ``transcript_service.read()``, which floors every turn at its
 ``settle0`` and therefore skips the in-flight turn entirely.
 
-This pass owns exactly that gap. It reads the turn currently in flight — its
-input rows, the hand-over an earlier compaction in this turn left, and the
-transcript rows and tool calls written since that compaction, each call's result
-as the model was shown it (its follow-up nudge included, which is never stored)
-— and asks the model to write itself a first-person hand-over. Work from before
-an earlier compaction is not read again: that compaction's hand-over already
-carries it, and re-reading it would grow the request with every compaction.
+This pass owns exactly that gap. It asks the model to write itself a first-person
+hand-over, and the body it sends is assembled ONLY from reads the turn's own
+request has already made, with the same floors and ceilings: this thread's rows
+of the turn's history view (``transcript_service.read()`` — compaction watermark
+floor, ``mp.uid`` ceiling), this exchange's interim prose (``exchange_assistant_rows()`` — floored
+at ``mp.uid``), this exchange's tool calls (``tool_call_service.by_exchange()``,
+each rendered as the model was shown it — its follow-up nudge included, which is
+never stored), and the two in-memory fragments the turn's prompt already renders
+— the turn's input and the hand-over an earlier compaction in this turn left.
+Assembled that way the body is a subset of a request the provider has already
+accepted, by construction: nothing sizes it, nothing trims it, no length is ever
+estimated. The turn-wide reads (``transcript_service.turn_rows()``,
+``tool_call_service.by_turn()``) are deliberately NOT used: unfloored by the
+watermark and unbounded by the exchange, they gathered every row and every call
+of the whole turn, so the hand-over was a superset of the turn's own request and
+the provider refused it. Work from before an earlier compaction in the same
+exchange is not read again: that compaction's hand-over already carries it, and
+re-reading it would grow the request with every compaction.
 
 Never raises and never returns empty: any failure, and any empty model output,
 falls back to a pointer at the last input row so the erasure is never left
@@ -71,41 +82,74 @@ class TurnHandoverService:
 
     @staticmethod
     def _fit(mp: "MessageProcessor") -> str | None:
-        """Build the hand-over request body.
+        """Build the hand-over request body — a subset of an accepted request.
 
-        The body is the in-flight turn's transcript rows followed by each of
-        its tool calls' results as the model was shown them, floored at the
-        turn's last ``chat_history_compactor`` marker the way the act trail is:
-        calls at or below it, and assistant and hand-over rows at or below the
-        row it anchors to, are dropped. The hand-over that compaction left is
-        written after that row, so it stays and carries the earlier work. Input rows
-        (the task and any message joined into the turn) always stay. What is
-        left is what the model has been carrying since that compaction, minus
-        the system prompt and history. Returns None when the turn has nothing
-        to hand over.
+        Every part of the body comes off a read the turn's own request already
+        made, with the same floor and ceiling that read applies on the turn, so
+        the hand-over can only ever be smaller than a request the provider has
+        just accepted:
 
-        The marker itself is skipped: its result is bookkeeping, not turn
-        work. Memory-step input rows (``role='memory'``) are skipped for the
-        same reason — plumbing, not turn content.
+        * ``transcript_service.read()``, kept to this thread's rows — the turn's
+          history view, floored at the compaction watermark and capped below
+          ``mp.uid``: rows its ``## Previous Messages`` block renders;
+        * ``transcript_service.exchange_assistant_rows()`` — this exchange's
+          interim prose, floored at ``mp.uid``: the lines its act trail renders
+          between calls;
+        * ``tool_call_service.by_exchange()`` — this exchange's calls only, each
+          rendered line-for-line as the trail renders it, so an earlier exchange
+          of the same turn never rides along with its raw trail;
+        * ``mp.raw_input`` and ``mp.turn_handover`` — the turn's input and the
+          hand-over an earlier compaction in this turn left, both rendered on
+          the turn's own prompt every step and never erased by compaction.
+
+        No size is measured and nothing is trimmed to fit: the ceiling is
+        structural. Returns None only when there is nothing at all to hand over.
+
+        The in-turn compaction marker still floors what is read, exactly as the
+        act trail floors it: this exchange's rows at or below the row the last
+        marker anchors to, and calls at or below the marker itself, are dropped —
+        that work is carried by the checkpoint and by the hand-over above. The
+        marker call itself is skipped: its result is bookkeeping, not turn work.
         """
         from abilities.chat_history_compactor import ChatHistoryCompactor  # noqa: PLC0415
 
-        calls = mp.tool_call_service.by_turn()
+        calls = mp.tool_call_service.by_exchange()
         markers = [call for call in calls if call.tool_name == ChatHistoryCompactor.NAME]
         last_compaction = max((cast("int", call.id) for call in markers), default=0)
         cutoff = max((call.transcript_id for call in markers), default=0)
 
         lines: list[str] = []
-        for row in mp.transcript_service.turn_rows():
+        for label, text in (("input", mp.raw_input), ("handover", mp.turn_handover)):
+            carried = text.replace("\n", " ").strip()
+            if carried:
+                lines.append(f"{label}: {carried}")
+
+        emitted: set[int] = set()
+        rows = [
+            # Only this thread's rows: on the MAIN view the history read is every
+            # turn on the channel, which is the history compactor's to fold, not
+            # this turn's work to hand over.
+            *[
+                row for row in mp.transcript_service.read()
+                if row.turn_id == mp.history_turn_id
+            ],
+            # The history read stops below ``mp.uid``, so this exchange's prose
+            # comes from the trail's own read — floored at ``mp.uid`` and, past
+            # an in-turn compaction, at the marker.
+            *[
+                row for row in mp.transcript_service.exchange_assistant_rows()
+                if cast("int", row.id) > cutoff
+            ],
+        ]
+        for row in rows:
+            row_id = cast("int", row.id)
+            if row_id in emitted:  # a turn with no input row sits on both reads
+                continue
+            emitted.add(row_id)
             fields = row.to_dict()
-            role = cast("str", fields.get("role") or "unknown")
-            if role == "memory":
-                continue
-            if role in ("assistant", "compaction") and cast("int", row.id) <= cutoff:
-                continue
             content = cast("str", fields.get("content") or "").replace("\n", " ").strip()
             if content:
-                lines.append(f"{role}: {content}")
+                lines.append(f"{cast('str', fields.get('role') or 'unknown')}: {content}")
 
         tools = [
             f"[{call.tool_name}] {call.params} → {mp.tool_call_service.shown(call) or ''}"

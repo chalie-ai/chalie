@@ -129,7 +129,14 @@ class TranscriptService:
 
     def turn_rows(self) -> list[Transcript]:
         """Every row of this turn, oldest-first, unfloored — the FORK/act-
-        trail view of the turn currently in flight."""
+        trail view of the turn currently in flight.
+
+        Nothing read through it is bounded by the compaction watermark or by
+        ``mp.uid``, so a request body built from it can never be assumed to be a
+        subset of a request the provider has already accepted — that is what made
+        a mid-turn hand-over larger than the turn's own request. A body sent to
+        the model reads :meth:`read` (watermark floor, ``mp.uid`` ceiling) plus
+        :meth:`exchange_assistant_rows` (floored at ``mp.uid``) instead."""
         return (
             Transcript.filter("channel", self.mp.channel)
             .filter("turn_id", self.mp.turn_id)
