@@ -239,6 +239,20 @@ def _logged_in() -> Iterator[None]:
     _vault_state.dek = None
 
 
+# The provider resend ladder waits up to 512 s between retries, about 17 minutes
+# in all, which outlasts every drain in this suite. A test whose provider call
+# fails would sit through it, so the suite keeps the ladder's old shape: three
+# sends, no waits. Session-scoped for the same reason as the memory-step quiesce
+# below: turn threads outlive their test.
+
+@pytest.fixture(scope="session", autouse=True)
+def _instant_provider_resends() -> Iterator[None]:
+    patch_ = pytest.MonkeyPatch()
+    patch_.setattr("controllers.message_processor._PROVIDER_RETRY_WAITS_S", (0.0, 0.0))
+    yield
+    patch_.undo()
+
+
 # Every settled turn on an in-scope channel offers itself to the memory-step
 # service, which spawns a live background MessageProcessor. In the unit suite
 # that thread outlives its test — consuming scripted provider responses,

@@ -66,6 +66,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
@@ -130,8 +131,22 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Provider resend budget — three attempts before a turn surfaces as failed.
-_MAX_PROVIDER_ATTEMPTS = 3
+#: Provider resend schedule. The turn's first send is immediate; each retry after
+#: it waits the entry its number names, doubling from 1 s (retry 1) to 512 s
+#: (retry 10) — about seventeen minutes of waiting in all, which outlasts a model
+#: server coming back up after a restart where three back-to-back attempts did
+#: not. The ladder IS the budget: one first attempt plus one send per entry.
+_PROVIDER_RETRY_WAITS_S: tuple[float, ...] = (
+    1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0,
+)
+
+#: How often a resend pause re-reads the turn's stop flag. Stop and cancel are a
+#: DB row written from another thread (:meth:`TurnExecutionService.should_stop`),
+#: and the provider's ``aborted`` event fires only for a call IN FLIGHT — between
+#: attempts nothing is — so a pause is held in slices this long rather than slept
+#: whole: a Stop pressed four minutes into the 512-second pause ends it within one
+#: slice.
+_RETRY_STOP_POLL_S = 1.0
 
 #: Runaway-loop thresholds. A turn has no iteration cap, so a model stuck
 #: re-emitting the same tool call or the same prose would loop until the context
@@ -1101,15 +1116,19 @@ class MessageProcessor:
     # ── provider send ──────────────────────────────────────────────────────────
 
     def _send_with_retry(self, request: ProviderRequest) -> ProviderResponse:
-        """Send with the turn's resend budget. ``ContextLimit`` is re-raised
-        untouched — resending an oversized request unchanged just fails again,
-        so the step loop compacts and continues instead; every other
-        provider failure is retried up to ``_MAX_PROVIDER_ATTEMPTS``, emitting a
-        user-facing retry notice between attempts, and a cancel observed
-        mid-retry aborts the turn. Exhausting the budget raises a clean,
-        surfaceable ``ProviderRetriesExhaustedError``."""
+        """Send with the turn's resend budget: one attempt, then one retry per
+        entry of ``_PROVIDER_RETRY_WAITS_S``, each held for the wait that entry
+        names. ``ContextLimit`` is re-raised untouched — resending an oversized
+        request unchanged just fails again, so the step loop compacts and
+        continues instead; every other provider failure is retried, emitting the
+        user-facing retry notice before each resend. A cancel or Stop observed in
+        a failed call — or during a wait — ends the turn through
+        ``_TurnCancelled`` rather than spending the rest of the ladder. Only a
+        final retry that fails raises a clean, surfaceable
+        ``ProviderRetriesExhaustedError``."""
         last_exc: Exception | None = None
-        for attempt in range(1, _MAX_PROVIDER_ATTEMPTS + 1):
+        attempts = 1 + len(_PROVIDER_RETRY_WAITS_S)
+        for attempt in range(1, attempts + 1):
             try:
                 return self.provider_service.send(request)
             except ContextLimit:
@@ -1120,18 +1139,45 @@ class MessageProcessor:
                     raise _TurnCancelled() from exc
                 logger.warning(
                     "[MessageProcessor] provider attempt %s/%s failed: %s",
-                    attempt, _MAX_PROVIDER_ATTEMPTS, exc,
+                    attempt, attempts, exc,
                 )
-                if attempt < _MAX_PROVIDER_ATTEMPTS:
-                    self.provider_service.emit_retry(
-                        attempt + 1, _MAX_PROVIDER_ATTEMPTS,
-                        "The AI provider had a problem — retrying…",
-                    )
+                if attempt == attempts:
+                    break
+                wait = _PROVIDER_RETRY_WAITS_S[attempt - 1]
+                logger.info(
+                    "[MessageProcessor] resend %s/%s held for %ss", attempt + 1, attempts, wait,
+                )
+                self.provider_service.emit_retry(
+                    attempt + 1, attempts,
+                    "The AI provider had a problem — retrying…",
+                )
+                if self._hold_resend_pause(wait):
+                    raise _TurnCancelled() from exc
         provider = last_exc.provider if isinstance(last_exc, ProviderResponseError) else ""
         raise ProviderRetriesExhaustedError(
             "The AI provider failed to respond after several attempts. Please try again in a moment.",
             provider=provider,
         ) from last_exc
+
+    def _hold_resend_pause(self, seconds: float) -> bool:
+        """Hold the pause before one resend for at most ``seconds``, and report
+        whether the turn is to stop instead of waiting it out. No plain sleep:
+        Stop and cancel are a DB flag read on another thread
+        (:meth:`TurnExecutionService.should_stop`), and the provider's ``aborted``
+        event is set only by the watcher of a call in flight, which no call is
+        here. So the pause is held in :data:`_RETRY_STOP_POLL_S` slices with the
+        stop flag re-read between them — a Stop arriving minutes into the
+        512-second pause is seen within one slice, never after it."""
+        deadline = time.monotonic() + seconds
+        while True:
+            if self.turn_execution_service.should_stop():
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            # One poll slice, never the whole pause: this is what keeps a
+            # minutes-long wait answerable to Stop.
+            time.sleep(min(remaining, _RETRY_STOP_POLL_S))
 
     def _build_request(self) -> ProviderRequest:
         """Assemble this step's provider-neutral request off the prompt and tool
