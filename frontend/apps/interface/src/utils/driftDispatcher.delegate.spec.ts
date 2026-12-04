@@ -75,6 +75,7 @@ function userBlock(working: boolean, messages: ConversationMessage[]): Conversat
   return {
     turn_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
     working, duration_ms: 0, messages, type: 'user',
+    context_size: null,
   };
 }
 
@@ -82,6 +83,7 @@ function delegateBlock(channel: string, working: boolean, messages: Conversation
   return {
     turn_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
     working, duration_ms: 0, messages, type: null, channel,
+    context_size: null,
   };
 }
 

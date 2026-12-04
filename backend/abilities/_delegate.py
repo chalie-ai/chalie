@@ -42,13 +42,21 @@ from models.agent import Agent
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
-from services.agent_service import CANCELLED_TEXT, CRASHED_TEXT, AgentService
+from services.agent_service import CRASHED_TEXT, AgentService
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
     from services.processor_config import ProcessorConfig
 
 logger = logging.getLogger(__name__)
+
+#: What the caller is told once the user stopped its subagent before it
+#: finished — as the waiting caller's error and as the chat's late reply alike.
+USER_STOPPED_TEXT = (
+    "The user stopped this subagent before it finished. Do not retry it or "
+    "delegate the same task again; answer with what you already have, or tell "
+    "the user it was stopped."
+)
 
 
 def replies_late(kind: "ConfigTypeEnum | str | None") -> bool:
@@ -156,12 +164,7 @@ class DelegateAbility(Ability[B], ABC):
         shaped by :func:`delegate_result`, ``hint`` steering an empty one."""
         answer = child.result()
         if child.execution is not None and child.execution.state == TurnExecution.CANCELLED:
-            return ToolResult.err(
-                "The user stopped this subagent before it finished. Do not retry it or "
-                "delegate the same task again; answer with what you already have, or tell "
-                "the user it was stopped.",
-                code="delegate-stopped",
-            )
+            return ToolResult.err(USER_STOPPED_TEXT, code="delegate-stopped")
         return delegate_result(answer, hint=hint)
 
     def started(self, child: "MessageProcessor") -> ToolResult:
@@ -256,9 +259,9 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
     boot sweep for a turn a restart cut off. The outcome is read from the
     turn's own execution row, never from a MessageProcessor — a cancel lands
     on another thread, and the boot sweep has no MP at all. The reply's text is
-    exactly the turn's answer, or a notice of how it ended: the same text
-    :meth:`AgentService.last_output` gives for a subagent cancelled or
-    crashed. Nothing is posted for a turn stopped by its caller, nor for one
+    exactly the turn's answer, or a notice of how it ended:
+    :data:`USER_STOPPED_TEXT` for a turn the user stopped, the text
+    :meth:`AgentService.last_output` gives for one that crashed. Nothing is posted for a turn stopped by its caller, nor for one
     that completed with a delivered ``message_parent`` as its last tool call
     (:func:`~abilities.message_parent.ended_on_message_parent`) — its
     question has already reached the chat; one that ended on a refused or
@@ -307,7 +310,7 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
             # Stopped by its caller: there is no one to reply to.
             logger.info("[DELEGATE] %s #%d turn %d: stopped by its caller, no reply", name, agent.agent_id, turn_id)
             return
-        text = CANCELLED_TEXT
+        text = USER_STOPPED_TEXT
     elif execution.state == TurnExecution.CRASHED:
         text = CRASHED_TEXT
     else:

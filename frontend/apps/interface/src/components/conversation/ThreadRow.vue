@@ -35,6 +35,14 @@ const hasAsk = computed<boolean>(() =>
 // as a line of its own, else a plain fallback.
 const title = computed(() => props.block.gist || quotePreview(props.block.preview) || 'Conversation');
 
+/** The thread open in the panel beside the list: this row is where a person
+ *  already is, so it is marked current — the list says which of its rows the
+ *  reading column is showing. (Getting back to the whole list is the sidebar's
+ *  own "Threads" heading.) */
+const isCurrent = computed(
+  () => session.panelThreadId === props.block.turn_id && session.panelType === props.type,
+);
+
 function open(): void {
   session.openThreadPanel(props.block.turn_id, props.type);
 }
@@ -43,11 +51,12 @@ function open(): void {
 <template>
   <div
     class="thread-row"
-    :class="{ 'thread-row--ask': hasAsk }"
+    :class="{ 'thread-row--ask': hasAsk, 'thread-row--current': isCurrent }"
     role="button"
     tabindex="0"
     :data-turn-id="block.turn_id"
     :data-type="type"
+    :aria-current="isCurrent ? 'true' : undefined"
     @click="open"
     @keydown.enter.prevent="open"
     @keydown.space.prevent="open"
@@ -83,6 +92,18 @@ function open(): void {
 
 .thread-row:focus-visible {
   outline: 1.5px solid var(--muted);
+}
+
+/* The row whose thread is open in the panel beside the list: a rule down its
+   left edge and the fill one step up, so the list names where the reader is.
+   (The accessible mark is the row's own aria-current.) */
+.thread-row--current {
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--text);
+}
+
+.thread-row--current .thread-row__title {
+  color: var(--text);
 }
 
 .thread-row__main {

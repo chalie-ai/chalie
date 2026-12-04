@@ -60,6 +60,10 @@ const pendingAsk = computed<InlineAsk | null>(() =>
 const liveLine = computed(() => ({
   pills: props.block.working ? liveTrailsFor(channel.value ?? props.type, props.block.turn_id).flatMap((t) => t.pills) : [],
   undoable: channel.value == null,
+  // A subagent transcript's stop belongs to its pop-out's header, not to this
+  // line: the line keeps "Thinking…" and offers no stop of its own. A chat
+  // turn's line keeps its own "Stop and undo".
+  stopControl: channel.value == null,
   ask: pendingAsk.value,
   repliesLate: repliesLate.value,
 }));
@@ -342,7 +346,8 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
 }
 
 /* Turn row: centred at the dock width, no gutter.
-   Speaker-change rhythm — new speaker 30px, same-speaker continuation 6px. */
+   Speaker-change rhythm on the thread view's own scale (tokens scoped to
+   .thread-panel) — a new speaker 42px, a same-speaker continuation 6px. */
 .msg-row {
   display: flex;
   width: 100%;
@@ -355,16 +360,16 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
 }
 
 .msg-row--lead {
-  margin-top: 30px;
+  margin-top: var(--read-gap-lg, 30px);
 }
 .msg-row--cont {
-  margin-top: 6px;
+  margin-top: var(--read-gap-xs, 6px);
 }
 
-// Each step is a message of its own, spaced from the one before it like one;
-// a footer stays close under the step it closes.
+// Each step is a message of its own, a line of the reading scale (26px) from
+// the one before it; a footer stays close under the step it closes.
 .msg-row--chalie.msg-row--cont:not(.msg-row--footer) {
-  margin-top: var(--space-lg);
+  margin-top: var(--read-gap, var(--space-lg));
 }
 
 // A settled turn that failed with no reply, or a stopped subagent — a muted,

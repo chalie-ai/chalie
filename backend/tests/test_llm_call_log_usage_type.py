@@ -13,7 +13,7 @@ real ``ProviderService`` -> ``LlmLogService`` -> ``LlmCallLog`` write path
 running, and asserts on the rows actually committed to ``llm_call_log`` — read
 back with raw SQL, so a column the model no longer declares fails loud. The only
 substitution is the LLM network boundary: ``services.provider_service.build_client``
-(the same seam ``test_context_usage_signal.py`` uses).
+(the same seam ``test_context_size_signal.py`` uses).
 
 Two claims, one per way the constant resolves:
 

@@ -213,6 +213,7 @@ function turnWith(working: boolean, toolCalls: ToolCalls, answer?: ConversationM
   return {
     turn_id: TURN, gist: null, preview: messages[0]!.content, last_activity_at: null,
     working, duration_ms: 0, messages, type: 'user',
+    context_size: null,
   };
 }
 

@@ -420,7 +420,14 @@ CREATE TABLE IF NOT EXISTS threads (
     project_id     INTEGER,
     -- The id of the newest transcript row the person had when they last opened
     -- this thread: anything above it is unread.
-    read_row_id    INTEGER
+    read_row_id    INTEGER,
+    -- What the last response this thread KEPT occupied of its model's context
+    -- window, as a fraction of that window (0..1). The thread's only stored
+    -- context reading — the window itself is never stored, and every kept
+    -- response overwrites this one. NULL = no reading yet. Read at the start of
+    -- a fresh exchange: above the MessageProcessor's pre-emptive threshold the
+    -- thread is compacted before the model sees the new message.
+    context_size   REAL CHECK (context_size IS NULL OR (context_size >= 0 AND context_size <= 1))
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_threads_channel_turn ON threads(channel, turn_id);

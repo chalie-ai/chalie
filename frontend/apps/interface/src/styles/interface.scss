@@ -32,6 +32,38 @@
   // Layout — the input box and its trays (attachment preview, controls) all
   // share this width so they line up as one stacked unit above the dock.
   --dock-width:  min(80%, 1200px);
+
+  // The thread list docked beside an open thread — and the distance the thread
+  // panel starts after it, so the reading column centres in what is left.
+  // One place for the width, because the two must agree: the column is this
+  // wide and the panel starts after it (ThreadPanel.vue reads the same token).
+  // The store keeps only the breakpoint at which the column becomes an overlay.
+  --thread-sidebar-width: 280px;
+}
+
+// The open thread reads on the golden ratio at base 16px: a line is 16×φ ≈ 26px,
+// and the column that square wants is (16×φ)² ≈ 670px. Every step of the spacing
+// scale comes off the same line: 6 · 10 · 16 · 26 · 42. They are scoped here, to
+// the one surface that reads them (the thread panel and the delegate transcript
+// it hosts). Every rule that reads them names the app's own value as the
+// fallback, so the thread list keeps its rhythm off one set of markup rules.
+.thread-panel {
+  --read-measure: min(670px, 80%); // never wider than the panel's own gutters
+  --read-fs:      16px;            // the prose itself
+  --read-lh:      1.618;           // its line
+  --read-gap:     26px;            // one line between blocks: 16 × φ
+  --read-gap-sm:  10px;            // a quarter-line in: 26 ÷ φ
+  --read-gap-xs:  6px;             // the tight step: 10 ÷ φ
+  --read-gap-lg:  42px;            // a new speaker: 26 × φ
+  --read-code-fs: 13px;            // inline and block code, mono stays code-only
+  --read-h1-fs:   26px;            // a heading is one line of the measure tall
+  --read-h1-lh:   1.272;           // and set tight, so it reads as one block
+  --read-cell-x:  16px;            // a table cell's width padding: the base step
+
+  // Re-scoped for this surface alone (never globally), so the thread's message
+  // box and its trays line up with the prose column they answer, and the echo
+  // and waiting rows mounted in the panel take the same measure.
+  --dock-width: var(--read-measure);
 }
 
 // Base additions (body bg/color/font come from the shared afterhours.css foundation).
@@ -91,6 +123,83 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+}
+
+// ── The thread list as the thread sidebar ────────────────────────────────────
+// While a thread is open, the one home list docks at the left of the panel on a
+// wide screen, and slides in over the page below the breakpoint (App.vue shows
+// it and the scrim; stores/threadSidebar.ts says which). Both cases take the
+// list out of the page's flow: it is a fixed column that scrolls itself, no
+// longer the window. It stays OUT of `.thread-panel`, whose golden-ratio reading
+// tokens belong to the prose alone — the rows keep the list's own rhythm.
+// Above the panel (120), below a subagent's pop-out (140) and the drawers
+// (199/200). Each rule names `.conversation-spine` too, so the spine's own
+// full-width rule in the phone media query below cannot win back the width.
+
+.conversation-spine.thread-list--docked {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 130;
+  width: var(--thread-sidebar-width);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--line);
+  // No fixed composer above it (the thread's dock sits in the panel), and the
+  // column is narrow: the gutters come in from the page's own.
+  padding: calc(56px + var(--space-lg)) var(--space-md) var(--space-xl);
+}
+
+// Below the breakpoint the same list is an overlay: wider than the dock, a
+// scrim behind it (App.vue), and it arrives from off the left edge.
+.conversation-spine.thread-list--overlay {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 200;
+  width: min(320px, 85vw);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  box-shadow: 18px 0 40px rgb(0 0 0 / 0.28);
+  animation: thread-sidebar-in 180ms ease-out;
+}
+
+@keyframes thread-sidebar-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread-list--overlay {
+    animation: none;
+  }
+}
+
+.thread-sidebar__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 199;
+  background: rgb(0 0 0 / 0.35);
+  cursor: pointer;
+}
+
+// A row has 280px to live in, not the page: the title still ellipsises, but it
+// gets the width back the group header's padding would otherwise take twice.
+.thread-list--docked .thread-row,
+.thread-list--overlay .thread-row {
+  padding: 10px 6px 10px 10px;
+  column-gap: 10px;
+}
+
+.thread-list--docked .thread-group__head,
+.thread-list--overlay .thread-group__head {
+  height: 28px;
 }
 
 // Groups a user message with the assistant rows/act groups it produced; inner
@@ -579,8 +688,21 @@ body {
 
 .context-ring__fill {
   fill: none;
-  stroke: var(--pink-text);
   stroke-width: 5;
+}
+
+// The fill's colour says how near the wall the thread is: green up to half
+// the window, yellow to 65%, red beyond.
+.context-ring--low .context-ring__fill {
+  stroke: var(--allow-text);
+}
+
+.context-ring--mid .context-ring__fill {
+  stroke: var(--ask-text);
+}
+
+.context-ring--high .context-ring__fill {
+  stroke: var(--deny-text);
 }
 
 .context-ring__label {
@@ -614,6 +736,10 @@ body {
   // box is exactly 90vw, not 90vw minus the padding.
   :root { --dock-width: 90vw; }
   .input-dock { padding: var(--space-sm) 0; }
+
+  // The thread's reading column keeps that same gutter on a phone: it is the
+  // viewport's 90vw until 670px fits.
+  .thread-panel { --read-measure: min(670px, 90vw); }
 
   // The model menu spans the status line instead of hanging off the trigger.
   .model-select { position: static; }

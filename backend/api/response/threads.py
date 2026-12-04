@@ -41,6 +41,9 @@ class ThreadSummary(Response):
     project_id: int | None = None
     #: True while the thread holds a Chalie row newer than the one read up to.
     unread: bool = False
+    #: What the thread's last kept response occupied of its model's window, as a
+    #: fraction 0..1; null while the thread holds no reading at all.
+    context_size: float | None = None
 
 
 class TurnBlock(Response):
@@ -70,6 +73,10 @@ class TurnBlock(Response):
     project_id: int | None = None
     #: True when Chalie replied after the person last opened the thread.
     unread: bool = False
+    #: What this turn's thread saw of its context: the fraction (0..1) the last
+    #: response it kept occupied of the model's window. Null when the thread
+    #: holds no reading — nothing has been kept on it yet.
+    context_size: float | None = None
 
 
 class ThreadBatch(Response):

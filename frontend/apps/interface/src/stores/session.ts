@@ -87,11 +87,17 @@ export const useSessionStore = defineStore('session', {
     /** ConfigType of the thread currently open in the panel (default user). */
     panelType: ConfigType.USER as string,
 
-    /** The delegate (subagent) turn watched in the panel, or null.
-     *  Exclusive with `panelThreadId`: the panel shows one or the other. */
+    /** The open thread's heading, as its panel last read it off the block. Kept
+     *  here because a subagent's pop-out opens OVER that thread, in another
+     *  component, and names its parent with this. */
+    panelTitle: '',
+
+    /** The delegate (subagent) turn shown in the pop-out, or null. A pop-out is
+     *  an overlay: it opens OVER the thread it came from, which stays open and
+     *  keeps its own `panelThreadId`/`panelType` underneath. */
     panelDelegate: null as DelegateRef | null,
 
-    /** The panel's heading for `panelDelegate`: the one-line summary of the
+    /** The pop-out's heading for `panelDelegate`: the one-line summary of the
      *  call that started it, or empty to name it by its subagent. */
     panelDelegateTitle: '',
 
@@ -120,8 +126,10 @@ export const useSessionStore = defineStore('session', {
   }),
 
   getters: {
-    /** A thread, or a subagent's transcript, is open in place of the thread list. */
-    threadOpen: (state): boolean => state.panelThreadId != null || state.panelDelegate != null,
+    /** A thread is open in place of the thread list. A subagent's transcript is
+     *  not: its pop-out is an overlay, so what is underneath — the list, or the
+     *  thread that spawned it — stays open and in view behind it. */
+    threadOpen: (state): boolean => state.panelThreadId != null,
   },
 
   actions: {
@@ -538,6 +546,7 @@ export const useSessionStore = defineStore('session', {
     openThreadPanel(turnId: number, type: string): void {
       this.panelDelegate = null;
       this.panelDelegateTitle = '';
+      this.panelTitle = ''; // the new thread's heading arrives with its block
       this.panelThreadId = turnId;
       this.panelType = type;
       setTurnDone(turnId, type, false);
@@ -549,21 +558,31 @@ export const useSessionStore = defineStore('session', {
     },
 
     /**
-     * Open a delegate (subagent) turn in the slide-over panel to watch (and,
-     * while it runs, stop), replacing whatever it showed. ThreadPanel.vue
-     * watches panelDelegate and owns the fetch; a delegate turn has no type
-     * and no done marker. `title` heads the panel — the one-line summary of
-     * the call that started the subagent, when the caller holds it.
+     * Open a delegate (subagent) transcript in the side pop-out to watch (and,
+     * while it runs, stop). The pop-out is an OVERLAY: whatever is open stays
+     * open under it — the thread that spawned it keeps its panelThreadId/
+     * panelType, the home list stays the home list — so closing the pop-out
+     * returns to exactly what was underneath. ThreadPanel.vue watches
+     * panelDelegate and owns the fetch; a delegate turn has no type and no
+     * done marker. `title` heads the pop-out — the one-line summary of the
+     * call that started the subagent, when the caller holds it.
      */
     openDelegatePanel(ref: DelegateRef, title = ''): void {
-      this.panelThreadId = null;
       this.panelDelegateTitle = title;
       this.panelDelegate = { channel: ref.channel, turn_id: ref.turn_id };
     },
 
-    /** Close the slide-over panel. */
+    /** Close ONLY the subagent pop-out, leaving the thread (or the list) that
+     *  was open underneath exactly as it was. */
+    closeDelegatePanel(): void {
+      this.panelDelegate = null;
+      this.panelDelegateTitle = '';
+    },
+
+    /** Close the thread panel — and with it the subagent pop-out above it. */
     closeThreadPanel(): void {
       this.panelThreadId = null;
+      this.panelTitle = '';
       this.panelDelegate = null;
       this.panelDelegateTitle = '';
     },

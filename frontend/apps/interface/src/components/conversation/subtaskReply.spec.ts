@@ -74,6 +74,7 @@ function userBlock(turnId: number, messages: ConversationMessage[]): Conversatio
     last_activity_at: null,
     working: false,
     duration_ms: 0,
+    context_size: null,
     messages,
     type: 'user',
   };
@@ -88,6 +89,7 @@ function delegateBlock(channel: string, turnId: number, messages: ConversationMe
     last_activity_at: null,
     working: false,
     duration_ms: 0,
+    context_size: null,
     messages,
     type: null,
     channel,

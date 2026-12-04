@@ -14,7 +14,7 @@ export function formatDuration(totalSeconds: number): string {
 /**
  * Format an elapsed span in ms as rounded whole seconds, never under 1: "Xs"
  * under a minute, "Xm Ys" under an hour, "Xh Ym" beyond — how a turn's work
- * reads in prose ("Thought for 9s", a footer's "1m 9s"), unlike the clock above.
+ * reads in prose (a footer's "1m 9s"), unlike the clock above.
  */
 export function formatElapsed(ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));

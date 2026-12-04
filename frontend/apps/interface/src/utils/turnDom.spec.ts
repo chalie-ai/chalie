@@ -43,6 +43,7 @@ function block(
     last_activity_at: null,
     working: opts.working ?? false,
     duration_ms: 0,
+    context_size: null,
     type: 'user',
     messages: messageIds.map((id) => ({
       id: String(id),

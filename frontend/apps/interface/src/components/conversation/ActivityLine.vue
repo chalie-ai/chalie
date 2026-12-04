@@ -35,12 +35,16 @@ const props = withDefaults(
     /** False where a stop interrupts without handing anything back to undo (a
      *  delegate's transcript). */
     undoable?: boolean;
+    /** False where this step's stop lives somewhere else: a subagent pop-out
+     *  owns its stop in the pop-out's header, so its live line says
+     *  "Thinking…" and offers no stop of its own. */
+    stopControl?: boolean;
     /** The permission ask, question or sign-in code ask this turn is parked on, if any. */
     ask?: InlineAsk | null;
     /** The caller's subagents reply late (see `callMark`). */
     repliesLate?: boolean;
   }>(),
-  { pills: () => [], work: null, undoable: true, ask: null, repliesLate: false },
+  { pills: () => [], work: null, undoable: true, stopControl: true, ask: null, repliesLate: false },
 );
 
 const session = useSessionStore();
@@ -133,6 +137,7 @@ async function onStop(): Promise<void> {
       </template>
       <AskCodeEntry v-else-if="ask?.kind === 'code'" :ask="ask" />
       <button
+        v-if="stopControl"
         class="activity__stop"
         :aria-label="undoable ? 'Stop and undo' : 'Stop subagent'"
         :title="undoable ? 'Stop & undo' : 'Stop subagent'"

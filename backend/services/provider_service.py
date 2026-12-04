@@ -25,12 +25,13 @@ provider itself reported for the request it just served (see
 ``ProviderResponse.context_tokens``), and a provider that reports no count is
 checked against nothing.
 
-The two transient notices this layer DOES own — neither a turn state, both
-emitted through ``mp.push_websocket``, which is their only broadcast gate — are
-``provider_retry`` (a toast raised while the MP's retry loop is still in flight)
-and ``context_usage`` (how full each CHAT request was against its window). Both
-belong here because this layer already holds both halves of that fraction: the
-window it enforces against, and the count the provider reported.
+The one transient notice this layer DOES own is ``provider_retry`` — a toast
+raised while the MP's retry loop is still in flight, emitted through
+``mp.push_websocket``, which is its only broadcast gate. Nothing about context
+is pushed from here: the fraction a thread has reached is reported by the
+MessageProcessor, from the response it kept — this layer is the one that may
+have just discarded an answer, so a reading taken here would not be the one the
+turn is standing on.
 
 Owns the thin ``llm_clients/*`` (constructed and held here; transport-only,
 no ``mp``) and the per-turn provider *selection* reads (main/vision/delegate
@@ -103,7 +104,7 @@ class ProviderService:
     def send(
         self, request: ProviderRequest, safe_window: float = DEFAULT_SAFE_WINDOW,
     ) -> ProviderResponse:
-        """Call, log, report usage, then check the answer — the provider chokepoint.
+        """Call, log, then check the answer — the provider chokepoint.
 
         Nothing here is decided from a reading of some earlier call. The request
         goes out, and what comes back is examined: a provider that refused for
@@ -120,12 +121,11 @@ class ProviderService:
         to predict it. When the provider reports no occupancy there is nothing to
         check, and the answer stands.
 
-        A CHAT call that came back with a token count emits ``context_usage``:
-        this is the one place both halves of the meter's fraction exist together
-        (``window`` above, ``context_tokens`` below), and one call is exactly one
-        move of it. A provider that reports no count is silent rather than zero —
-        the surface hides a meter it has no reading for, and a fabricated 0 would
-        read as a real, empty context.
+        This layer pushes NOTHING about context: the fraction a turn has reached
+        is the MessageProcessor's to know and to put on the wire
+        (``TurnSignal.context_size``), from the response it actually kept — this
+        layer has just thrown one away, and a frame for a discarded answer would
+        report a reading the turn does not have.
 
         The call carries no timeout; a watcher ends it if the turn is stopped
         while it is in flight (:meth:`_abort_on_stop`). An unpinned row's window
@@ -159,10 +159,6 @@ class ProviderService:
         response = ProviderResponse(**asdict(api_reply))
         self.mp.llm_log_service.record(response, channel=self.mp.channel if request.type is ProviderType.CHAT else None)
         occupied = response.context_tokens
-        if request.type is ProviderType.CHAT and occupied is not None:
-            self.mp.push_websocket(
-                TurnSignal.context_usage(self.mp, occupied, window),
-            )
         # The tokens are spent either way, which is why the call is logged first.
         # Whether the answer is worth keeping is the next question, and the engine's
         # own count for the request in hand answers it: past the safe window the

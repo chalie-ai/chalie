@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import ClassVar
 
+from configs.enums.channels import delegate_type
 from models.model import Model
 from models.transcript import Transcript
 
@@ -140,13 +141,16 @@ class TurnExecution(Model):
         too: the cancel strands it unread, but the user sent it into a turn
         they were watching, so it stays visible along with everything before
         it. Dropped only when the turn's own most recent execution actually
-        ended cancelled, never on role alone.
+        ended cancelled, never on role alone. A subagent's turn is never
+        trimmed: its input row is the task its caller handed over, shown as
+        such, and stopping it hands nothing back to type again — hiding that
+        row would leave a stopped subagent with no transcript at all.
 
         The one place this rule lives: the thread-expand serializer trims the
         rows it renders with it, and ``TranscriptService.read()`` trims the
         history it hands the model with it, so what the user sees and what the
         model sees cannot drift apart."""
-        if latest is None or latest.state != cls.CANCELLED:
+        if latest is None or latest.state != cls.CANCELLED or delegate_type(latest.channel) is not None:
             return len(rows)
         cutoff = len(rows)
         while cutoff > 0 and rows[cutoff - 1] == ("user", False):

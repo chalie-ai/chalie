@@ -24,6 +24,18 @@
   border-radius: var(--radius-card);
 }
 
+// In the thread view the person's own words are part of the reading column: the
+// row that carries the bubble is already capped at the measure, so the bubble
+// may span it, and its text reads at the prose's own size and line.
+.thread-panel .user-message {
+  max-width: 100%;
+}
+
+.thread-panel .user-text {
+  font-size: var(--read-fs);
+  line-height: var(--read-lh);
+}
+
 // Names who wrote the row when it is not the user — a delegate transcript's
 // opening instruction comes from Chalie.
 .user-message__label {
@@ -246,7 +258,7 @@
 // 9. A step's work — its thinking and tool calls, under what it said
 // --------------------------------------------------------------------------
 
-// A step's work (ThinkingAndCalls): a "Thought for 9s" head that unfolds to the
+// A step's work (ThinkingAndCalls): a "Thought" head that unfolds to the
 // traces, then what its tool calls did, unfolding to one row per call, set in
 // the prose's own type.
 .step {

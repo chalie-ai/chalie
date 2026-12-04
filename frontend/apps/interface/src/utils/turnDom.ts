@@ -472,7 +472,7 @@ export function upsertDelegateTurn(block: DelegateTurnBlock, options: UpsertOpti
     const host = placeHost(existing, surface.container, block, options, surface.order);
     if (!host) continue;
     mount(host, surface.component, { block });
-    notifyUpserted({ turnId: block.turn_id, channel });
+    notifyUpserted({ turnId: block.turn_id, channel, block });
   }
 }
 
@@ -482,13 +482,14 @@ function mount(host: HTMLElement, component: Component, props: Record<string, un
   render(vnode, host);
 }
 
-/** Tell listeners a turn re-rendered. A typed turn is named by `type`, with
- *  the block it rendered when it did not just leave a surface; a delegate
- *  turn by its `channel`. */
+/** Tell listeners a turn re-rendered. A typed turn is named by `type`, a
+ *  delegate turn by its `channel`; either carries the block it rendered,
+ *  except when the turn just LEFT a surface (`dropTurn`), which has none to
+ *  hand on. A listener that reads `block` therefore takes either kind. */
 function notifyUpserted(
   detail:
     | { turnId: number; type: string; block?: ConversationTurnBlock }
-    | { turnId: number; channel: string },
+    | { turnId: number; channel: string; block?: DelegateTurnBlock },
 ): void {
   document.dispatchEvent(new CustomEvent('turn-upserted', { detail }));
 }

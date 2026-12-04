@@ -8,8 +8,9 @@
  * panel's dock saves to its own thread; the footer dock shows and saves the
  * channel's latest thread, which a new thread copies, and on a channel with no
  * thread yet shows the default with nothing to change until the first message
- * makes one. Beside the menu, a ring shows how full the thread's context
- * window is, fed by the `context_usage` frame the server pushes per call.
+ * makes one. Beside the menu, a ring shows how full the thread's context is:
+ * its `context_size`, the share of its window the last kept response filled,
+ * fed by the `context_size` frame the server pushes whenever it writes it.
  *
  * Real throughout: the InputDock, the Pinia stores, the session send path, the
  * shared WebSocketService and the drift router a frame goes through. The only
@@ -143,10 +144,10 @@ class OpenSocket {
   }
 }
 
-/** The frame the server pushes after each chat call, with the tokens it sent
- *  and the model's context window. */
-async function pushUsage(turnId: number, tokens: number, window: number): Promise<void> {
-  const frame = { status: 'context_usage', type: 'user', turn_id: turnId, tokens_input: tokens, context_window: window };
+/** The frame the server pushes once it has stored a thread's new reading: the
+ *  share of its context window the response it just kept filled. */
+async function pushSize(turnId: number, contextSize: number): Promise<void> {
+  const frame = { status: 'context_size', type: 'user', turn_id: turnId, context_size: contextSize };
   OpenSocket.latest?.onmessage?.({ data: JSON.stringify(frame) });
   await flushPromises();
 }
@@ -435,49 +436,52 @@ describe('the context ring', () => {
     const dock = await mountDock(12);
     expect(ring(dock).exists()).toBe(false);
 
-    await pushUsage(13, 150_000, 200_000);
+    await pushSize(13, 0.75);
     expect(ring(dock).exists()).toBe(false);
 
-    await pushUsage(12, 50_000, 200_000);
+    await pushSize(12, 0.25);
     expect(ring(dock).attributes('aria-valuenow')).toBe('25');
     expect(ring(dock).get('.context-ring__fill').attributes('stroke-dashoffset')).toBe('75');
     expect(ring(dock).get('.context-ring__label').text()).toBe('25%');
   });
 
-  it("follows the channel's latest reading in the footer dock", async () => {
+  it('shows no ring in the thread-list dock, where a message starts a new thread', async () => {
     const dock = await mountDock(null);
-    await pushUsage(12, 50_000, 200_000);
-    expect(ring(dock).attributes('aria-valuenow')).toBe('25');
-
-    await pushUsage(13, 150_000, 200_000);
-    expect(ring(dock).attributes('aria-valuenow')).toBe('75');
+    await pushSize(12, 0.25);
+    await pushSize(13, 0.75);
+    expect(ring(dock).exists()).toBe(false);
   });
 
-  it("measures the reading against the picked model's window, as the server's check does", async () => {
+  it("leaves the reading alone when the model changes: the server measured it against the thread's own window", async () => {
     threads.set(12, { provider_id: OPUS.id, thinking_level: 'auto' });
     const dock = await mountDock(12);
-    await pushUsage(12, 50_000, 200_000);
+    await pushSize(12, 0.25);
     expect(ring(dock).attributes('aria-valuenow')).toBe('25');
 
-    // Sonnet's window is half of Opus's: the same reading fills twice as much
-    // of it, shown before the next message is sent.
+    // Sonnet's window is half of Opus's, and the thread's next answer will be
+    // measured against it — but nothing here rescales the stored reading.
     await pick(dock, SONNET.id, 'auto');
-    expect(ring(dock).attributes('aria-valuenow')).toBe('50');
+    expect(ring(dock).attributes('aria-valuenow')).toBe('25');
   });
 
-  it("measures against the reading's own window while the picked model's is unknown", async () => {
-    modelList = [OPUS, { ...SONNET, context_window: null }];
-    threads.set(12, { provider_id: OPUS.id, thinking_level: 'auto' });
+  it('turns green up to half the window, yellow up to 65% and red beyond', async () => {
     const dock = await mountDock(12);
-    await pushUsage(12, 50_000, 200_000);
-
-    await pick(dock, SONNET.id, 'auto');
-    expect(ring(dock).attributes('aria-valuenow')).toBe('25');
+    const level = () => ['low', 'mid', 'high'].filter((l) => ring(dock).classes(`context-ring--${l}`));
+    const steps = [
+      [0.5, 'low'],
+      [0.51, 'mid'],
+      [0.65, 'mid'],
+      [0.66, 'high'],
+    ] as const;
+    for (const [size, expected] of steps) {
+      await pushSize(12, size);
+      expect(level()).toEqual([expected]);
+    }
   });
 
   it('shows its percentage on a tap and hides it on the next', async () => {
-    const dock = await mountDock(null);
-    await pushUsage(12, 50_000, 200_000);
+    const dock = await mountDock(12);
+    await pushSize(12, 0.25);
     expect(ring(dock).classes('context-ring--open')).toBe(false);
 
     const toggle = dock.get('.context-ring__toggle');

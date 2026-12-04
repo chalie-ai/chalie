@@ -82,6 +82,7 @@ function block(turnId: number): ConversationTurnBlock {
   return {
     turn_id: turnId, gist: null, preview: `Question ${turnId}`, last_activity_at: at,
     working: workingIds.has(turnId), duration_ms: 1000, type: 'user', archived: archivedIds.has(turnId),
+    context_size: null,
     project_id: projectOf.get(turnId) ?? null,
     messages: [
       { id: `${turnId}0`, role: 'user', content: `Question ${turnId}`, timestamp: at, created_at: at, turn_id: turnId },

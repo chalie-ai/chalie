@@ -74,6 +74,7 @@ function block(turnId: number, messages: ConversationMessage[], working: boolean
   return {
     turn_id: turnId, gist: null, preview: messages[0]!.content, last_activity_at: null,
     working, duration_ms: 0, messages, type: 'user',
+    context_size: null,
   };
 }
 
@@ -376,7 +377,7 @@ describe('a step reads as what it said, then what its calls did', () => {
     const [withCalls, withThought] = wrapper.findAll('.step');
     expect(withCalls!.find('.step__summary').text()).toBe('Read 1 file');
     expect(callRows(withCalls!.element)).toEqual(['Reading the lease']);
-    expect(withThought!.find('.step__label').text()).toBe('Thought for 4s');
+    expect(withThought!.find('.step__label').text()).toBe('Thought');
     expect(withThought!.find('.step__summary').exists()).toBe(false);
     expect(withThought!.find('.call').exists()).toBe(false);
     expect(wrapper.text()).not.toMatch(/Looked for tools|Finding file tools|Finding calendar tools/);

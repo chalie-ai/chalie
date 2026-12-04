@@ -66,7 +66,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.unit
 
 # ProviderService builds its thin transport client through this factory — the
-# real network boundary (same seam as test_context_usage_signal.py). Patching it
+# real network boundary (same seam as test_context_size_signal.py). Patching it
 # is what keeps these tests off ``http://localhost:11434``.
 _BUILD_CLIENT = "services.provider_service.build_client"
 

@@ -17,6 +17,7 @@ function block(messages: ConversationMessage[]): ConversationTurnBlock {
     last_activity_at: null,
     working: false,
     duration_ms: 0,
+    context_size: null,
     messages,
     type: 'user',
   };

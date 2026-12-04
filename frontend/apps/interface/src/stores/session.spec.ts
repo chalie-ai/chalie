@@ -313,6 +313,7 @@ describe('requestStop — only a message the cancel removes goes back to the doc
   function turn12(messages: ConversationTurnBlock['messages'], working: boolean): ConversationTurnBlock {
     return {
       turn_id: 12, gist: null, preview: 'turn 12', last_activity_at: null, working, duration_ms: 0,
+      context_size: null,
       type: ConfigType.USER, messages,
     };
   }
@@ -772,7 +773,7 @@ describe('the slide-over panel target — a thread (turn id + type) or a delegat
   const SEARCH = { channel: 'delegate:web_search', turn_id: 12 };
   const AGENT = { channel: 'delegate:code_agent', turn_id: 3 };
 
-  it('opening a delegate transcript replaces an open thread: the delegate is the target and no thread id is left behind', async () => {
+  it('opening a delegate transcript over an open thread keeps the thread underneath, and closing the pop-out returns to it', async () => {
     const { session } = await freshSession();
     session.openThreadPanel(5, ConfigType.USER);
     expect(session.panelThreadId).toBe(5);
@@ -781,8 +782,19 @@ describe('the slide-over panel target — a thread (turn id + type) or a delegat
 
     session.openDelegatePanel(SEARCH);
 
+    // The pop-out is an overlay, not a replacement: the thread that spawned it
+    // stays open under it, so closing it returns to that very thread.
     expect(session.panelDelegate).toEqual(SEARCH);
-    expect(session.panelThreadId).toBeNull();
+    expect(session.panelThreadId).toBe(5);
+    expect(session.panelType).toBe(ConfigType.USER);
+    expect(session.threadOpen).toBe(true);
+
+    session.closeDelegatePanel();
+
+    expect(session.panelDelegate).toBeNull();
+    expect(session.panelThreadId).toBe(5);
+    expect(session.panelType).toBe(ConfigType.USER);
+    expect(session.threadOpen).toBe(true);
   });
 
   it('opening a thread replaces an open delegate transcript and takes the thread\'s own type', async () => {

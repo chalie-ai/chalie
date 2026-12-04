@@ -41,6 +41,7 @@ function turn(userContent: string): ConversationTurnBlock {
     last_activity_at: null,
     working: false,
     duration_ms: 0,
+    context_size: null,
     messages: [row('310', 'user', userContent), row('311', 'assistant', 'Lyon is the third city.')],
     type: 'user',
   };

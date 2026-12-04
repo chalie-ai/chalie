@@ -46,7 +46,7 @@ function scopeKey(threadId: number, type: string): string {
 export const ECHO_ROW_STYLE = [
   'width: 100%',
   'max-width: var(--dock-width)',
-  'margin: 30px auto 0',
+  'margin: var(--read-gap-lg, 30px) auto 0',
 ].join('; ');
 
 // Registered lazily, on first real use, rather than at this module's own

@@ -82,6 +82,7 @@ function transcript(turnId: number, channel: string): DelegateTurnBlock {
   return {
     turn_id: turnId, gist: null, preview: 'The task', last_activity_at: null,
     working: false, duration_ms: 0, type: null, channel,
+    context_size: null,
     messages: [{
       id: `${turnId}0`, role: 'user', content: 'The task', timestamp: '2026-01-01 09:00:00',
       created_at: STARTED_AT, turn_id: turnId,
@@ -125,6 +126,7 @@ function block(messages: ConversationMessage[], working: boolean): ConversationT
   return {
     turn_id: TURN, gist: null, preview: messages[0]!.content, last_activity_at: null,
     working, duration_ms: 0, messages, type: 'user',
+    context_size: null,
   };
 }
 
@@ -389,7 +391,9 @@ describe('what an opened call shows, by its kind', () => {
   it('the transcript "Open transcript" opens is headed by its call\'s summary, and by its subagent\'s type when the call has none', async () => {
     const w = await makeWorld();
     const { default: ThreadPanel } = await import('./ThreadPanel.vue');
-    const panel = mount(ThreadPanel, { attachTo: document.body });
+    // A call's "Open transcript" opens the subagent pop-out, so the instance
+    // under test is the one App mounts for that mode.
+    const panel = mount(ThreadPanel, { props: { mode: 'delegate' }, attachTo: document.body });
     const closeWorld = teardown;
     teardown = () => {
       panel.unmount();

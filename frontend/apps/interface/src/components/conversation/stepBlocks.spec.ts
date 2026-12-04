@@ -11,13 +11,13 @@
  * Pinia and event bus — and asserts what a person reads and can press:
  *
  *   - what a row said comes first, then its block: one muted head line —
- *     "Thought for Xs" only when the row thought, then what its calls did
+ *     "Thought" only when the row thought, then what its calls did
  *     ("Spawned 3 agents", "Spawning" while it runs) — over one row per call;
  *     the user row's turn-zero calls are its memory seed and draw no block;
  *     plan calls are the plan card's, never a block's; a thought with nothing
  *     to unfold has no chevron;
- *   - rows that said nothing, one after another, read as one block: their
- *     thinking time summed, what they thought left out, their calls in the
+ *   - rows that said nothing, one after another, read as one block: one
+ *     "Thought" head, what they thought left out, their calls in the
  *     order they ran — while the turn works, the running block is that block;
  *   - a block's thinking and its calls are each folded and out of the tab order
  *     until pressed: the thought opens onto the row's reasoning, the summary
@@ -120,10 +120,11 @@ const ANSWER_ROW: ConversationMessage = {
   settled: true, thinking: { traces: ['Rank by effort.'], duration_ms: 33023, tokens: 900 },
 };
 
-/** The six step rows said nothing, so they read as one block: their thinking
- *  time summed (35.9s), none of what they thought, their calls in the order
- *  they ran. The plan calls (10, 18, 19) are not among them. */
-const MERGED = 'Thought for 36s · Used load_tools, spawned 5 agents and read 1 file › '
+/** The six step rows said nothing, so they read as one block: one "Thought"
+ *  head (their thinking time is summed only to decide there is one — no clock on
+ *  it), none of what they thought, their calls in the order they ran. The plan
+ *  calls (10, 18, 19) are not among them. */
+const MERGED = 'Thought · Used load_tools, spawned 5 agents and read 1 file › '
   + 'Loading web search tools, Searching Malta winter rentals, Searching Spain winter rentals, '
   + 'Searching Albania winter rentals, Albania winter weather, Albania cost of living, Reading the Albania cost page';
 
@@ -134,12 +135,12 @@ const SAID_ROWS = STEP_ROWS.map((r) => ({ ...r, content: `<p>Working on ${r.id}.
  *  are in none of them: row 57 called only the plan, so its block is its
  *  thought alone. */
 const STEP_LABELS = [
-  'Thought for 9s · Used load_tools › Loading web search tools',
-  'Thought for 4s · Spawned 1 agent › Searching Malta winter rentals',
-  'Thought for 3s · Spawned 1 agent › Searching Spain winter rentals',
-  'Thought for 11s · Spawned 3 agents › Searching Albania winter rentals, Albania winter weather, Albania cost of living',
-  'Thought for 6s · Read 1 file › Reading the Albania cost page',
-  'Thought for 2s',
+  'Thought · Used load_tools › Loading web search tools',
+  'Thought · Spawned 1 agent › Searching Malta winter rentals',
+  'Thought · Spawned 1 agent › Searching Spain winter rentals',
+  'Thought · Spawned 3 agents › Searching Albania winter rentals, Albania winter weather, Albania cost of living',
+  'Thought · Read 1 file › Reading the Albania cost page',
+  'Thought',
 ];
 
 /** Row 33's block among the said rows: the fourth, the user row's seed drawing none. */
@@ -149,6 +150,7 @@ function turn(messages: ConversationMessage[], working: boolean): ConversationTu
   return {
     turn_id: TURN, gist: null, preview: messages[0]!.content, last_activity_at: null,
     working, duration_ms: 0, messages, type: 'user',
+    context_size: null,
   };
 }
 
@@ -233,7 +235,7 @@ describe('a researched exchange reads as one block per row of work', () => {
     expect(layout(wrapper)).toEqual([
       'user',
       `step:${MERGED}`,
-      'Malta is the easiest quiet winter. | step:Thought for 33s',
+      'Malta is the easiest quiet winter. | step:Thought',
       'footer',
     ]);
     // What the six rows thought is nowhere on the page, folded or not.
@@ -248,10 +250,10 @@ describe('a researched exchange reads as one block per row of work', () => {
     expect(layout(wrapper)).toEqual([
       'user',
       `Recall is done. | step:${STEP_LABELS[0]}`,
-      'step:Thought for 7s · Spawned 2 agents › Searching Malta winter rentals, Searching Spain winter rentals',
+      'step:Thought · Spawned 2 agents › Searching Malta winter rentals, Searching Spain winter rentals',
       `Working on 33. | step:${STEP_LABELS[3]}`,
-      'step:Thought for 9s · Read 1 file › Reading the Albania cost page',
-      'Malta is the easiest quiet winter. | step:Thought for 33s',
+      'step:Thought · Read 1 file › Reading the Albania cost page',
+      'Malta is the easiest quiet winter. | step:Thought',
       'footer',
     ]);
   });
@@ -319,7 +321,7 @@ describe('a researched exchange reads as one block per row of work', () => {
     const wrapper = mountTurn(settledTurn());
     const [merged] = steps(wrapper);
 
-    expect(merged!.find('.step__label').text()).toBe('Thought for 36s');
+    expect(merged!.find('.step__label').text()).toBe('Thought');
     const thoughtButton = merged!.find('.step__label').element.closest('button')!;
     expect(thoughtButton.querySelector('.fold-chev')).toBeNull();
     expect(thoughtButton.hasAttribute('aria-expanded')).toBe(false);
@@ -343,7 +345,7 @@ describe('a researched exchange reads as one block per row of work', () => {
     ], false));
 
     const [merged] = steps(wrapper);
-    expect(workText(merged!).split(' › ')[0]).toBe('Thought for 36s · Used load_tools, spawned 5 agents and read 1 file · 2 failed');
+    expect(workText(merged!).split(' › ')[0]).toBe('Thought · Used load_tools, spawned 5 agents and read 1 file · 2 failed');
   });
 });
 
@@ -362,10 +364,10 @@ describe('a block says only what its row did', () => {
   it('reads "Thought" for reasoning that was never timed, names a call by its tool when its summary is blank, and shows a row that never thought as its calls alone', () => {
     expect(layout(mountTurn(thinTurn()))).toEqual([
       'user',
-      'Dates. | step:Thought for 5s',
+      'Dates. | step:Thought',
       'Search. | step:Thought · Spawned 1 agent › web_search',
       'Visa. | step:Read 1 file › Reading the visa page',
-      'Malta is the easiest quiet winter. | step:Thought for 33s',
+      'Malta is the easiest quiet winter. | step:Thought',
       'footer',
     ]);
   });
@@ -377,13 +379,13 @@ describe('a block says only what its row did', () => {
       ANSWER_ROW,
     ], false));
 
-    expect(layout(wrapper)).toEqual(['user', 'Malta is the easiest quiet winter. | step:Thought for 33s', 'footer']);
+    expect(layout(wrapper)).toEqual(['user', 'Malta is the easiest quiet winter. | step:Thought', 'footer']);
   });
 
   it('gives a thought with nothing to unfold no chevron and no fold to open, a thought that left reasoning both, and a row that never thought its summary alone on the head', () => {
     const [bare, reasoned, unthought] = steps(mountTurn(thinTurn()));
 
-    expect(bare!.find('.step__label').text()).toBe('Thought for 5s');
+    expect(bare!.find('.step__label').text()).toBe('Thought');
     expect(bare!.find('.fold-chev').exists()).toBe(false);
     expect(bare!.find('.trace-body').exists()).toBe(false);
     expect(bare!.find('[aria-expanded]').exists()).toBe(false);
@@ -414,7 +416,7 @@ describe('one step block, live and settled', () => {
     expect(after.element).toBe(element);
     expect(after.find('button.fold').attributes('aria-expanded')).toBe('true');
     expect(wrapper.find('.activity').exists()).toBe(false);
-    expect(layout(wrapper).slice(-2)).toEqual(['Malta is the easiest quiet winter. | step:Thought for 33s', 'footer']);
+    expect(layout(wrapper).slice(-2)).toEqual(['Malta is the easiest quiet winter. | step:Thought', 'footer']);
   });
 
   it('keeps the rows that said nothing in the running block while the turn works, and their one stored block, calls still open, once it settles', async () => {
@@ -430,7 +432,7 @@ describe('one step block, live and settled', () => {
     await wrapper.setProps({ block: settledTurn() });
 
     expect(wrapper.find('.activity').exists()).toBe(false);
-    expect(layout(wrapper)).toEqual(['user', `step:${MERGED}`, 'Malta is the easiest quiet winter. | step:Thought for 33s', 'footer']);
+    expect(layout(wrapper)).toEqual(['user', `step:${MERGED}`, 'Malta is the easiest quiet winter. | step:Thought', 'footer']);
     expect(summaryToggle(steps(wrapper)[0]!).getAttribute('aria-expanded')).toBe('true');
   });
 });
@@ -491,7 +493,7 @@ describe('the running block', () => {
 
     expect(layout(wrapper)).toEqual(['user', 'live']);
     expect(wrapper.find('.activity').element).toBe(element);
-    expect(workText(wrapper.find('.activity'))).toBe('Thought for 2s · Spawning 1 agent › Checking the exchange rate');
+    expect(workText(wrapper.find('.activity'))).toBe('Thought · Spawning 1 agent › Checking the exchange rate');
     expect(wrapper.find('.activity').text()).not.toMatch(/Drafting the comparison|Table first/);
   });
 
@@ -502,14 +504,14 @@ describe('the running block', () => {
     const element = wrapper.find('.activity').element;
     expect(layout(wrapper)).toEqual(['user', 'live']);
     expect(workText(wrapper.find('.activity'))).toBe(
-      'Thought for 13s · Used load_tools and spawning 2 agents › Loading web search tools, Searching Malta winter rentals, Checking the exchange rate',
+      'Thought · Used load_tools and spawning 2 agents › Loading web search tools, Searching Malta winter rentals, Checking the exchange rate',
     );
 
     await wrapper.setProps({ block: turn([USER_ROW, ...before], true) });
 
     expect(layout(wrapper)).toEqual(['user', 'live']);
     expect(wrapper.find('.activity').element).toBe(element);
-    expect(workText(wrapper.find('.activity')).split(' › ')[0]).toBe('Thought for 34s · Used load_tools, spawning 6 agents and read 1 file');
+    expect(workText(wrapper.find('.activity')).split(' › ')[0]).toBe('Thought · Used load_tools, spawning 6 agents and read 1 file');
     expect(wrapper.findAll('.activity .call__summary').at(-1)!.text()).toBe('Checking the exchange rate');
   });
 
@@ -566,7 +568,7 @@ describe('speech is offered for the settled answer only', () => {
     expect(layout(wrapper)).toEqual([
       'user',
       ...STEP_ROWS.map((r, i) => `Working on ${r.id}. | step:${STEP_LABELS[i]}`),
-      'Malta is the easiest quiet winter. | step:Thought for 33s',
+      'Malta is the easiest quiet winter. | step:Thought',
       'footer',
     ]);
     expect(wrapper.findAll('.step .speech-form__text')).toHaveLength(0);

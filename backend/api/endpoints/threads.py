@@ -244,9 +244,10 @@ class ThreadsEndpoint(Endpoint):
     def _summaries(self, threads: list[dict[str, object]], scope: ThreadScope) -> list[ThreadSummary]:
         """Project raw ``recent_threads`` rows into feed DTOs, bulk-injecting
         each thread's one-sentence gist and, in ONE query keyed by the page's
-        turn ids, the project it is filed under and whether it holds anything
-        unread. Every summary is stamped with the scope's config type so a
-        client refetching a thread found here carries the right type forward.
+        turn ids, the project it is filed under, whether it holds anything
+        unread and what its last kept response occupied of its window. Every
+        summary is stamped with the scope's config type so a client refetching
+        a thread found here carries the right type forward.
         The internal recency sort key and read marker are dropped; a turn with
         no thread row of its own (a legacy singleton) reads as unfiled and
         read."""
@@ -270,6 +271,7 @@ class ThreadsEndpoint(Endpoint):
                     type=scope.type,
                     project_id=state.project_id if state is not None else None,
                     unread=state.unread if state is not None else False,
+                    context_size=state.context_size if state is not None else None,
                 )
             )
         return summaries

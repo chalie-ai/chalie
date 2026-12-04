@@ -52,6 +52,7 @@ function block(turnId: number, type: string, messages: ConversationMessage[] = [
     last_activity_at: null,
     working: false,
     duration_ms: 0,
+    context_size: null,
     type,
     messages,
   };

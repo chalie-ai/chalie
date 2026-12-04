@@ -22,7 +22,7 @@ import { on } from '../../composables/useEventBus';
 import { useSessionStore } from '../../stores/session';
 import { useVoiceStore } from '../../stores/voice';
 import { useAttachmentsStore } from '../../stores/attachments';
-import { useContextUsageStore } from '../../stores/contextUsage';
+import { useContextSizeStore } from '../../stores/contextSize';
 import { lsGet, lsSet } from '../../utils/storage';
 import { providers, system } from '../../api';
 import type { Provider } from '../../api/providers';
@@ -62,7 +62,7 @@ function markActive(): void {
 const session = useSessionStore();
 const voiceStore = useVoiceStore();
 const attachments = useAttachmentsStore();
-const contextUsage = useContextUsageStore();
+const contextSizes = useContextSizeStore();
 const { available: voiceAvailable, recorderState } = storeToRefs(voiceStore);
 // The ring's % label shows on hover and keyboard focus; a phone has neither,
 // so a tap toggles it.
@@ -127,13 +127,22 @@ const triggerLabel = computed(() => {
   const picked = models.value?.find((m) => m.id === providerId.value);
   return picked ? `${modelName(picked)} · ${levelLabel(level.value)}` : levelLabel(level.value);
 });
-// A null turnId (the footer dock) reads the channel's latest reading; a thread
-// panel's dock reads its own thread. Both are fed by the same `context_usage`
-// frame — the store resolves which entry that is. The reading is measured
-// against the window of the model the next message goes to, as the server's
-// context check measures it, so a switch to a smaller model shows at once.
-const pickedWindow = computed(() => models.value?.find((m) => m.id === providerId.value)?.context_window ?? null);
-const percentUsed = computed(() => contextUsage.percentUsedFor(props.type, props.turnId, pickedWindow.value));
+// The ring reads one thing: its own thread's `context_size` — the share of its
+// context window the thread's last kept response filled, pushed by the
+// `context_size` frame and carried by every thread payload fetched. The backend
+// already measured it against that thread's window, so nothing here rescales it.
+// No reading = no ring; and the thread-list dock (turnId null, where a message
+// starts a NEW thread) has no thread to read, so it shows none either.
+const contextSize = computed(() => contextSizes.sizeFor(props.type, props.turnId));
+const percentUsed = computed(() => (contextSize.value == null ? null : Math.round(contextSize.value * 100)));
+// How near the wall the thread is, read off the percentage the ring shows:
+// green up to half the window, yellow to 65%, red beyond.
+const ringLevel = computed(() => {
+  const used = percentUsed.value ?? 0;
+  if (used <= 50) return 'low';
+  if (used <= 65) return 'mid';
+  return 'high';
+});
 
 // The menu drills in: it lists the models, and choosing one lists that
 // model's levels (`menuModel`), with a row back to the models at the top.
@@ -580,7 +589,7 @@ onBeforeUnmount(() => {
         <div
           id="contextDisplay"
           class="context-ring__meter"
-          :class="{ 'context-ring--open': percentShown }"
+          :class="[`context-ring--${ringLevel}`, { 'context-ring--open': percentShown }]"
           role="meter"
           aria-label="Context used"
           aria-valuemin="0"

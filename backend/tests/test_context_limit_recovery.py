@@ -21,7 +21,7 @@ Drives the real production entry point (construct inertly, ``begin()``,
 ``ProviderService``, ``MessageProcessor`` step loop, dispatcher and
 ``TurnExecution`` state machine all running. The only substitution is the LLM
 network boundary — ``services.provider_service.build_client`` (the same seam
-``test_context_usage_signal.py`` uses) — because the whole point is to script
+``test_context_size_signal.py`` uses) — because the whole point is to script
 what the provider says about size.
 
 Three claims, one per branch the recovery actually carries:

@@ -38,6 +38,7 @@ function block(turnId: number, messageIds: number[]): ConversationTurnBlock {
     last_activity_at: null,
     working: false,
     duration_ms: 0,
+    context_size: null,
     type: 'user',
     messages: messageIds.map((id) => ({
       id: String(id),

@@ -9,6 +9,14 @@
  * (the backend keeps a delegate's transcript only for a while), and must never
  * paint a block that came back from some other channel.
  *
+ * A subagent's transcript is an OVERLAY pop-out, not a replacement: it opens on
+ * top of whatever is open — the thread that spawned it stays rendered (and
+ * readable, and replyable) underneath, or the home list when it was opened from
+ * the Activity drawer. Its header carries no way back to the list; in that place
+ * is the thread that launched it, as a button, and its Stop while it runs (the
+ * only stop it has: its live line carries none), and a close that leaves what is
+ * underneath exactly as it was. Escape stops at the pop-out.
+ *
  * A typed thread's head carries a menu that archives or renames it, and files it
  * under one of the person's projects: archiving the open thread returns to the
  * list and offers Undo; a thread still working cannot be archived, so that item
@@ -31,8 +39,16 @@ import type { VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import ThreadPanel from './ThreadPanel.vue';
 import { useSessionStore } from '../../stores/session';
+import { useAgentsStore } from '../../stores/agents';
+import type { Agent } from '../../api/agents';
 import { setTurnWorking, upsertDelegateTurn } from '../../utils/turnDom';
-import type { ConversationMessage, ConversationTurnBlock, DelegateTurnBlock, ToolCallChip } from '../../api/conversation';
+import type {
+  ConversationMessage,
+  ConversationThread,
+  ConversationTurnBlock,
+  DelegateTurnBlock,
+  ToolCallChip,
+} from '../../api/conversation';
 import type { Project } from '../../api/projects';
 
 const SEARCH = { channel: 'delegate:web_search', turn_id: 12 };
@@ -87,6 +103,15 @@ const projects: Project[] = [];
 const projectOf = new Map<string, number>();
 /** Project moves the backend was sent, in order. */
 const projectMoves: { thread: string; projectId: number | null }[] = [];
+/** The turn ids each project holds, newest first as the backend lists them —
+ *  what the project chip's menu pages through, and what a group read answers. */
+const threadsOfProject = new Map<number, number[]>();
+/** Each `GET /api/threads/all` the page sent: which page of which group. */
+const listReads: { limit: number; page: number; archived: string | null; project: string | null }[] = [];
+/** Stops the backend was sent, as `<path>?<query>`, in order. */
+const stops: string[] = [];
+/** How the backend answers a stop. */
+const STOPPED = { success: true, result: { cancelled: true, reason: null } };
 
 /** The backend, at the network boundary: the thread read, the reply dock's
  *  model listing and thread-settings read, a thread's archive change with the
@@ -95,6 +120,11 @@ const projectMoves: { thread: string; projectId: number | null }[] = [];
  *  new-project form posts, with the 409 a taken name gets. Nothing else. */
 async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input), 'http://chalie.test');
+  // A stop: recorded with the address it was aimed at, and answered with the ack.
+  if (init?.method === 'DELETE') {
+    stops.push(url.pathname + url.search);
+    return json(STOPPED);
+  }
   // Opening a thread marks it read on the server (the feed's unread flag); the
   // ack is all it answers, and it is not a read, so nothing is recorded.
   const markRead = /^\/api\/threads\/read\/(\d+)$/.exec(url.pathname);
@@ -120,7 +150,22 @@ async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promis
     return json({ success: true, result: { turn_id: Number(rename[1]), gist: name.trim() } });
   }
   if (url.pathname === '/api/threads/all') {
-    return json({ success: true, result: [], pagination: { page: 1, limit: 1, total: archivedThreads.size } });
+    const limit = Number(url.searchParams.get('limit'));
+    const page = Number(url.searchParams.get('page'));
+    const archived = url.searchParams.get('archived');
+    const project = url.searchParams.get('project');
+    listReads.push({ limit, page, archived, project });
+    // A group read names the project it is the group of; the Archived tab's
+    // count read names none and is answered with just its total.
+    const ids = project == null ? [] : threadsOfProject.get(Number(project)) ?? [];
+    const matching = ids.filter(
+      (turnId) => archived === null || archived === (archivedThreads.has(`user:${turnId}`) ? '1' : '0'),
+    );
+    return json({
+      success: true,
+      result: matching.slice((page - 1) * limit, page * limit).map(threadRow),
+      pagination: { page, limit, total: project == null ? archivedThreads.size : matching.length },
+    });
   }
   if (url.pathname === '/api/projects/all') {
     return json({ success: true, result: projects, pagination: { page: 1, limit: 100, total: projects.length } });
@@ -177,6 +222,7 @@ function delegateBlock(ref: { channel: string; turn_id: number }, messages: Conv
   return {
     turn_id: ref.turn_id, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
     working, duration_ms: 0, messages, type: null, channel: ref.channel,
+    context_size: null,
   };
 }
 
@@ -184,8 +230,24 @@ function userThread(turnId: number, messages: ConversationMessage[]): Conversati
   return {
     turn_id: turnId, gist: names.get(`user:${turnId}`) ?? 'Museum planning', preview: messages[0]?.content ?? '', last_activity_at: null,
     working: false, duration_ms: 0, messages, type: 'user', archived: archivedThreads.has(`user:${turnId}`),
+    context_size: null,
     project_id: projectOf.get(`user:${turnId}`) ?? null,
   };
+}
+
+/** One row of a thread listing, as the backend's summary shape sends it: the
+ *  listing read names a thread, its block fills it in. */
+function threadRow(turnId: number): ConversationThread {
+  return {
+    turn_id: turnId, last_activity_at: null, row_count: 2,
+    preview: `Question ${turnId}`, gist: names.get(`user:${turnId}`) ?? null, type: 'user',
+    context_size: null,
+  };
+}
+
+/** One Escape, as a panel's document-level keydown listener sees it. */
+function pressEscape(): void {
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 }
 
 function deferred<T>() {
@@ -203,8 +265,20 @@ const ANSWER = msg('121', 'assistant', 'The museum opens at nine.', 12);
 const REFACTOR = [msg('130', 'user', 'Refactor the config parser', 12), msg('131', 'assistant', 'Refactor finished.', 12)];
 const TRIP = [msg('770', 'user', 'Plan the museum trip', 77), msg('771', 'assistant', 'Happy to help plan it.', 77)];
 
+/** The back button this header used to lead with, replaced by the sidebar
+ *  toggle. It is gone from every view, so tests assert no control carries this
+ *  label. */
 const BACK = 'button[aria-label="Back to threads"]';
+/** The thread header's lead control now: the thread sidebar's toggle. */
+const SIDEBAR_TOGGLE = 'button[aria-label="Threads sidebar"]';
 const MENU = 'button[aria-label="Thread options"]';
+/** The subagent pop-out, and the thread panel it can sit on top of. */
+const POP_OUT = '.thread-panel--delegate';
+const THREAD_SURFACE = '.thread-panel:not(.thread-panel--delegate)';
+/** The pop-out header's button naming the thread that launched the subagent. */
+const PARENT = 'button[aria-label^="Back to thread:"]';
+const STOP_SUBAGENT = 'button[aria-label="Stop subagent"]';
+const CLOSE_SUBAGENT = 'button[aria-label="Close subagent"]';
 
 /** Click an item of the menu that is already open, by its label. The Project
  *  item's views are in the same menu, so getting to them is a click, not a
@@ -231,8 +305,21 @@ async function menuItems(panel: VueWrapper): Promise<string[]> {
 
 let wrapper: VueWrapper | null = null;
 
+/**
+ * The page's two panel instances, exactly as App mounts them: the thread panel,
+ * and — mounted after it, so it paints over it — the same component in its
+ * subagent pop-out mode. Each renders only what the store has open for it, so a
+ * test that opens just a subagent sees just the pop-out, and one that opens a
+ * thread and then a subagent sees the pop-out over the still-open thread.
+ */
 function openPanel(): { panel: VueWrapper; session: ReturnType<typeof useSessionStore> } {
-  wrapper = mount(ThreadPanel, { attachTo: document.body });
+  wrapper = mount(
+    {
+      components: { ThreadPanel },
+      template: '<div><ThreadPanel /><ThreadPanel mode="delegate" /></div>',
+    },
+    { attachTo: document.body },
+  );
   return { panel: wrapper, session: useSessionStore() };
 }
 
@@ -247,6 +334,8 @@ beforeEach(() => {
   projects.length = 0;
   projectOf.clear();
   projectMoves.length = 0;
+  threadsOfProject.clear();
+  listReads.length = 0;
   serve = () => {
     throw new Error('no block served');
   };
@@ -364,7 +453,7 @@ describe('opening a delegate transcript', () => {
     expect(panel.find('[role="alert"]').exists()).toBe(false);
   });
 
-  it('puts keyboard focus on the back button when it opens, and returns it to the pill that opened it when it closes', async () => {
+  it('puts keyboard focus on its close control when it opens, and returns it to the pill that opened it when it closes', async () => {
     serve = () => delegateBlock(SEARCH, [TASK, ANSWER]);
     const pill = document.createElement('button');
     document.body.append(pill);
@@ -374,12 +463,177 @@ describe('opening a delegate transcript', () => {
 
     session.openDelegatePanel(SEARCH);
     await flushPromises();
-    expect(document.activeElement).toBe(panel.find(BACK).element);
+    // Nothing is open under it and no agent row names a parent, so the lead
+    // control of the pop-out is its close button — never a way back to the list.
+    expect(panel.find(BACK).exists()).toBe(false);
+    expect(document.activeElement).toBe(panel.find(POP_OUT + ' ' + CLOSE_SUBAGENT).element);
 
-    await panel.find(BACK).trigger('click');
+    await panel.find(POP_OUT + ' ' + CLOSE_SUBAGENT).trigger('click');
     await flushPromises();
     expect(session.panelDelegate).toBeNull();
     expect(document.activeElement).toBe(pill);
+  });
+});
+
+describe('the subagent pop-out over what is open', () => {
+  /** The agent row behind the pop-out's subagent: web_search's turn 12,
+   *  launched by turn 77 of a user thread (`spawned_by_channel` 'user'). */
+  function showAgentRow(over: Partial<Agent> = {}): void {
+    const agents = useAgentsStore();
+    agents.byId.set(7, {
+      agent_id: 7,
+      spawned_by_channel: 'user',
+      spawned_in_turn: 77,
+      type: 'web_search',
+      prompt: 'Look up the museum opening hours',
+      status: 'running',
+      response_id: null,
+      turn_id: SEARCH.turn_id,
+      channel: SEARCH.channel,
+      summary: 'Searching the museum hours',
+      ...over,
+    });
+  }
+
+  it('names the thread that launched the subagent, and its button closes the pop-out over the thread that stays open underneath', async () => {
+    serve = (read) => (read.channel ? delegateBlock(SEARCH, [TASK, ANSWER]) : userThread(77, TRIP));
+    showAgentRow();
+    const { panel, session } = openPanel();
+
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    session.openDelegatePanel(SEARCH);
+    await flushPromises();
+
+    // The pop-out has no way back to the list; in its place is the launching
+    // thread, titled with what the client already holds for it.
+    expect(panel.find(POP_OUT + ' ' + BACK).exists()).toBe(false);
+    const parent = panel.get(POP_OUT + ' ' + PARENT);
+    expect(parent.attributes('aria-label')).toBe('Back to thread: Museum planning');
+    expect(parent.text()).toContain('Museum planning');
+    expect(panel.find(POP_OUT + ' header').text()).toContain('Web search');
+    // The thread is still there under it — mounted, read once, with its rows.
+    expect(panel.find(THREAD_SURFACE).text()).toContain('Happy to help plan it.');
+    expect(reads.filter((r) => r.turnId === 77 && r.channel === null)).toHaveLength(1);
+
+    await parent.trigger('click');
+    await flushPromises();
+
+    expect(session.panelDelegate).toBeNull();
+    expect(session.panelThreadId).toBe(77);
+    expect(session.panelType).toBe('user');
+    expect(panel.find(POP_OUT).exists()).toBe(false);
+    expect(panel.find(THREAD_SURFACE).text()).toContain('Happy to help plan it.');
+  });
+
+  it('opened from the Activity drawer over the home list, its parent button opens the thread the agent row names', async () => {
+    serve = (read) => (read.channel ? delegateBlock(SEARCH, [TASK, ANSWER]) : userThread(77, TRIP));
+    showAgentRow();
+    const { panel, session } = openPanel();
+
+    session.openDelegatePanel(SEARCH);
+    await flushPromises();
+
+    // Nothing is open underneath, so the title falls back to a plain "Thread" —
+    // the button is still the launching turn the agent row names.
+    expect(panel.get(POP_OUT + ' ' + PARENT).attributes('aria-label')).toBe('Back to thread: Thread');
+    await panel.get(POP_OUT + ' ' + PARENT).trigger('click');
+    await flushPromises();
+
+    expect(session.panelDelegate).toBeNull();
+    expect(session.panelThreadId).toBe(77);
+    expect(session.panelType).toBe('user');
+    expect(reads).toContainEqual({ turnId: 77, channel: null, type: 'user' });
+    expect(panel.find(THREAD_SURFACE).text()).toContain('Happy to help plan it.');
+  });
+
+  it('a launched-from schedule names its thread as a scheduled one', async () => {
+    serve = (read) => (read.channel ? delegateBlock(SEARCH, [TASK, ANSWER]) : userThread(77, TRIP));
+    showAgentRow({ spawned_by_channel: 'schedule' });
+    const { panel, session } = openPanel();
+
+    session.openDelegatePanel(SEARCH);
+    await flushPromises();
+    await panel.get(POP_OUT + ' ' + PARENT).trigger('click');
+    await flushPromises();
+
+    expect(session.panelType).toBe('scheduled');
+    expect(reads).toContainEqual({ turnId: 77, channel: null, type: 'scheduled' });
+  });
+
+  it('carries its one Stop only while the subagent runs, aimed at the subagent by its channel', async () => {
+    serve = () => delegateBlock(SEARCH, [TASK], true);
+    const { panel, session } = openPanel();
+
+    session.openDelegatePanel(SEARCH);
+    await flushPromises();
+
+    // Running: the header's Stop, and no other stop anywhere in the pop-out —
+    // its live line carries none.
+    const stopsShown = panel.findAll(POP_OUT + ' button').filter((b) => /stop/i.test(b.attributes('aria-label') ?? ''));
+    expect(stopsShown).toHaveLength(1);
+    expect(stopsShown[0]!.text()).toContain('Stop subagent');
+
+    // Settled: no Stop at all.
+    serve = () => delegateBlock(SEARCH, [TASK, ANSWER], false);
+    await panel.get(STOP_SUBAGENT).trigger('click');
+    await flushPromises();
+
+    expect(stops).toEqual(['/api/threads/12?channel=delegate%3Aweb_search']);
+    expect(panel.find(POP_OUT + ' ' + STOP_SUBAGENT).exists()).toBe(false);
+    expect(session.panelDelegate).toEqual(SEARCH);
+    expect(panel.find(POP_OUT).text()).toContain('The museum opens at nine.');
+  });
+
+  it('shows no Stop for a subagent that had already settled when its transcript opened', async () => {
+    serve = () => delegateBlock(SEARCH, [TASK, ANSWER], false);
+    const { panel, session } = openPanel();
+
+    session.openDelegatePanel(SEARCH);
+    await flushPromises();
+
+    expect(panel.find(STOP_SUBAGENT).exists()).toBe(false);
+    expect(panel.find(POP_OUT + ' ' + CLOSE_SUBAGENT).exists()).toBe(true);
+  });
+
+  it('Escape closes the pop-out only, leaving the thread underneath open', async () => {
+    serve = (read) => (read.channel ? delegateBlock(SEARCH, [TASK, ANSWER]) : userThread(77, TRIP));
+    const { panel, session } = openPanel();
+
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+    session.openDelegatePanel(SEARCH);
+    await flushPromises();
+
+    pressEscape();
+    await flushPromises();
+
+    expect(session.panelDelegate).toBeNull();
+    expect(session.panelThreadId).toBe(77);
+    expect(session.threadOpen).toBe(true);
+    expect(panel.find(POP_OUT).exists()).toBe(false);
+    expect(panel.find(THREAD_SURFACE).exists()).toBe(true);
+
+    // A second Escape is the thread's: it goes back to the list.
+    pressEscape();
+    await flushPromises();
+    expect(session.panelThreadId).toBeNull();
+    expect(panel.find('.thread-panel').exists()).toBe(false);
+  });
+
+  it('Escape over the home list closes the pop-out and leaves the list open', async () => {
+    serve = () => delegateBlock(SEARCH, [TASK, ANSWER]);
+    const { panel, session } = openPanel();
+
+    session.openDelegatePanel(SEARCH);
+    await flushPromises();
+
+    pressEscape();
+    await flushPromises();
+
+    expect(session.panelDelegate).toBeNull();
+    expect(session.threadOpen).toBe(false);
+    expect(panel.find('.thread-panel').exists()).toBe(false);
   });
 });
 
@@ -432,34 +686,48 @@ describe('moving between transcripts', () => {
     expect(panel.element.querySelectorAll('[data-turn-id]')).toHaveLength(1);
   });
 
-  it('a typed thread keeps its reply box and heading; opening a delegate over it drops the reply box and the thread\'s rows, and the back button closes the panel', async () => {
+  it('a subagent pop-out opens OVER an open typed thread, which keeps its heading, its rows and its reply box; the pop-out has no reply box and its close returns to the thread', async () => {
     serve = (read) => (read.channel ? delegateBlock(SEARCH, [TASK, ANSWER]) : userThread(77, TRIP));
     const { panel, session } = openPanel();
 
     session.openThreadPanel(77, 'user');
     await flushPromises();
     expect(reads).toEqual([{ turnId: 77, channel: null, type: 'user' }]);
-    expect(panel.find('textarea').exists()).toBe(true);
-    expect(panel.find('header').text()).toContain('Museum planning');
-    expect(panel.text()).toContain('Happy to help plan it.');
+    expect(panel.find(THREAD_SURFACE + ' textarea').exists()).toBe(true);
+    expect(panel.find(THREAD_SURFACE + ' header').text()).toContain('Museum planning');
+    expect(panel.find(THREAD_SURFACE).text()).toContain('Happy to help plan it.');
     expect(panel.text()).not.toContain('Task from Chalie');
 
     session.openDelegatePanel(SEARCH);
     await flushPromises();
-    expect(reads[1]).toEqual({ turnId: 12, channel: 'delegate:web_search', type: null });
-    expect(panel.find('textarea').exists()).toBe(false);
-    expect(panel.find('header').text()).toContain('Web search');
-    expect(panel.text()).toContain('The museum opens at nine.');
-    expect(panel.text()).not.toContain('Happy to help plan it.');
+    // The pop-out reads its own transcript; the thread under it is left alone —
+    // no re-read, no teardown, still mounted with its reply box.
+    expect(reads).toEqual([
+      { turnId: 77, channel: null, type: 'user' },
+      { turnId: 12, channel: 'delegate:web_search', type: null },
+    ]);
+    expect(panel.find(POP_OUT).exists()).toBe(true);
+    expect(panel.find(THREAD_SURFACE + ' textarea').exists()).toBe(true);
+    expect(panel.find(THREAD_SURFACE + ' header').text()).toContain('Museum planning');
+    expect(panel.find(THREAD_SURFACE).text()).toContain('Happy to help plan it.');
+    // The pop-out is read-only and names the thread it was opened from.
+    expect(panel.find(POP_OUT + ' textarea').exists()).toBe(false);
+    expect(panel.find(POP_OUT + ' header').text()).toContain('Web search');
+    expect(panel.find(POP_OUT).text()).toContain('The museum opens at nine.');
+    expect(panel.find(POP_OUT).text()).toContain('Task from Chalie');
+    expect(panel.find(POP_OUT + ' ' + PARENT).text()).toContain('Museum planning');
 
-    await panel.find(BACK).trigger('click');
+    await panel.get(POP_OUT + ' ' + CLOSE_SUBAGENT).trigger('click');
     await flushPromises();
     expect(session.panelDelegate).toBeNull();
-    expect(session.panelThreadId).toBeNull();
-    expect(panel.find('.thread-panel').exists()).toBe(false);
+    expect(session.panelThreadId).toBe(77);
+    expect(panel.find(POP_OUT).exists()).toBe(false);
+    expect(panel.find(THREAD_SURFACE).exists()).toBe(true);
+    expect(panel.find(THREAD_SURFACE + ' textarea').exists()).toBe(true);
+    expect(panel.find(THREAD_SURFACE).text()).toContain('Happy to help plan it.');
   });
 
-  it('a typed thread shows an error once, above its own reply box, and a delegate opened over it keeps showing it', async () => {
+  it('a typed thread shows an error once, above its own reply box, and a subagent pop-out opened over it shows it where the person is looking', async () => {
     serve = (read) => (read.channel ? delegateBlock(SEARCH, [TASK, ANSWER]) : userThread(77, TRIP));
     const { panel, session } = openPanel();
 
@@ -467,15 +735,18 @@ describe('moving between transcripts', () => {
     await flushPromises();
     session.errorMessage = 'Provider quota exceeded';
     await flushPromises();
-    const alerts = panel.findAll('.thread-panel [role="alert"]');
+    const alerts = panel.findAll(THREAD_SURFACE + ' [role="alert"]');
     expect(alerts).toHaveLength(1);
-    expect(alerts[0].text()).toContain('Provider quota exceeded');
+    expect(alerts[0]!.text()).toContain('Provider quota exceeded');
     expect(panel.find('footer [role="alert"]').exists()).toBe(true);
 
     session.openDelegatePanel(SEARCH);
     await flushPromises();
-    expect(panel.find('textarea').exists()).toBe(false);
-    expect(panel.findAll('.thread-panel [role="alert"]').map((a) => a.text())).toEqual(['Provider quota exceeded']);
+    // The pop-out has no dock of its own, so it reports the failure itself; the
+    // thread still open underneath keeps the one banner above its reply box.
+    expect(panel.find(POP_OUT + ' textarea').exists()).toBe(false);
+    expect(panel.findAll(POP_OUT + ' [role="alert"]').map((a) => a.text())).toEqual(['Provider quota exceeded']);
+    expect(panel.findAll(THREAD_SURFACE + ' [role="alert"]').map((a) => a.text())).toEqual(['Provider quota exceeded']);
   });
 
   it("a typed thread opened over another shows its own model, level and draft in the reply box", async () => {
@@ -606,27 +877,34 @@ describe("archiving from a thread's head", () => {
     setTurnWorking(77, 'user', false);
   });
 
-  it('back returns to the tab the open thread is filed under, and a subagent transcript leaves the tab as it was', async () => {
+  it('closing the thread returns to the tab it is filed under, and a subagent transcript leaves the tab as it was', async () => {
     archivedThreads.add('user:78');
     serve = (read) => (read.channel ? delegateBlock(SEARCH, [TASK, ANSWER]) : userThread(read.turnId, TRIP));
     const { panel, session } = openPanel();
 
+    // Nothing anywhere goes "back to threads": the thread sidebar's toggle in
+    // the header is the way to the list, and Escape closes the thread itself.
     session.openThreadPanel(78, 'user');
     await flushPromises();
-    await panel.get(BACK).trigger('click');
+    expect(panel.find(BACK).exists()).toBe(false);
+    expect(panel.find(SIDEBAR_TOGGLE).exists()).toBe(true);
+    pressEscape();
     await flushPromises();
     expect(session.listArchived).toBe(true);
 
     session.openThreadPanel(77, 'user');
     await flushPromises();
-    await panel.get(BACK).trigger('click');
+    pressEscape();
     await flushPromises();
     expect(session.listArchived).toBe(false);
 
+    // From the Archived tab, the pop-out opens over the list: it has no back
+    // button, and closing it leaves the tab exactly as it was.
     session.showList(true);
     session.openDelegatePanel(SEARCH);
     await flushPromises();
-    await panel.get(BACK).trigger('click');
+    expect(panel.find(BACK).exists()).toBe(false);
+    await panel.get(POP_OUT + ' ' + CLOSE_SUBAGENT).trigger('click');
     await flushPromises();
     expect(session.listArchived).toBe(true);
   });
@@ -745,9 +1023,12 @@ describe("renaming from a thread's head", () => {
 });
 
 describe('filing a thread under a project', () => {
-  const label = (panel: VueWrapper) => panel.find('.thread-panel__header .thread-panel__project');
-  /** The label's fill, as the token of the project it names. */
-  const fill = (panel: VueWrapper) => (label(panel).element as HTMLElement).style.background;
+  /** The head's project chip, and the wrap the title follows. A thread filed
+   *  under nothing shows neither: no placeholder, no back button. */
+  const chip = (panel: VueWrapper) => panel.find('.thread-panel__header .project-threads__chip');
+  const label = (panel: VueWrapper) => panel.find('.thread-panel__header .project-threads');
+  /** The chip's fill, as the token of the project it names. */
+  const fill = (panel: VueWrapper) => (chip(panel).element as HTMLElement).style.background;
   /** The row of the menu's Project view that says the thread is under it. */
   const filedUnder = (panel: VueWrapper) =>
     panel.findAll('[role="menuitemradio"]').find((row) => row.attributes('aria-checked') === 'true')?.text();
@@ -771,11 +1052,14 @@ describe('filing a thread under a project', () => {
 
     session.openThreadPanel(78, 'user');
     await flushPromises();
+    expect(chip(panel).exists()).toBe(false);
+    // Nothing stands in its place either — no placeholder, no back button.
     expect(label(panel).exists()).toBe(false);
+    expect(panel.find(BACK).exists()).toBe(false);
 
     session.openThreadPanel(77, 'user');
     await flushPromises();
-    expect(label(panel).text()).toBe('Museum trip');
+    expect(chip(panel).text()).toBe('Museum trip');
     expect(fill(panel)).toBe('var(--project-teal)');
     // Before the title, not after it.
     expect(label(panel).element.nextElementSibling?.classList.contains('thread-panel__title')).toBe(true);
@@ -787,7 +1071,7 @@ describe('filing a thread under a project', () => {
     const { panel, session } = openPanel();
     session.openThreadPanel(77, 'user');
     await flushPromises();
-    expect(label(panel).exists()).toBe(false);
+    expect(chip(panel).exists()).toBe(false);
 
     await choose(panel, 'Project');
     expect(filedUnder(panel)).toBe('No project');
@@ -796,7 +1080,7 @@ describe('filing a thread under a project', () => {
     await flushPromises();
 
     expect(projectMoves).toEqual([{ thread: 'user:77', projectId: 1 }]);
-    expect(label(panel).text()).toBe('Museum trip');
+    expect(chip(panel).text()).toBe('Museum trip');
     expect(fill(panel)).toBe('var(--project-teal)');
     expect(session.errorMessage).toBeFalsy();
 
@@ -810,7 +1094,7 @@ describe('filing a thread under a project', () => {
       { thread: 'user:77', projectId: 1 },
       { thread: 'user:77', projectId: null },
     ]);
-    expect(label(panel).exists()).toBe(false);
+    expect(chip(panel).exists()).toBe(false);
     expect(session.errorMessage).toBeFalsy();
   });
 
@@ -831,7 +1115,7 @@ describe('filing a thread under a project', () => {
     // What the head shows is the project the backend made, with the colour
     // clicked: the id it filed the thread under, resolved through the listing.
     expect(projectMoves).toEqual([{ thread: 'user:77', projectId: 2 }]);
-    expect(label(panel).text()).toBe('Saturday removals');
+    expect(chip(panel).text()).toBe('Saturday removals');
     expect(fill(panel)).toBe('var(--project-teal)');
     expect(panel.find('[role="menu"]').exists()).toBe(false);
     expect(session.errorMessage).toBeFalsy();
@@ -855,7 +1139,7 @@ describe('filing a thread under a project', () => {
 
     expect(menuError(panel).text()).toBe('A project with that name already exists.');
     expect(projectMoves).toEqual([]);
-    expect(label(panel).exists()).toBe(false);
+    expect(chip(panel).exists()).toBe(false);
     // Left where they were, name still typed, to fix it.
     expect(panel.find('[role="menu"]').exists()).toBe(true);
     expect(newName(panel).element.value).toBe('museum TRIP');
@@ -864,6 +1148,116 @@ describe('filing a thread under a project', () => {
     await newName(panel).setValue('museum TRIP, Saturday');
     await flushPromises();
     expect(menuError(panel).exists()).toBe(false);
+  });
+});
+
+describe("the thread's project menu", () => {
+  const chip = (panel: VueWrapper) => panel.get('.thread-panel__header .project-threads__chip');
+  const menu = (panel: VueWrapper) => panel.find('.project-threads__menu');
+  const items = (panel: VueWrapper) => panel.findAll('.project-threads__menu [role="menuitem"]');
+  /** The reads that asked for one project's threads — the chip's menu, not the
+   *  Archived tab's count read. */
+  const projectReads = () => listReads.filter((read) => read.project !== null);
+
+  beforeEach(() => {
+    projects.push({ id: 1, name: 'Museum trip', colour: 'teal' }, { id: 2, name: 'Flat renovation', colour: 'blue' });
+    projectOf.set('user:77', 1);
+    projectOf.set('user:78', 1);
+    projectOf.set('user:79', 2);
+    // Newest first, as the backend lists a group's threads.
+    threadsOfProject.set(1, [78, 77]);
+    threadsOfProject.set(2, [79]);
+    const PARIS = [msg('780', 'user', 'Book the Paris hotel', 78), msg('781', 'assistant', 'Which dates?', 78)];
+    serve = (read) => userThread(read.turnId, read.turnId === 78 ? PARIS : TRIP);
+  });
+
+  it('the project chip hangs that project’s threads only; the open one is current and another row opens it', async () => {
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+
+    expect(chip(panel).attributes('aria-haspopup')).toBe('menu');
+    expect(chip(panel).attributes('aria-expanded')).toBe('false');
+    expect(menu(panel).exists()).toBe(false);
+
+    await chip(panel).trigger('click');
+    await flushPromises();
+
+    // The very read the home list's group for this project makes.
+    expect(projectReads()).toEqual([{ limit: 10, page: 1, archived: '0', project: '1' }]);
+    expect(chip(panel).attributes('aria-expanded')).toBe('true');
+    // Only this project's threads: turn 79 of the other project is not offered.
+    expect(items(panel).map((item) => item.text())).toEqual(['Question 78', 'Question 77']);
+    expect(items(panel).map((item) => item.attributes('aria-current'))).toEqual([undefined, 'true']);
+    // The keyboard starts inside the menu, on its first row.
+    expect(document.activeElement).toBe(items(panel)[0].element);
+
+    await items(panel)[0].trigger('click');
+    await flushPromises();
+
+    expect(session.panelThreadId).toBe(78);
+    expect(reads.at(-1)).toEqual({ turnId: 78, channel: null, type: 'user' });
+    expect(panel.text()).toContain('Book the Paris hotel');
+    // The menu pointed at what the panel now holds, so it is put away.
+    expect(menu(panel).exists()).toBe(false);
+  });
+
+  it('an archived thread of the project is not offered', async () => {
+    archivedThreads.add('user:78');
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+
+    await chip(panel).trigger('click');
+    await flushPromises();
+
+    expect(items(panel).map((item) => item.text())).toEqual(['Question 77']);
+  });
+
+  it('Escape closes the project menu and keeps the thread open, handing focus back to the chip', async () => {
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+
+    await chip(panel).trigger('click');
+    await flushPromises();
+    expect(menu(panel).exists()).toBe(true);
+
+    await menu(panel).trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+
+    expect(menu(panel).exists()).toBe(false);
+    // Escape stopped at the menu: the thread is still open.
+    expect(session.panelThreadId).toBe(77);
+    expect(document.activeElement).toBe(chip(panel).element);
+  });
+
+  it('a click outside the chip and its menu closes it, and one inside it does not', async () => {
+    threadsOfProject.set(1, Array.from({ length: 12 }, (_, i) => 112 - i));
+    const { panel, session } = openPanel();
+    session.openThreadPanel(77, 'user');
+    await flushPromises();
+
+    await chip(panel).trigger('click');
+    await flushPromises();
+    expect(items(panel)).toHaveLength(10);
+
+    // A real click, landing on the menu's own "Show older": the click's path
+    // names the menu, so nothing closes — and the next ten come in under it.
+    (panel.get('.project-threads__older').element as HTMLElement).click();
+    await flushPromises();
+    expect(menu(panel).exists()).toBe(true);
+    expect(items(panel)).toHaveLength(12);
+    expect(projectReads().map((read) => read.page)).toEqual([1, 2]);
+    // The project has no further page, so it stops offering one.
+    expect(panel.find('.project-threads__older').exists()).toBe(false);
+
+    // A click anywhere else on the page is the way out.
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    elsewhere.click();
+    await flushPromises();
+    expect(menu(panel).exists()).toBe(false);
   });
 });
 

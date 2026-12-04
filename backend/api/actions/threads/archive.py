@@ -8,8 +8,10 @@ Covers:
   nothing brings it back except restoring it. Archiving is refused while the
   thread is still working, or while an answer is still to come from a
   subagent — one it spawned, or one it sent a message to, whether it is
-  working or waiting for its caller's reply. The list itself is
-  ``GET /api/threads/all``; ``archived=1`` reads the archived threads.
+  working or waiting for its caller's reply — and those two refusals are the
+  owning rule of :meth:`~services.thread_archive_service.ThreadArchiveService.
+  refusal`, which the hourly idle sweep applies to the same threads. The list
+  itself is ``GET /api/threads/all``; ``archived=1`` reads the archived threads.
 """
 
 from __future__ import annotations
@@ -18,7 +20,6 @@ from typing import ClassVar, cast
 
 from flask.typing import ResponseReturnValue
 
-from abilities.message_subagent import awaits_reply
 from api.action import Action
 from api.endpoint import DocumentedResponse
 from api.request import Request
@@ -27,7 +28,7 @@ from api.response.threads import ThreadArchive
 from api.thread_scope import ThreadScope
 from exceptions import ConflictError, NotFoundError
 from models.thread import Thread
-from models.turn_execution import TurnExecution
+from services.thread_archive_service import ThreadArchiveService
 
 
 class ThreadsArchive(Action):
@@ -49,10 +50,9 @@ class ThreadsArchive(Action):
         change = cast("ThreadArchiveChange", data)
         turn_id = cast("int", id)
         if change.archived:
-            if TurnExecution.open_turn(channel, turn_id) is not None:
-                raise ConflictError("This thread is still working. Archive it once it finishes.")
-            if awaits_reply(channel, turn_id):
-                raise ConflictError("A subagent in this thread is still working. Archive it once it finishes.")
+            reason = ThreadArchiveService.refusal(channel, turn_id)
+            if reason is not None:
+                raise ConflictError(reason)
         if not Thread.set_archived(channel, turn_id, change.archived):
             raise NotFoundError("Thread not found")
         return ThreadArchive(turn_id=turn_id, archived=change.archived).single()

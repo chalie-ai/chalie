@@ -1,6 +1,6 @@
 /**
  * turnSteps — what a step's work says. A step is one row under what it said:
- * its thinking, folded to "Thought for 9s", then what its tool calls did,
+ * its thinking, folded to "Thought", then what its tool calls did,
  * "Wrote 2 files and read 1 file", folded over one row per call. A run of
  * steps that said nothing reads as one such row (see `mergeWork`).
  */
@@ -9,7 +9,6 @@ import type { TurnExecutionState } from '@chalie/shared';
 import type { ConversationMessage, ToolCallChip } from '../api/conversation';
 import { delegateState } from './liveActTrail';
 import { callKind, type CallKind } from './toolCatalog';
-import { formatElapsed } from './time';
 
 export type StepCall = Pick<ToolCallChip, 'id' | 'tool_name' | 'params' | 'summary' | 'state' | 'delegate'>;
 
@@ -41,12 +40,12 @@ export function callLabel(call: StepCall): string {
   return call.summary.trim() || call.tool_name;
 }
 
-/** What the thinking reads as: "Thought for Xs" when it was timed, "Thought"
- *  when it left traces but no time, else nothing. */
+/** What the thinking reads as: "Thought" whenever the step thought — whether
+ *  it was timed or left traces — else nothing. It carries no time: the footer
+ *  under the reply is the turn's only timer. */
 export function thought(thinking: StepWork['thinking']): string {
   if (!thinking) return '';
-  if (thinking.duration_ms > 0) return `Thought for ${formatElapsed(thinking.duration_ms)}`;
-  return thinking.traces.length ? 'Thought' : '';
+  return thinking.duration_ms > 0 || thinking.traces.length ? 'Thought' : '';
 }
 
 /** Whether the step thought or called a tool — whether it has work to show. */

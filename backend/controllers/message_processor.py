@@ -204,6 +204,15 @@ _SAFE_WINDOW_ONE_SHOT = 1.0
 #: point — a turn growing 5% a step compacts at 90% used, one growing 15% at 70%.
 _GROWTH_MARGIN_STEPS = 2
 
+#: The fraction of the window a thread may be sitting at and still be opened
+#: without a fold. A fresh exchange on a thread above this compacts the thread
+#: before the model sees the exchange at all: the growth check (:data:
+#: ``_GROWTH_MARGIN_STEPS``) only ever fires once a send has landed, and the
+#: first send of a new exchange on a thread already at the edge is the one most
+#: likely to be refused. Below the safe window on purpose — the fold happens
+#: while there is still room to fold in.
+_PREEMPTIVE_COMPACTION_AT = 0.85
+
 #: A response line written in the act trail's own call notation —
 #: ``[tool_name] {params}`` (``PromptService.act_trail``): the model copying the
 #: trail's format into its text, not prose for the user.
@@ -933,7 +942,9 @@ class MessageProcessor:
         and returning that last call's response for :meth:`_settle` to store.
 
         Send through :meth:`_send_fitting` (compacting on ``ContextLimit``)
-        → if the call made no tool calls, add it to the conversation and
+        → record what the kept answer says of the thread's context
+        (:meth:`_record_context_size`) → if the call made no tool calls, add it
+        to the conversation and
         return it unstored; otherwise drop any line of its text that echoes
         one of its own calls in the act trail's notation, store its own
         assistant row with settled=0 — empty when the call carried no prose —
@@ -955,6 +966,7 @@ class MessageProcessor:
         that response is persisted and rendered as if the turn had completed
         normally."""
         response = self._send_fitting()
+        self._record_context_size(response)
         tool_calls = response.tool_calls
         if not tool_calls:
             if not (response.text or "").strip() and not self._tool_invocations:
@@ -1063,6 +1075,49 @@ class MessageProcessor:
         measured: it is a standing decision about the kind of turn this is.
         """
         return _SAFE_WINDOW_ONE_SHOT if self.config.suppress_history else _SAFE_WINDOW_TURN
+
+    def _record_context_size(self, response: "ProviderResponse") -> None:
+        """Keep what the answer this turn just took says of the thread's context,
+        as the one number the thread stores and the surface renders: the answer's
+        ``context_tokens`` over the window it was sent against, clamped to 1.0.
+
+        Called from :meth:`_step` the moment a send returns, so it sees ONLY
+        answers the turn kept: one over the safe window is thrown away inside
+        :meth:`ProviderService.send` and never comes back from
+        :meth:`_send_fitting`. It runs before the step writes a row and before
+        :meth:`_track_growth`, so the number pushed is the same reading the growth
+        check acts on, and the thread's row never lags the live turn.
+
+        The window is the same pinned column :meth:`_track_growth` divides by —
+        resolved on this turn's provider lane, never guessed at. A provider that
+        reports no occupancy, or a lane with no window to divide by, gives no
+        reading: nothing is written and nothing is pushed, so the stored value
+        stays whatever the last kept answer left and the surface shows no ring. A
+        processor whose config suppresses history has no thread carrying a
+        conversation, so it neither writes nor pushes.
+
+        Written to this exchange's own thread row — keyed ``(channel, turn_id)``,
+        never by channel alone — then pushed as the ``context_size`` frame
+        (:meth:`TurnSignal.context_size`), the frame being the only thing the
+        number is worth sending: the payload reads come back off the row."""
+        if self.config.suppress_history:
+            return
+        occupied = response.context_tokens
+        if occupied is None:
+            return
+        # The window this answer was sent against — the same pinned column the
+        # send resolved it from, not a guess at what the request weighed.
+        window = self.provider_service.context_limit(self._provider_type())
+        if not window:
+            return
+        context_size = min(1.0, occupied / window)
+        if not ThreadRow.set_context_size(self.channel, self.turn_id, context_size):
+            logger.warning(
+                "[MessageProcessor] turn %s: no thread row on channel %s — context "
+                "size %s stored nowhere", self.turn_id, self.channel,
+                round(context_size, 4),
+            )
+        self.push_websocket(TurnSignal.context_size(self, context_size))
 
     def _track_growth(self, response: "ProviderResponse") -> None:
         """Watch how fast this turn's context is filling, and compact while there
@@ -1681,7 +1736,8 @@ class MessageProcessor:
         the always-available tools — and ``message_parent`` on the turn of a
         subagent the chat spawned, the one kind that holds it, which no config
         can tell — read the model and thinking level off the turn's thread,
-        gate thinking on the ``user`` channel, and seed the turn-zero
+        fold the thread when its stored context size says it is already at the
+        wall, gate thinking on the ``user`` channel, and seed the turn-zero
         flashback + any attachments."""
         self.waiting_reminder = waiting_reminder(
             self.channel,
@@ -1695,9 +1751,49 @@ class MessageProcessor:
         if anchor is not None:
             self._offer_replying_tools([anchor])
         self._read_thread_settings()
+        self._preemptive_compaction()
         if self.channel == Channel.USER:
             self._run_thinking_gate()
         self._seed_turn_zero()
+
+    def _preemptive_compaction(self) -> None:
+        """Fold the thread before the model sees this exchange at all, when the
+        thread row says it is already at the wall.
+
+        What is weighed is the thread's stored ``context_size`` — the reading of
+        the last response the thread kept (:meth:`_record_context_size`), the one
+        size the thread keeps. Above :data:`_PREEMPTIVE_COMPACTION_AT` the first
+        send of a fresh exchange is the one most likely to be refused, and the
+        growth check that normally pre-empts a wall cannot fire yet: it needs an
+        answer of this turn to have landed. So the thread is folded now — a fresh
+        exchange has no steps of its own to fold, so it is the thread's settled
+        history (:meth:`_compact_thread`) either way.
+
+        The number is taken as stored, never re-derived and never rescaled to the
+        window in force now: a provider swap between turns can make it stale, and
+        that is accepted — the turn's own safe-window, growth and refusal ladder
+        still catches anything it misses. No reading (a thread that has never
+        kept an answer, or a provider that reports none) means nothing to weigh.
+        A processor whose config suppresses history has no thread carrying a
+        conversation. The stored value is left exactly as it was; this turn's
+        next kept response overwrites it.
+
+        Nothing needs rebuilding afterwards: the conversation is opened from the
+        history on the first :meth:`_build_messages`, which has not run yet.
+        """
+        if self.config.suppress_history:
+            return
+        thread = ThreadRow.of(self.channel, self.turn_id)
+        if thread is None or thread.context_size is None:
+            return
+        if thread.context_size <= _PREEMPTIVE_COMPACTION_AT:
+            return
+        logger.info(
+            "[MessageProcessor] turn %s: thread sits at %s of its window from the last "
+            "kept response — compacting before the first send",
+            self.turn_id, round(thread.context_size, 4),
+        )
+        self._compact_thread()
 
     def _read_thread_settings(self) -> None:
         """Take this turn's model and thinking level from its thread row. A

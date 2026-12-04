@@ -1,5 +1,6 @@
 import { api } from '@chalie/shared';
 import type { DelegateRef } from '@chalie/shared';
+import { useContextSizeStore } from '../stores/contextSize';
 
 /** A single attachment served from /api/files/preview/<path> (URL is backend-provided). */
 export interface ConversationAttachment {
@@ -158,6 +159,13 @@ export interface ConversationThread {
    * thread from this list must carry this forward rather than assume `user`.
    */
   type: string;
+  /**
+   * What this thread's last kept response filled of its context window, as a
+   * fraction 0..1 (the `context_size`); null when it has no reading yet. The
+   * feed's dock reads it to fill the thread's context ring, so a thread shows
+   * its ring before anything is sent into it.
+   */
+  context_size: number | null;
 }
 
 /**
@@ -226,6 +234,13 @@ export interface ConversationTurnBlock {
   type: string;
   /** Null on a typed block — only a delegate read (DelegateTurnBlock) sets it. */
   channel?: null;
+  /**
+   * What this thread's last kept response filled of its context window, as a
+   * fraction 0..1 (the `context_size`); null when it has no reading yet. Fed to
+   * the context ring, whose every read of a thread — list, batch, expand, WS
+   * refetch — therefore carries it.
+   */
+  context_size: number | null;
 }
 
 /**
@@ -253,6 +268,27 @@ interface ListingEnvelope<T> {
 export interface SingleEnvelope<T> {
   success: true;
   result: T;
+}
+
+/**
+ * Seed the context ring's per-thread map from the reading every thread payload
+ * carries, so the ring is filled by the reads the UI already makes and not only
+ * by the `context_size` frame — a thread opened before any message shows its
+ * ring at once. A null (or absent) reading leaves no entry: the thread has no
+ * reading to show, which is not the same as a full-to-zero one.
+ *
+ * A delegate (subagent) block deliberately seeds nothing: the ring reads typed
+ * threads, exactly as the drift router drops a delegate channel's
+ * `context_size` frame.
+ */
+function rememberContextSizes(
+  rows: { type: string | null; turn_id: number | null; context_size: number | null }[],
+): void {
+  const sizes = useContextSizeStore();
+  for (const row of rows) {
+    if (row.type == null || row.turn_id == null) continue;
+    sizes.set(row.type, row.turn_id, row.context_size ?? null);
+  }
 }
 
 export const conversation = {
@@ -288,6 +324,7 @@ export const conversation = {
     if (project !== undefined) params.set('project', String(project));
     return api.get<ListingEnvelope<ConversationThread>>(`/api/threads/all?${params.toString()}`).then((body) => {
       const threads = body.result;
+      rememberContextSizes(threads);
       const total = body.pagination.total;
       return { threads, has_more: page * limit < total, threads_returned: threads.length, total };
     });
@@ -358,7 +395,11 @@ export const conversation = {
    */
   thread(turnId: number, type?: string): Promise<ConversationTurnBlock> {
     const params = type ? `?type=${encodeURIComponent(type)}` : '';
-    return api.get<SingleEnvelope<ConversationTurnBlock>>(`/api/threads/${turnId}${params}`).then((body) => body.result);
+    return api.get<SingleEnvelope<ConversationTurnBlock>>(`/api/threads/${turnId}${params}`).then((body) => {
+      const block = body.result;
+      rememberContextSizes([block]);
+      return block;
+    });
   },
 
   /**
@@ -383,7 +424,8 @@ export const conversation = {
    * subagent panel's read + WS refetch). turn_id is unique only per channel,
    * so the subagent's own `delegate:<name>:<agent_id>` channel is always sent,
    * and a block echoed back on any other channel rejects rather than reach a
-   * caller as this turn.
+   * caller as this turn. Its `context_size` seeds no ring entry — a delegate is
+   * not one of the threads the ring reads.
    */
   delegateThread(turnId: number, channel: string): Promise<DelegateTurnBlock> {
     return api
@@ -428,6 +470,10 @@ export const conversation = {
     const q = new URLSearchParams();
     for (const id of turnIds) q.append('id[]', String(id));
     if (type) q.set('type', type);
-    return api.get<SingleEnvelope<{ blocks: ConversationTurnBlock[] }>>(`/api/threads/batch?${q.toString()}`).then((body) => body.result);
+    return api.get<SingleEnvelope<{ blocks: ConversationTurnBlock[] }>>(`/api/threads/batch?${q.toString()}`).then((body) => {
+      const { blocks } = body.result;
+      rememberContextSizes(blocks);
+      return { blocks };
+    });
   },
 };

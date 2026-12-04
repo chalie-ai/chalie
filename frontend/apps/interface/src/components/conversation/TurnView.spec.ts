@@ -56,6 +56,7 @@ function block(turnId: number, messages: ConversationMessage[]): ConversationTur
     last_activity_at: null,
     working: true,
     duration_ms: 0,
+    context_size: null,
     messages,
     type: 'user',
   };
@@ -126,7 +127,7 @@ function layout(wrapper: VueWrapper): string[] {
   });
 }
 
-/** A block's work as it reads: its "Thought for Xs" head, then its calls. */
+/** A block's work as it reads: its "Thought" head, then its calls. */
 function workText(block: ReturnType<VueWrapper['find']>): string {
   const head = block.find('.step__label');
   const calls = block.findAll('.call__summary').map((c) => c.text()).join(', ');
@@ -313,12 +314,12 @@ describe('tool-call placement — a block per row of work, the answer\'s too, th
   it('a multi-call exchange draws each row as a block of its own — its step block, then its prose — and one footer that rolls nothing up', () => {
     const wrapper = mount(TurnView, { props: { block: threeCallTurn(), type: ConfigType.USER } });
 
-    // "Thought for" leads only the row that thought; the interim reply and the
+    // "Thought" leads only the row that thought; the interim reply and the
     // answer each read under their own row's line, the same way.
     expect(layout(wrapper)).toEqual([
       'user:research the museum',
       'step:ran web_search | interim',
-      'step:Thought for 2s · ran read',
+      'step:Thought · ran read',
       'step:ran memory_recall | final',
       'footer',
     ]);
@@ -744,6 +745,7 @@ describe('delegate (subagent) turns', () => {
       last_activity_at: null,
       working,
       duration_ms: 0,
+      context_size: null,
       messages,
       type: null,
       channel: 'delegate:web_search',
@@ -784,14 +786,19 @@ describe('delegate (subagent) turns', () => {
     expect(user.text()).not.toContain('Task from Chalie');
   });
 
-  it('offers a working delegate transcript one stop control, named "Stop subagent", while a working user turn with the same id keeps "Stop and undo"', () => {
+  it('keeps a working delegate transcript on its live "Thinking…" line with no stop of its own — the pop-out header carries the only one — while a working user turn with the same id keeps "Stop and undo"', () => {
     const turnId = 403;
     const rows = [msg('4030', 'user', 'look up the museum hours', turnId)];
 
     const delegate = mount(TurnView, { props: { block: delegateBlock(turnId, true, rows) } });
     const user = mount(TurnView, { props: { block: block(turnId, rows), type: ConfigType.USER } });
 
-    expect(stopButtons(delegate).map((b) => b.getAttribute('aria-label'))).toEqual(['Stop subagent']);
+    // Still live: the working line is there, saying what it is doing.
+    expect(delegate.find('.activity').exists()).toBe(true);
+    expect(delegate.text()).toContain('Thinking');
+    // Its one stop lives in the pop-out's header (ThreadPanel), so the
+    // transcript itself offers none — while a chat turn still carries its own.
+    expect(stopButtons(delegate)).toEqual([]);
     expect(stopButtons(user).map((b) => b.getAttribute('aria-label'))).toEqual(['Stop and undo']);
   });
 

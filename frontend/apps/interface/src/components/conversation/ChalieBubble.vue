@@ -48,24 +48,33 @@ defineProps<{
   word-break: break-word;
   position: relative;
   z-index: 2;
+  // The thread view's reading type — 16px on the golden-ratio line. The tokens
+  // are scoped to .thread-panel (interface.scss); away from it the reply keeps
+  // the app's own body type, which is what the page's body already sets.
+  font-size: var(--read-fs, var(--fs-body));
+  line-height: var(--read-lh, 1.55);
 }
 
+// One line of the reading scale between every block: paragraphs, lists, pre
+// blocks, blockquotes, tables and rules all sit 26px apart. Whichever block ends
+// the reply keeps its edge tight under the footer instead of owing a last line.
 .chalie-markup p {
-  margin: 0 0 0.75em;
-  line-height: 1.55;
+  margin: 0 0 var(--read-gap, 0.75em);
 }
 
-.chalie-markup p:last-child {
+.chalie-markup > :last-child {
   margin-bottom: 0;
 }
 
+// The heading sits at one line of the measure (26px), lifted a full step above
+// and set a quarter-line off the text below it.
 .chalie-markup h1 {
   font-family: var(--font-ui);
   font-weight: 600;
-  font-size: var(--fs-title);
+  font-size: var(--read-h1-fs, var(--fs-title));
   letter-spacing: normal;
-  line-height: 1.3;
-  margin: var(--space-lg) 0 var(--space-sm);
+  line-height: var(--read-h1-lh, 1.3);
+  margin: var(--read-gap-lg, var(--space-lg)) 0 var(--read-gap-sm, var(--space-sm));
 }
 
 .chalie-markup h1:first-child {
@@ -85,7 +94,7 @@ defineProps<{
 .chalie-code,
 .chalie-markup code {
   font-family: var(--font-mono);
-  font-size: var(--fs-mono);
+  font-size: var(--read-code-fs, var(--fs-mono));
   background: var(--surface-2);
   padding: 0.1em 0.35em;
 }
@@ -94,13 +103,13 @@ defineProps<{
   background: var(--surface-2);
   padding: var(--space-md);
   overflow-x: auto;
-  margin: 0.75em 0;
+  margin: var(--read-gap, 0.75em) 0;
 }
 
 .chalie-markup pre code {
   background: none;
   padding: 0;
-  font-size: var(--fs-mono);
+  font-size: var(--read-code-fs, var(--fs-mono));
 }
 
 .chalie-markup b {
@@ -116,7 +125,7 @@ defineProps<{
 .chalie-markup ul,
 .chalie-markup ol {
   padding-left: 1.5em;
-  margin: 0.5em 0;
+  margin: var(--read-gap, 0.5em) 0;
 }
 
 .chalie-markup ul {
@@ -127,13 +136,17 @@ defineProps<{
   list-style: decimal;
 }
 
+// Items sit 6px apart — the tight step of the scale, so a list reads as one block.
 .chalie-markup li {
-  margin: 0.2em 0;
-  line-height: 1.55;
+  margin: 0;
+}
+
+.chalie-markup li + li {
+  margin-top: var(--read-gap-xs, 0.4em);
 }
 
 .chalie-markup blockquote {
-  margin: 0.75em 0;
+  margin: var(--read-gap, 0.75em) 0;
   padding: 0.25em 0 0.25em var(--space-md);
   color: var(--muted);
 }
@@ -141,17 +154,20 @@ defineProps<{
 .chalie-markup hr {
   border: none;
   border-top: 1px solid var(--line);
-  margin: var(--space-md) 0;
+  margin: var(--read-gap, var(--space-md)) 0;
 }
 
 .chalie-markup table {
   width: 100%;
   border-collapse: collapse;
+  margin: var(--read-gap, 0) 0;
 }
 
+// Cells sit a quarter-line down and the scale's base step across (10 × 16);
+// away from the reading column they keep their own tighter padding.
 .chalie-markup th,
 .chalie-markup td {
-  padding: 6px 10px;
+  padding: var(--read-gap-sm, 6px) var(--read-cell-x, 10px);
   text-align: left;
 }
 

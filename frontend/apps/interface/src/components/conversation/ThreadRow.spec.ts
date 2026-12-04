@@ -42,6 +42,7 @@ function thread(turnId: number, gist: string | null = 'Museum hours'): Conversat
   return {
     turn_id: turnId, gist, preview: 'when does it open?', last_activity_at: '2026-11-01 10:00:00',
     working: false, duration_ms: 1000, type: ConfigType.USER,
+    context_size: null,
     messages: [
       { ...msg, id: `${turnId}0`, role: 'user', content: 'when does it open?' },
       { ...msg, id: `${turnId}1`, role: 'assistant', content: 'At nine.', settled: true },

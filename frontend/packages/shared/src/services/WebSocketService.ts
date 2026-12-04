@@ -16,14 +16,14 @@ export interface WsPingEvent {
  *  For `updated` the surface reacts by refetching the turn block over REST, so that
  *  frame carries only ids — never prose. `provider_retry` is the one status shown
  *  directly (a transient toast): a provider call failed mid-turn and the backend is
- *  resending, so the turn stays in flight (no error bubble). `context_usage` is the
- *  one status carrying a *reading* rather than a poke — the token count of the CHAT
- *  request just sent and the window it was measured against (see
- *  services/provider_service.py, which owns both halves) — pushed once per provider
- *  call, which is exactly when the fraction moves. It triggers no refetch. Turn
+ *  resending, so the turn stays in flight (no error bubble). `context_size` is the
+ *  one status carrying a *reading* rather than a poke — the share (0..1) of its
+ *  thread's context window its last kept response filled, the same value the
+ *  backend has just stored on that thread row, which is exactly when the fraction
+ *  moves. It triggers no refetch. Turn
  *  *lifecycle* (working/done) is a separate frame (`WsTurnExecutionEvent`); a live
  *  tool call is another (`WsToolCallEvent`) — both below. */
-export type WsTurnStatus = 'updated' | 'provider_retry' | 'context_usage';
+export type WsTurnStatus = 'updated' | 'provider_retry' | 'context_size';
 export interface WsTurnSignal {
   status: WsTurnStatus;
   /** ConfigType — the ProcessorConfig identity the FE routes by. Absent on a
@@ -32,10 +32,9 @@ export interface WsTurnSignal {
   /** Delegate turns only: the full transcript channel (`delegate:<name>:<agent_id>`). */
   channel?: string;
   turn_id?: number | null;
-  /** `context_usage` only — tokens the sent request measured, and the window it
-   *  was measured against. Absent on every other status. */
-  tokens_input?: number;
-  context_window?: number;
+  /** `context_size` only — that thread's reading, the share of its context
+   *  window (0..1) its last kept response filled. Absent on every other status. */
+  context_size?: number;
   [k: string]: unknown;
 }
 

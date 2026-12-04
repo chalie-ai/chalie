@@ -11,6 +11,7 @@ fires each independently as its cron matches.
 """
 
 from cron.base import IdleGatedJob, ScheduledJob, ScheduledJobProtocol
+from cron.jobs.auto_archive import AutoArchiveJob
 from cron.jobs.capability_sync import CapabilitySyncJob
 from cron.jobs.garbage_collection import GarbageCollectionJob
 from cron.jobs.memory_hygiene import MemoryHygieneJob
@@ -27,6 +28,7 @@ JOBS: tuple[ScheduledJob, ...] = (
     CapabilitySyncJob(),
     GarbageCollectionJob(),
     MemoryHygieneJob(),
+    AutoArchiveJob(),
 )
 
 __all__ = [

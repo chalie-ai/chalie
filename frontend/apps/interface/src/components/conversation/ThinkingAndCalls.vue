@@ -1,5 +1,5 @@
 <!-- One step's work, one muted line under what it said: its thinking as a
-     "Thought for 9s" head that unfolds to the traces, then what its tool
+     "Thought" head that unfolds to the traces, then what its tool
      calls did, "Wrote 2 files and read 1 file", that unfolds to one row per
      call. The running step's head reads "Thinking…" (or the ask it is parked
      on) and carries the turn's controls. -->

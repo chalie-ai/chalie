@@ -496,7 +496,9 @@ class TurnSerializerService:
         turn-level render state (``working`` — an open ``turn_executions`` row for
         this (channel, turn_id), i.e. a currently in-flight execution, not merely
         "never settled" — and ``duration_ms``, derived from the row span) are
-        folded in."""
+        folded in, with the thread's one context reading (``context_size``: what
+        its last kept response occupied of its model's window, None when the
+        thread holds no reading)."""
         latest = TurnExecution.latest(channel, turn_id)
         rows = Transcript.by_turn(channel, turn_id)
         rows = _drop_trailing_cancelled_orphan(rows, latest)
@@ -530,6 +532,7 @@ class TurnSerializerService:
             "archived": state.archived if state else False,
             "project_id": state.project_id if state else None,
             "unread": state.unread if state else False,
+            "context_size": state.context_size if state else None,
             **_end_state(latest),
         }
 

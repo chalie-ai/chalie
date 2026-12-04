@@ -50,6 +50,7 @@ from .actions.providers.selected import ProviderSelected
 from .actions.providers.test import ProviderTest
 from .actions.providers.vision import ProviderVision
 from .actions.scheduler.turns import SchedulerTurns
+from .actions.settings.auto_archive import AutoArchiveAction
 from .actions.settings.personality import PersonalityAction
 from .actions.snapshot.export import SnapshotExportAction
 from .actions.snapshot.import_ import SnapshotImportAction
@@ -126,6 +127,7 @@ ROUTES: tuple[Endpoint, ...] = (
     Scheduler("scheduler"),
     SchedulerTurns("scheduler", "turns"),
 
+    AutoArchiveAction("settings", "auto-archive"),
     PersonalityAction("settings", "personality"),
 
     SnapshotExportAction("snapshot", "export"),

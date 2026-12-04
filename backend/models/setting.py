@@ -49,6 +49,9 @@ class Setting(Model):
     # consumers (REST CORS, the TLS serving path, and the session-cookie Secure flag).
     SSL_ENABLED: ClassVar[str] = "ssl_enabled"
     DEPLOYMENT_DOMAIN: ClassVar[str] = "deployment_domain"
+    # Days a thread stays idle before the auto-archive sweep archives it. The
+    # row's ABSENCE is the off state — no sentinel value is ever stored.
+    AUTO_ARCHIVE_DAYS: ClassVar[str] = "auto_archive_days"
     _BOOL_TRUE: ClassVar[str] = "true"
     _BOOL_FALSE: ClassVar[str] = "false"
 

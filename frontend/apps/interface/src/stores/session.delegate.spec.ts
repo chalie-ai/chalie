@@ -141,6 +141,7 @@ function delegateBlock(
   return {
     turn_id: ref.turn_id, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
     working, duration_ms: 0, messages, type: null, channel: ref.channel,
+    context_size: null,
   };
 }
 
@@ -148,6 +149,7 @@ function userThread(turnId: number, messages: ConversationMessage[]): Conversati
   return {
     turn_id: turnId, gist: 'Museum planning', preview: messages[0]?.content ?? '', last_activity_at: null,
     working: false, duration_ms: 0, messages, type: 'user',
+    context_size: null,
   };
 }
 
@@ -190,7 +192,11 @@ const subagentStop = (panel: VueWrapper): HTMLButtonElement | null =>
 let wrapper: VueWrapper | null = null;
 const cleanups: Array<() => void> = [];
 
-/** A fresh app: the real store wired by `init()`, and the real panel mounted. */
+/**
+ * A fresh app: the real store wired by `init()`, and the real panel mounted in
+ * its subagent pop-out mode — the instance App puts over whatever is open.
+ * Its own Stop lives in that header; the thread instance is a second mount.
+ */
 async function freshApp() {
   vi.resetModules();
   setActivePinia(createPinia());
@@ -198,7 +204,7 @@ async function freshApp() {
   const { default: ThreadPanel } = await import('../components/conversation/ThreadPanel.vue');
   const session = useSessionStore();
   session.init();
-  wrapper = mount(ThreadPanel, { attachTo: document.body });
+  wrapper = mount(ThreadPanel, { props: { mode: 'delegate' }, attachTo: document.body });
   return { session, panel: wrapper };
 }
 

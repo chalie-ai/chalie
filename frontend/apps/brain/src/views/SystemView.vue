@@ -5,11 +5,30 @@ import { Lock, Network } from '@lucide/vue';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
 import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
+import { useBrainAction } from '../composables/useBrainAction';
 import type { NetworkConfig } from '../api/system';
 import { system } from '../api/system';
 
 const { show: showToast } = useToast();
 const { confirm } = useConfirm();
+const { run } = useBrainAction();
+
+/**
+ * The idle windows the Brain offers, as the days the backend stores and the
+ * words a person reads. The sweep's choices live here and in the route's
+ * Literal, and nothing else decides them.
+ */
+const IDLE_WINDOWS = [
+  { days: 1, label: '1 day' },
+  { days: 3, label: '3 days' },
+  { days: 5, label: '5 days' },
+  { days: 7, label: '1 week' },
+  { days: 14, label: '2 weeks' },
+  { days: 30, label: '1 month' },
+  { days: 90, label: '3 months' },
+] as const;
+
+const idleDays = ref<number | null>(null);
 
 const restarting = ref(false);
 
@@ -31,8 +50,9 @@ const { loading } = useAsyncResource(
     domain.value = cfg.deployment_domain;
     sslEnabled.value = cfg.ssl_enabled;
     sslCertPresent.value = cfg.ssl_cert_present;
+    idleDays.value = await system.getAutoArchive();
   },
-  { initial: undefined, onError: () => showToast('Failed to load network settings', 'error') },
+  { initial: undefined, onError: () => showToast('Failed to load system settings', 'error') },
 );
 
 function onCertChosen(e: Event): void {
@@ -41,6 +61,16 @@ function onCertChosen(e: Event): void {
 
 function onKeyChosen(e: Event): void {
   sslKeyFile.value = (e.target as HTMLInputElement).files?.[0] ?? null;
+}
+
+async function setIdleWindow(value: string): Promise<void> {
+  const days = value === '' ? null : Number(value);
+  const { ok, data } = await run(() => system.setAutoArchive(days), {
+    success: 'Idle-thread archiving updated',
+    failMsg: 'Failed to set idle-thread archiving',
+    networkMsg: 'Failed to set idle-thread archiving',
+  });
+  if (ok) idleDays.value = data;
 }
 
 async function save(): Promise<void> {
@@ -147,6 +177,29 @@ async function save(): Promise<void> {
       <button class="btn" :disabled="sslSaveBlocked" @click="save">
         <Lock :size="16" /> Save SSL Settings
       </button>
+    </section>
+
+    <!-- Idle threads card -->
+    <section>
+      <h4 class="section-head">Archive idle threads</h4>
+      <p class="panel-desc">
+        Archive a chat thread once nothing has happened in it — no message, no tool call — for this
+        long. Archived threads leave your thread list and can be brought back at any time; one still
+        working, or waiting on a subagent, is never touched.
+      </p>
+      <div class="form-group">
+        <select
+          class="role-select"
+          aria-label="Archive idle threads"
+          :value="idleDays === null ? '' : String(idleDays)"
+          @change="setIdleWindow(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">Off</option>
+          <option v-for="choice in IDLE_WINDOWS" :key="choice.days" :value="String(choice.days)">
+            After {{ choice.label }}
+          </option>
+        </select>
+      </div>
     </section>
   </div>
 </template>

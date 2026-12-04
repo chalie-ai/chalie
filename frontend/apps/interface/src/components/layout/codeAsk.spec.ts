@@ -109,6 +109,7 @@ async function mountTurn(): Promise<VueWrapper> {
   const block: ConversationTurnBlock = {
     turn_id: TURN, gist: null, preview: USER_ROW.content, last_activity_at: null,
     working: true, duration_ms: 0, messages: [USER_ROW], type: 'user',
+    context_size: null,
   };
   const wrapper = mount(TurnView, { props: { block, type: ConfigType.USER } });
   mounted.push(wrapper);

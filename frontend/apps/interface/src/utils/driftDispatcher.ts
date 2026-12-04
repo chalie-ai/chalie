@@ -35,7 +35,7 @@ import {
   upsertTurnToSurfaces,
 } from './turnDom';
 import { useBrowserStore } from '../stores/browser';
-import { useContextUsageStore } from '../stores/contextUsage';
+import { useContextSizeStore } from '../stores/contextSize';
 import { useVoiceTranscriptsStore } from '../stores/voiceTranscripts';
 import { usePendingStore } from '../stores/pending';
 import { useAgentsStore } from '../stores/agents';
@@ -207,13 +207,13 @@ function _dispatchToolCall(data: WsPushEvent): boolean {
  * Mid-turn progress signals — stateless and turn-addressed, discriminated on
  * `status`. `updated` re-fetches the turn ONCE and fans it out to every
  * registered surface of its type; `provider_retry` is a transient toast (the
- * turn stays in flight, no error bubble); `context_usage` and
+ * turn stays in flight, no error bubble); `context_size` and
  * `voice_transcript` write straight to their stores — no refetch, no DOM
  * effect; `message_queue` is addressed by the frame's `type` alone (no
  * turn_id) and re-reads that channel's waiting rows into the pending store.
  * Returns true when handled.
  *
- * The types of `updated` and `context_usage` are resolved (never coerced to
+ * The types of `updated` and `context_size` are resolved (never coerced to
  * `user`) since turn_id alone doesn't identify a turn across channels — see
  * `resolveFrameType`.
  */
@@ -241,19 +241,22 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
     case 'provider_retry':
       showToast((data as { message?: string }).message ?? 'The AI provider had a problem — retrying…');
       return true;
-    case 'context_usage': {
+    case 'context_size': {
       if (turnId == null) return true;
-      // The context meter tracks the conversation's own turns; a delegate's
-      // window is not one of them.
+      // The context ring reads the conversation's own threads; a delegate's
+      // context is not one of them.
       if (channel != null) return true;
       const type = resolveFrameType(turnId, (data as { type?: string | null }).type);
       if (type == null) {
-        console.warn('[driftDispatcher] turn_signal "context_usage" for turn', turnId, 'has no resolvable type — dropped');
+        console.warn('[driftDispatcher] turn_signal "context_size" for turn', turnId, 'has no resolvable type — dropped');
         return true;
       }
-      const usage = data as { tokens_input?: number; context_window?: number };
-      if (usage.tokens_input == null || usage.context_window == null) return true;
-      useContextUsageStore().record(type, turnId, usage.tokens_input, usage.context_window);
+      // A frame with no reading is dropped rather than written: the backend
+      // stays silent when a response reported no token count, and a malformed
+      // frame must never erase the thread's last real reading with a zero.
+      const signal = data as { context_size?: number | null };
+      if (signal.context_size == null) return true;
+      useContextSizeStore().set(type, turnId, signal.context_size);
       return true;
     }
     case 'voice_transcript': {
