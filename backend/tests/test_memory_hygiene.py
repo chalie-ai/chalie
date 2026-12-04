@@ -579,7 +579,7 @@ def _listing_of(request: ProviderRequest) -> str:
     A hygiene prompt appends this pass's listing verbatim, so its ``window:``
     line is the only one that survives at the start of a line. A listing
     carried forward through ``## Previous Messages`` — or through the
-    hand-over / compaction / thread-gist passes — is flattened onto a single
+    turn-compaction / thread-compaction / thread-gist passes — is flattened onto a single
     ``[ts] role: …`` line, so it can never be mistaken for this pass's own.
     That is the same anchoring ``parse_window_bounds`` uses in production.
     """
@@ -598,7 +598,7 @@ def _window_of(request: ProviderRequest) -> str:
 
 def _listings(provider: "_ScriptedProvider") -> list[ProviderRequest]:
     """Only the requests that carry a window listing — i.e. the hygiene passes,
-    with the hand-over, compaction and thread-gist sub-passes filtered out."""
+    with the turn-compaction, thread-compaction and thread-gist sub-passes filtered out."""
     return [request for request in provider.requests if _listing_of(request)]
 
 
@@ -679,7 +679,7 @@ class _ScriptedProvider:
     """A scripted double at the ``build_client`` seam.
 
     Each request is served by the first lane whose matcher accepts it; anything
-    unmatched — the hand-over pass, the history compactor, the thread-gist
+    unmatched — the turn-compaction pass, the thread compactor, the thread-gist
     daemon — is served ``default``. ``tick()`` leaves several turn threads
     running at once, so the request log is written under a lock.
     """
@@ -1123,8 +1123,8 @@ class TestOverLimitWindowSplit:
         """Only the full, two-row listing over-limits; either half fits.
 
         The rejection is keyed on the listing rather than the whole payload so
-        the turn's own recovery machinery (the hand-over pass and the history
-        compactor, neither of which carries a listing) can run for real — every
+        the turn's own recovery machinery (the thread compactor, and any fold of
+        the turn's steps, neither of which carries a listing) can run for real — every
         one of the step loop's re-sends still carries the same two-row listing,
         so the exception survives the recovery and escapes the turn.
         """

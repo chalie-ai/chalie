@@ -5,7 +5,7 @@ read/write; no raw SQL, no WS emit (a checkpoint is prose folded into the next
 prompt, never a wire frame). The MAIN/FORK axis is never a parameter — it is
 the view the CURRENT turn is on, read straight off ``self.mp``
 (``mp.fork_view`` selects the axis; the FORK scope is the current thread's
-opening transcript row id; ``mp.channel`` supplies the channel) exactly as ``chat_history_compactor`` and ``TranscriptService.read`` key
+opening transcript row id; ``mp.channel`` supplies the channel) exactly as ``ThreadCompaction`` and ``TranscriptService.read`` key
 theirs. The watermark is a transcript row id on both axes.
 """
 

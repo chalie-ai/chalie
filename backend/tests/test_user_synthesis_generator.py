@@ -1,7 +1,7 @@
 """Feature tests for the compaction-fired UserSynthesisGenerator vertical.
 
 Real MessageProcessor turns against a real SQLite database — only the provider
-transport (``build_client``) is patched, per the test_turn_handover /
+transport (``build_client``) is patched, per the test_turn_compaction /
 test_memory_step conventions. The scripted double routes each request by the
 opening line of its system prompt (content-addressed, never by call ordinal:
 post-turn daemons such as thread-gist send through the same
@@ -32,8 +32,8 @@ from unittest.mock import patch
 import pytest
 
 from abilities._result import ToolResult
-from abilities._turn_handover_config import TurnHandoverConfig
-from abilities.chat_history_compactor import ChatHistoryCompactionConfig
+from abilities._turn_compaction_config import TurnCompactionConfig
+from abilities.thread_compaction import ThreadCompactionConfig
 from abilities.recall import Recall
 from abilities.save_synthesis import SaveSynthesis
 from configs.channels.scheduled import ScheduledConfig
@@ -59,8 +59,8 @@ _BUILD_CLIENT = "services.provider_service.build_client"
 
 #: System-prompt opening lines — the content addresses the double routes on.
 _SYNTHESIS_MARK = UserSynthesisConfig().system_prompt.splitlines()[0]
-_HANDOVER_MARK = TurnHandoverConfig().system_prompt.splitlines()[0]
-_COMPACTION_MARK = ChatHistoryCompactionConfig().system_prompt.splitlines()[0]
+_TURN_COMPACTION_MARK = TurnCompactionConfig().system_prompt.splitlines()[0]
+_COMPACTION_MARK = ThreadCompactionConfig().system_prompt.splitlines()[0]
 
 #: Background threads a test must outwait before asserting on shared state.
 _BACKGROUND_THREAD_NAMES = ("thread-gist", "user-synthesis-generator")
@@ -116,7 +116,7 @@ class _ScriptedProvider:
         if _SYNTHESIS_MARK in system:
             self.synthesis_requests.append(request)
             return self._next_scripted()
-        if _HANDOVER_MARK in system:
+        if _TURN_COMPACTION_MARK in system:
             return ProviderResponse(text="I was mid-task.", model="scripted")
         if _COMPACTION_MARK in system:
             return ProviderResponse(text="## Now\nthe compacted checkpoint", model="scripted")

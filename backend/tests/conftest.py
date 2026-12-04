@@ -283,7 +283,7 @@ def real_memory_step(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(MemoryStepService, "on_settle", _REAL_ON_SETTLE)
 
 
-# The chat-history compactor hands every folded USER window to the
+# The thread compactor hands every folded USER window to the
 # user-synthesis generator, which spawns a live background MessageProcessor —
 # the same leak shape as the memory step above, quiesced session-scoped for
 # the same reason: no teardown/setup gap where a late real compaction could

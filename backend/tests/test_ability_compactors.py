@@ -1,20 +1,20 @@
-"""Chat-history-compactor business-logic tests. The full ToolResult wire contract is
+"""Thread-compaction business-logic tests. The full ToolResult wire contract is
 pinned centrally in test_tool_result_contract.py; this file holds only the
 compactor's genuine behaviour tests (rows_compacted surface, checkpoint write,
 broadcast guard) that have no coverage elsewhere.
 
 The ``rows_compacted`` / ``_fit_compaction_input`` coverage that used to live in
 this file was removed during the old-spine ``MessageProcessor`` cleanup because
-``ChatHistoryCompactor`` still called the deleted ``mp.providers.get_context_limit()``
+``ThreadCompaction`` still called the deleted ``mp.providers.get_context_limit()``
 / ``mp.providers.measure()`` API. That half of the migration is now done —
 ``_fit_compaction_input`` correctly calls ``parent.provider_service.context_limit()``
-/ (``abilities/chat_history_compactor.py``
+/ (``abilities/thread_compaction.py``
 lines ~205/226) — so this file restores that coverage against the current
 ``controllers.message_processor.MessageProcessor`` / ``ProviderService`` surface.
 
 KNOWN, UNFIXED PRODUCTION BUG surfaced by every test below: the SAME
-``_fit_compaction_input`` (``abilities/chat_history_compactor.py:207``) and
-``ChatHistoryCompactor.run`` (``:173``) still call ``parent._previous_rows()`` /
+``_fit_compaction_input`` (``abilities/thread_compaction.py:207``) and
+``ThreadCompaction.run`` (``:173``) still call ``parent._previous_rows()`` /
 ``parent.get_previous_messages(drop_oldest=...)`` — two methods that do NOT exist
 on the real ``MessageProcessor`` (confirmed by direct inspection of
 ``controllers/message_processor.py`` and empirically by running the tests below).
@@ -28,7 +28,7 @@ runtime contract, which is exactly what let this drift ship unnoticed. Because
 error ``ToolResult`` instead of propagating, this ``AttributeError`` never
 surfaces as a crash in production — the compactor silently no-ops every time,
 the watermark never advances, and ``MessageProcessor._step()`` unconditionally
-re-dispatches ``chat_history_compactor`` on every subsequent over-cap retry. That
+re-dispatches ``thread_compaction`` on every subsequent over-cap retry. That
 is the "unbounded re-dispatch recursion" defect 6 describes; the provider_service
 rename alone did not fix it. These three tests are the correct target-state
 regression coverage and will pass once ``_previous_rows`` / ``get_previous_messages``
@@ -43,13 +43,13 @@ from unittest.mock import patch
 import pytest
 
 from abilities._compaction_config import CompactionConfig
-from abilities.chat_history_compactor import ChatHistoryCompactionConfig, ChatHistoryCompactor
+from abilities.thread_compaction import ThreadCompactionConfig, ThreadCompaction
 from configs.channels import ScheduledConfig, WebBrowseConfig, WebSearchConfig
 from configs.channels.code_agent import CodeAgentConfig
 from configs.channels.pim import PimConfig
 from configs.channels.user import UserConfig
 from configs.enums.policy_channel import PolicyChannel
-from contracts.params.chat_history_compactor_params_bag import ChatHistoryCompactorParamsBag
+from contracts.params.thread_compaction_params_bag import ThreadCompactionParamsBag
 from controllers.message_processor import MessageProcessor
 from models.compaction import Compaction
 from models.transcript import Transcript
@@ -61,7 +61,7 @@ from tests._tool_result_harness import built
 
 if TYPE_CHECKING:
     # Reuse the compactor's own parent contract — no duplicate Protocol.
-    from abilities.chat_history_compactor import _CompactionParent
+    from abilities.thread_compaction import _CompactionParent
 
 pytestmark = pytest.mark.unit
 
@@ -127,7 +127,7 @@ def _seed_settled_turn(channel: str, user_text: str, assistant_text: str, turn_i
 def _make_mp(turn_id: int, raw_input: str = "compact") -> MessageProcessor:
     """Bare, inert construction (I2) — no begin(), no thread, no LLM call — of
     a reply into thread ``turn_id``. Exercises the exact real
-    ``MessageProcessor`` / ``provider_service`` surface ``ChatHistoryCompactor``
+    ``MessageProcessor`` / ``provider_service`` surface ``ThreadCompaction``
     reads."""
     return MessageProcessor(UserConfig(), turn_id=turn_id, raw_input=raw_input)
 
@@ -143,7 +143,7 @@ def test_fit_compaction_input_fits_settled_history_under_the_context_cap(db: sql
     parent = cast("_CompactionParent", _make_mp(thread))
 
     with patch(_BUILD_CLIENT, return_value=_OfflineClient()):
-        combined = ChatHistoryCompactor._fit_compaction_input(parent, "")
+        combined = ThreadCompaction._fit_compaction_input(parent, "")
 
     assert combined is not None
     assert "first question" in combined
@@ -159,7 +159,7 @@ def test_fit_compaction_input_returns_none_with_no_backlog(db: sqlite3.Connectio
     parent = cast("_CompactionParent", _make_mp(Transcript.next_turn_id(None, "user")))
 
     with patch(_BUILD_CLIENT, return_value=_OfflineClient()):
-        combined = ChatHistoryCompactor._fit_compaction_input(parent, "")
+        combined = ThreadCompaction._fit_compaction_input(parent, "")
 
     assert combined is None
     assert parent._compaction_kept_rows == 0
@@ -177,10 +177,10 @@ def test_run_completes_and_writes_a_checkpoint_without_crashing(db: sqlite3.Conn
     _seed_offline_provider_cap_zero(db)
     turn_id = _seed_settled_turn("user", "first question", "first answer")
     mp = _make_mp(turn_id)
-    ability = ChatHistoryCompactor(mp)
+    ability = ThreadCompaction(mp)
 
     with patch(_BUILD_CLIENT, return_value=_OfflineClient()):
-        result = ability.run(built(ChatHistoryCompactorParamsBag.from_params({})))
+        result = ability.run(built(ThreadCompactionParamsBag.from_params({})))
 
     assert result.status == "success"
     opening = Transcript.first_id("user", turn_id)
@@ -216,7 +216,7 @@ _OFF_FEED_CHANNELS: dict[str, Callable[[], ProcessorConfig]] = {
     "pim": lambda: PimConfig(PolicyChannel.CHAT),
     "code_agent": lambda: CodeAgentConfig(PolicyChannel.CHAT),
     "compaction": CompactionConfig,
-    "chat_history_compaction": ChatHistoryCompactionConfig,
+    "thread_compaction": ThreadCompactionConfig,
 }
 
 

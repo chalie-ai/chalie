@@ -19,6 +19,7 @@ from flask import request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
+from abilities.thread_compaction import ThreadCompaction
 from models.memory_graph import MemoryGraphRow
 from models.memory_map import MemoryMapRow
 from models.tool_call import ToolCall
@@ -56,7 +57,7 @@ _RECORDS_LIMIT = 250
 _VALID_SOURCES = {"graph", "map"}
 # Infra tool names the usage view hides — compaction/thinking families are
 # housekeeping calls, not user-facing tool usage.
-_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", "chat_history_compactor", "thinking")
+_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", ThreadCompaction.NAME, "thinking")
 
 _LOG_TAIL_BYTES = 256 * 1024   # 256 KB tail read — never loads the full file
 _ERROR_LEVELS = frozenset({"ERROR", "CRITICAL"})

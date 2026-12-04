@@ -31,7 +31,7 @@ from unittest.mock import patch
 import pytest
 from flask.testing import FlaskClient
 
-from abilities.chat_history_compactor import ChatHistoryCompactionConfig
+from abilities.thread_compaction import ThreadCompactionConfig
 from abilities.delete_graph import DeleteGraph
 from abilities.recall import Recall
 from abilities.save_graph import SaveGraph
@@ -432,7 +432,7 @@ def test_out_of_scope_settles_fire_nothing(db: sqlite3.Connection) -> None:
     )
     with patch(_BUILD_CLIENT, return_value=provider):
         MessageProcessor.process(
-            ChatHistoryCompactionConfig(), raw_input="fold this history",
+            ThreadCompactionConfig(), raw_input="fold this history",
         ).result()
         _await_step()
 

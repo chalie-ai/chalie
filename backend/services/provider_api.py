@@ -97,8 +97,9 @@ class ProviderApiRequest:
         """Return the output-token ceiling for this request.
 
         Uses the explicit max_tokens when set; otherwise reserves max(10% window, 8 000) for
-        the reply. The context gate withholds a request once the last one
-        reached 90% of the window, so prompt plus reply stays inside it.
+        the reply. The MessageProcessor holds a turn's answer under 90% of the
+        window (its ``safe_window``, handed to every send), so prompt plus reply
+        stays inside it.
 
         Raises when neither is available: a silent guess here is exactly the
         fiction ``providers.context_window`` exists to eliminate.
@@ -119,7 +120,7 @@ class ProviderApiResponse:
 
     Transport-only: ``ProviderService.send()`` converts it — field-for-field —
     into :class:`models.provider_response.ProviderResponse`, which is what the
-    rest of the app (the context gate's ``context_tokens`` read included)
+    rest of the app (the safe-window check's ``context_tokens`` read included)
     consumes. Keep the two field lists in step.
 
     Carries ``thinking_block`` (reasoning content, surfaced for telemetry) and

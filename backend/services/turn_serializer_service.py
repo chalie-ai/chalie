@@ -27,6 +27,7 @@ from typing import cast
 from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.subtask import reply_from, speaker
+from abilities.thread_compaction import ThreadCompaction
 from abilities.web_browse import WebBrowseAbility
 from services.database import Database
 from services.dispatch_service import DispatchService
@@ -47,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 _TYPE = "user"
 _PREVIEW_CHARS = 200
-_COMPACTOR_TOOL = "chat_history_compactor"
+_COMPACTOR_TOOL = ThreadCompaction.NAME
 
 
 # ── Row → message projection ──────────────────────────────────────────────────

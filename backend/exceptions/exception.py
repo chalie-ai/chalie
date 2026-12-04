@@ -60,13 +60,15 @@ class ProviderError(ChalieException):
 
 
 class ContextLimit(ProviderError):
-    """The request no longer fits the model's context window.
+    """The turn has run out of the model's context window.
 
     One exception for the two ways that fact surfaces, because they mean the
     same thing and take the same recovery:
 
-    - Pre-flight, when the measured payload reaches 90% of the window
-      (``ProviderService.send``).
+    - Post-flight, when the answer comes back with the context fuller than the
+      sender's safe window allows: ``ProviderService.send`` discards that answer
+      rather than handing it back, since its tokens are already spent and it
+      would only be carried into the next request.
     - Mid-inference, when the provider itself rejects the payload for length —
       every client's native size signal (Anthropic/Ollama HTTP 413, OpenAI
       ``context_length_exceeded``). Providers with no size-specific signal —
@@ -76,8 +78,9 @@ class ContextLimit(ProviderError):
 
     Carries the :class:`MessageProcessor` whose turn hit the wall. Clients raise
     it without one — a client has no turn — and ``ProviderService.send``
-    attaches its own before re-raising, so any handler can reach the turn that
-    has to shrink.
+    attaches its own before re-raising, so the handler can reach the turn that
+    has to shrink. The exception only reports: what to do about it is the
+    processor's ladder, ``MessageProcessor._recover_context``.
     """
 
     def __init__(self, message: str, mp: MessageProcessor | None = None, *,
@@ -89,51 +92,6 @@ class ContextLimit(ProviderError):
         self.measured = measured
         self.provider = provider
         self.model = model
-
-    def recover(self) -> None:
-        """Compact the turn's history so the next send has room.
-
-        Captures the turn's hand-over (a first-person summary of what was being
-        worked on) and writes it to the transcript BEFORE dispatching compaction,
-        so the erasure never lands with nothing in its place. Then fires the
-        chat-history compactor on the turn that raised. Re-sending is deliberately
-        NOT done here: the retry belongs to the step loop that owns the recursion,
-        not to an exception.
-
-        A processor whose config suppresses history has NO recovery available and
-        says so immediately instead of pretending: ``transcript_service.read()``
-        returns ``[]`` for it, so the compactor finds nothing to fold, writes no
-        watermark, and the retry re-sends a byte-identical request. Letting the
-        exception out on the first hit — rather than burning the step loop's three
-        attempts on a request nothing has changed — is what keeps the failure
-        honest. It also terminates the recursion this method would otherwise
-        create: the hand-over pass is itself such a processor, so an oversized
-        hand-over would spawn another hand-over, each sub-processor starting a
-        fresh ``_context_limit_hits``, and the step loop's bound would never bind.
-        """
-        if self.mp is None:
-            raise RuntimeError(
-                "ContextLimit.recover() called without a MessageProcessor — "
-                "ProviderService.send must attach one before re-raising",
-            )
-        if self.mp.config.suppress_history:
-            logger.warning(
-                "[ContextLimit] %s tokens against a %s window on a suppressed-history "
-                "channel (%s) — nothing to compact, letting it out",
-                self.measured or "?", self.window or "?", self.mp.channel,
-            )
-            raise self
-        logger.warning(
-            "[ContextLimit] %s tokens against a %s window — compacting turn %s",
-            self.measured or "?", self.window or "?", self.mp.turn_id,
-        )
-        from services.turn_handover_service import TurnHandoverService  # noqa: PLC0415
-        handover = TurnHandoverService.capture(self.mp)
-        self.mp.turn_handover = handover
-        self.mp.transcript_service.append_handover(handover)
-        self.mp.dispatch_service.dispatch(
-            "chat_history_compactor", {"act_summary": "Compacting conversation"},
-        )
 
 
 class ProviderResponseError(ProviderError):
@@ -188,6 +146,16 @@ class EmptyCompletionLoop(ChalieException):
     would render silence as an answered turn. The MessageProcessor steers
     a bounded retry first; when the model stays empty past the limit it
     trips this loudly and ``_drive`` stamps the turn CRASHED.
+    """
+
+
+class TurnCompactionFailed(ChalieException):
+    """The turn's own compaction came back with nothing to stand on.
+
+    A turn compaction folds the turn's steps out of its prompt. If that pass
+    crashes or answers with an empty summary, the steps are gone and nothing
+    replaces them — the MessageProcessor does not continue on a corrupt fold, it
+    raises loudly and ``_drive`` stamps the turn CRASHED.
     """
 
 

@@ -136,8 +136,9 @@ class ProcessorConfig(ABC):
     """True → input row skipped but assistant row still written (hidden_input)."""
 
     suppress_history: bool
-    """True → the history read returns nothing (housekeeping loops), and the
-    channel is never context-gated or compacted."""
+    """True → the history read returns nothing (housekeeping loops), which makes
+    the turn a one-shot: its sends are handed the whole context window rather
+    than the turn's safe window, and it is never compacted."""
 
     # ── Turn-0 auto-seed (declarative, not a hook) ────────────────────────────
 

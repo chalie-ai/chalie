@@ -1,5 +1,5 @@
-"""ChatHistoryCompactorParamsBag — the typed input contract of the
-``chat_history_compactor`` ability.
+"""ThreadCompactionParamsBag — the typed input contract of the
+``thread_compaction`` ability.
 
 This ability never reads parameters from the call: it is dispatched
 programmatically by :meth:`DispatchService._dispatch_compaction` when the
@@ -18,8 +18,8 @@ from contracts.params.param_bag import ParamBag
 
 
 @dataclass(frozen=True, slots=True)
-class ChatHistoryCompactorParamsBag(ParamBag):
-    """Empty bag — ``chat_history_compactor`` accepts no parameters."""
+class ThreadCompactionParamsBag(ParamBag):
+    """Empty bag — ``thread_compaction`` accepts no parameters."""
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:

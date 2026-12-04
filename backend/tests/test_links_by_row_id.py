@@ -27,9 +27,9 @@ import pytest
 from flask.testing import FlaskClient
 
 import services.provider_service as provider_service
-from abilities.chat_history_compactor import ChatHistoryCompactor
+from abilities.thread_compaction import ThreadCompaction
 from configs.channels.user import UserConfig
-from contracts.params.chat_history_compactor_params_bag import ChatHistoryCompactorParamsBag
+from contracts.params.thread_compaction_params_bag import ThreadCompactionParamsBag
 from controllers.message_processor import MessageProcessor
 from exceptions import ContextLimit
 from models.provider_response import ProviderResponse
@@ -78,7 +78,7 @@ def _compact(mp: MessageProcessor, provider: _Provider, summary: str) -> None:
     """Fold ``mp``'s history view into a checkpoint through the real compactor,
     the model writing ``summary``."""
     provider.script(_say(summary))
-    assert ChatHistoryCompactor(mp).run(built(ChatHistoryCompactorParamsBag.from_params({}))).status == "success"
+    assert ThreadCompaction(mp).run(built(ThreadCompactionParamsBag.from_params({}))).status == "success"
     _drain()
 
 
@@ -250,11 +250,11 @@ class _TooLongOnce(_Provider):
 
 def _run_compacting_reply(monkeypatch: pytest.MonkeyPatch, thread: int, meanwhile: Callable[[], None]) -> None:
     """Send "working question" as a reply into ``thread`` and drive it to the
-    end. Its first request is rejected for length, so it writes its hand-over,
-    compacts the thread and retries: the compaction's model writes "Summary of
-    the backlog." and the retry answers "working answer"."""
+    end. Its first request is rejected for length, so — with no step of its own
+    to fold yet — it folds the thread and retries: the compaction's model writes
+    "Summary of the backlog." and the retry answers "working answer"."""
     double = _TooLongOnce(meanwhile)
-    double.script(_say("Hand-over note."), _say("Summary of the backlog."), _say("working answer"))
+    double.script(_say("Summary of the backlog."), _say("working answer"))
     monkeypatch.setattr(provider_service, "build_client", lambda *_a, **_k: double)
     mp = MessageProcessor(UserConfig(), turn_id=thread, raw_input="working question")
     mp.begin()

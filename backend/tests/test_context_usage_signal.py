@@ -112,8 +112,8 @@ class _WireReplyProvider:
     does — NOT the ``ProviderResponse`` model the other doubles in this suite
     answer with. That model-shaped shortcut is the blind spot that let the
     ``ProviderService.send()`` seam ship without a runtime conversion: the
-    wire class has no ``context_tokens``, so the gate's occupancy read crashed
-    every live turn while model-returning doubles kept the suite green. All
+    wire class has no ``context_tokens``, so the occupancy read in ``send()``
+    crashed every live turn while model-returning doubles kept the suite green. All
     three prompt-side counters are set so the asserted occupancy can only be
     their disjoint sum. The call that names the thread once the turn ends
     moves no meter and is not counted."""

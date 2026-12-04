@@ -21,10 +21,10 @@ carried on ``self.mp._trigger_channel`` / ``self.mp._trigger_turn_id``. A
 service reads its own models, so those go straight through ``Transcript``
 classmethods.
 
-``self.mp.turn_handover`` is read by :meth:`_handover` to gate the post-compaction
-continuity banner; the banner carries the first-person hand-over summary produced
-by :class:`~services.turn_handover_service.TurnHandoverService` immediately before
-the compactor erases the act trail.
+``self.mp.turn_compaction`` is read by :meth:`_turn_compaction` to gate the turn's
+``## Work so far`` section; it carries the first-person summary this turn wrote of
+its own steps when :class:`~services.turn_compaction_service.TurnCompactionService`
+folded them, and it exists in memory only — never a transcript row.
 """
 
 from __future__ import annotations
@@ -56,6 +56,7 @@ from services.markup import PROMPT_TAGS
 from services.personality.personality_service import personality_service
 from services.locale_service import get_timezone_abbreviation, read_locale_fields
 from services.time_formatter_service import TimeFormatterService
+from services.turn_compaction_service import TurnCompactionService, seeded_call
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -96,11 +97,14 @@ _MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
 #: model's only time source.
 _STAMP_FORMAT = "%a %Y-%m-%d %H:%M"
 
-_HANDOVER_FRAME = (
-    "You hit your context limit mid-task and are continuing the same task — "
-    "this is not a new conversation. Below is the hand-over you produced. "
-    "Trust it: do not re-verify or repeat completed work; continue from the "
-    "pending list.\n\n{handover}"
+#: The turn's own compaction, bracketed by what it is and what to do with it.
+#: Rendered only when ``mp.turn_compaction`` is set — the summary the turn wrote
+#: of the steps it folded, never a row the user can see.
+_TURN_COMPACTION_FRAME = (
+    "## Work so far\n"
+    "{summary}\n\n"
+    "Work so far holds the results of the steps you already performed on the "
+    "current task. Continue working to complete the task; don't redo finished work."
 )
 
 #: Added after the body on a config that plans (:func:`~abilities.plan.plans`).
@@ -319,7 +323,7 @@ class PromptService:
     def previous_messages(self, drop_oldest: int = 0) -> str:
         """The ``## Previous Messages`` block body (no header): this turn's
         history view (``self.mp.transcript_service.read()``), each row formatted
-        ``[local-ts] Role: content``. ``drop_oldest`` lets a caller (e.g. the history compactor, shrinking its
+        ``[local-ts] Role: content``. ``drop_oldest`` lets a caller (e.g. the thread compactor, shrinking its
         own input) drop the N oldest rows — a genuine external count, not
         mp-reachable. Each row is its stored content alone: the compactor, the
         memory step and memory hygiene write what they read here into stored
@@ -344,8 +348,11 @@ class PromptService:
         calls — a prior exchange's raw trail lives on in the DB but
         leaves context once that exchange synthesises (its synthesis carries
         forward via Previous Messages). A mid-exchange compaction resets the
-        visible trail: only calls after the most recent ``chat_history_compactor``
-        marker render, mirroring the pre-rewrite ``_render_act_trail``.
+        visible trail: only calls after the most recent ``thread_compaction``
+        marker render, mirroring the pre-rewrite ``_render_act_trail``. A turn
+        compaction floors it the same way from memory: only calls above
+        ``mp.turn_compacted_call_id`` — the highest call this turn has folded
+        into ``mp.turn_compaction`` — still render.
 
         Each call renders as the model was shown it when it ran
         (``tool_call_service.shown``): the stored bare result plus any
@@ -368,10 +375,12 @@ class PromptService:
         message was taken in after it (below); assistant rows
         from a prior exchange never surface — ``exchange_assistant_rows``
         floors at ``mp.uid`` so only this exchange's steps are in the lookup.
-        A chat-history compaction anchors to one assistant row and becomes the
+        A thread compaction anchors to one assistant row and becomes the
         interim cutoff: that row's interim prose AND its ordinary calls are
         dropped (``call.id <= last_compaction``), while rows written after the
-        compactor marker still render with their interim prose.
+        compactor marker still render with their interim prose. A turn
+        compaction raises the same cutoff to the rows its folded calls anchored
+        to, so the prose and the thinking written around a folded step go with it.
 
         Thinking-trace interleave: before the first surviving call (or interim
         prose) anchored to each transcript id of the current exchange,
@@ -396,15 +405,17 @@ class PromptService:
         renders its own text alone: the waiting reminder follows only this
         turn's input line (:meth:`_user_prompt`). With nothing joined the trail
         is unchanged."""
-        calls = self.mp.tool_call_service.by_exchange()
-        last_compaction = max(
-            (cast("int", call.id) for call in calls if call.tool_name == "chat_history_compactor"),
-            default=0,
-        )
-        cutoff = max(
-            (call.transcript_id for call in calls if call.tool_name == "chat_history_compactor"),
-            default=0,
-        )
+        # The floor of this exchange is not this file's rule: one function owns it
+        # (:meth:`TurnCompactionService.fold`), read by the trail here and by the
+        # turn compaction that raises it, so a fold can never send a call the
+        # prompt no longer carries. ``carried`` is what still shows — everything
+        # above the thread compactor's marker call and above the highest call the
+        # last turn fold wrote over — and ``cutoff`` the row everything folded
+        # leaves below, so the interim prose and the thinking traces anchored to a
+        # folded step's row go with it.
+        fold = TurnCompactionService.fold(self.mp)
+        calls = fold.every
+        cutoff = fold.cutoff
         interim_rows = self.mp.transcript_service.exchange_assistant_rows()
         interim: dict[int, str] = {}
         for row in interim_rows:
@@ -446,15 +457,13 @@ class PromptService:
                 parts.append(f"[thinking]{trace}[end_thinking]")
             emitted.add(tid)
         pending = sorted(joins, reverse=True)
-        for call in calls:
-            if call.tool_name == "chat_history_compactor" or cast("int", call.id) <= last_compaction:
-                continue
+        for call in fold.carried:
             result = self.mp.tool_call_service.shown(call)
             tid = call.transcript_id
             while pending and pending[-1] < tid:
                 joined_after(pending.pop())
             lead_in(tid)
-            if call.tool_name == Recall.NAME and '"_auto": true' in call.params:
+            if call.tool_name == Recall.NAME and seeded_call(call):
                 body = result.split("\n", 1)[1] if "\n" in result else result
                 parts.append(
                     f"[background_memory]\n{body}".replace("[end:recall]", "[end:background_memory]")
@@ -495,12 +504,12 @@ class PromptService:
             logger.warning("[PromptService] act_trail failed: %s", exc, exc_info=True)
             return ""
 
-    def _handover(self) -> str:
-        """The post-compaction continuity banner, or ``""`` when there is no
-        hand-over stored on this turn."""
-        if not self.mp.turn_handover:
+    def _turn_compaction(self) -> str:
+        """The turn's ``## Work so far`` section, or ``""`` while this turn has
+        folded nothing of its own."""
+        if not self.mp.turn_compaction:
             return ""
-        return _HANDOVER_FRAME.format(handover=self.mp.turn_handover)
+        return _TURN_COMPACTION_FRAME.format(summary=self.mp.turn_compaction)
 
     # ── UserConfig (channel="user") ──────────────────────────────────────────
 
@@ -543,8 +552,9 @@ class PromptService:
 
     def _user_prompt(self) -> str:
         """``UserConfig.get_user_prompt``: user definition, the ``## Previous
-        Messages`` block, a blank line, the post-compaction banner (when
-        present), the stamped input line, then this turn's act trail. The
+        Messages`` block, a blank line, the turn's ``## Work so far`` section
+        (once it has folded steps), the stamped input line, then this turn's act
+        trail. The
         input line carries the turn's stamp (the model's only time source);
         the heartbeat never rides the user message — its locale line sits at
         the bottom of the system prompt. A delegate reply carrying an answer
@@ -566,9 +576,9 @@ class PromptService:
 
         parts.append("")
 
-        handover = self._handover()
-        if handover:
-            parts.append(handover)
+        work = self._turn_compaction()
+        if work:
+            parts.append(work)
 
         anchor = self.mp.transcript_service.anchor_row()
         response_id = cast("int | None", self.mp.metadata.get("response_id"))
@@ -609,9 +619,9 @@ class PromptService:
         prev = self._prev()
         if prev:
             parts.append(f"## Previous Messages\n{prev}")
-        handover = self._handover()
-        if handover:
-            parts.append(handover)
+        work = self._turn_compaction()
+        if work:
+            parts.append(work)
         anchor = self.mp.transcript_service.anchor_row()
         label = speaker(anchor) if anchor is not None else None
         parts.append(f"[{self._input_stamp(anchor)}] {label or 'Scheduled task'}:\n{self._task()}")
@@ -629,9 +639,9 @@ class PromptService:
         prev = self._prev()
         if prev:
             parts.append(f"## Previous Messages\n{prev}")
-        handover = self._handover()
-        if handover:
-            parts.append(handover)
+        work = self._turn_compaction()
+        if work:
+            parts.append(work)
         parts.append(self.mp.raw_input)
         trail = self._trail()
         if trail:
@@ -743,7 +753,7 @@ class PromptService:
         writes wrong dates into the files it creates. Kept as its own builder
         rather than remapped onto the user channel through ``prompt_channel`` —
         a task is a hand-off, not a user utterance, and that assembly would
-        also inject the user-identity synthesis and a post-compaction banner
+        also inject the user-identity synthesis and a turn-compaction section
         naming a tool this channel does not pin."""
         return self._delegate_prompt("Task")
 

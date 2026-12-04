@@ -38,6 +38,7 @@ import threading
 from collections.abc import Callable
 from typing import cast
 
+from abilities.thread_compaction import ThreadCompaction
 from configs.enums.policy_channel import PolicyChannel
 from models.policy import Policy
 from models.policy_blocked_log import PolicyBlockedLog
@@ -66,7 +67,7 @@ VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 # they never appear in the Brain policy surface, and the reap pass removes any
 # stale rows for them so this frozenset stays the single source of truth.
 INTERNAL = frozenset({
-    "agent_status", "browser", "chalie_docs", "chat_history_compactor", "code_agent",
+    "agent_status", "browser", "chalie_docs", ThreadCompaction.NAME, "code_agent",
     "delete_graph", "find_tools", "image_preview", "list_agents", "mcp_tools",
     "message_parent", "message_subagent", "news", "pim", "plan", "read", "recall",
     "review_tool_calls", "review_transcript", "save_graph", "save_map",

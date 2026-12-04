@@ -32,6 +32,7 @@ from typing import Mapping, Sequence, cast
 import pytest
 
 from abilities._registry import AbilityRegistry
+from abilities.thread_compaction import ThreadCompaction
 from abilities.find_tools import FindToolsAbility
 from abilities.message_parent import MessageParentAbility
 from contracts.params.find_tools_params_bag import FindToolsParamsBag
@@ -195,7 +196,7 @@ _EXPECTED_NON_DISCOVERABLE = frozenset({
     "recall",                  # memory-v3 — model's only memory surface
     "find_tools",              # the discovery entry point itself
     "mcp_manager",             # framework — always_available only
-    "chat_history_compactor",  # internal — dispatched programmatically
+    ThreadCompaction.NAME,  # internal — dispatched programmatically
     "save_synthesis",          # user-synthesis generator only
     "email",                   # personal info — pim delegate only
     "calendar",                # personal info — pim delegate only

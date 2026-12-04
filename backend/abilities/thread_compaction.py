@@ -1,10 +1,10 @@
-"""ChatHistoryCompactor — internal chat-history compaction, fired by dispatch.
+"""ThreadCompaction — internal thread compaction, fired by dispatch.
 
 NEVER discoverable and NEVER in any always_available list: the model never sees
-`chat_history_compactor` in find_tools or its toolbox. The orchestrator dispatches
+`thread_compaction` in find_tools or its toolbox. The orchestrator dispatches
 it programmatically when a compaction limit is reached (``_dispatch_compaction``),
 exactly like the memory.recall turn-0 seed. It fires its own
-MessageProcessor.process() loop with ChatHistoryCompactionConfig, reads the parent
+MessageProcessor.process() loop with ThreadCompactionConfig, reads the parent
 channel's history via ``prompt_service.previous_messages()`` from the bound ``mp``,
 and writes the model's output VERBATIM into the ``compactions`` table — never a transcript
 row, so firing never moves a ``turn_id`` and the turn boundary survives.
@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from abilities._ability import Ability
 from abilities._compaction_config import CompactionConfig
 from abilities._result import ToolResult
-from contracts.params.chat_history_compactor_params_bag import ChatHistoryCompactorParamsBag
+from contracts.params.thread_compaction_params_bag import ThreadCompactionParamsBag
 from contracts.params.param_bag import ParamBag
 
 if TYPE_CHECKING:
@@ -67,8 +67,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ChatHistoryCompactionConfig(CompactionConfig):
-    """Single-pass chat-history compaction. No tools, no transcript writes of its
+class ThreadCompactionConfig(CompactionConfig):
+    """Single-pass thread compaction. No tools, no transcript writes of its
     own (the ability writes the durable watermark row explicitly). Thinking is
     forced high so the model reasons hard about what continuity to preserve."""
 
@@ -104,14 +104,14 @@ Rules:
 - Before outputting the summary, generate it in your thinking space and collapse that so the final output is most terse version available."""
 
 
-class ChatHistoryCompactor(Ability[ChatHistoryCompactorParamsBag]):
+class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
     DISCOVERABLE: ClassVar[bool] = False  # internal-only compaction tool; pinned, never discovered
-    NAME: ClassVar[str] = "chat_history_compactor"
-    PARAMS: ClassVar[type[ParamBag] | None] = ChatHistoryCompactorParamsBag
+    NAME: ClassVar[str] = "thread_compaction"
+    PARAMS: ClassVar[type[ParamBag] | None] = ThreadCompactionParamsBag
 
 
     def get_summary(self) -> str:
-        return "Internal-only chat-history compaction. Never user-invocable."
+        return "Internal-only thread compaction. Never user-invocable."
 
     def get_examples(self) -> list[str]:
         return [
@@ -124,14 +124,14 @@ class ChatHistoryCompactor(Ability[ChatHistoryCompactorParamsBag]):
         ]
 
     def get_search_tooltip(self) -> str:
-        return "internal chat-history compaction"
+        return "internal thread compaction"
 
     _PARAMETERS: ClassVar[dict[str, object]] = {"type": "object", "properties": {}}
 
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
 
-    def run(self, params: ChatHistoryCompactorParamsBag) -> ToolResult:
+    def run(self, params: ThreadCompactionParamsBag) -> ToolResult:
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
         mp = cast("_CompactionParent", self.mp)
@@ -156,12 +156,12 @@ class ChatHistoryCompactor(Ability[ChatHistoryCompactorParamsBag]):
         rows_compacted = mp._compaction_kept_rows
 
         summary = (MessageProcessor.process(
-            ChatHistoryCompactionConfig(), raw_input=combined,
+            ThreadCompactionConfig(), raw_input=combined,
             metadata={"provider_id": mp.provider_id},
         ).result() or "").strip()
         if not summary:
             logger.warning(
-                "[chat_history_compactor] empty summary on channel=%s turn=%s fork=%s; advancing watermark anyway",
+                "[thread_compaction] empty summary on channel=%s turn=%s fork=%s; advancing watermark anyway",
                 channel, mp.turn_id, mp.fork_view,
             )
 
@@ -182,8 +182,8 @@ class ChatHistoryCompactor(Ability[ChatHistoryCompactorParamsBag]):
 
             UserSynthesisGenerator.instance().on_compaction(channel, mp._compaction_folded_block)
         except Exception:  # noqa: BLE001
-            logger.exception("[chat_history_compactor] user-synthesis handoff failed")
-        return ToolResult.ok("Chat history compacted.", rows_compacted=rows_compacted)
+            logger.exception("[thread_compaction] user-synthesis handoff failed")
+        return ToolResult.ok("Thread compacted.", rows_compacted=rows_compacted)
 
     @staticmethod
     def _fit_compaction_input(parent: "_CompactionParent", prior: str) -> str | None:

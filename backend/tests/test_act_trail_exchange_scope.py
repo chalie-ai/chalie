@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from abilities.thread_compaction import ThreadCompaction
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
 
@@ -224,7 +225,7 @@ def test_prior_exchange_interim_prose_does_not_leak(db: sqlite3.Connection) -> N
 
 
 def test_compaction_drops_preceding_interim_prose(db: sqlite3.Connection) -> None:
-    """A chat_history_compactor call anchored to an assistant row drops that
+    """A thread_compaction call anchored to an assistant row drops that
     row's interim prose (and its ordinary calls); rows after the compactor
     marker still render with their interim prose."""
     ch = "user"
@@ -233,7 +234,7 @@ def test_compaction_drops_preceding_interim_prose(db: sqlite3.Connection) -> Non
     uid = _input_row(ch, turn, "do stuff")
     a_before = _assistant_row(ch, turn, "before compaction thought")
     _tool_call(a_before, "web_search", {"q": "x"}, "result x")                  # ordinary call before compactor
-    _tool_call(a_before, "chat_history_compactor", {"reason": "mid-turn"}, "")  # compactor anchored to same row
+    _tool_call(a_before, ThreadCompaction.NAME, {"reason": "mid-turn"}, "")  # compactor anchored to same row
     a_after = _assistant_row(ch, turn, "after compaction thought")
     _tool_call(a_after, "web_search", {"q": "y"}, "result y")                   # ordinary call after compactor
 

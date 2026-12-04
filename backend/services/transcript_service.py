@@ -134,7 +134,8 @@ class TranscriptService:
         Nothing read through it is bounded by the compaction watermark or by
         ``mp.uid``, so a request body built from it can never be assumed to be a
         subset of a request the provider has already accepted — that is what made
-        a mid-turn hand-over larger than the turn's own request. A body sent to
+        a mid-turn fold of the turn's own steps larger than the turn's own
+        request. A body sent to
         the model reads :meth:`read` (watermark floor, ``mp.uid`` ceiling) plus
         :meth:`exchange_assistant_rows` (floored at ``mp.uid``) instead."""
         return (
@@ -242,17 +243,6 @@ class TranscriptService:
         it — and poke every open surface to refetch the turn block."""
         Transcript.filter("id", row_id).update(settled=1)
         self.mp.push_websocket(TurnSignal.updated(self.mp))
-
-    def append_handover(self, content: str) -> int:
-        """Write the pre-compaction hand-over row (role="compaction", settled=0).
-
-        ``role="compaction"`` is deliberate: it matches no ``role='user'`` query —
-        ``Transcript.last_user_message_at()`` gates idle cognition with
-        ``SELECT MAX(created_at) FROM transcript WHERE role = 'user'``
-        (no channel filter), and a hand-over written under an input role would
-        fool it.
-        """
-        return self._append(content, role="compaction", settled=0)
 
     def set_deliberation_score(self, score: float) -> None:
         """Persist ``score`` on this turn's anchoring input row — the value

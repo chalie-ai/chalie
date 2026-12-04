@@ -25,6 +25,7 @@ from unittest.mock import patch
 
 import pytest
 
+from abilities.thread_compaction import ThreadCompaction
 from models.provider_response import ProviderResponse
 from tests.helpers import drain_background_turns
 
@@ -165,7 +166,7 @@ def test_next_turn_execution_starts_clean(
 def test_compaction_cutoff_hides_precompaction_traces(
     chat_provider: sqlite3.Connection,
 ) -> None:
-    """A mid-turn ``chat_history_compactor`` call anchors to the last
+    """A mid-turn ``thread_compaction`` call anchors to the last
     assistant row of the turn and acts as a fence: ``PromptService.act_trail``
     must not emit any thinking traces whose anchor is at or below that
     compactor's transcript id. The test builds the state directly against the
@@ -203,7 +204,7 @@ def test_compaction_cutoff_hides_precompaction_traces(
     now = utc_now().isoformat()
     ToolCall(
         transcript_id=last_assistant_id,
-        tool_name="chat_history_compactor",
+        tool_name=ThreadCompaction.NAME,
         params='{"reason": "mid-turn"}',
         result="",
         summary="",

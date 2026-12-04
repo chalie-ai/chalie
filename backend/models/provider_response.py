@@ -64,7 +64,8 @@ class ProviderResponse(Serializable):
         (``tokens_input + tokens_cache_read``) and what its daily total sums, so
         this is the codebase's existing meaning of these columns, stated once
         here for the two places that need occupancy rather than a breakdown:
-        the context gate and the usage meter.
+        the safe-window check on the answer in ``ProviderService.send`` and the
+        usage meter.
 
         ``None`` when the provider reported no input count at all — absent is
         not zero, and a fabricated 0 would read as a real, empty context.
