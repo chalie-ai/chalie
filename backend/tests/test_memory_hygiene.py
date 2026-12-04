@@ -34,7 +34,6 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -64,6 +63,7 @@ from services.memory_hygiene_service import (
     render_listing,
 )
 from services.memory_step_service import _in_scope
+from tests.helpers import drain_background_turns
 
 pytestmark = pytest.mark.unit
 
@@ -579,7 +579,7 @@ def _listing_of(request: ProviderRequest) -> str:
     A hygiene prompt appends this pass's listing verbatim, so its ``window:``
     line is the only one that survives at the start of a line. A listing
     carried forward through ``## Previous Messages`` — or through the
-    hand-over / compaction / thread-gist passes — is flattened onto a single
+    turn-compaction / thread-compaction / thread-gist passes — is flattened onto a single
     ``[ts] role: …`` line, so it can never be mistaken for this pass's own.
     That is the same anchoring ``parse_window_bounds`` uses in production.
     """
@@ -598,7 +598,7 @@ def _window_of(request: ProviderRequest) -> str:
 
 def _listings(provider: "_ScriptedProvider") -> list[ProviderRequest]:
     """Only the requests that carry a window listing — i.e. the hygiene passes,
-    with the hand-over, compaction and thread-gist sub-passes filtered out."""
+    with the turn-compaction, thread-compaction and thread-gist sub-passes filtered out."""
     return [request for request in provider.requests if _listing_of(request)]
 
 
@@ -679,7 +679,7 @@ class _ScriptedProvider:
     """A scripted double at the ``build_client`` seam.
 
     Each request is served by the first lane whose matcher accepts it; anything
-    unmatched — the hand-over pass, the history compactor, the thread-gist
+    unmatched — the turn-compaction pass, the thread compactor, the thread-gist
     daemon — is served ``default``. ``tick()`` leaves several turn threads
     running at once, so the request log is written under a lock.
     """
@@ -730,32 +730,6 @@ class _Clock:
         monkeypatch.setattr(memory_hygiene_service, "utc_now", lambda: self.now)
 
 
-def _drain_turns(timeout_s: float = 30.0) -> None:
-    """Join every turn thread a tick left running.
-
-    ``MemoryHygieneService._run_turn`` joins each pass before the next fires,
-    but a settled turn spawns daemons of its own (``thread-gist``,
-    ``skill-suggest``) which start turns of their own — and those would
-    outlive both the provider patch and this test's database. Loops rather
-    than joins once for exactly that reason.
-    """
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        live = [
-            thread for thread in threading.enumerate()
-            if thread.name.startswith("turn-")
-            or thread.name in ("thread-gist", "skill-suggest")
-        ]
-        if not live:
-            return
-        for thread in live:
-            thread.join(timeout=max(0.0, deadline - time.monotonic()))
-    raise AssertionError(
-        f"turn threads still running after {timeout_s}s: "
-        f"{[t.name for t in threading.enumerate()]}",
-    )
-
-
 def _transcript(db: sqlite3.Connection, role: str) -> list[tuple[int, int, str]]:
     """``(id, turn_id, content)`` for every hygiene-channel row of one role,
     oldest first — the durable record each assertion below is made against."""
@@ -799,7 +773,7 @@ class TestFirstRunChainStart:
         provider = _ScriptedProvider()
         with patch(_BUILD_CLIENT, return_value=provider):
             status = MemoryHygieneService().tick()
-            _drain_turns()
+            drain_background_turns()
 
         listings = _listings(provider)
         assert listings, f"no listing request was served (tick said {status!r})"
@@ -842,7 +816,7 @@ class TestEmptyStore:
         provider = _ScriptedProvider()
         with patch(_BUILD_CLIENT, return_value=provider):
             status = MemoryHygieneService().tick()
-            _drain_turns()
+            drain_background_turns()
 
         assert status == "empty store"
         assert provider.requests == [], (
@@ -894,7 +868,7 @@ class TestTwoWindowCatchUp:
 
         with patch(_BUILD_CLIENT, return_value=provider):
             status = service.tick()
-            _drain_turns()
+            drain_background_turns()
 
         assert status == "processed=2 skipped=0"
         assert len(_listings(provider)) == 2, (
@@ -929,7 +903,7 @@ class TestTwoWindowCatchUp:
         served = len(_listings(provider))
         with patch(_BUILD_CLIENT, return_value=provider):
             second = service.tick()
-            _drain_turns()
+            drain_background_turns()
 
         assert second == "no pending windows"
         assert len(_listings(provider)) == served, (
@@ -953,7 +927,7 @@ class TestTwoWindowCatchUp:
 
         with patch(_BUILD_CLIENT, return_value=provider):
             MemoryHygieneService().tick()
-            _drain_turns()
+            drain_background_turns()
 
         listings = _listings(provider)
         assert len(listings) == 2
@@ -998,7 +972,7 @@ class TestEmptyWindowSkipped:
         # A first, ordinary pass — the cheapest way to lay down real coverage.
         with patch(_BUILD_CLIENT, return_value=provider):
             assert service.tick() == "processed=1 skipped=0"
-            _drain_turns()
+            drain_background_turns()
         served = len(_listings(provider))
         assert served == 1
 
@@ -1010,7 +984,7 @@ class TestEmptyWindowSkipped:
 
         with patch(_BUILD_CLIENT, return_value=provider):
             status = service.tick()
-            _drain_turns()
+            drain_background_turns()
 
         assert status == "processed=1 skipped=1"
 
@@ -1067,7 +1041,7 @@ class TestCrashedPassIsSkipped:
 
         with patch(_BUILD_CLIENT, return_value=provider):
             service.tick()
-            _drain_turns()
+            drain_background_turns()
 
         alpha_line = _window_line(_ALPHA_AT, _BOUNDARY_1)
         beta_line = _window_line(_BOUNDARY_1, _BOUNDARY_2)
@@ -1089,7 +1063,7 @@ class TestCrashedPassIsSkipped:
         served = len(_listings(provider))
         with patch(_BUILD_CLIENT, return_value=provider):
             second = service.tick()
-            _drain_turns()
+            drain_background_turns()
 
         assert second == "no pending windows"
         assert not [
@@ -1113,7 +1087,7 @@ class TestCrashedPassIsSkipped:
         with caplog.at_level("ERROR", logger=memory_hygiene_service.__name__):
             with patch(_BUILD_CLIENT, return_value=provider):
                 MemoryHygieneService().tick()
-                _drain_turns()
+                drain_background_turns()
 
         reported = [
             record for record in caplog.records
@@ -1149,8 +1123,8 @@ class TestOverLimitWindowSplit:
         """Only the full, two-row listing over-limits; either half fits.
 
         The rejection is keyed on the listing rather than the whole payload so
-        the turn's own recovery machinery (the hand-over pass and the history
-        compactor, neither of which carries a listing) can run for real — every
+        the turn's own recovery machinery (the thread compactor, and any fold of
+        the turn's steps, neither of which carries a listing) can run for real — every
         one of the step loop's re-sends still carries the same two-row listing,
         so the exception survives the recovery and escapes the turn.
         """
@@ -1180,7 +1154,7 @@ class TestOverLimitWindowSplit:
 
         with patch(_BUILD_CLIENT, return_value=provider):
             MemoryHygieneService().tick()
-            _drain_turns()
+            drain_background_turns()
 
         both = [
             r for r in _listings(provider)
@@ -1214,7 +1188,7 @@ class TestOverLimitWindowSplit:
 
         with patch(_BUILD_CLIENT, return_value=provider):
             MemoryHygieneService().tick()
-            _drain_turns()
+            drain_background_turns()
 
         window = _window_line(_ALPHA_AT, _BOUNDARY_1)
         alpha_only = [
@@ -1233,79 +1207,7 @@ class TestOverLimitWindowSplit:
 
 
 # ---------------------------------------------------------------------------
-# 7 — a tool-active pass settles, and its conclusion carries forward
-# ---------------------------------------------------------------------------
-
-
-class TestToolActivePassHandsOff:
-    """The pass that actually uses its tools still settles a readable bullet."""
-
-    pytestmark = [pytest.mark.usefixtures("chat_provider")]
-
-    def test_a_recall_round_then_a_settle_leaves_the_bullet_on_the_thread(
-        self, db: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A pass that recalls first and then answers settles its bullet onto
-        the hygiene channel, and the next pass opens with it in view.
-
-        This is the shape every real hygiene pass takes — recall, act, report —
-        so the bullet has to survive the tool round: it is the only record of
-        what the pass changed, and the only thing the next day's pass can read
-        to avoid undoing it.
-        """
-        clock = _Clock(monkeypatch, datetime(2026, 3, 4, 12, 0, 0, tzinfo=timezone.utc))
-        _seed_graph_row(db, "hygiene.alpha", _ALPHA, _ALPHA_AT)
-        alpha_lane = _Lane(
-            _listing_carries(_ALPHA),
-            [
-                _Call(Recall.NAME, {"query": "alpha facts"}),
-                _Say("- deleted stale subject"),
-            ],
-        )
-        provider = _ScriptedProvider([alpha_lane])
-        service = MemoryHygieneService()
-
-        with patch(_BUILD_CLIENT, return_value=provider):
-            assert service.tick() == "processed=1 skipped=0"
-            _drain_turns()
-
-        assert alpha_lane.served >= 2, (
-            f"the pass settled without running the tool round ({alpha_lane.served} round(s))"
-        )
-        alpha_requests = [r for r in _listings(provider) if _ALPHA in _listing_of(r)]
-        assert f"[{Recall.NAME}]" in _body(alpha_requests[1]), (
-            "the settle round did not carry the recall it had just made"
-        )
-
-        # The tool round leaves its own prose row behind; the bullet is what
-        # closes the pass.
-        settled = [content for _id, _turn, content in _transcript(db, "assistant")]
-        assert settled[-1] == "- deleted stale subject", (
-            f"the pass did not settle on its bullet: {settled!r}"
-        )
-
-        # The next day's pass forks the same thread and opens on that bullet.
-        _seed_graph_row(
-            db, "hygiene.beta", _BETA, datetime(2026, 3, 5, 12, 0, 0, tzinfo=timezone.utc),
-        )
-        clock.now = datetime(2026, 3, 6, 12, 0, 0, tzinfo=timezone.utc)
-        with patch(_BUILD_CLIENT, return_value=provider):
-            service.tick()
-            _drain_turns()
-
-        beta_request = next(
-            (r for r in _listings(provider) if _BETA in _listing_of(r)), None,
-        )
-        assert beta_request is not None, "the next window never ran"
-        forked = _body(beta_request)
-        assert "## Previous Messages" in forked, "the next pass did not fork the thread"
-        assert "- deleted stale subject" in forked, (
-            "the previous pass's conclusion did not carry forward"
-        )
-
-
-# ---------------------------------------------------------------------------
-# 8 — the crash signal the service consolidates on
+# 7 — the crash signal the service consolidates on
 # ---------------------------------------------------------------------------
 
 
@@ -1333,7 +1235,7 @@ class TestCleanTurnCarriesNoCrash:
         with patch(_BUILD_CLIENT, return_value=provider):
             mp = MessageProcessor.process(MemoryHygieneConfig(), listing)
             mp.result()
-            _drain_turns()
+            drain_background_turns()
 
         assert mp.crash_exception is None
         assert _listings(provider), "the pass never reached the provider"
@@ -1367,7 +1269,7 @@ def _provider_gate(monkeypatch: pytest.MonkeyPatch, *, configured: bool) -> None
 
 
 # ---------------------------------------------------------------------------
-# 9 — due() answers the minute tick without doing any work
+# 8 — due() answers the minute tick without doing any work
 # ---------------------------------------------------------------------------
 
 
@@ -1462,7 +1364,7 @@ class TestDueGate:
         # empty and skipped, which leaves coverage at Mar 4 04:00.
         with patch(_BUILD_CLIENT, return_value=provider):
             assert service.tick() == "processed=1 skipped=1"
-            _drain_turns()
+            drain_background_turns()
         served = len(_listings(provider))
         assert served == 1
 
@@ -1474,7 +1376,7 @@ class TestDueGate:
 
         with patch(_BUILD_CLIENT, return_value=provider):
             assert service.tick() == "processed=0 skipped=1"
-            _drain_turns()
+            drain_background_turns()
         assert len(_listings(provider)) == served, (
             "the all-empty tick fired a pass on a window with nothing in it"
         )
@@ -1492,7 +1394,7 @@ class TestDueGate:
 
 
 # ---------------------------------------------------------------------------
-# 10 — the cron job: three gates in series, and one cached service
+# 9 — the cron job: three gates in series, and one cached service
 # ---------------------------------------------------------------------------
 
 
@@ -1571,9 +1473,9 @@ class TestJobGates:
         provider = _ScriptedProvider()
         with patch(_BUILD_CLIENT, return_value=provider):
             assert job._run() == "processed=1 skipped=1"
-            _drain_turns()
+            drain_background_turns()
             assert job._run() == "processed=0 skipped=1"
-            _drain_turns()
+            drain_background_turns()
 
         assert job.should_run() is False, (
             "the job forgot the empty tick and re-offered the same window"
@@ -1610,7 +1512,7 @@ class TestJobWiring:
         provider = _ScriptedProvider()
         with patch(_BUILD_CLIENT, return_value=provider):
             status = job._run()
-            _drain_turns()
+            drain_background_turns()
 
         assert status == "processed=1 skipped=0"
         listings = _listings(provider)
@@ -1625,7 +1527,7 @@ class TestJobWiring:
 
 
 # ---------------------------------------------------------------------------
-# 11 — what a hygiene pass must NOT set off
+# 10 — what a hygiene pass must NOT set off
 # ---------------------------------------------------------------------------
 
 
@@ -1684,7 +1586,7 @@ class TestHygieneDoesNotLookLikeUserActivity:
 
         with patch(_BUILD_CLIENT, return_value=provider):
             assert MemoryHygieneService().tick() == "processed=1 skipped=0"
-            _drain_turns()
+            drain_background_turns()
 
         # The pass really ran — otherwise "no user rows" would be vacuous.
         assert _listings(provider), "the pass never reached the provider"

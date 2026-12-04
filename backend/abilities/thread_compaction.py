@@ -1,0 +1,219 @@
+"""ThreadCompaction — internal thread compaction, fired by dispatch.
+
+NEVER discoverable and NEVER in any always_available list: the model never sees
+`thread_compaction` in find_tools or its toolbox. The orchestrator dispatches
+it programmatically when a compaction limit is reached (``_dispatch_compaction``),
+exactly like the memory.recall turn-0 seed. It fires its own
+MessageProcessor.process() loop with ThreadCompactionConfig, reads the parent
+channel's history via ``prompt_service.previous_messages()`` from the bound ``mp``,
+and writes the model's output VERBATIM into the ``compactions`` table — never a transcript
+row, so firing never moves a ``turn_id`` and the turn boundary survives.
+
+The checkpoint is scoped to the parent's VIEW through ``mp.compaction_service``: a
+FORK turn's checkpoint (every user-channel turn) belongs to its thread, the MAIN
+view's (any other channel) to the channel. On
+both, the watermark is the max transcript.id of the folded rows — exactly what the
+matching ``transcript_service.read()`` cuts on, so the next read returns nothing
+through the watermark.
+
+No tags, no parser: whatever the model writes IS the new checkpoint. The watermark
+ALWAYS advances on a non-empty history, so compaction can never silently no-op into
+an infinite loop."""
+
+import logging
+from typing import TYPE_CHECKING, ClassVar, cast
+
+from abilities._ability import Ability
+from abilities._compaction_config import CompactionConfig
+from abilities._result import ToolResult
+from contracts.params.thread_compaction_params_bag import ThreadCompactionParamsBag
+from contracts.params.param_bag import ParamBag
+
+if TYPE_CHECKING:
+    from typing import Protocol
+
+    from models.compaction import Compaction
+    from models.transcript import Transcript
+
+    class _CompactionParent(Protocol):
+        _compaction_kept_rows: int
+        _compaction_folded_block: str
+        turn_id: "int | None"
+        fork_view: bool
+        provider_id: "int | None"
+
+        class _TranscriptService(Protocol):
+            def read(self) -> list["Transcript"]: ...
+
+        transcript_service: _TranscriptService
+
+        class _PromptService(Protocol):
+            def previous_messages(self, drop_oldest: int = ...) -> str: ...
+
+        prompt_service: _PromptService
+
+        class _CompactionService(Protocol):
+            def get(self) -> "Compaction | None": ...
+            def write(self, compacted_up_to_id: int, content: str) -> "Compaction": ...
+
+        compaction_service: _CompactionService
+
+        class _Config(Protocol):
+            channel: str
+            system_prompt: str
+
+        config: _Config
+
+logger = logging.getLogger(__name__)
+
+
+class ThreadCompactionConfig(CompactionConfig):
+    """Single-pass thread compaction. No tools, no transcript writes of its
+    own (the ability writes the durable watermark row explicitly). Thinking is
+    forced high so the model reasons hard about what continuity to preserve."""
+
+    @property
+    def system_prompt(self) -> str:
+        return """You are handing off the current conversation to the next agent. The agent will ONLY have this summary as the source of info regarding the conversation.
+
+Your job is to condense all the info necessary so that the next agent can continue the conversation without the user noticing the swap in agents.
+
+Input:
+- `## Previous Summary` — your last memory. Carry it forward; change only what the new turns change. If a previous summary is not present, it means you were the first on the shift.
+- `## New Turns` — exchanges since then. Reference only; never reply to them. Do not address the user.
+
+Write one living document with exactly these sections:
+- Person — stable identity: name, household, location, role, values, strong stances. Keep up to a maximum of 5 condensed facts which are relevant right now and output only on data you have available. DO NOT try to fill in the gaps. If a fact is not stated, do NOT include it.
+- Now — Is there an ongoing discussion or activity? Describe it in 5-20 words per topic.
+- Holding — promises you made, things you owe, things they asked you to remember.
+- Open — unresolved questions and threads either side said they'd return to. Split this by topic / category.
+- Voice — what tone, inside jokes, behavior does the user best respond to? Maximum of 3 observations as bullet list.
+- Left-Off — What was the LAST user's message and your response? 1 TERSE summary.
+
+IMPORTANT:
+Drop: one-off mentions, resolved loops, social filler, and all plumbing (timestamps).
+Redact: any of the sections which do not contain information or the information is stale / closed off.
+
+Rules:
+- Older facts compress harder than newer ones.
+- State facts; never "we discussed" / "the user asked".
+- Losing a recurring fact is failure. Spending more words on the same facts is also failure.
+- Output ONLY the document.
+- The following agent SHOULD NOT be informed about topics which are fully settled. They should ONLY see what they need to continue upon.
+- ONLY keep nuanced information when it's relevant to active topics.
+- Before outputting the summary, generate it in your thinking space and collapse that so the final output is most terse version available."""
+
+
+class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
+    DISCOVERABLE: ClassVar[bool] = False  # internal-only compaction tool; pinned, never discovered
+    NAME: ClassVar[str] = "thread_compaction"
+    PARAMS: ClassVar[type[ParamBag] | None] = ThreadCompactionParamsBag
+
+
+    def get_summary(self) -> str:
+        return "Internal-only thread compaction. Never user-invocable."
+
+    def get_examples(self) -> list[str]:
+        return [
+            "internal: compact conversation history into the living checkpoint",
+            "internal: advance the compaction watermark for a channel",
+            "internal: summarise previous messages when the context window fills",
+            "internal: carry forward continuity memory across turns",
+            "internal: replace older turns with a dense memory snapshot",
+            "internal: fold the recent transcript tail into the checkpoint",
+        ]
+
+    def get_search_tooltip(self) -> str:
+        return "internal thread compaction"
+
+    _PARAMETERS: ClassVar[dict[str, object]] = {"type": "object", "properties": {}}
+
+    def get_parameters(self) -> dict[str, object]:
+        return self._PARAMETERS
+
+    def run(self, params: ThreadCompactionParamsBag) -> ToolResult:
+        from controllers.message_processor import MessageProcessor  # noqa: PLC0415
+
+        mp = cast("_CompactionParent", self.mp)
+        # ``channel`` names the checkpoint in the log and the user-synthesis
+        # handoff; ``mp.compaction_service`` keys it on the same channel.
+        channel = mp.config.channel
+
+        # Carry forward the prior checkpoint so continuity chains across
+        # compactions instead of restarting from the recent tail each time.
+        prior_row = mp.compaction_service.get()
+        prior = (prior_row.content or "").strip() if prior_row is not None else ""
+
+        combined = self._fit_compaction_input(mp, prior)
+        if combined is None:
+            # Nothing to compact — suppress_history channel or no rows past the
+            # watermark. Do NOT write a watermark (there is no backlog to fold).
+            return ToolResult.ok("")
+
+        # _fit_compaction_input surfaced the count of transcript rows actually
+        # folded into the checkpoint (kept after the rare drop-oldest fallback) —
+        # an honest scalar already computed there, no extra provider call.
+        rows_compacted = mp._compaction_kept_rows
+
+        summary = (MessageProcessor.process(
+            ThreadCompactionConfig(), raw_input=combined,
+            metadata={"provider_id": mp.provider_id},
+        ).result() or "").strip()
+        if not summary:
+            logger.warning(
+                "[thread_compaction] empty summary on channel=%s turn=%s fork=%s; advancing watermark anyway",
+                channel, mp.turn_id, mp.fork_view,
+            )
+
+        # The model's output IS the checkpoint — write it verbatim into the
+        # compactions table. The watermark covers everything just read (the full
+        # transcript_service.read(), not the kept subset) so a rare drop-oldest
+        # stays covered and the next read returns nothing through it. Both views
+        # store the max transcript.id. This advance only holds because
+        # transcript_service.read() returns rows ABOVE the prior watermark — keep
+        # that contract (its flow narrative spells out why).
+        rows = mp.transcript_service.read()
+        mp.compaction_service.write(max(cast(int, r.id) for r in rows), summary)
+        # A folded USER window is the user-synthesis trigger — hand over the
+        # block stashed pre-watermark. Never allowed to break the recovery
+        # path the compactor sits on.
+        try:
+            from services.user_synthesis_generator import UserSynthesisGenerator  # noqa: PLC0415
+
+            UserSynthesisGenerator.instance().on_compaction(channel, mp._compaction_folded_block)
+        except Exception:  # noqa: BLE001
+            logger.exception("[thread_compaction] user-synthesis handoff failed")
+        return ToolResult.ok("Thread compacted.", rows_compacted=rows_compacted)
+
+    @staticmethod
+    def _fit_compaction_input(parent: "_CompactionParent", prior: str) -> str | None:
+        """Build the bare compaction request body.
+
+        The compaction request includes ONLY the system prompt, the prior
+        checkpoint, and ``prompt_service.previous_messages`` — no tools, no
+        act-trail.  It is a strict subset of the request that triggered
+        compaction (system + prior checkpoint + previous_messages, no tools, no
+        act-trail), so it cannot be larger than a request the provider already
+        accepted.  No sizing is needed.
+
+        Returns the combined text to summarise, or None when there is nothing
+        left to compact.  Surfaces the row count folded into
+        ``parent._compaction_kept_rows`` so ``run()`` can attach an honest
+        ``rows_compacted`` to the success result without recomputing, and the
+        folded window itself into ``parent._compaction_folded_block`` for the
+        user-synthesis handoff (it cannot be re-read once the watermark
+        advances).
+        """
+        total = len(parent.transcript_service.read())
+        prev = parent.prompt_service.previous_messages()
+        if not prev.strip():
+            parent._compaction_kept_rows = 0
+            parent._compaction_folded_block = ""
+            return None
+        combined = prev if not prior else f"## Previous Summary\n\n{prior}\n\n## New Turns\n\n{prev}"
+        parent._compaction_kept_rows = total
+        # The folded window WITHOUT the prior checkpoint — stashed here because
+        # the handoff fires only after the checkpoint write, when these rows can no
+        # longer be read.
+        parent._compaction_folded_block = prev
+        return combined

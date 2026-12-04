@@ -34,7 +34,7 @@ from flask.testing import FlaskClient
 
 from configs.channels.user import UserConfig
 from controllers.message_processor import MessageProcessor
-from models.thread_gist import ThreadGist
+from models.thread import Thread
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
 
@@ -52,7 +52,7 @@ def _open_exchange(turn_id: int, question: str, answer: str) -> tuple[int, int]:
     user_id = mp.transcript_service.append_input(mp.raw_input)
     mp.uid = user_id
     mp.current_transcript_id = user_id
-    answer_id = mp.transcript_service.append_assistant(answer)
+    answer_id = mp.transcript_service.append_assistant(answer, settled=True)
     return user_id, answer_id
 
 
@@ -164,6 +164,75 @@ def test_recent_threads_keeps_turn_with_real_exchange_despite_trailing_cancelled
     assert Transcript.count_turns(_CHANNEL) == 1
 
 
+def _send_and_open(turn_id: int, message: str) -> MessageProcessor:
+    """A plain (not joined) user message written into ``turn_id`` with its own
+    execution opened through the production services."""
+    mp = MessageProcessor(UserConfig(), turn_id, message)  # inert (I2)
+    mp.uid = mp.transcript_service.append_input(mp.raw_input)
+    mp.current_transcript_id = mp.uid
+    assert mp.turn_execution_service.open() is not None  # sanity: real open-row write
+    return mp
+
+
+def test_recent_threads_keeps_turn_sent_again_after_cancel_while_new_execution_works(
+    db: sqlite3.Connection,
+) -> None:
+    """The feed judges a turn by its LATEST execution: a message stopped before
+    any reply and then sent again into the same turn is a live thread while the
+    new execution works — an earlier cancelled execution must not hide it."""
+    turn_id = 8403
+    first = _send_and_open(turn_id, "Book a table for two.")
+    cancelled = first.turn_execution_service.cancel()
+    assert cancelled is not None and cancelled.state == TurnExecution.CANCELLED  # sanity: real cancel
+    again = _send_and_open(turn_id, "Book a table for two at 8pm.")
+    assert db.execute("SELECT joined FROM transcript WHERE id = ?", (again.uid,)).fetchone()[0] == 0
+
+    threads = Transcript.recent_threads(_CHANNEL)
+
+    assert turn_id in [t.get("turn_id") for t in threads]
+    assert Transcript.count_turns(_CHANNEL) == 1
+
+
+def test_recent_threads_ignores_cancel_on_another_channel_with_the_same_turn_id(
+    db: sqlite3.Connection,
+) -> None:
+    """``turn_id`` counts per channel, so a delegate channel's cancelled turn
+    carrying the same number must not hide this channel's working thread."""
+    turn_id = 8404
+    _send_and_open(turn_id, "Summarise my inbox.")
+    db.execute(
+        "INSERT INTO turn_executions (channel, turn_id, ended_at, state) "
+        "VALUES ('delegate:web_search', ?, datetime('now'), 'cancelled')",
+        (turn_id,),
+    )
+    db.commit()
+
+    threads = Transcript.recent_threads(_CHANNEL)
+
+    assert turn_id in [t.get("turn_id") for t in threads]
+    assert Transcript.count_turns(_CHANNEL) == 1
+
+
+def test_recent_threads_keeps_legacy_row_without_turn_id_beside_cancelled_orphan(
+    db: sqlite3.Connection,
+) -> None:
+    """A row written before turns had ids carries a NULL ``turn_id`` and no
+    execution; it is its own thread and stays in the feed while a cancelled
+    orphan next to it is hidden."""
+    db.execute(
+        "INSERT INTO transcript (channel, role, content) VALUES (?, 'user', ?)",
+        (_CHANNEL, "Remind me to call the dentist."),
+    )
+    db.commit()
+    orphan = _send_and_open(8405, "Cancel me before any reply.")
+    assert orphan.turn_execution_service.cancel() is not None  # sanity: real cancel
+
+    threads = Transcript.recent_threads(_CHANNEL)
+
+    assert [t.get("turn_id") for t in threads] == [None]
+    assert Transcript.count_turns(_CHANNEL) == 1
+
+
 # ── (c) thread feed search matches a thread_gist label ───────────
 
 
@@ -181,7 +250,7 @@ def test_recent_threads_search_matches_thread_gist_label_not_just_user_content(
     plain_turn_id = 8502
 
     _open_exchange(gisted_turn_id, "Send an email to Jane about the invoice.", "Sent.")
-    ThreadGist(channel=_CHANNEL, turn_id=gisted_turn_id, gist="Testing and Debugging", created_at="").upsert()
+    assert Thread.set_summary(_CHANNEL, gisted_turn_id, "Testing and Debugging")
 
     _open_exchange(plain_turn_id, "What's the weather tomorrow?", "Sunny, 22C.")
 

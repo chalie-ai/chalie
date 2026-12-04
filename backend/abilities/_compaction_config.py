@@ -1,6 +1,6 @@
 """Shared base for the single-pass compaction ProcessorConfig.
 
-``ChatHistoryCompactionConfig`` describes a fixed processor shape: no tools, no
+``ThreadCompactionConfig`` describes a fixed processor shape: no tools, no
 transcript writes, subconscious policy channel, thinking forced high, history
 suppressed.
 

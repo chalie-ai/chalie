@@ -1,10 +1,10 @@
 """Feature tests for the compaction-fired UserSynthesisGenerator vertical.
 
 Real MessageProcessor turns against a real SQLite database — only the provider
-transport (``build_client``) is patched, per the test_turn_handover /
+transport (``build_client``) is patched, per the test_turn_compaction /
 test_memory_step conventions. The scripted double routes each request by the
 opening line of its system prompt (content-addressed, never by call ordinal:
-post-turn daemons such as skill-suggest and thread-gist send through the same
+post-turn daemons such as thread-gist send through the same
 transport, so ordinals are racy), and the main-channel refusal that triggers a
 real ContextLimit recovery is likewise addressed by content — the first main
 send whose body carries the marker text, refused exactly once.
@@ -32,8 +32,8 @@ from unittest.mock import patch
 import pytest
 
 from abilities._result import ToolResult
-from abilities._turn_handover_config import TurnHandoverConfig
-from abilities.chat_history_compactor import ChatHistoryCompactionConfig
+from abilities._turn_compaction_config import TurnCompactionConfig
+from abilities.thread_compaction import ThreadCompactionConfig
 from abilities.recall import Recall
 from abilities.save_synthesis import SaveSynthesis
 from configs.channels.scheduled import ScheduledConfig
@@ -46,6 +46,7 @@ from controllers.message_processor import MessageProcessor
 from exceptions import ContextLimit
 from models.compaction import Compaction
 from models.provider_response import ProviderResponse
+from models.transcript import Transcript
 from models.turn_execution import TurnExecution
 from models.user_synthesis import UserSynthesisRow
 from services.policy_manager import INTERNAL
@@ -58,11 +59,11 @@ _BUILD_CLIENT = "services.provider_service.build_client"
 
 #: System-prompt opening lines — the content addresses the double routes on.
 _SYNTHESIS_MARK = UserSynthesisConfig().system_prompt.splitlines()[0]
-_HANDOVER_MARK = TurnHandoverConfig().system_prompt.splitlines()[0]
-_COMPACTION_MARK = ChatHistoryCompactionConfig().system_prompt.splitlines()[0]
+_TURN_COMPACTION_MARK = TurnCompactionConfig().system_prompt.splitlines()[0]
+_COMPACTION_MARK = ThreadCompactionConfig().system_prompt.splitlines()[0]
 
 #: Background threads a test must outwait before asserting on shared state.
-_BACKGROUND_THREAD_NAMES = ("skill-suggest", "thread-gist", "user-synthesis-generator")
+_BACKGROUND_THREAD_NAMES = ("thread-gist", "user-synthesis-generator")
 
 
 def _system_of(dto: object) -> str:
@@ -115,7 +116,7 @@ class _ScriptedProvider:
         if _SYNTHESIS_MARK in system:
             self.synthesis_requests.append(request)
             return self._next_scripted()
-        if _HANDOVER_MARK in system:
+        if _TURN_COMPACTION_MARK in system:
             return ProviderResponse(text="I was mid-task.", model="scripted")
         if _COMPACTION_MARK in system:
             return ProviderResponse(text="## Now\nthe compacted checkpoint", model="scripted")
@@ -199,19 +200,21 @@ def test_user_compaction_generates_and_next_turn_reads_the_new_version() -> None
         first = MessageProcessor.process(UserConfig(), "I adopted a corgi named Biscuit")
         first.result()
         _drain_background_turns()
-        second = MessageProcessor.process(UserConfig(), "carry on with the planning for the weekend")
+        second = MessageProcessor.process(UserConfig(), "carry on with the planning for the weekend", turn_id=first.turn_id)
         second.result()
         _await_generator()
         _drain_background_turns()
 
         before = len(provider.requests)
-        third = MessageProcessor.process(UserConfig(), "one more planning question")
+        third = MessageProcessor.process(UserConfig(), "one more planning question", turn_id=first.turn_id)
         third.result()
         _drain_background_turns()
 
     assert _terminal_state(first) == TurnExecution.COMPLETED
     assert _terminal_state(second) == TurnExecution.COMPLETED
-    assert Compaction.latest_main(Channel.USER.value) is not None
+    first_row = Transcript.first_id(Channel.USER.value, first.turn_id)
+    assert first_row is not None
+    assert Compaction.latest_fork(Channel.USER.value, first_row) is not None
 
     # The generator turn ran on exactly the scripted two round-trips, with
     # exactly the two pinned tools.
@@ -262,9 +265,11 @@ def test_a_schedule_compaction_never_wakes_the_generator() -> None:
     assert _terminal_state(second) == TurnExecution.COMPLETED
     # The compaction really happened — on whichever axis the schedule view
     # keys (fork when the second pass continues the turn, main otherwise).
+    opening_id = Transcript.first_id(Channel.SCHEDULE.value, first.turn_id)
+    assert opening_id is not None
     assert (
         Compaction.latest_main(Channel.SCHEDULE.value) is not None
-        or Compaction.latest_fork(Channel.SCHEDULE.value, first.turn_id) is not None
+        or Compaction.latest_fork(Channel.SCHEDULE.value, opening_id) is not None
     )
     assert provider.synthesis_requests == []
     assert UserSynthesisRow.latest() is None
@@ -337,7 +342,7 @@ def test_an_empty_completion_generator_turn_crashes_contained() -> None:
         first = MessageProcessor.process(UserConfig(), "I adopted a corgi named Biscuit")
         first.result()
         _drain_background_turns()
-        second = MessageProcessor.process(UserConfig(), "carry on with the planning for the weekend")
+        second = MessageProcessor.process(UserConfig(), "carry on with the planning for the weekend", turn_id=first.turn_id)
         second.result()
         _await_generator()
         _drain_background_turns()

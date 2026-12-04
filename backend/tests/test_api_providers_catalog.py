@@ -119,7 +119,7 @@ class TestProviderCatalog:
         # Self-hosted servers are local: host pre-filled, no API key, so the
         # wizard skips the key step and fetches models immediately.
         assert by_id['ollama']['host'] == 'http://localhost:11434'
-        for local in ('ollama', 'llama_cpp', 'vllm'):
+        for local in ('ollama', 'llama_cpp', 'vllm', 'strata'):
             assert by_id[local]['needs_key'] is False
             assert by_id[local]['needs_host'] is True
             assert cast(str, by_id[local]['host']).startswith('http://')

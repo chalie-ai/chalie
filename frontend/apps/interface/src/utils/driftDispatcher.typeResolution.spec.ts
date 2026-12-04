@@ -52,6 +52,7 @@ function block(turnId: number, type: string, messages: ConversationMessage[] = [
     last_activity_at: null,
     working: false,
     duration_ms: 0,
+    context_size: null,
     type,
     messages,
   };
@@ -71,12 +72,10 @@ async function fresh() {
   // mocked turnDom); registration is required purely because `hooks()`
   // throws if nothing was ever registered (see the module's own guard).
   registerSessionHooks({
-    releasePendingSend: () => { /* not under test */ },
     getPanelThreadId: () => null,
     getPanelType: () => 'user',
     setErrorMessage: () => { /* not under test */ },
     finishTurn: async () => { /* not under test */ },
-    drainQueues: () => { /* not under test */ },
   });
   return { turnDom, dispatchDrift };
 }
@@ -129,7 +128,7 @@ describe('_refetchAndUpsert — the fetched block\'s own type wins over the requ
     // the fetch would risk painting turn 8's scheduled content into the
     // user channel.
     threadMock.mockResolvedValue(block(8, 'scheduled', [
-      { id: '80', role: 'assistant', content: 'a scheduled reply', timestamp: '2026-01-01 00:00:00', day: '2026-01-01', turn_id: 8 },
+      { id: '80', role: 'assistant', content: 'a scheduled reply', timestamp: '2026-01-01 00:00:00', created_at: '2026-01-01T00:00:00Z', turn_id: 8 },
     ]));
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { /* silence */ });
 

@@ -2,7 +2,7 @@
 import type { Tool } from '../../api/cognition';
 import { cognition } from '../../api/cognition';
 import { formatDate } from '../../utils/format';
-import { useAsyncResource } from '@chalie/shared';
+import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 
 const {
@@ -13,7 +13,7 @@ const {
 </script>
 
 <template>
-  <template v-if="loading"><div class="loading">Loading…</div></template>
+  <template v-if="loading"><LoadingSkeleton class="loading" :rows="4" /></template>
   <template v-else-if="loadFailed"><EmptyState message="Failed to load data." /></template>
   <template v-else>
     <EmptyState v-if="tools.length === 0" message="No tools loaded." />

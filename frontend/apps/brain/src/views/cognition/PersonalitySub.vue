@@ -2,7 +2,7 @@
 import { reactive } from 'vue';
 import { cognition } from '../../api/cognition';
 import { useToast } from '../../composables/useToast';
-import { HttpError, useAsyncResource } from '@chalie/shared';
+import { HttpError, useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 
 const { show: showToast } = useToast();
@@ -54,7 +54,7 @@ async function save() {
 </script>
 
 <template>
-  <template v-if="loading"><div class="loading">Loading…</div></template>
+  <template v-if="loading"><LoadingSkeleton class="loading" :rows="4" /></template>
   <template v-else-if="loadFailed"><EmptyState message="Failed to load data." /></template>
   <template v-else>
     <p class="panel-desc">

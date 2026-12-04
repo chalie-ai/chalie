@@ -7,8 +7,7 @@ settling channel's — so it runs the four memory tools against the settled
 turn's act trail. This suite drives that end-to-end: the step fires, it sees
 its own tool trail and a history window capped at ``HISTORY_LIMIT``, the next
 turn is never polluted, rapid settles coalesce into at most two runs, the REST
-thread listing never surfaces the step's synthetic input row, and a discovery
-settle's step forks into the research thread rather than the user spine.
+thread listing never surfaces the step's synthetic input row.
 
 Every test drives a real user turn through the production ``MessageProcessor``
 entry point against the real SQLite ``db``, with the LLM network boundary
@@ -32,12 +31,11 @@ from unittest.mock import patch
 import pytest
 from flask.testing import FlaskClient
 
-from abilities.chat_history_compactor import ChatHistoryCompactionConfig
+from abilities.thread_compaction import ThreadCompactionConfig
 from abilities.delete_graph import DeleteGraph
 from abilities.recall import Recall
 from abilities.save_graph import SaveGraph
 from abilities.save_map import SaveMap
-from configs.channels.discovery import DiscoveryConfig
 from configs.channels.memory_step import HISTORY_LIMIT, MemoryStepConfig
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel
@@ -46,12 +44,13 @@ from models.memory_graph import MemoryGraphRow
 from models.provider_request import ProviderRequest
 from models.provider_response import ProviderResponse
 from models.transcript import Transcript
-from services.compaction_service import CompactionService
+from models.turn_execution import TurnExecution
 from services.memory_step_service import (
     MemoryStepService,
     _in_scope,
     memory_step_config,
 )
+from tests.helpers import SCRIPTED_LABEL, is_label_request
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider", "real_memory_step")]
 
@@ -110,7 +109,9 @@ class _ScriptedProvider:
     """A scripted double at the ``services.provider_service.build_client``
     seam. Serves STEP requests (recognised by the four-memory-tool set) from
     ``step_script`` and all other requests from ``turn_script``. Each script
-    is consumed one entry per call, the last entry repeating.
+    is consumed one entry per call, the last entry repeating. The call that
+    names the thread once its first turn ends gets a stock label, off both
+    scripts.
 
     ``step_gate`` (optional) parks EVERY step request until the caller sets
     it. Before the set only one step request can exist — the first run's
@@ -136,6 +137,8 @@ class _ScriptedProvider:
         return 120_000
 
     def send(self, request: ProviderRequest) -> ProviderResponse:
+        if is_label_request(request):
+            return SCRIPTED_LABEL
         self.requests.append(request)
         if _is_step_request(request):
             if self._step_gate is not None:
@@ -192,11 +195,12 @@ def _await_step(timeout_s: float = 15.0) -> None:
     raise AssertionError(f"step did not settle within {timeout_s}s: {'; '.join(hints)}")
 
 
-def _drive_turn(raw_input: str = "hello") -> MessageProcessor:
-    """Construct, begin, and block until the turn settles. Call INSIDE the
-    provider patch: the settle spawns the step daemon, which builds its own
-    client, so the patch must outlive this call."""
-    mp = MessageProcessor(UserConfig(), raw_input=raw_input)
+def _drive_turn(raw_input: str = "hello", turn_id: int = -1) -> MessageProcessor:
+    """Construct, begin, and block until the turn settles — a new thread, or a
+    reply into thread ``turn_id``. Call INSIDE the provider patch: the settle
+    spawns the step daemon, which builds its own client, so the patch must
+    outlive this call."""
+    mp = MessageProcessor(UserConfig(), turn_id=turn_id, raw_input=raw_input)
     mp.begin()
     mp.result()
     return mp
@@ -284,45 +288,122 @@ def test_completed_step_does_not_fire_a_second_step(db: sqlite3.Connection) -> N
     assert assistant_count == 0, f"memory turn had {assistant_count} assistant rows"
 
 
-def test_rapid_settles_coalesce_into_at_most_two_runs() -> None:
-    """Two settles on the same channel in quick succession coalesce into
-    at most two step runs: the first run plus one trailing run.
+def test_tool_calling_turn_fires_the_step_once_after_its_execution_row_closes() -> None:
+    """A turn that runs tools across several provider calls fires exactly one
+    memory step, and that step only ever starts once the foreground turn is
+    over: no step request is served between the turn's own calls, the trigger
+    fires only after the turn's execution row has closed, and the turn's
+    ``result()`` returns while the step is still parked — the foreground never
+    waits on it. The step's own execution row belongs to a turn of its own, so
+    the foreground turn never reads as working again.
 
-    Turn 1's step is parked on ``step_gate`` before it can be served; the
-    channel is already marked running by then, so turn 2's settle must land
-    in the pending slot rather than spawn a third run. Releasing the gate
-    lets run 1 finish and the trailing run absorb turn 2. Each run is a
-    2-iteration script (save + prose), so exactly two runs serve exactly
-    four step requests, and the trailing run's ``save_graph`` upsert merges
-    turn 2's provenance into the row run 1 wrote."""
+    The turn script is two tool-calling steps (an unregistered tool, so the
+    dispatcher records the call and feeds an error back without any real
+    ability running) and then a prose answer; ``step_gate`` parks the step's
+    first request so the foreground can be inspected while the step is live.
+    The trigger is wrapped so the execution row is sampled at the exact moment
+    ``on_settle`` is entered — a trigger that still fires from inside the loop
+    finds its own row open here."""
+    gate = threading.Event()
+    provider = _ScriptedProvider(
+        turn_script=[
+            _Call("noop_probe", {"q": "first"}),
+            _Call("noop_probe", {"q": "second"}),
+            _Say("the answer"),
+        ],
+        step_script=[
+            _Call(SaveGraph.NAME, {"subject": "probe", "contents": "x"}),
+            _Say("done"),
+        ],
+        step_gate=gate,
+    )
+    row_open_at_trigger: dict[int, bool] = {}
+    real_on_settle = MemoryStepService.on_settle
+
+    def probing_on_settle(self: MemoryStepService, settling: MessageProcessor) -> None:
+        open_row = TurnExecution.open_turn(Channel.USER.value, settling.turn_id)
+        row_open_at_trigger[settling.turn_id] = open_row is not None
+        real_on_settle(self, settling)
+
+    with (
+        patch.object(MemoryStepService, "on_settle", probing_on_settle),
+        patch(_BUILD_CLIENT, return_value=provider),
+    ):
+        mp = _drive_turn("run the probes")
+        assert MemoryStepService.instance()._running == {Channel.USER.value}, (
+            "the step was not live when the turn's result() returned"
+        )
+        assert TurnExecution.open_turn(Channel.USER.value, mp.turn_id) is None, (
+            "the foreground execution row was still open after result()"
+        )
+        gate.set()
+        _await_step()
+
+    turn_indexes = [i for i, r in enumerate(provider.requests) if not _is_step_request(r)]
+    step_indexes = [i for i, r in enumerate(provider.requests) if _is_step_request(r)]
+    assert len(turn_indexes) == 3, f"expected 3 turn requests, got {len(turn_indexes)}"
+    assert len(step_indexes) == 2, (
+        f"expected one 2-iteration step run, got {len(step_indexes)} step requests"
+    )
+    assert min(step_indexes) > max(turn_indexes), (
+        "a step request was served while the turn was still iterating"
+    )
+    assert row_open_at_trigger[mp.turn_id] is False, (
+        "the memory step was triggered while the turn's execution row was still open"
+    )
+    step_rows = [
+        row for row in TurnExecution.filter("channel", Channel.USER.value).get()
+        if row.turn_id != mp.turn_id
+    ]
+    assert len(step_rows) == 1, f"expected the step's own execution row, got {len(step_rows)}"
+    assert step_rows[0].type is None and step_rows[0].ended_at is not None
+
+
+def test_settles_while_a_step_runs_wait_one_step_per_thread() -> None:
+    """Settles that land while a step runs wait per thread: a thread settling
+    twice coalesces into one trailing run, and each other thread gets its own
+    run, oldest first, reading its own thread alone.
+
+    Thread alpha's step is parked on ``step_gate`` before it can be served;
+    the channel is already marked running by then, so beta, a reply into beta
+    and gamma all land in the waiting slots rather than spawn runs. Releasing
+    the gate lets alpha's run finish and the trailing runs follow: beta's
+    (covering both of beta's exchanges), then gamma's. Each run is a
+    2-iteration script (save + prose), so exactly three runs serve exactly six
+    step requests, and the ``save_graph`` upserts merge every thread's
+    provenance into the row alpha's run wrote."""
     gate = threading.Event()
     provider = _ScriptedProvider(
         turn_script=[_Say("answer")],
         step_script=[
             _Call(SaveGraph.NAME, {"subject": "probe", "contents": "x"}),
             _Say("done"),
-            _Call(SaveGraph.NAME, {"subject": "probe", "contents": "x"}),
-            _Say("done"),
-        ],
+        ] * 3,
         step_gate=gate,
     )
     with patch(_BUILD_CLIENT, return_value=provider):
-        turn1 = _drive_turn("first")
-        # Turn 1's settle marked the channel running before result() returned,
-        # so this second settle coalesces regardless of step-thread progress.
-        turn2 = _drive_turn("second")
+        alpha = _drive_turn("alpha question")
+        # Alpha's settle marked the channel running before result() returned,
+        # so these settles wait regardless of step-thread progress.
+        beta = _drive_turn("beta question")
+        _drive_turn("beta follow-up", turn_id=beta.turn_id)
+        gamma = _drive_turn("gamma question")
         gate.set()
         _await_step()
 
-    assert turn1.turn_id != turn2.turn_id, "the two settles must be distinct turns"
-    assert len(_step_requests(provider)) == 4, (
-        f"expected exactly 4 step requests (2 runs x 2 iterations), "
-        f"got {len(_step_requests(provider))}"
-    )
+    assert len({alpha.turn_id, beta.turn_id, gamma.turn_id}) == 3, "the three settles must be distinct threads"
+    steps = _step_requests(provider)
+    assert len(steps) == 6, f"expected exactly 6 step requests (3 runs x 2 iterations), got {len(steps)}"
+    windows = ["\n".join(_prev_lines(steps[i])) for i in (0, 2, 4)]
+    assert "alpha question" in windows[0] and "beta" not in windows[0], windows[0]
+    assert "beta question" in windows[1] and "beta follow-up" in windows[1], windows[1]
+    assert "alpha" not in windows[1] and "gamma" not in windows[1], windows[1]
+    assert "gamma question" in windows[2], windows[2]
+    assert "alpha" not in windows[2] and "beta" not in windows[2], windows[2]
     row = MemoryGraphRow.by_subject("probe")
     assert row is not None, "save_graph never wrote the row"
     merged = json.loads(row.sourced_from)
-    for turn in (turn1, turn2):
+    for turn in (alpha, beta, gamma):
         turn_ids = Transcript.ids_for_turn(Channel.USER.value, turn.turn_id)
         assert turn_ids, f"turn {turn.turn_id} had no transcript rows"
         for tid in turn_ids:
@@ -333,12 +414,15 @@ def test_out_of_scope_settles_fire_nothing(db: sqlite3.Connection) -> None:
     """Channels outside the in-scope set never fire a memory step.
 
     Directly asserts ``_in_scope`` for several fixed and dynamic channel
-    names, then drives a real out-of-scope one-shot (``compaction``) and
+    names — a subtask's own channel is in scope, its kind's bare one and any
+    other subagent's are not — then drives a real out-of-scope one-shot (``compaction``) and
     verifies that no step requests were served and no role='memory' rows
     were written."""
-    assert _in_scope("skills_building") is False
     assert _in_scope("delegate:pim") is False
+    assert _in_scope("delegate:web_search:12") is False
+    assert _in_scope("delegate:subtask") is False
     assert _in_scope("compaction") is False
+    assert _in_scope("delegate:subtask:12") is True
     assert _in_scope("external-agent:crm") is True
     assert _in_scope("user") is True
 
@@ -348,7 +432,7 @@ def test_out_of_scope_settles_fire_nothing(db: sqlite3.Connection) -> None:
     )
     with patch(_BUILD_CLIENT, return_value=provider):
         MessageProcessor.process(
-            ChatHistoryCompactionConfig(), raw_input="fold this history",
+            ThreadCompactionConfig(), raw_input="fold this history",
         ).result()
         _await_step()
 
@@ -385,17 +469,20 @@ def test_step_sees_the_conversation_capped_to_the_history_limit() -> None:
     """The step reads the transcript above the compaction watermark, newest
     first, capped to ``MemoryStepConfig.history_limit`` rows.
 
-    Six user turns leave twelve rows above the watermark (an input and a
-    settled assistant row each — the step's own turns settle nothing, so they
-    are floored out). The last step must therefore see exactly ten, ending on
-    the newest exchange and no longer reaching the first."""
+    Six exchanges in one thread leave twelve rows above the watermark (an
+    input and a settled assistant row each — the step's own turns settle
+    nothing, so they are floored out). The last step must therefore see
+    exactly ten, ending on the newest exchange and no longer reaching the
+    first."""
     provider = _ScriptedProvider(
         turn_script=[_Say("the answer")],
         step_script=[_Say("recorded")],
     )
     with patch(_BUILD_CLIENT, return_value=provider):
-        for n in range(6):
-            _drive_turn(f"message number {n}")
+        thread = _drive_turn("message number 0").turn_id
+        _await_step()
+        for n in range(1, 6):
+            _drive_turn(f"message number {n}", turn_id=thread)
             _await_step()
 
     last_step = _step_requests(provider)[-1]
@@ -414,10 +501,10 @@ def test_step_is_invisible_to_the_next_turn(
     never leak into the next user turn's message history or the REST thread
     listing.
 
-    Turn 2's request that carries turn 1's answer proves history flows, and
-    must not contain a ``memory``-role row, the saved contents, or the
-    subject. The thread feed must list both real turns (their openers appear
-    as previews) while the step's turn — whose only row is role='memory' —
+    A reply into turn 1's thread carries turn 1's answer, which proves history
+    flows, and must not contain a ``memory``-role row, the saved contents, or
+    the subject. The thread feed must list the thread (its opener appears as the
+    preview) while the step's turn — whose only row is role='memory' —
     never forms a thread."""
     client, _db, _store = authed_client
     provider = _ScriptedProvider(
@@ -428,9 +515,10 @@ def test_step_is_invisible_to_the_next_turn(
         ],
     )
     with patch(_BUILD_CLIENT, return_value=provider):
-        _drive_turn("hello")
+        first = _drive_turn("hello")
         _await_step()
-        _drive_turn("again")
+        _drive_turn("again", turn_id=first.turn_id)
+        _await_step()
 
     turn2_first = next(
         (r for r in provider.requests if not _is_step_request(r) and "first answer" in _texts(r)),
@@ -448,8 +536,55 @@ def test_step_is_invisible_to_the_next_turn(
     assert resp.status_code == 200
     body_str = json.dumps(resp.get_json())
     assert "hello" in body_str, "turn 1's opener missing from the thread feed"
-    assert "again" in body_str, "turn 2's opener missing from the thread feed"
     assert "Lisbon" not in body_str, "memory step content leaked into the thread feed"
+
+
+def test_the_step_after_a_settle_reads_only_the_thread_that_settled(
+    authed_client: tuple[FlaskClient, sqlite3.Connection, object],
+) -> None:
+    """Two threads each hold an exchange; the step that follows the second
+    thread's settle reads that thread's rows alone — nothing of the first —
+    and the first thread's own step read only the first.
+
+    While the second step is parked, the step's own turn is invisible: its
+    ``memory`` row belongs to a turn of its own, shows in neither thread's
+    block nor the thread feed, and it never makes the settled thread's lane look busy."""
+    client, db, _store = authed_client
+    gate = threading.Event()
+    provider = _ScriptedProvider(
+        turn_script=[_Say("alpha answer"), _Say("beta answer")],
+        step_script=[_Say("recorded")],
+    )
+    with patch(_BUILD_CLIENT, return_value=provider):
+        alpha = _drive_turn("alpha question")
+        _await_step()
+        provider._step_gate = gate
+        beta = _drive_turn("beta question")
+        deadline = time.monotonic() + 10
+        while len(_step_requests(provider)) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert len(_step_requests(provider)) == 2, "the second step never reached its model call"
+
+        assert alpha.turn_id != beta.turn_id
+        assert TurnExecution.lane_open(Channel.USER.value, str(UserConfig().type_value()), beta.turn_id) is None
+        assert db.execute("SELECT COUNT(*) FROM transcript WHERE role = 'memory'").fetchone()[0] == 2
+        memory_turns = {r[0] for r in db.execute("SELECT turn_id FROM transcript WHERE role = 'memory'")}
+        assert not memory_turns & {alpha.turn_id, beta.turn_id}, memory_turns
+        for thread in (alpha.turn_id, beta.turn_id):
+            block = client.get(f"/api/threads/{thread}")
+            assert block.status_code == 200, block.get_data(as_text=True)
+            assert "recorded" not in json.dumps(block.get_json())
+        feed = json.dumps(client.get("/api/threads/all").get_json())
+        assert "alpha question" in feed and "beta question" in feed
+        gate.set()
+        _await_step()
+
+    first_step, second_step = _step_requests(provider)[:2]
+    first_window = "\n".join(_prev_lines(first_step))
+    second_window = "\n".join(_prev_lines(second_step))
+    assert "alpha question" in first_window and "beta" not in first_window, first_window
+    assert "beta question" in second_window, second_window
+    assert "alpha" not in second_window, second_window
 
 
 def test_memory_step_config_declares_its_own_posture_and_leaves_the_source_untouched() -> None:
@@ -480,7 +615,6 @@ def test_memory_step_config_declares_its_own_posture_and_leaves_the_source_untou
     # Carried across: where rows land, what gates the tools, who owns the turn id.
     assert step.channel == cfg.channel
     assert step.policy_channel == cfg.policy_channel
-    assert step.read_channel == cfg.read_channel
     assert step.external_turn_id == cfg.external_turn_id
 
     assert cfg.role == original_role
@@ -491,72 +625,3 @@ def test_memory_step_config_declares_its_own_posture_and_leaves_the_source_untou
     assert cfg.always_available != [Recall.NAME, SaveGraph.NAME, SaveMap.NAME, DeleteGraph.NAME]
     assert cfg.history_limit is None, "the source channel must stay uncapped"
 
-
-def test_discovery_settle_forks_the_step_into_the_research_thread() -> None:
-    """A discovery fire's settle triggers a memory step that reads the
-    RESEARCH thread, never the user spine.
-
-    The step config carries ``external_turn_id`` over from the settling config
-    along with the stable discovery
-    turn_id, so it forks into the research thread — and a fork's history read
-    must scope to the WRITE channel, not resolve ``read_channel``. The fire is
-    deliberately given the USER turn's id as its stable turn_id: turn ids are
-    per-channel, so a fork read that resolved ``read_channel`` ("user") would
-    deterministically return the user turn's rows instead of the research log.
-    The step must see the research note and must not see the user marker.
-
-    Also pins that the pass itself carries no memory-write tools — recall
-    grounding only; writes happen in the step."""
-    provider = _ScriptedProvider(
-        turn_script=[
-            _Say("noted"),  # the user turn
-            _Say("Found a uranium-glass archive worth a note"),  # the discovery fire
-        ],
-        step_script=[_Say("nothing new")],  # both steps settle in one iteration
-    )
-    with patch(_BUILD_CLIENT, return_value=provider):
-        user_mp = _drive_turn("tell me about the purple-elephant statue")
-        _await_step()
-        MessageProcessor.process(
-            DiscoveryConfig(), raw_input="run the research pass", turn_id=user_mp.turn_id,
-        ).result()
-        _await_step()
-
-    fire = next(
-        (r for r in provider.requests
-         if not _is_step_request(r) and "run the research pass" in _texts(r)),
-        None,
-    )
-    assert fire is not None, "the discovery fire's request was not found"
-    fire_tools = {t["name"] for t in (fire.tools or [])}
-    assert not fire_tools & {SaveGraph.NAME, SaveMap.NAME, DeleteGraph.NAME}, (
-        f"discovery pass carries memory-write tools: {fire_tools!r}"
-    )
-    assert Recall.NAME in fire_tools, "discovery pass lost its recall grounding"
-
-    discovery_step = next(
-        (r for r in _step_requests(provider) if "uranium-glass" in _texts(r)), None,
-    )
-    assert discovery_step is not None, (
-        "no step request saw the research note — the step did not read the research thread"
-    )
-    assert "purple-elephant" not in _texts(discovery_step), (
-        "the user turn leaked into the discovery step's fork view"
-    )
-
-
-def test_step_compaction_keying_follows_the_fork_axis() -> None:
-    """On a split-read config the compaction checkpoint is keyed on the READ
-    channel for the MAIN spine but on the WRITE channel for a FORK.
-
-    This is what keeps the research thread's checkpoint coherent when a
-    discovery step (or fire ≥2) compacts: a fork's watermark is a transcript
-    *id* floor over its own channel's rows — keying it on the read channel
-    would cut the research log by a user-channel row id."""
-    mp = MessageProcessor(DiscoveryConfig(), raw_input="x")
-
-    mp._forked = False
-    assert CompactionService(mp)._channel() == Channel.USER.value
-
-    mp._forked = True
-    assert CompactionService(mp)._channel() == Channel.DISCOVERY.value

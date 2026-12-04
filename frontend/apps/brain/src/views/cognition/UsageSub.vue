@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import type { UsageResponse } from '../../api/cognition';
 import { cognition } from '../../api/cognition';
 import { capitalize } from '../../utils/format';
-import { useAsyncResource } from '@chalie/shared';
+import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 import { type UsageWindow, type UsageType, type BucketValue, type SlotRow, USAGE_TYPES, fmtTokens, buildTableSlots, tableHeaderFor } from './usageSlots';
 
@@ -24,12 +24,12 @@ const {
 
 function selectWindow(w: UsageWindow): void {
   usageWindow.value = w;
-  reload();
+  void reload();
 }
 
 function selectType(t: UsageType): void {
   usageType.value = t;
-  reload();
+  void reload();
 }
 
 const bucketMap = computed((): Record<string, BucketValue> => {
@@ -69,6 +69,7 @@ const summaryCards = computed(() => {
 });
 
 interface ChartBar {
+  bucket: string;
   label: string;
   input: number;
   output: number;
@@ -78,6 +79,7 @@ const chartData = computed((): ChartBar[] => {
   return Object.entries(bucketMap.value)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([bucket, v]) => ({
+      bucket,
       label:
         usageWindow.value === 'hour' || usageWindow.value === 'day'
           ? bucket.slice(11, 16)
@@ -87,58 +89,53 @@ const chartData = computed((): ChartBar[] => {
     }));
 });
 
+// The table below is cut to calendar periods (today's hours, this month's days),
+// so it misses bars the chart shows; the chart carries its own spoken summary.
+const chartLabel = computed((): string => {
+  const chart = chartData.value;
+  if (chart.length === 0) return '';
+  const tokensOf = (d: ChartBar): number => d.input + d.output;
+  const total = chart.reduce((sum, d) => sum + tokensOf(d), 0);
+  const peak = chart.reduce((top, d) => (tokensOf(d) > tokensOf(top) ? d : top));
+  const bars = chart.length === 1 ? '1 bar' : `${chart.length} bars`;
+  const period = windowLabels[usageWindow.value].toLowerCase();
+  return (
+    `Bar chart of tokens used, ${period}: ${fmtTokens(total)} in total across ${bars}. ` +
+    `Highest bar: ${peak.label}, ${fmtTokens(tokensOf(peak))} tokens.`
+  );
+});
+
 const tableSlots = computed((): SlotRow[] => buildTableSlots(bucketMap.value, usageWindow.value));
 
 const tableHeader = computed((): string => tableHeaderFor(usageWindow.value));
 
-interface BarGeom {
-  x: number;
-  outputY: number;
-  outputH: number;
-  inputY: number;
-  inputH: number;
-  barW: number;
+interface ChartColumn {
+  bucket: string;
   label: string;
+  inputPct: number;
+  outputPct: number;
   showLabel: boolean;
-  labelX: number;
-  labelY: number;
 }
 
-const chartGeom = computed(() => {
+// At most this many axis labels, so they stay legible however many bars there are.
+const MAX_AXIS_LABELS = 8;
+
+const chartColumns = computed((): ChartColumn[] => {
   const chart = chartData.value;
-  if (chart.length === 0) return null;
-  const maxVal = Math.max(...chart.map((d) => (d.input || 0) + (d.output || 0)), 1);
-  const barW = Math.max(16, Math.floor(600 / chart.length) - 4);
-  const h = 160;
-  const labelH = 40;
-  const showEvery = chart.length > 20 ? Math.ceil(chart.length / 15) : 1;
-  const svgW = chart.length * (barW + 4);
-
-  const bars: BarGeom[] = chart.map((d, i) => {
-    const inputH = ((d.input || 0) / maxVal) * h;
-    const outputH = ((d.output || 0) / maxVal) * h;
-    const x = i * (barW + 4);
-    const showLabel = i % showEvery === 0;
-    return {
-      x,
-      outputY: h - inputH - outputH,
-      outputH,
-      inputY: h - inputH,
-      inputH,
-      barW,
-      label: d.label ?? '',
-      showLabel,
-      labelX: x + barW / 2,
-      labelY: h + 6,
-    };
-  });
-
-  return { bars, svgW, h, labelH };
+  const maxVal = Math.max(...chart.map((d) => d.input + d.output), 1);
+  const showEvery = Math.ceil(chart.length / MAX_AXIS_LABELS);
+  return chart.map((d, i) => ({
+    bucket: d.bucket,
+    label: d.label,
+    inputPct: (d.input / maxVal) * 100,
+    outputPct: (d.output / maxVal) * 100,
+    showLabel: i % showEvery === 0,
+  }));
 });
 </script>
 
 <template>
-  <template v-if="loading"><div class="loading">Loading…</div></template>
+  <template v-if="loading"><LoadingSkeleton class="loading" :rows="4" /></template>
   <template v-else-if="loadFailed"><EmptyState message="Failed to load data." /></template>
   <template v-else>
     <div class="records-controls">
@@ -168,51 +165,26 @@ const chartGeom = computed(() => {
 
     <div class="stat-grid">
       <div v-for="card in summaryCards" :key="card.label" class="stat-card">
-        <div class="stat-value">{{ card.value }}</div>
-        <div class="stat-label">{{ card.label }}</div>
+        <div class="lbl">{{ card.label }}</div>
+        <div class="stat-value" :title="card.value">{{ card.value }}</div>
       </div>
     </div>
 
-    <template v-if="chartGeom">
-      <div class="chart-wrap">
-        <!-- eslint-disable-next-line vue/html-self-closing -->
-        <svg
-          class="usage-chart"
-          :viewBox="`0 0 ${chartGeom.svgW} ${chartGeom.h + chartGeom.labelH}`"
-          preserveAspectRatio="none"
-        >
-          <g v-for="bar in chartGeom.bars" :key="bar.label">
-            <rect
-              :x="bar.x"
-              :y="bar.outputY"
-              :width="bar.barW"
-              :height="bar.outputH"
-              class="bar-output"
-            />
-            <rect
-              :x="bar.x"
-              :y="bar.inputY"
-              :width="bar.barW"
-              :height="bar.inputH"
-              class="bar-input"
-            />
-            <text
-              v-if="bar.showLabel"
-              :x="bar.labelX"
-              :y="bar.labelY"
-              class="bar-label"
-              :transform="`rotate(45 ${bar.labelX} ${bar.labelY})`"
-            >
-              {{ bar.label }}
-            </text>
-          </g>
-        </svg>
-      </div>
+    <div v-if="chartColumns.length > 0" class="usage-chart-card">
       <div class="chart-legend">
-        <span class="legend-input">Input</span>
         <span class="legend-output">Output</span>
+        <span class="legend-input">Input</span>
       </div>
-    </template>
+      <div class="usage-chart" role="img" :aria-label="chartLabel">
+        <div v-for="col in chartColumns" :key="col.bucket" class="usage-col">
+          <div class="usage-stack">
+            <span class="bar-output" :style="{ height: `${col.outputPct}%` }" />
+            <span class="bar-input" :style="{ height: `${col.inputPct}%` }" />
+          </div>
+          <span class="bar-label">{{ col.showLabel ? col.label : '' }}</span>
+        </div>
+      </div>
+    </div>
 
     <table v-if="tableSlots.length > 0" class="usage-table">
       <thead>

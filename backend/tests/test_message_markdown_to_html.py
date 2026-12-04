@@ -1,6 +1,6 @@
 """Feature test: leaked markdown in the LLM's final response is rewritten to
 Chalie's HTML subset on user-facing channels — background channel output
-(discovery, encoders, compaction) is not mangled."""
+(encoders, compaction) is not mangled."""
 
 import sqlite3
 from typing import cast
@@ -8,7 +8,14 @@ from unittest.mock import patch
 
 import pytest
 
-from configs.channels import DiscoveryConfig, ScheduledConfig, UserConfig
+from abilities.web_search import WebSearchAbility
+from configs.channels import (
+    ScheduledConfig,
+    UserConfig,
+    WebSearchConfig,
+)
+from configs.enums.channels import Channel
+from configs.enums.policy_channel import PolicyChannel
 from configs.enums.provider_type import ProviderType
 from controllers.message_processor import MessageProcessor
 from models.provider_request import ProviderRequest
@@ -101,10 +108,11 @@ def test_scheduled_channel_markdown_is_converted_to_html(db: sqlite3.Connection)
     # The real request this turn actually sent to the provider carries the HTML
     # contract — proof RENDERS_HTML reaches the schedule channel's real system
     # prompt on the live request-assembly path, not just a directly-built one.
-    # A fresh schedule thread also fires a sibling ThreadGistConfig delegate call
-    # (channel-labeling) through this same patched transport, so the schedule
-    # turn's own request is picked out by its CHAT type — ThreadGistConfig sets
-    # ``uses_delegate_provider``, so its send carries DELEGATE instead.
+    # A schedule turn that completes on an unlabelled thread also fires a
+    # sibling ThreadGistConfig delegate call (channel-labeling) through this
+    # same patched transport, so the schedule turn's own request is picked out
+    # by its CHAT type — ThreadGistConfig sets ``uses_delegate_provider``, so
+    # its send carries DELEGATE instead.
     sends = [cast("ProviderRequest", s) for s in recorder.sends]
     chat_sends = [s for s in sends if s.type == ProviderType.CHAT]
     assert chat_sends, f"no CHAT-type request was sent for the scheduled turn (saw types: {[s.type for s in sends]})"
@@ -125,22 +133,32 @@ def test_scheduled_channel_markdown_is_converted_to_html(db: sqlite3.Connection)
     assert "`" not in content
 
 
-def test_discovery_channel_markdown_is_left_verbatim(db: sqlite3.Connection) -> None:
-    leaked = "**bold** and _under_ and `code`"
+def test_subagent_channel_markdown_is_converted_and_script_stripped(
+    db: sqlite3.Connection,
+) -> None:
+    """A subagent's reply is rendered as HTML in the transcript panel the user
+    can open, so it goes through the same persist-time convert-and-sanitise step
+    as the user channel: leaked markdown becomes HTML, and markup the model was
+    never allowed to emit (a ``<script>`` lifted from a fetched page) is dropped
+    before it is stored — the panel's refresh read inherits the same clean
+    text."""
+    leaked = "**Valletta** is the capital of Malta.<script>alert('x')</script>"
+    expected = "<b>Valletta</b> is the capital of Malta."
+    channel = Channel.for_agent(WebSearchAbility.NAME, 12)
 
-    result = _run_turn(DiscoveryConfig(), "run a research pass", leaked)
+    result = _run_turn(
+        WebSearchConfig(PolicyChannel.CHAT).on_channel(channel), "what is the capital of Malta", leaked
+    )
 
-    # Gated off: returned text is the raw markdown, untouched.
-    assert result == leaked
+    assert result == expected
 
-    history = _recent("discovery", limit=10)
+    history = _recent(channel, limit=10)
     assistant = [r for r in history if r["role"] == "assistant"]
-    assert assistant, "no assistant row persisted"
+    assert assistant, "no assistant row persisted on the subagent channel"
     content = assistant[-1]["content"]
-    assert content == leaked
-    assert "<b>" not in content
-    assert "<u>" not in content
-    assert "<code>" not in content
+    assert content == expected
+    assert "<script" not in content
+    assert "**" not in content
 
 
 def test_inline_code_protects_emphasis_markers(db: sqlite3.Connection) -> None:

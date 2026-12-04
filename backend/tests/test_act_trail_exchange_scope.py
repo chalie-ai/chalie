@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from abilities.thread_compaction import ThreadCompaction
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
 
@@ -30,9 +31,11 @@ pytestmark = pytest.mark.unit
 def _bare_mp(channel: str, turn_id: int, uid: int) -> "MessageProcessor":
     """A stand-in exercising the real ``PromptService.act_trail`` read path —
     ``channel``/``turn_id``/``uid`` are the only mp state it touches (via
-    ``ToolCallService.by_exchange``). ``uid`` is the current exchange's input
-    row: the fork boundary. Everything else the real ctor wires is irrelevant to
-    the render and is skipped via ``__new__``."""
+    ``ToolCallService.by_exchange``), plus ``consumed_joins``, the messages a
+    running loop has taken in from the turn (empty here: nothing joined).
+    ``uid`` is the current exchange's input row: the fork boundary. Everything
+    else the real ctor wires is irrelevant to the render and is skipped via
+    ``__new__``."""
     from controllers.message_processor import MessageProcessor
     from services.tool_call_service import ToolCallService
     from services.transcript_service import TranscriptService
@@ -41,6 +44,7 @@ def _bare_mp(channel: str, turn_id: int, uid: int) -> "MessageProcessor":
     mp.channel = channel
     mp.turn_id = turn_id
     mp.uid = uid
+    mp.consumed_joins = {}
     mp.transcript_service = TranscriptService(mp)
     mp.tool_call_service = ToolCallService(mp)
     return mp
@@ -221,7 +225,7 @@ def test_prior_exchange_interim_prose_does_not_leak(db: sqlite3.Connection) -> N
 
 
 def test_compaction_drops_preceding_interim_prose(db: sqlite3.Connection) -> None:
-    """A chat_history_compactor call anchored to an assistant row drops that
+    """A thread_compaction call anchored to an assistant row drops that
     row's interim prose (and its ordinary calls); rows after the compactor
     marker still render with their interim prose."""
     ch = "user"
@@ -230,7 +234,7 @@ def test_compaction_drops_preceding_interim_prose(db: sqlite3.Connection) -> Non
     uid = _input_row(ch, turn, "do stuff")
     a_before = _assistant_row(ch, turn, "before compaction thought")
     _tool_call(a_before, "web_search", {"q": "x"}, "result x")                  # ordinary call before compactor
-    _tool_call(a_before, "chat_history_compactor", {"reason": "mid-turn"}, "")  # compactor anchored to same row
+    _tool_call(a_before, ThreadCompaction.NAME, {"reason": "mid-turn"}, "")  # compactor anchored to same row
     a_after = _assistant_row(ch, turn, "after compaction thought")
     _tool_call(a_after, "web_search", {"q": "y"}, "result y")                   # ordinary call after compactor
 

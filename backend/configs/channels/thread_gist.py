@@ -1,11 +1,10 @@
 """ThreadGistConfig — delegate channel that produces a terse topical thread label.
 
-Fired once when a turn first grows into a thread (the first reply past its
-settle0). The MP reads ONLY two non-assistant messages from the DB — the thread's
-opening message and the first message beyond settle0 (no carried state) — sends a
-single delegate call, and the daemon target persists the label via
-``GistService.upsert`` (the ``ThreadGist`` model). No tools, no act trail, no
-transcript row.
+Fired after a thread's first completed answer (and again on a later completed
+run while the thread still has no label). The MP reads the thread's opening
+message and its first reply from the DB (no carried state), sends a single
+delegate call, and the daemon target stores the label via ``GistService.upsert``
+on the thread's own row. No tools, no act trail, no transcript row.
 """
 
 from __future__ import annotations
@@ -37,4 +36,4 @@ class ThreadGistConfig(ProcessorConfig):
 
     @property
     def system_prompt(self) -> str:
-        return """Name the subject matter of the two messages below in a very terse 3-5 word topical label. Be direct and expressive but terse. Name the topic itself — do NOT use framing like "the user asked" or "the user wants" (e.g. "Mac Mini Research", "HN Post Feedback"). Your entire reply must be the label itself — no reasoning or thinking-out-loud, no preamble, no quotes, no markdown, no trailing punctuation."""
+        return """Name the subject matter of the conversation below — its opening message and the first reply — in a very terse 3-5 word topical label. Be direct and expressive but terse. Name the topic itself — do NOT use framing like "the user asked" or "the user wants" (e.g. "Mac Mini Research", "HN Post Feedback"). Your entire reply must be the label itself — no reasoning or thinking-out-loud, no preamble, no quotes, no markdown, no trailing punctuation."""

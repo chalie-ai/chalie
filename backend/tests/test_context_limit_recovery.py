@@ -1,63 +1,60 @@
 """Feature test: ``ContextLimit`` — the compact-then-continue recovery loop.
 
-One exception carries the two ways a request stops fitting the model's window,
-because both mean the same thing and take the same recovery:
+One exception carries the two ways a turn runs out of window, because both mean
+the same thing and take the same ladder (``MessageProcessor._recover_context``):
 
-- **pre-send**, when the provider's OWN reported token count for the *previous*
-  request on this channel came back at or past 90% of the window, so the next
-  call is withheld before it is made;
+- **after the send**, when the provider served the request and reported an
+  occupancy over the safe window the sender asked for: ``ProviderService.send``
+  logs the call — its tokens were spent — and throws the answer away;
 - **mid-inference**, when the provider itself rejects the payload for length and
   the thin client raises.
 
 Either way the turn compacts its history and re-enters the step loop, so the
 retry is a *smaller* request rather than the same one sent twice.
 
-Nothing in this path estimates anything. The only number the gate ever reads is
-the one the provider itself reported and ``ProviderService`` wrote to the ledger.
+Nothing in this path estimates anything. The only number ever read is the one the
+provider itself reported for the request in hand, which ``ProviderService`` also
+writes to the ledger.
 
 Drives the real production entry point (construct inertly, ``begin()``,
 ``result()``) against the real, fully-migrated SQLite DB, with the real
 ``ProviderService``, ``MessageProcessor`` step loop, dispatcher and
 ``TurnExecution`` state machine all running. The only substitution is the LLM
 network boundary — ``services.provider_service.build_client`` (the same seam
-``test_context_usage_signal.py`` uses) — because the whole point is to script
+``test_context_size_signal.py`` uses) — because the whole point is to script
 what the provider says about size.
 
-Five claims, one per branch the recovery actually carries:
+Three claims, one per branch the recovery actually carries:
 
-1. a previous request the provider reported at the 90% line withholds the next
-   one, compacts, and the *retry* is what completes the turn;
-2. the same turn under the line does NOT compact — which is what proves claim 1
-   fired on the reported number rather than on anything incidental;
-3. a provider that rejects the payload mid-inference takes the same path — the
+1. a provider that rejects the payload mid-inference compacts and retries — the
    client raises without a turn attached, and ``ProviderService`` attaches its
    own before it reaches the handler;
-4. a payload that will never fit is let out after a bounded number of attempts
+2. a payload that will never fit is let out after a bounded number of attempts
    instead of recursing forever;
-5. the window every one of the above is measured against comes from
+3. the window every one of the above is measured against comes from
    ``providers.context_window`` and nowhere else — ``pin_context_window`` reads
    the column, probes and persists it once when unset, clamps it to 200k, and
    raises rather than substituting a default when it cannot be determined.
 """
 
 import sqlite3
-import threading
-import time
 from typing import cast
 from unittest.mock import patch
 
 import pytest
 
-from abilities.chat_history_compactor import ChatHistoryCompactionConfig
+from abilities.thread_compaction import ThreadCompaction
 from configs.channels.user import UserConfig
 from controllers.message_processor import MessageProcessor
 from exceptions import ContextLimit, ProviderError
 from models.provider import Provider as ProviderModel
 from models.provider_response import ProviderResponse
+from models.tool_call import ToolCall
 from models.turn_execution import TurnExecution
 from services.database import Database
 from services.provider_api import MAX_CONTEXT_WINDOW
 from services.provider_db_service import ProviderDbService
+from tests.helpers import drain_background_turns
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider")]
 
@@ -66,9 +63,9 @@ _BUILD_CLIENT = "services.provider_service.build_client"
 # Deliberately below MAX_CONTEXT_WINDOW so an asserted window can only have come
 # from the source under test, never from a silently-substituted ceiling.
 _CLIENT_WINDOW = 120_000
-#: 90% of _CLIENT_WINDOW is 108_000 — a reported usage at that line gates the NEXT
-#: request on the same channel.
-_OVER_CAP = 108_000
+#: Well inside any safe window a turn can be handed (90% of _CLIENT_WINDOW is
+#: 108_000): a report this size is never what made a turn compact, so on the tests
+#: that use it the send itself is provably the only thing that could have fired.
 _UNDER_CAP = 1_000
 
 
@@ -78,10 +75,11 @@ class _ReportingProvider:
     just served.
 
     ``send`` answers with a ``tokens_input`` drawn from ``reports`` — one entry
-    per call, the last repeating. That number is the provider's own count, and it
-    is the ONLY size signal anywhere in this path: ``ProviderService`` writes it
-    to the ledger, and the next request on that channel is gated against it.
-    Nothing measures the outgoing payload, here or in production.
+    per call, the last repeating. That number is the provider's own count of the
+    request it just served, and it is the ONLY size signal anywhere in this path:
+    ``ProviderService`` writes it to the ledger and checks the answer against the
+    safe window it was handed. Nothing measures the outgoing payload, here or in
+    production.
 
     ``raise_on_send`` models the other half — a provider that accepts the request
     and only then rejects it for length, exactly as a real 413 /
@@ -115,23 +113,6 @@ class _ReportingProvider:
         )
 
 
-def _drain_background_turns(timeout_s: float = 10.0) -> None:
-    """Join the fire-and-forget post-turn daemon turns a completed turn spawns
-    so they run to completion inside THIS test's provider patch and never leak
-    into the next — left running, each would call ``build_client`` while the
-    NEXT test holds the patch."""
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        pending = [
-            t for t in threading.enumerate()
-            if t.name in ("skill-suggest", "thread-gist") or t.name.startswith("turn-")
-        ]
-        if not pending:
-            return
-        for t in pending:
-            t.join(timeout=deadline - time.monotonic())
-
-
 def _terminal_state(mp: MessageProcessor) -> str:
     """The turn's stamped terminal state, read back off the real row — the same
     record the UI and the crash toast are driven from."""
@@ -147,130 +128,8 @@ def _run(provider: _ReportingProvider, raw_input: str) -> MessageProcessor:
     with patch(_BUILD_CLIENT, return_value=provider):
         mp.begin()
         mp.result()
-        _drain_background_turns()
+        drain_background_turns()
     return mp
-
-
-def test_previous_reported_usage_at_the_line_compacts_the_next_turn(
-    db: sqlite3.Connection,
-) -> None:
-    """A turn the provider reported at the 90% line gates the NEXT one: that
-    request is withheld, the turn compacts, and the *retry* is what answers.
-
-    Two real turns on the same channel. The first is served normally and the
-    provider reports it at the cap — the number ``ProviderService`` writes to the
-    ledger. The second reads that ledger row before it sends anything, so it
-    compacts without ever measuring its own payload.
-
-    The gate is *reactive* by design: it can only know a request was too big
-    after one came back. That is why the first turn completes untouched and the
-    second is the one that pays."""
-    assert db is not None  # fixture taken for its binding side effect (real DB gateway)
-    provider = _ReportingProvider(reports=[_OVER_CAP])
-
-    first = _run(provider, "a first turn the provider serves normally")
-    assert _terminal_state(first) == TurnExecution.COMPLETED
-    assert not first.turn_handover, "nothing should have compacted before any usage was reported"
-    sends_after_first = provider.sends
-
-    second = _run(provider, "the next turn on the same channel")
-
-    assert _terminal_state(second) == TurnExecution.COMPLETED
-    # Compaction erases the in-flight turn's act trail, so the turn writes itself
-    # a hand-over first — otherwise it continues blind to what it just lost.
-    assert second.turn_handover, "the second turn never compacted"
-    # More than one send: the withheld request forced a hand-over pass and a
-    # retry. A turn that sailed through the gate would have cost exactly one.
-    assert provider.sends > sends_after_first + 1, (
-        f"the gated request was not withheld — only "
-        f"{provider.sends - sends_after_first} send(s) on the second turn"
-    )
-
-
-def test_previous_reported_usage_under_the_line_does_not_compact(
-    db: sqlite3.Connection,
-) -> None:
-    """The identical two turns, with only the reported number changed, do NOT
-    compact — which is what proves the test above fired on that number.
-
-    Without this pair the first test would pass just as happily if compaction
-    ran on every turn regardless of usage."""
-    assert db is not None
-    provider = _ReportingProvider(reports=[_UNDER_CAP])
-
-    _run(provider, "a first turn the provider serves normally")
-    second = _run(provider, "the next turn on the same channel")
-
-    assert _terminal_state(second) == TurnExecution.COMPLETED
-    assert not second.turn_handover, (
-        "a turn whose predecessor came in under the line must not compact"
-    )
-
-
-def test_cached_prompt_tokens_count_against_the_window(db: sqlite3.Connection) -> None:
-    """A prompt that is mostly CACHED still fills the window, and still gates.
-
-    The three prompt-side counters are disjoint slices of one prompt: a cached
-    token is reported under ``tokens_cache_read`` and is NOT also in
-    ``tokens_input``. Here ``tokens_input`` alone is far under the line and only
-    the sum crosses it — so a gate reading ``tokens_input`` would sail straight
-    past, on precisely the long, cache-heavy conversations it exists to catch.
-
-    This is the regression with teeth: caching makes the uncached remainder
-    SMALLER the longer a conversation runs, so the naive reading fails hardest
-    exactly where the window is tightest."""
-    assert db is not None
-    cached = _OVER_CAP - _UNDER_CAP
-    provider = _ReportingProvider(reports=[_UNDER_CAP], cached=cached)
-
-    _run(provider, "a long, heavily cached conversation")
-    second = _run(provider, "the next turn on the same channel")
-
-    assert _terminal_state(second) == TurnExecution.COMPLETED
-    assert second.turn_handover, (
-        f"a prompt of {_UNDER_CAP} uncached + {cached} cached tokens fills the "
-        f"{_CLIENT_WINDOW}-token window past the line, but nothing compacted — "
-        f"the cached slice was not counted against the window"
-    )
-
-
-def test_a_one_shot_channel_is_never_gated_on_its_predecessor(
-    db: sqlite3.Connection,
-) -> None:
-    """A ``suppress_history`` channel is exempt: a huge previous pass on it must
-    not withhold the next one.
-
-    Those channels are one-shots — a vision pass, a browse summary, the compactor
-    itself — sized by the payload they were handed, never by a history that
-    grows, so the predecessor's cost predicts nothing. They are also the exact
-    channels ``ContextLimit.recover()`` re-raises on (there is no history to
-    compact), so a gate here could only turn a request that might well have fit
-    into a certain failure with no recovery behind it.
-
-    Driven through the real compaction config, which is the one-shot that sits
-    directly under the gate: the compactor runs as a sub-turn of every
-    compaction, so gating it would deadlock the recovery it exists to perform."""
-    assert db is not None
-    provider = _ReportingProvider(reports=[_OVER_CAP])
-
-    with patch(_BUILD_CLIENT, return_value=provider):
-        first = MessageProcessor.process(
-            ChatHistoryCompactionConfig(), raw_input="fold this history",
-        ).result()
-        sends_after_first = provider.sends
-        # The predecessor reported at the cap on this very channel. A gated call
-        # would raise ContextLimit here, and recover() would re-raise it rather
-        # than compact — so reaching an answer at all is the assertion.
-        second = MessageProcessor.process(
-            ChatHistoryCompactionConfig(), raw_input="fold this history too",
-        ).result()
-
-    assert first and second, "the one-shot passes must both have produced an answer"
-
-    assert provider.sends == sends_after_first + 1, (
-        f"a one-shot channel must send exactly once regardless of what the "
-        f"previous pass cost — got {provider.sends - sends_after_first} sends"
-    )
 
 
 def test_provider_side_rejection_takes_the_same_recovery(db: sqlite3.Connection) -> None:
@@ -279,9 +138,9 @@ def test_provider_side_rejection_takes_the_same_recovery(db: sqlite3.Connection)
 
     The client raises with no turn attached (it has none); ``ProviderService``
     attaches its own before re-raising, which is the only reason the handler can
-    reach a MessageProcessor to compact. The ledger is empty on this first turn
-    and every report is under the cap, so the pre-send gate is provably NOT what
-    fired — the send did."""
+    reach a MessageProcessor to compact. Every report on the turn is well under
+    any safe window, so nothing the provider ANSWERED could have fired — the
+    refusal during the send is."""
     assert db is not None
     provider = _ReportingProvider(reports=[_UNDER_CAP], raise_on_send=1)
 
@@ -289,7 +148,13 @@ def test_provider_side_rejection_takes_the_same_recovery(db: sqlite3.Connection)
 
     assert provider.sends >= 2, "the rejected request was never retried"
     assert _terminal_state(mp) == TurnExecution.COMPLETED
-    assert mp.turn_handover, "the turn was compacted with no hand-over captured"
+    # The turn hit the wall at step 0 — no tool call of its own to fold — so the
+    # ladder's third rung is the one that runs: the thread compactor is dispatched
+    # and the retry is a smaller request.
+    assert ToolCall.filter("tool_name", ThreadCompaction.NAME).count() >= 1, (
+        "a refusal with no steps to fold must fold the thread"
+    )
+    assert mp.turn_compaction == "", "a step-0 refusal never folds the turn"
 
 
 def test_unfittable_payload_is_let_out_not_spun_on(db: sqlite3.Connection) -> None:
@@ -302,8 +167,8 @@ def test_unfittable_payload_is_let_out_not_spun_on(db: sqlite3.Connection) -> No
     with a reason) rather than a thread spinning until the process dies.
 
     Driven through the provider-side rejection because that is the branch that
-    can repeat: the pre-send gate disarms itself after one fire, precisely so a
-    ledger reading that compaction has just made stale cannot re-trigger it."""
+    repeats: every compaction is followed by a send the provider refuses again,
+    and the bound is what ends the loop instead of letting it spin."""
     assert db is not None
     provider = _ReportingProvider(reports=[_UNDER_CAP], raise_on_send=99)  # never accepted
 

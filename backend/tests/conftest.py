@@ -13,6 +13,10 @@ from unittest.mock import patch
 
 import pytest
 
+# Plugins are named here, in the top-level conftest: a test module naming one
+# registers it for every test collected after it, not only its own.
+pytest_plugins = ("tests._browser_live",)
+
 if TYPE_CHECKING:
     from services.memory_store import MemoryStore
 
@@ -113,6 +117,11 @@ def db(_db_template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     # one test's pings must never leak into the next.
     from services.mcp_client_service import McpClientService
     McpClientService._connected = {}
+    # And the provider cache: it fills only while the vault is unlocked, which
+    # is every test, so one test's providers would answer in the next.
+    from services.provider_cache_service import ProviderCacheService
+    ProviderCacheService._providers = {}
+    ProviderCacheService._version = None
 
     conn = _newdb.Database.conn()
     try:
@@ -121,6 +130,8 @@ def db(_db_template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
         _newdb.Database.close()
         TelemetryService._cache = None
         McpClientService._connected = {}
+        ProviderCacheService._providers = {}
+        ProviderCacheService._version = None
 
 
 #: Deliberately below MAX_CONTEXT_WINDOW (200_000) so a test asserting this
@@ -161,6 +172,45 @@ def chat_provider(db: sqlite3.Connection) -> sqlite3.Connection:
     return db
 
 
+@pytest.fixture
+def models(chat_provider: sqlite3.Connection) -> tuple[int, int]:
+    """``(default, other)``: the selected provider and a second configured one."""
+    chat_provider.execute(
+        "INSERT INTO providers (name, platform, model, host, context_window) "
+        "VALUES ('second-provider', 'ollama', 'second-model', 'http://localhost:11434', ?)",
+        (SEEDED_CONTEXT_WINDOW,),
+    )
+    chat_provider.commit()
+    ids = {
+        str(row["name"]): int(row["id"])
+        for row in chat_provider.execute("SELECT id, name FROM providers").fetchall()
+    }
+    return ids["test-chat-provider"], ids["second-provider"]
+
+
+@pytest.fixture
+def earlier_agents(db: sqlite3.Connection) -> None:
+    """Record ``EARLIER_AGENTS`` subagents that ran and ended before the test,
+    through the real model, so every agent the test spawns is numbered past
+    them while turn ids still count from 1 on each channel. A test that reads
+    a subagent's number therefore proves it came from the agents table, never
+    from the subagent's turn id."""
+    from abilities.web_search import WebSearchAbility
+    from configs.enums.channels import Channel
+    from models.agent import Agent
+    from services.database import Database
+    from tests._delegates import EARLIER_AGENTS
+
+    with Database.transaction():
+        for n in range(1, EARLIER_AGENTS + 1):
+            agent = Agent(
+                type=WebSearchAbility.NAME, prompt="an earlier search",
+                spawned_by_channel=Channel.SCHEDULE.value, spawned_in_turn=n, turn_id=100_000 + n,
+                context_id=None,
+            ).insert()
+            Agent.end(agent.agent_id, agent.turn_id, Agent.DONE, None)
+
+
 # ── Vault backup isolation ────────────────────────────────────────
 # Any test that initialises the real vault (directly or via /auth/register)
 # writes a permanent vault_backup_*.json. Redirect the secure dir to a per-test
@@ -170,6 +220,37 @@ def chat_provider(db: sqlite3.Connection) -> sqlite3.Connection:
 def _isolate_vault_backups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from services.file_mapper_service import FileMapperService
     monkeypatch.setattr(FileMapperService, "_SECURE_DIR", tmp_path / "secure")
+
+
+# ── Logged in ─────────────────────────────────────────────────────
+# Logged in means the vault is unlocked: while it is sealed no route answers
+# and no turn opens. Every test starts as the owner after a login — the vault
+# key in memory — and ends sealed. A test of the sealed state seals it itself.
+# The key is random rather than password-derived, which would cost a full key
+# derivation per test.
+
+@pytest.fixture(autouse=True)
+def _logged_in() -> Iterator[None]:
+    import os
+
+    from services.vault_service import _vault_state
+    _vault_state.dek = os.urandom(32)
+    yield
+    _vault_state.dek = None
+
+
+# The provider resend ladder waits up to 512 s between retries, about 17 minutes
+# in all, which outlasts every drain in this suite. A test whose provider call
+# fails would sit through it, so the suite keeps the ladder's old shape: three
+# sends, no waits. Session-scoped for the same reason as the memory-step quiesce
+# below: turn threads outlive their test.
+
+@pytest.fixture(scope="session", autouse=True)
+def _instant_provider_resends() -> Iterator[None]:
+    patch_ = pytest.MonkeyPatch()
+    patch_.setattr("controllers.message_processor._PROVIDER_RETRY_WAITS_S", (0.0, 0.0))
+    yield
+    patch_.undo()
 
 
 # Every settled turn on an in-scope channel offers itself to the memory-step
@@ -202,7 +283,7 @@ def real_memory_step(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(MemoryStepService, "on_settle", _REAL_ON_SETTLE)
 
 
-# The chat-history compactor hands every folded USER window to the
+# The thread compactor hands every folded USER window to the
 # user-synthesis generator, which spawns a live background MessageProcessor —
 # the same leak shape as the memory step above, quiesced session-scoped for
 # the same reason: no teardown/setup gap where a late real compaction could

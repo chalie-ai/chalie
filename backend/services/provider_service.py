@@ -2,27 +2,36 @@
 
 Resolves the per-turn provider selection, builds and holds the thin transport
 client, and sends one :class:`~models.provider_request.ProviderRequest`
-through the cap chokepoint, then logs the call. Retry is NOT this layer's job
-(§6.4): a size fault raises ``ContextLimit`` — either because the PREVIOUS
-request on this channel came back reported at the cap, or because the provider
-rejected this one and the client raised — which is the MessageProcessor's cue to
-compact-then-retry; any other provider failure bubbles straight up for the MP's
-own resend policy to catch.
+through the cap chokepoint, then logs the call. It is a send-and-check layer:
+it decides NOTHING about the turn — no withholding a request before it goes
+out, no exemptions of its own, no reading of what an earlier call cost. It
+sends, and it checks the answer the engine gave to the request in hand:
 
-Nothing here estimates or counts anything. The only size signal is what the
-provider itself reported — its whole prompt, cached slices included (see
-``ProviderResponse.context_tokens``) — which this layer wrote to
-``llm_call_log`` on the previous send. The gate is therefore *reactive*: it
-learns a channel is full from the answer, never from inspecting the question. It
-also disarms after firing once, because the compaction that follows makes that
-ledger reading stale and a re-read would fire forever.
+* the provider refused the payload for length — the thin client raises
+  ``ContextLimit`` and this layer attaches the turn to it;
+* the call succeeded but came back reporting more of the window than the
+  MessageProcessor's ``safe_window`` allows — the response is thrown away and
+  the same ``ContextLimit`` is raised, because the turn must not keep building
+  on a context that has no room left in it.
 
-The two transient notices this layer DOES own — neither a turn state, both
-emitted through ``mp.push_websocket``, which is their only broadcast gate — are
-``provider_retry`` (a toast raised while the MP's retry loop is still in flight)
-and ``context_usage`` (how full each CHAT request was against its window). Both
-belong here because this layer already holds both halves of that fraction: the
-window it enforces against, and the count the provider reported.
+Either is the MessageProcessor's cue to compact-then-retry; any other provider
+failure bubbles straight up for the MP's own resend policy to catch (§6.4). The
+fraction a response is checked against arrives with the send as the MP's
+``safe_window``; it is never decided here.
+
+Nothing here measures, estimates or tokenises the outgoing request, and nothing
+is read back out of ``llm_call_log``. The only size signal is the one the
+provider itself reported for the request it just served (see
+``ProviderResponse.context_tokens``), and a provider that reports no count is
+checked against nothing.
+
+The one transient notice this layer DOES own is ``provider_retry`` — a toast
+raised while the MP's retry loop is still in flight, emitted through
+``mp.push_websocket``, which is its only broadcast gate. Nothing about context
+is pushed from here: the fraction a thread has reached is reported by the
+MessageProcessor, from the response it kept — this layer is the one that may
+have just discarded an answer, so a reading taken here would not be the one the
+turn is standing on.
 
 Owns the thin ``llm_clients/*`` (constructed and held here; transport-only,
 no ``mp``) and the per-turn provider *selection* reads (main/vision/delegate
@@ -35,6 +44,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from dataclasses import asdict
 from typing import TYPE_CHECKING, cast
 
@@ -43,7 +53,6 @@ from exceptions import ContextLimit, ProviderError
 from models.provider_response import ProviderResponse
 from models.turn_signal import TurnSignal
 from services.llm_clients.factory import build_client
-from services.llm_log_service import LlmLogService
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
@@ -57,20 +66,31 @@ _LLM_SENTINEL_PATTERNS = (
     re.compile(r'<\|[^|<>]*\|'),
 )
 
+# How often an in-flight call re-reads whether its turn was stopped. A polling
+# cadence, not a deadline: the call itself runs as long as the provider takes.
+_STOP_POLL_S = 1.0
+
+#: What part of the window the answer to a send may occupy, for a sender that did not
+#: say otherwise. The MessageProcessor owns this number and passes it with every send;
+#: the service only enforces the fraction it is handed, and this is the fallback. A
+#: one-shot send is handed 1.0 instead: the whole window may be used.
+DEFAULT_SAFE_WINDOW = 0.9
+
 logger = logging.getLogger(__name__)
 
 
-def _window_of(config: dict[str, object]) -> int:
+def _window_of(config: dict[str, object], client: ProviderClient | None = None) -> int:
     """The context window for ``config`` — always ``providers.context_window``.
 
     A thin pass-through to :meth:`ProviderDbService.pin_context_window`, which
     self-heals the column (probe once, clamp, persist) and raises when the
     window cannot be determined. There is deliberately no fallback here: this
-    layer is a reader of that column, never a second opinion on it.
+    layer is a reader of that column, never a second opinion on it. ``client``,
+    when given, is the one a probe asks.
     """
     from services.provider_db_service import ProviderDbService  # noqa: PLC0415
 
-    return ProviderDbService().pin_context_window(config)
+    return ProviderDbService().pin_context_window(config, client)
 
 
 class ProviderService:
@@ -78,82 +98,102 @@ class ProviderService:
 
     def __init__(self, mp: MessageProcessor) -> None:
         self.mp = mp
-        self._gate_armed: bool = True
+        # Set once a watcher aborts a call because the turn was stopped.
+        self.aborted = threading.Event()
 
-    def send(self, request: ProviderRequest) -> ProviderResponse:
-        """Cap check, call, log, report usage — the single provider chokepoint.
+    def send(
+        self, request: ProviderRequest, safe_window: float = DEFAULT_SAFE_WINDOW,
+    ) -> ProviderResponse:
+        """Call, log, then check the answer — the provider chokepoint.
 
-        The cap check reads what the provider reported for the LAST request on
-        this channel; at or past 90% of the window the next one is withheld
-        rather than sent, which is what gives compaction room to work before the
-        provider would have refused. Once fired the gate disarms for this turn.
+        Nothing here is decided from a reading of some earlier call. The request
+        goes out, and what comes back is examined: a provider that refused for
+        length raises ``ContextLimit`` (the client knows the words; only this layer
+        knows whose turn it was), and a provider that answered with an occupancy
+        past ``safe_window`` of the window gets its answer thrown away and raises
+        the same exception. The tokens of both are spent, so both are logged.
 
-        A CHAT call that came back with a token count emits ``context_usage``:
-        this is the one place both halves of the meter's fraction exist together
-        (``window`` above, ``context_tokens`` below), and one call is exactly one
-        move of it. A provider that reports no count is silent rather than zero —
-        the surface hides a meter it has no reading for, and a fabricated 0 would
-        read as a real, empty context."""
+        ``safe_window`` is the fraction of the window the sender asked to be held
+        under, on the answer to this request. The MessageProcessor owns it and
+        passes it with every send — :data:`DEFAULT_SAFE_WINDOW` is only what a
+        sender with no opinion gets. The occupancy is the engine's own number for
+        the request in hand, taken at face value; nothing here measures the request
+        to predict it. When the provider reports no occupancy there is nothing to
+        check, and the answer stands.
+
+        This layer pushes NOTHING about context: the fraction a turn has reached
+        is the MessageProcessor's to know and to put on the wire
+        (``TurnSignal.context_size``), from the response it actually kept — this
+        layer has just thrown one away, and a frame for a discarded answer would
+        report a reading the turn does not have.
+
+        The call carries no timeout; a watcher ends it if the turn is stopped
+        while it is in flight (:meth:`_abort_on_stop`). An unpinned row's window
+        probe goes out over the same client, so the watcher covers it too."""
         config = self._select(request.type)
-        window = _window_of(config)
-        # Stamp the DTO before the client ever sees it: a client that asked its
-        # own provider would be a second window for the same send.
-        request.context_window = window
         client = build_client(config)
-        if self._gate_applies(request):
-            measured = LlmLogService.last_context_tokens(self.mp.channel)
-            if measured >= int(0.90 * window):
-                self._gate_armed = False
-                raise ContextLimit(
-                    f"Request ({measured} tokens) reached 90% of the {window}-token context window",
-                    self.mp, window=window, measured=measured,
-                    provider=cast(str, config.get("platform") or ""),
-                    model=cast(str, config.get("model") or ""),
-                )
+        done = threading.Event()
+        threading.Thread(
+            target=self._abort_on_stop, args=(client, done),
+            name=f"provider-stop-{self.mp.turn_id}", daemon=True,
+        ).start()
         try:
-            api_reply = client.send(cast("ProviderApiRequest", request))
-        except ContextLimit as limit:
-            # The client knows the provider said "too long"; only this layer
-            # knows whose turn it was. Attach it so the handler can compact.
-            limit.mp = self.mp
-            limit.window = limit.window or window
-            raise
+            window = _window_of(config, client)
+            # Stamp the DTO before the client ever sees it: a client that asked its
+            # own provider would be a second window for the same send.
+            request.context_window = window
+            try:
+                api_reply = client.send(cast("ProviderApiRequest", request))
+            except ContextLimit as limit:
+                # The client knows the provider said "too long"; only this layer
+                # knows whose turn it was. Attach it so the handler can compact.
+                limit.mp = self.mp
+                limit.window = limit.window or window
+                raise
+        finally:
+            done.set()
         # Thin clients answer with the wire dataclass; the app runs on the
         # model. This chokepoint is the ONE conversion (field-for-field), and
-        # it is what puts ``context_tokens`` — the occupancy read below and
-        # the gate's ledger row — in reach of everything downstream.
+        # it is what puts ``context_tokens`` — the reading the check below and
+        # the ledger row are made from — in reach of everything downstream.
         response = ProviderResponse(**asdict(api_reply))
         self.mp.llm_log_service.record(response, channel=self.mp.channel if request.type is ProviderType.CHAT else None)
         occupied = response.context_tokens
-        if request.type is ProviderType.CHAT and occupied is not None:
-            self.mp.push_websocket(
-                TurnSignal.context_usage(self.mp, occupied, window),
+        # The tokens are spent either way, which is why the call is logged first.
+        # Whether the answer is worth keeping is the next question, and the engine's
+        # own count for the request in hand answers it: past the safe window the
+        # response goes out of reach — never handed to the MessageProcessor, which
+        # would otherwise store a step it then has to compact past — and the turn
+        # reacts through the same ContextLimit path a provider refusal takes.
+        if occupied is not None and occupied > safe_window * window:
+            logger.warning(
+                "[ProviderService] turn %s: the answer occupied %s tokens, over %.0f%% of the "
+                "%s-token window — the response is discarded and the turn compacts",
+                self.mp.turn_id, occupied, safe_window * 100, window,
+            )
+            raise ContextLimit(
+                f"Answer occupied {occupied} tokens, over {safe_window:.0%} of the {window}-token context window",
+                self.mp, window=window, measured=occupied,
+                provider=cast(str, config.get("platform") or ""),
+                model=cast(str, config.get("model") or ""),
             )
         return response
 
-    def _gate_applies(self, request: ProviderRequest) -> bool:
-        """Whether the previous request's reported usage may gate this one.
+    def _abort_on_stop(self, client: ProviderClient, done: threading.Event) -> None:
+        """Abort ``client``'s in-flight call once this turn is stopped.
 
-        Three conditions, each of which alone makes the reading meaningless:
-
-        * **CHAT only.** Only chat calls carry the conversation, and only chat
-          calls write a channel onto their ledger row.
-        * **Still armed.** The gate disarms after firing, because the compaction
-          that follows makes the reading it fired on stale; re-reading it would
-          fire forever.
-        * **The channel accumulates history.** ``suppress_history`` channels are
-          one-shots — a vision pass, a browse summary, a compaction — sized by
-          the payload they were handed, never by a history that grows. What the
-          last one cost predicts nothing about this one. They are also exactly
-          the channels ``ContextLimit.recover()`` refuses (it re-raises: there is
-          no history to compact), so gating them could only ever convert a
-          request that might well have fit into a certain failure.
-        """
-        return (
-            request.type is ProviderType.CHAT
-            and self._gate_armed
-            and not self.mp.config.suppress_history
-        )
+        Without a timeout a hung call would hold the turn forever; Stop is the
+        way out. The aborted ``send`` raises, and the MessageProcessor's retry
+        loop ends the turn instead of resending. It reads ``aborted``, set here
+        before the abort, so a stop flag that fails to re-read there cannot turn
+        the abort into a resend. One watcher per call: ``done`` is set the moment
+        that call returns or raises."""
+        while not done.wait(_STOP_POLL_S):
+            if self.mp.turn_execution_service.should_stop():
+                logger.info("[ProviderService] turn %s stopped — aborting its provider call", self.mp.turn_id)
+                self.aborted.set()
+                client.abort()
+                return
 
     def context_limit(self, provider_type: ProviderType = ProviderType.CHAT) -> int:
         """Context window for ``provider_type`` — see :func:`_window_of`."""
@@ -215,11 +255,7 @@ class ProviderService:
             raise ProviderError(f"Unsupported provider type for send: {provider_type}")
 
         from services.provider_cache_service import ProviderCacheService  # noqa: PLC0415
-        selected = ProviderCacheService.get_selected_provider()
-        if selected:
-            return dict(selected)
-        providers = ProviderCacheService.get_providers()
-        return dict(next(iter(providers.values()))) if providers else {}
+        return dict(ProviderCacheService.chat_provider(self.mp.provider_id))
 
     def _resolve(self, provider_type: ProviderType) -> ProviderClient:
         """Build the thin transport client for ``provider_type``'s selected config."""

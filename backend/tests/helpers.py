@@ -8,11 +8,17 @@ from __future__ import annotations
 import base64
 import io
 import sqlite3
+import threading
+import time
 from datetime import datetime, timezone
 from typing import cast
 
+from configs.channels.thread_gist import ThreadGistConfig
 from configs.enums.policy_channel import PolicyChannel
+from models.provider_request import ProviderRequest
+from models.provider_response import ProviderResponse
 from services.processor_config import ProcessorConfig
+from services.provider_api import ProviderApiRequest
 
 
 # ─── ProcessorConfig test stub ───────────────────────────────────────
@@ -185,3 +191,48 @@ def force_vision_provider(db: sqlite3.Connection, host: str = "http://127.0.0.1:
     db.commit()
     svc.set_vision_provider(pid)
     return pid
+
+
+# ─── The thread label call ───────────────────────────────────────────
+# A user turn that ends on a thread with no label yet launches one more
+# provider call in the background: the one that names the thread. A double
+# counting a turn's own calls tells it apart with is_label_request.
+
+#: A stock label, for a double that answers the label call off its script.
+SCRIPTED_LABEL = ProviderResponse(text="Scripted label", model="scripted-label", tool_calls=None)
+
+_LABEL_HEAD = ThreadGistConfig().system_prompt.splitlines()[0]
+
+
+def is_label_request(request: object) -> bool:
+    """Whether a provider request is the call that names a thread, recognised
+    by the label config's own system prompt."""
+    if not isinstance(request, ProviderRequest | ProviderApiRequest):
+        return False
+    return request.system.startswith(_LABEL_HEAD)
+
+
+# ─── The post-turn background turns ──────────────────────────────────
+# Every begun turn runs on its own daemon thread, and a finished user turn
+# starts another (the thread gist). A test joins them before it ends, so
+# none runs on into the next test's database.
+
+_DRAIN_WAIT = 15.0  # seconds the background turns get to finish
+
+
+def drain_background_turns() -> None:
+    """Join the background turns a finished user turn starts; fails the test, naming
+    them, when any is still running after ``_DRAIN_WAIT`` s."""
+    deadline = time.monotonic() + _DRAIN_WAIT
+    while pending := [
+        t
+        for t in threading.enumerate()
+        if t.name == "thread-gist" or t.name.startswith("turn-")
+    ]:
+        if time.monotonic() >= deadline:
+            names = sorted(t.name for t in pending)
+            raise AssertionError(
+                f"background turns still running after {_DRAIN_WAIT}s: {names}"
+            )
+        for t in pending:
+            t.join(timeout=max(0.0, deadline - time.monotonic()))

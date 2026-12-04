@@ -4,11 +4,9 @@ import type { FunctionalComponent } from 'vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
-  BookOpen,
   Calendar,
   ChartLine,
   DatabaseBackup,
-  FileText,
   Globe,
   History,
   LayoutGrid,
@@ -49,12 +47,6 @@ const ALL_ITEMS: CPItem[] = [
   },
   { kind: 'Jump', label: 'Cognition · Errors', icon: TriangleAlert, path: '/cognition/errors' },
   { kind: 'Jump', label: 'Cognition · Usage', icon: ChartLine, path: '/cognition/usage' },
-  {
-    kind: 'Jump',
-    label: 'Cognition · Compacted Summary',
-    icon: FileText,
-    path: '/cognition/compaction',
-  },
   { kind: 'Jump', label: 'Scheduler', icon: Calendar, path: '/scheduler' },
   { kind: 'Jump', label: 'Lists', icon: List, path: '/lists' },
   { kind: 'Jump', label: 'Capabilities', icon: Settings, path: '/capabilities' },
@@ -66,7 +58,6 @@ const ALL_ITEMS: CPItem[] = [
     icon: ShieldCheck,
     path: '/policies/external',
   },
-  { kind: 'Jump', label: 'Skills', icon: BookOpen, path: '/skills' },
   { kind: 'Jump', label: 'MCP', icon: Server, path: '/mcp' },
   { kind: 'Jump', label: 'Import / Export', icon: DatabaseBackup, path: '/import-export' },
 ];
@@ -108,6 +99,7 @@ function onKeydown(e: KeyboardEvent): void {
     const item = filtered.value[selectedIdx.value];
     if (item) selectItem(item);
   } else if (e.key === 'Escape') {
+    e.preventDefault();
     shell.closeCommandPalette();
   }
 }
@@ -117,6 +109,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     e.preventDefault();
     shell.toggleCommandPalette();
   } else if (e.key === 'Escape' && shell.commandPaletteOpen) {
+    e.preventDefault();
     shell.closeCommandPalette();
   }
 }
@@ -150,7 +143,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onGlobalKeydown));
             :data-sub="item.path.split('/')[2] || ''"
             @click="selectItem(item)"
           >
-            <span class="cp-icon"><component :is="item.icon" :size="14" /></span>
+            <span class="cp-icon"><component :is="item.icon" :size="16" /></span>
             <span>{{ item.label }}</span>
             <span v-if="idx === selectedIdx" class="cp-hint">↵</span>
           </div>

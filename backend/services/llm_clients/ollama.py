@@ -23,22 +23,24 @@ from typing import ClassVar, Mapping, Optional, Sequence, TypeAlias, Union, cast
 from urllib.parse import urlparse
 from uuid import uuid4
 
+import httpx
 import requests
 
 from configs.enums.thinking_level import ThinkingLevel
 from contracts.provider_client import ProviderClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import OLLAMA_THINK
 from exceptions import (
     ContextLimit,
     ProviderResponseError,
-    ProviderTimeoutError,
     RateLimitError,
 )
 from services.provider_api import (
-    PROVIDER_CALL_TIMEOUT_S,
     ProviderApiRequest,
     ProviderApiResponse,
+    native_message,
+    without_native,
 )
 
 logger = logging.getLogger(__name__)
@@ -91,7 +93,10 @@ def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
     """Convert normalised messages to Ollama format (OpenAI-compatible)."""
     result: list[dict[str, object]] = []
     for msg in messages:
-        if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        native = native_message(msg, 'ollama')
+        if native is not None:
+            result.append(native)
+        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append({
                 "role": "assistant",
                 "content": msg.get('content', ''),
@@ -111,7 +116,7 @@ def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
                     "images": [cast(dict[str, object], img)['data']],
                 })
             else:
-                result.append(msg)
+                result.append(without_native(msg))
     return result
 
 
@@ -125,7 +130,8 @@ def _parse_chat_response(data: dict[str, object], default_model: str) -> Provide
     if raw_tool_calls:
         tool_calls = [
             {
-                'id': f"ollama_{cast(dict[str, object], cast(dict[str, object], tc).get('function', {})).get('name', 'unknown')}_{uuid4().hex[:8]}",
+                'id': cast(dict[str, object], tc).get('id')
+                or f"ollama_{cast(dict[str, object], cast(dict[str, object], tc).get('function', {})).get('name', 'unknown')}_{uuid4().hex[:8]}",
                 'name': cast(dict[str, object], cast(dict[str, object], tc).get('function', {})).get('name', ''),
                 'input': cast(dict[str, object], cast(dict[str, object], tc).get('function', {})).get('arguments', {}),
             }
@@ -150,6 +156,7 @@ def _parse_chat_response(data: dict[str, object], default_model: str) -> Provide
         stop_reason='tool_use' if tool_calls else 'end_turn',
         thinking_block=thinking_block,
         response_code=200,
+        native=msg,
     )
 
 
@@ -175,6 +182,11 @@ class OllamaClient(ProviderClient):
         self.host: str = _validate_host(config.get('host'))
         self.model: str = _validate_model(config.get('model'))
         self._keep_alive: str = cast(str, config.get('keep_alive', '0'))
+        self._abort = SocketAbort()
+
+    def abort(self) -> None:
+        """End this client's in-flight call from another thread."""
+        self._abort.abort()
 
     def _user_agent(self) -> dict[str, str]:
         from services.llm_service import _app_user_agent  # noqa: PLC0415
@@ -218,13 +230,14 @@ class OllamaClient(ProviderClient):
         return 'thinking' in cast(list[object], payload.get('capabilities', []))
 
     def _build_payload(self, system: str, api_messages: list[dict[str, object]], tools: Optional[list[dict[str, object]]],
-                       thinking_mode: ThinkingLevel) -> dict[str, object]:
+                       thinking_mode: ThinkingLevel, max_tokens: int) -> dict[str, object]:
         """Build the /api/chat payload dict."""
         payload: dict[str, object] = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}] + api_messages,
             "stream": False,
             "keep_alive": self._keep_alive,
+            "options": {"num_predict": max_tokens},
         }
         if tools:
             payload["tools"] = [
@@ -256,8 +269,8 @@ class OllamaClient(ProviderClient):
                 )
         return payload
 
-    def _handle_http_error(self, exc: requests.exceptions.HTTPError) -> None:
-        status = exc.response.status_code if exc.response is not None else None
+    def _handle_http_error(self, exc: httpx.HTTPStatusError) -> None:
+        status = exc.response.status_code
         if status == 429:
             raise RateLimitError(str(exc), provider='ollama') from exc
         if status == 413:
@@ -265,30 +278,25 @@ class OllamaClient(ProviderClient):
                 f"Ollama rejected payload with HTTP 413 (model={self.model})",
                 provider='ollama',
             ) from exc
-        raise ProviderResponseError(str(exc), response_code=status or 0, provider='ollama') from exc
+        raise ProviderResponseError(str(exc), response_code=status, provider='ollama') from exc
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         """Transform DTO → Ollama /api/chat → ProviderApiResponse."""
         url = f"{self.host}/api/chat"
         api_messages = _ollama_convert_messages(dto.messages)
-        payload = self._build_payload(dto.system, api_messages, dto.tools, dto.thinking_mode)
+        payload = self._build_payload(dto.system, api_messages, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
 
         start = time.time()
         try:
-            resp = requests.post(
-                url, json=cast("_Json", payload),
-                headers=self._user_agent(),
-                timeout=PROVIDER_CALL_TIMEOUT_S,
-            )
+            with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
+                resp = http.post(url, json=cast("_Json", payload), headers=self._user_agent())
             resp.raise_for_status()
             parsed = _parse_chat_response(resp.json(), self.model)
             parsed.latency_ms = int((time.time() - start) * 1000)
             return parsed
-        except requests.exceptions.Timeout as exc:
-            raise ProviderTimeoutError(str(exc), provider='ollama') from exc
-        except requests.exceptions.ConnectionError as exc:
+        except httpx.TransportError as exc:
             raise ProviderResponseError(str(exc), response_code=0, provider='ollama') from exc
-        except requests.exceptions.HTTPError as exc:
+        except httpx.HTTPStatusError as exc:
             self._handle_http_error(exc)
             raise  # pragma: no cover — _handle_http_error always raises
 

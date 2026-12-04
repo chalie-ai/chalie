@@ -8,10 +8,8 @@ import SchedulerView from './views/SchedulerView.vue';
 import ListsView from './views/ListsView.vue';
 import CapabilitiesView from './views/CapabilitiesView.vue';
 import PoliciesView from './views/PoliciesView.vue';
-import SkillsView from './views/SkillsView.vue';
 import McpView from './views/McpView.vue';
 import ImportExportView from './views/ImportExportView.vue';
-import LinkDeviceView from './views/LinkDeviceView.vue';
 import SystemView from './views/SystemView.vue';
 
 import MemorySub from './views/cognition/MemorySub.vue';
@@ -20,7 +18,6 @@ import WorldSub from './views/cognition/WorldSub.vue';
 import PersonalitySub from './views/cognition/PersonalitySub.vue';
 import ErrorsSub from './views/cognition/ErrorsSub.vue';
 import UsageSub from './views/cognition/UsageSub.vue';
-import CompactionSub from './views/cognition/CompactionSub.vue';
 import PoliciesChatSub from './views/policies/ChatSub.vue';
 import PoliciesBackgroundSub from './views/policies/BackgroundSub.vue';
 import PoliciesExternalSub from './views/policies/ExternalSub.vue';
@@ -44,8 +41,6 @@ export const router = createRouter({
         { path: 'personality', name: 'cognition-personality', component: PersonalitySub },
         { path: 'errors', name: 'cognition-errors', component: ErrorsSub },
         { path: 'usage', name: 'cognition-usage', component: UsageSub },
-        // Legacy omitted 'compaction', coercing it to memory; registered so it resolves.
-        { path: 'compaction', name: 'cognition-compaction', component: CompactionSub },
       ],
     },
 
@@ -67,10 +62,8 @@ export const router = createRouter({
       ],
     },
 
-    { path: '/skills', name: 'skills', component: SkillsView },
     { path: '/mcp', name: 'mcp', component: McpView },
     { path: '/import-export', name: 'import-export', component: ImportExportView },
-    { path: '/link-device', name: 'link-device', component: LinkDeviceView },
     { path: '/system', name: 'system', component: SystemView },
 
     // Catch-all → providers.
@@ -111,8 +104,7 @@ router.beforeEach(async (to) => {
     return true;
   }
 
-  const { has_master_account, has_session, has_providers, internal_dev } = status;
-  shell.internalDev = internal_dev;
+  const { has_master_account, has_session, has_providers } = status;
 
   if (!has_master_account) {
     return hardRedirect('/on-boarding/');
@@ -132,11 +124,6 @@ router.beforeEach(async (to) => {
     if (to.name !== 'providers') {
       return { name: 'providers' };
     }
-  }
-
-  // Link-device is an in-development feature; divert direct navigation when off.
-  if (!internal_dev && to.name === 'link-device') {
-    return { name: 'providers' };
   }
 
   return true;

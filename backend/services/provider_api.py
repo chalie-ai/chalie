@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Optional, cast
 
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
@@ -26,6 +26,9 @@ TOKEN_LIMIT_STRINGS = frozenset({
     'input too large',
     'request payload size',
     'exceeds the limit',
+    'context window',
+    'context size',
+    'maximum number of tokens',
 })
 
 
@@ -37,12 +40,24 @@ def is_token_limit_message(text: str | None) -> bool:
     return any(s in (text or '').lower() for s in TOKEN_LIMIT_STRINGS)
 
 
-# Deadline (seconds) for a single provider API call, enforced by every thin
-# client at its own HTTP boundary (the only place a call can actually be
-# interrupted — a Python thread cannot be killed). On expiry the client raises
-# ProviderTimeoutError, which the retry helper surfaces immediately. This is the
-# ONE provider-call timeout; clients import this constant rather than hard-coding.
-PROVIDER_CALL_TIMEOUT_S = 300
+def native_message(msg: dict[str, object], provider: str) -> Optional[dict[str, object]]:
+    """The assistant message *msg* was received as, when *provider* sent it.
+
+    Re-sending a reply exactly as it arrived keeps the provider's cached prefix
+    valid; a client of another family has no use for it and reads the neutral
+    fields instead.
+    """
+    native = msg.get("native")
+    if isinstance(native, dict) and native.get("provider") == provider:
+        return cast("dict[str, object]", native["message"])
+    return None
+
+
+def without_native(msg: dict[str, object]) -> dict[str, object]:
+    """*msg* without its received copy, which no wire format accepts."""
+    if "native" not in msg:
+        return msg
+    return {key: value for key, value in msg.items() if key != "native"}
 
 
 @dataclass
@@ -81,9 +96,10 @@ class ProviderApiRequest:
     def resolve_max_tokens(self) -> int:
         """Return the output-token ceiling for this request.
 
-        Uses the explicit max_tokens when set; otherwise reserves the same
-        headroom used by the over-cap check (max(10% window, 8 000)) so the
-        request-sizing formula and the output ceiling stay symmetric.
+        Uses the explicit max_tokens when set; otherwise reserves max(10% window, 8 000) for
+        the reply. The MessageProcessor holds a turn's answer under 90% of the
+        window (its ``safe_window``, handed to every send), so prompt plus reply
+        stays inside it.
 
         Raises when neither is available: a silent guess here is exactly the
         fiction ``providers.context_window`` exists to eliminate.
@@ -104,7 +120,7 @@ class ProviderApiResponse:
 
     Transport-only: ``ProviderService.send()`` converts it — field-for-field —
     into :class:`models.provider_response.ProviderResponse`, which is what the
-    rest of the app (the context gate's ``context_tokens`` read included)
+    rest of the app (the safe-window check's ``context_tokens`` read included)
     consumes. Keep the two field lists in step.
 
     Carries ``thinking_block`` (reasoning content, surfaced for telemetry) and
@@ -126,3 +142,7 @@ class ProviderApiResponse:
     decode_ms: Optional[float] = None
     thinking_block: Optional[str] = None
     response_code: Optional[int] = None
+    # The assistant message exactly as the provider sent it, so a later
+    # request in the same execution can send it back byte for byte and the
+    # provider's cached prefix stays reusable.
+    native: Optional[dict[str, object]] = None

@@ -3,9 +3,9 @@
 ``llm_call_log.type`` records which spend bucket an LLM call counts against:
 calls made in direct response to something the user is waiting on, versus
 calls the subconscious/background machinery fires on its own schedule. That
-axis was originally named after the two channel configs that set it
-(``UserConfig.USAGE_TYPE = "chat"``, ``DiscoveryConfig.USAGE_TYPE =
-"system"``), but those names collide in spirit with unrelated axes elsewhere
+axis was originally named after the values the channel configs set it to
+(``"chat"`` for the chat, ``"system"`` for background turns), but those
+names collide in spirit with unrelated axes elsewhere
 in the codebase (``PolicyChannel.CHAT``, ``ProviderType.CHAT``, the
 ``data_graph.kind`` "system" memories, the LLM provider "system" role) and
 say nothing about what the bucket actually measures. The vocabulary is

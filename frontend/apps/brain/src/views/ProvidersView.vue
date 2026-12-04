@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
 import type { CatalogEntry, Provider } from '../api/providers';
 import { providers } from '../api/providers';
 import { system } from '../api';
@@ -486,14 +487,14 @@ async function saveProvider(): Promise<void> {
     <div class="panel-header">
       <h2>LLM Providers</h2>
       <button class="btn btn-primary" @click="openWizard(null)">
-        <Plus :size="14" />
+        <Plus :size="16" />
         Add Provider
       </button>
     </div>
 
     <div class="providers-list">
       <template v-if="loading">
-        <div class="loading">Loading providers…</div>
+        <LoadingSkeleton class="loading" :rows="4" label="Loading providers" />
       </template>
 
       <template v-else-if="providerList.length === 0">
@@ -533,7 +534,7 @@ async function saveProvider(): Promise<void> {
               >
             </div>
             <div class="provider-meta">
-              <span :class="`badge badge-${p.platform}`">{{ p.platform }}</span>
+              <span class="badge badge-muted">{{ p.platform }}</span>
               <span
                 v-if="p.supports_vision"
                 class="badge badge-success"
@@ -545,7 +546,7 @@ async function saveProvider(): Promise<void> {
             </div>
           </div>
           <div class="provider-actions">
-            <button class="btn btn-sm btn-secondary" @click="openWizard(p.id)">Edit</button>
+            <button class="btn btn-sm" @click="openWizard(p.id)">Edit</button>
             <button
               class="btn btn-sm btn-danger"
               :disabled="providerRoles(p.id).length > 0"
@@ -573,6 +574,7 @@ async function saveProvider(): Promise<void> {
       <div class="form-group">
         <select
           v-if="visionCapable.length > 0"
+          class="role-select"
           aria-label="Vision"
           :value="visionSelectValue"
           @change="setVision(($event.target as HTMLSelectElement).value)"
@@ -580,7 +582,7 @@ async function saveProvider(): Promise<void> {
           <option v-if="mainSupportsVision" value="">Use main provider</option>
           <option v-for="p in visionCapable" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
-        <select v-else aria-label="Vision" disabled>
+        <select v-else class="role-select" aria-label="Vision" disabled>
           <option value="">Disabled — no vision-capable providers</option>
         </select>
       </div>
@@ -592,6 +594,7 @@ async function saveProvider(): Promise<void> {
       </p>
       <div class="form-group">
         <select
+          class="role-select"
           aria-label="Delegate"
           :value="delegateSelectValue"
           @change="setDelegate(($event.target as HTMLSelectElement).value)"
@@ -606,8 +609,8 @@ async function saveProvider(): Promise<void> {
   <template v-else-if="mode === 'picker'">
     <div class="provider-wizard">
       <div class="form-page-header">
-        <button class="btn btn-secondary btn-sm back-btn" @click="backFromPicker">
-          <ChevronLeft :size="14" />
+        <button class="btn btn-sm back-btn" @click="backFromPicker">
+          <ChevronLeft :size="16" />
           Back
         </button>
         <h3>Choose a provider</h3>
@@ -634,8 +637,8 @@ async function saveProvider(): Promise<void> {
   <template v-else-if="mode === 'form'">
     <div class="provider-wizard">
       <div class="form-page-header">
-        <button class="btn btn-secondary btn-sm back-btn" @click="backFromForm">
-          <ChevronLeft :size="14" />
+        <button class="btn btn-sm back-btn" @click="backFromForm">
+          <ChevronLeft :size="16" />
           {{ isEditing ? 'Back' : 'Providers' }}
         </button>
         <h3>{{ isEditing ? 'Edit Provider' : `Set up ${preset?.name ?? ''}` }}</h3>
@@ -664,7 +667,7 @@ async function saveProvider(): Promise<void> {
             v-if="!keyRevealed"
             id="pKeyReveal"
             type="button"
-            class="btn btn-secondary"
+            class="btn"
             :disabled="revealingKey"
             @click="revealApiKey"
           >
@@ -699,7 +702,7 @@ async function saveProvider(): Promise<void> {
               :disabled="modelsFetchInFlight"
               @click="fetchModels"
             >
-              <RefreshCw :size="14" :class="{ spinning: modelsFetchInFlight }" />
+              <RefreshCw :size="16" :class="{ spinning: modelsFetchInFlight }" />
             </button>
           </div>
           <select id="pModel" v-model="formModel">
@@ -721,10 +724,10 @@ async function saveProvider(): Promise<void> {
         </div>
 
         <div class="form-actions">
-          <button type="button" class="btn btn-secondary" @click="cancelForm">Cancel</button>
+          <button type="button" class="btn" @click="cancelForm">Cancel</button>
           <button
             type="button"
-            class="btn btn-secondary"
+            class="btn"
             :disabled="testing"
             @click="testConnection"
           >

@@ -1,0 +1,179 @@
+// @vitest-environment happy-dom
+/**
+ * A thread's row on the thread list — feature spec.
+ *
+ * Each thread shows as one collapsed row: its label (its opening words until
+ * the label lands) on one line beside a round dot that says whether it is
+ * working, waiting on the person or finished unseen, and shows nothing once it
+ * is settled. No time, status words or archive control. A click, Enter or
+ * Space opens it. The row listens for nothing: working and done live
+ * on its own root, where the render contract stamps and flips them in place,
+ * and the stylesheet reads them.
+ *
+ * Real throughout: the turnDom surface registry rendering ThreadRow into an
+ * attached container, the real Pinia session and asks stores, and the
+ * stylesheets the app loads, so the dot is read as the reader sees it.
+ * happy-dom keeps an element's first style read even after an ancestor's
+ * attribute changes, so each state is set before its dot is read.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nextTick } from 'vue';
+import { createPinia, setActivePinia } from 'pinia';
+import { ConfigType, useAsksStore } from '@chalie/shared';
+import '@chalie/shared/styles/main.scss';
+import '../../styles/conversation.scss';
+import type { ConversationTurnBlock } from '../../api/conversation';
+import { useSessionStore } from '../../stores/session';
+import {
+  registerSurface,
+  setTurnDone,
+  setTurnWorking,
+  unregisterSurface,
+  upsertTurnToSurfaces,
+} from '../../utils/turnDom';
+import ThreadRow from './ThreadRow.vue';
+
+const SURFACE = 'thread-row-spec';
+
+/** A settled thread: the person's question and Chalie's answer. */
+function thread(turnId: number, gist: string | null = 'Museum hours'): ConversationTurnBlock {
+  const at = '10:00';
+  const msg = { timestamp: at, created_at: '2026-11-01 10:00:00', turn_id: turnId };
+  return {
+    turn_id: turnId, gist, preview: 'when does it open?', last_activity_at: '2026-11-01 10:00:00',
+    working: false, duration_ms: 1000, type: ConfigType.USER,
+    context_size: null,
+    messages: [
+      { ...msg, id: `${turnId}0`, role: 'user', content: 'when does it open?' },
+      { ...msg, id: `${turnId}1`, role: 'assistant', content: 'At nine.', settled: true },
+    ],
+  };
+}
+
+let container: HTMLElement;
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  registerSurface({ id: SURFACE, type: ConfigType.USER, container, component: ThreadRow });
+});
+
+afterEach(() => {
+  unregisterSurface(SURFACE);
+  container.remove();
+  vi.restoreAllMocks();
+});
+
+function rowOf(turnId: number): HTMLElement {
+  const row = container.querySelector<HTMLElement>(`.thread-row[data-turn-id="${turnId}"]`);
+  if (!row) throw new Error(`thread ${turnId} shows no row`);
+  return row;
+}
+
+function part(turnId: number, name: string): string {
+  return rowOf(turnId).querySelector(`.thread-row__${name}`)?.textContent?.trim() ?? '';
+}
+
+/** What the reader sees of a row's dot: its fill, its shape, and whether it pulses. */
+function looks(turnId: number): { fill: string; round: string; pulse: string } {
+  const dot = rowOf(turnId).querySelector<HTMLElement>('.thread-row__dot');
+  if (!dot) throw new Error(`thread ${turnId} shows no dot`);
+  const style = getComputedStyle(dot);
+  return { fill: style.backgroundColor, round: style.borderTopLeftRadius, pulse: style.animation };
+}
+
+describe("a thread's row", () => {
+  it('shows its label on one line, and no time, archive control or messages', () => {
+    upsertTurnToSurfaces(thread(301), ConfigType.USER);
+
+    expect(part(301, 'title')).toBe('Museum hours');
+    expect(rowOf(301).textContent?.trim()).toBe('Museum hours');
+    expect(rowOf(301).textContent).not.toContain('10:00');
+    expect(rowOf(301).querySelector('button')).toBeNull();
+    expect(rowOf(301).textContent).not.toContain('when does it open?');
+    expect(rowOf(301).textContent).not.toContain('At nine.');
+    // No aria-label: the row is named by its content, and its title is there.
+    expect(rowOf(301).querySelector('.thread-row__title')?.textContent?.trim()).toBe('Museum hours');
+    expect(rowOf(301).getAttribute('aria-label')).toBeNull();
+  });
+
+  it('is titled by its opening words until its label lands', () => {
+    upsertTurnToSurfaces(thread(302, null), ConfigType.USER);
+    expect(part(302, 'title')).toBe('when does it open?');
+
+    upsertTurnToSurfaces(thread(302, 'Museum hours'), ConfigType.USER);
+    expect(part(302, 'title')).toBe('Museum hours');
+  });
+
+  it('is titled "Conversation" when the thread has no message from the person', () => {
+    const note = thread(303, null);
+    note.preview = '';
+    note.messages = note.messages.filter((m) => m.role === 'assistant');
+
+    upsertTurnToSurfaces(note, ConfigType.USER);
+
+    expect(part(303, 'title')).toBe('Conversation');
+  });
+
+  it('opens its thread on a click, on Enter and on Space', () => {
+    const session = useSessionStore();
+    const opened = vi.spyOn(session, 'openThreadPanel');
+    for (const id of [311, 312, 313]) upsertTurnToSurfaces(thread(id), ConfigType.USER);
+
+    rowOf(311).click();
+    rowOf(312).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    rowOf(313).dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+
+    expect(opened.mock.calls).toEqual([[311, ConfigType.USER], [312, ConfigType.USER], [313, ConfigType.USER]]);
+  });
+
+  it('registers no document listener when it renders, so a settled row carries none', () => {
+    const listen = vi.spyOn(document, 'addEventListener');
+
+    upsertTurnToSurfaces(thread(321), ConfigType.USER);
+
+    expect(rowOf(321).isConnected).toBe(true);
+    expect(listen.mock.calls.map(([name]) => name)).toEqual([]);
+  });
+
+  it('shows settled, working, unseen and waiting on its dot, flipped in place, working winning over unseen and waiting over both', async () => {
+    const tokens = getComputedStyle(document.documentElement);
+    const token = (name: string): string => tokens.getPropertyValue(name).trim();
+    const asks = useAsksStore();
+    const states = [
+      { turnId: 331, working: false, done: false, ask: false },
+      { turnId: 332, working: true, done: false, ask: false },
+      { turnId: 333, working: false, done: true, ask: false },
+      { turnId: 334, working: true, done: true, ask: false },
+      { turnId: 335, working: true, done: false, ask: true },
+    ];
+
+    const seen: ReturnType<typeof looks>[] = [];
+    for (const { turnId, working, done, ask } of states) {
+      upsertTurnToSurfaces(thread(turnId), ConfigType.USER);
+      const row = rowOf(turnId);
+      if (working) setTurnWorking(turnId, ConfigType.USER, true);
+      if (done) setTurnDone(turnId, ConfigType.USER, true);
+      if (ask) {
+        asks.enqueue({
+          ask_id: `ask-${turnId}`, kind: 'permission', asked_at: '',
+          data: { action_id: 'bash.run', summary: '', origin: { type: ConfigType.USER, turn_id: turnId } },
+        });
+      }
+      await nextTick();
+      // Flipped in place: the row the thread rendered is still the one on the page.
+      expect(rowOf(turnId)).toBe(row);
+      seen.push(looks(turnId));
+    }
+
+    const pulsing = 'working 1.4s ease-in-out infinite';
+    expect(seen).toEqual([
+      { fill: 'transparent', round: '50%', pulse: '' },
+      { fill: token('--pink'), round: '50%', pulse: pulsing },
+      { fill: token('--text'), round: '50%', pulse: '' },
+      { fill: token('--pink'), round: '50%', pulse: pulsing },
+      { fill: token('--pink'), round: '50%', pulse: 'none' },
+    ]);
+  });
+});

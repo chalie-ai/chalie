@@ -44,11 +44,14 @@ import time
 from typing import TYPE_CHECKING, ClassVar, Optional, cast
 from uuid import uuid4
 
+import httpx
+
 if TYPE_CHECKING:
     from typing import Protocol, TypedDict
 
     class _GenCfg(TypedDict, total=False):
         system_instruction: str
+        max_output_tokens: int
         response_mime_type: str
         tools: list[object]
         thinking_config: object
@@ -83,6 +86,7 @@ if TYPE_CHECKING:
         candidates: "list[_Candidate] | None"
 
     class _FunctionCall(Protocol):
+        id: "str | None"
         name: str
         args: dict[str, object]
 
@@ -90,6 +94,8 @@ if TYPE_CHECKING:
         text: str
         function_call: "_FunctionCall | None"
         thought: bool
+
+        def model_dump(self, *, exclude_none: bool) -> dict[str, object]: ...
 
     class _Content(Protocol):
         parts: "list[_Part] | None"
@@ -99,28 +105,26 @@ from contracts.provider_client import ProviderClient
 from exceptions import (
     ContextLimit,
     ProviderResponseError,
-    ProviderTimeoutError,
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import GEMINI_NONE_FALLBACK_BUDGET, GEMINI_THINKING_BUDGETS
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
     is_token_limit_message,
+    native_message,
 )
 
 logger = logging.getLogger(__name__)
 
 def _gemini_tool_response(msg: dict[str, object]) -> dict[str, object]:
     return {
-        "role": "user",
-        "parts": [{
-            "function_response": {
-                "name": msg.get('name', ''),
-                "response": {"content": msg.get('content', '')},
-            }
-        }],
+        "function_response": {
+            "name": msg.get('name', ''),
+            "response": {"content": msg.get('content', '')},
+        }
     }
 
 
@@ -149,10 +153,18 @@ def _gemini_plain_parts(msg: dict[str, object], role: str) -> dict[str, object]:
 def _gemini_convert_messages(messages: list[dict[str, object]]) -> list[dict[str, object]]:
     """Convert normalised messages to Gemini content format."""
     result: list[dict[str, object]] = []
-    for msg in messages:
+    for index, msg in enumerate(messages):
         role = "model" if msg['role'] == 'assistant' else cast(str, msg['role'])
-        if msg['role'] == 'tool':
-            result.append(_gemini_tool_response(msg))
+        native = native_message(msg, 'gemini')
+        if native is not None:
+            result.append(native)
+        elif msg['role'] == 'tool':
+            # Gemini wants every call of one model turn answered in one user
+            # turn, one function_response part per call.
+            if index and messages[index - 1]['role'] == 'tool':
+                cast(list[dict[str, object]], result[-1]['parts']).append(_gemini_tool_response(msg))
+            else:
+                result.append({"role": "user", "parts": [_gemini_tool_response(msg)]})
         elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append(_gemini_assistant_parts(msg))
         else:
@@ -176,10 +188,25 @@ def _accumulate_part(part: object, text_parts: list[str], tool_calls: list[dict[
     fc = getattr(part, 'function_call', None)
     if fc:
         tool_calls.append({
-            'id': f"gemini_{cast('_FunctionCall', fc).name}_{uuid4().hex[:8]}",
+            'id': getattr(fc, 'id', None) or f"gemini_{cast('_FunctionCall', fc).name}_{uuid4().hex[:8]}",
             'name': cast("_FunctionCall", fc).name,
             'input': dict(cast("_FunctionCall", fc).args) if cast("_FunctionCall", fc).args else {},
         })
+
+
+def _native_content(response: "_GenResponse") -> Optional[dict[str, object]]:
+    """The candidate's parts as received, thought signatures included — Gemini
+    needs them back beside the calls they came with. Raw bytes are kept:
+    the request side validates these dicts straight into ``types.Part``."""
+    if not response.candidates:
+        return None
+    return {
+        "role": "model",
+        "parts": [
+            part.model_dump(exclude_none=True)
+            for part in cast("_Content", response.candidates[0].content).parts or []
+        ],
+    }
 
 
 class GeminiClient(ProviderClient):
@@ -205,6 +232,11 @@ class GeminiClient(ProviderClient):
         self._config = config
         self.model: str = cast(str, config.get('model', 'gemini-2.5-flash'))
         self._format: str = cast(str, config.get('format', 'text'))
+        self._abort = SocketAbort()
+
+    def abort(self) -> None:
+        """End this client's in-flight call from another thread."""
+        self._abort.abort()
 
     def _get_sdk(self) -> "_Genai":
         try:
@@ -215,16 +247,11 @@ class GeminiClient(ProviderClient):
                 "google-genai package is not installed. Run: pip install google-genai"
             )
 
-    def _get_client(self, genai: "_Genai") -> "_GenaiClient":
+    def _get_client(self, genai: "_Genai", http: httpx.Client) -> "_GenaiClient":
         from services.llm_service import _resolve_api_key, _app_user_agent  # noqa: PLC0415
-        from services.provider_api import PROVIDER_CALL_TIMEOUT_S  # noqa: PLC0415
         return genai.Client(
             api_key=_resolve_api_key(self._config),
-            # HttpOptions.timeout is in milliseconds.
-            http_options={
-                "timeout": PROVIDER_CALL_TIMEOUT_S * 1000,
-                "headers": {"User-Agent": _app_user_agent()},
-            },
+            http_options={"headers": {"User-Agent": _app_user_agent()}, "httpx_client": http},
         )
 
     def _thinking_native(self, genai: "_Genai", level: ThinkingLevel, cfg: "_GenCfg") -> None:
@@ -256,8 +283,8 @@ class GeminiClient(ProviderClient):
             )
 
     def _build_gen_config(self, genai: "_Genai", system: str, tools: Optional[list[dict[str, object]]],
-                          thinking_mode: ThinkingLevel) -> "_GenCfg":
-        cfg: "_GenCfg" = {'system_instruction': system}
+                          thinking_mode: ThinkingLevel, max_output_tokens: int) -> "_GenCfg":
+        cfg: "_GenCfg" = {'system_instruction': system, 'max_output_tokens': max_output_tokens}
         if self._format == 'json' and not tools:
             cfg['response_mime_type'] = 'application/json'
         if tools:
@@ -364,11 +391,6 @@ class GeminiClient(ProviderClient):
                 config=genai.types.GenerateContentConfig(**gen_cfg),
             )
         except Exception as exc:
-            # google-genai does not wrap transport errors — an httpx read/connect
-            # timeout propagates raw. Fail fast so the retry helper does not loop.
-            import httpx  # noqa: PLC0415
-            if isinstance(exc, httpx.TimeoutException):
-                raise ProviderTimeoutError(f"Gemini request timed out: {exc}", provider='gemini') from exc
             do_retry, retry_budget = self._classify_and_raise(exc, gen_cfg)
             if not do_retry:
                 raise
@@ -405,13 +427,13 @@ class GeminiClient(ProviderClient):
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         """Transform DTO → Gemini generate_content API → ProviderApiResponse."""
         genai = self._get_sdk()
-        client = self._get_client(genai)
         start = time.time()
 
         contents = _gemini_convert_messages(dto.messages)
-        gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode)
+        gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
 
-        response = self._generate_with_fallback(client, genai, contents, gen_cfg)
+        with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
+            response = self._generate_with_fallback(self._get_client(genai, http), genai, contents, gen_cfg)
         latency_ms = int((time.time() - start) * 1000)
         text, tool_calls, finish_reason, thinking_block = self._parse_response(cast("_GenResponse", response))
 
@@ -422,12 +444,14 @@ class GeminiClient(ProviderClient):
             )
 
         usage = getattr(response, 'usage_metadata', None)
-        tokens_input = getattr(usage, 'prompt_token_count', None) if usage else None
+        prompt_tokens = getattr(usage, 'prompt_token_count', None) if usage else None
         tokens_output = getattr(usage, 'candidates_token_count', None) if usage else None
         tokens_thinking = getattr(usage, 'thoughts_token_count', None) if usage else None
         # Gemini reports cached_content_token_count on usage_metadata when
-        # a prompt cache hit occurred; absent otherwise.
+        # a prompt cache hit occurred; absent otherwise. prompt_token_count
+        # includes it, and the response contract keeps the two disjoint.
         tokens_cache_read = getattr(usage, 'cached_content_token_count', None) if usage else None
+        tokens_input = None if prompt_tokens is None else prompt_tokens - (tokens_cache_read or 0)
 
         logger.info(
             "[GeminiClient] model=%s tokens=%s+%s latency=%dms%s",
@@ -448,6 +472,7 @@ class GeminiClient(ProviderClient):
             stop_reason=finish_reason,
             thinking_block=thinking_block,
             response_code=200,
+            native=_native_content(cast("_GenResponse", response)),
         )
 
     def get_context_limit(self) -> int | None:

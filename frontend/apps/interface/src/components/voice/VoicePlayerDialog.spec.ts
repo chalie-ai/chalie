@@ -122,7 +122,7 @@ async function settle(wrapper: VueWrapper): Promise<void> {
 /** Mount the player and drive it through a real open, ending mid-playback. */
 async function openAndPlay(): Promise<{ wrapper: VueWrapper; ctx: FakeAudioContext }> {
   const wrapper = mount(VoicePlayerDialog, { attachTo: document.body });
-  emit('chalie:speak-message', { transcriptId: 42 });
+  emit('chalie:speak-message', { transcriptId: 42, dockScope: null });
   await settle(wrapper);
 
   const ctx = contexts[0];

@@ -63,30 +63,6 @@ class LlmLogService:
             logger.debug(f"[LLM_LOG] Failed to log call: {e}")
 
     @staticmethod
-    def last_context_tokens(channel: str) -> int:
-        """How full the context window was on the last CHAT call on *channel*.
-
-        Sums the three prompt-side counters rather than reading ``tokens_input``
-        alone, because they are disjoint slices of one prompt — see
-        :attr:`ProviderResponse.context_tokens`, which states the rule and which
-        this query is the stored-row equivalent of. Reading ``tokens_input``
-        alone here would under-report a cached conversation by everything
-        cached, and the gate above it would never fire on exactly the long
-        conversations it exists for.
-
-        0 when the channel has no row yet — including every row written before
-        the ``channel`` column existed, which is NULL and matches nothing. A
-        freshly upgraded instance therefore starts ungated rather than
-        compacting its first turn against a predecessor it cannot attribute.
-        """
-        row = Database.conn().execute(
-            "SELECT tokens_input + tokens_cache_read + tokens_cache_create AS occupied "
-            "FROM llm_call_log WHERE channel = ? ORDER BY id DESC LIMIT 1",
-            [channel],
-        ).fetchone()
-        return int(row["occupied"]) if row is not None else 0
-
-    @staticmethod
     def token_usage(window: str, usage_type: str | None = None) -> dict[str, object]:
         """Time-bucketed token usage statistics for ``window``, optionally filtered by type."""
         bucket_fmt = "%Y-%m-%dT%H:00:00" if window in ('hour', 'day') else "%Y-%m-%d"

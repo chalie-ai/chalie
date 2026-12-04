@@ -6,8 +6,8 @@ Policy defaults seeded by ``policy_defaults.json``:
 
 ``vision`` is ``DISCOVERABLE=True``, so it lives in the single global discovery
 roster (``AbilityRegistry.discoverable_names()``) and is selectable via
-find_tools on every channel that carries find_tools — including the discovery
-background channel. Channel containment for vision is the policy gate above
+find_tools on every channel that carries find_tools — including a background
+subtask. Channel containment for vision is the policy gate above
 (subconscious → deny), NOT a discovery block. The policy gate and the discovery
 roster are orthogonal.
 """
@@ -21,7 +21,7 @@ import pytest
 from abilities._registry import AbilityRegistry
 from abilities.find_tools import FindToolsAbility
 from abilities.vision import VisionAbility
-from configs.channels import DiscoveryConfig, UserConfig
+from configs.channels import UserConfig, UserSubtaskConfig
 from contracts.params.find_tools_params_bag import FindToolsParamsBag
 from configs.enums.policy_channel import PolicyChannel
 from services.database import Database
@@ -81,8 +81,8 @@ class TestVisionPolicyDefaults:
         assert pm._setting(_CHANNEL.CHAT.value, "vision") == "allow"
 
     def test_external_agent_vision_is_allow(self, tmp_path: Path) -> None:
-        """Intentional policy: external_agent vision is allow even though
-        external_agent web_search is deny — do not regress this to deny."""
+        """Intentional policy: external_agent vision is allow — do not regress
+        this to deny."""
         pm = _seeded_policy_db(tmp_path)
         assert pm._setting(_CHANNEL.EXTERNAL_AGENT.value, "vision") == "allow"
 
@@ -119,20 +119,20 @@ class TestVisionVisibility:
         )
 
     def test_vision_selectable_on_background_channel(self, db: object) -> None:
-        """Discovery is global: the discovery background channel carries
-        find_tools, and vision is DISCOVERABLE=True, so the research loop can
-        discover and spawn the vision delegate. Whether a channel may RUN vision
-        is the policy gate's job (asserted above), NOT a discovery block."""
-        mp = _mp_for(DiscoveryConfig())
+        """The roster is global: a background subtask carries find_tools, and
+        vision is DISCOVERABLE=True, so a subtask can find and spawn the vision
+        delegate. Whether a channel may RUN vision is the policy gate's job
+        (asserted above), NOT a find_tools block."""
+        mp = _mp_for(UserSubtaskConfig())
 
         result = _find_tools_on(mp, {"query": ["vision"]})
 
         assert "vision" in mp.active_tools, (
-            f"vision must be discoverable on the discovery background channel. "
+            f"vision must be discoverable on a background subtask. "
             f"active_tools={mp.active_tools}"
         )
         assert result["not_found"] == [], (
-            f"vision must not be reported unavailable on the discovery channel. result={result!r}"
+            f"vision must not be reported unavailable on a background subtask. result={result!r}"
         )
 
 

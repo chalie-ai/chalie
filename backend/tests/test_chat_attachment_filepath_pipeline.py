@@ -1,8 +1,9 @@
 """Feature tests: the chat-attachment filepath pipeline, end to end.
 
-Drives the REAL two-stage production path — ``MessageProcessor._land_attachments``
-(synchronous inside ``begin``: copy into the store + write the link row) then
-``_seed_turn_zero`` (on the drive thread: index + dispatch by MIME) — against a
+Drives the REAL production path — ``MessageProcessor.place_uploads`` (before the
+turn opens: copy into the store), ``_link_files`` (inside the open's transaction:
+write the link row), then ``_seed_turn_zero`` (on the drive thread: index +
+dispatch by MIME) — against a
 real test DB and real files, then follows the attachment through the real read
 paths a client actually uses: the ``transcript_files`` link row, the turn
 serializer's attachment projection, ``FileIndexService`` search, and the real
@@ -30,6 +31,7 @@ from api.dto.attachment import Attachment
 from services.turn_serializer_service import _fetch_attachments_for_transcripts
 from configs.channels import UserConfig
 from controllers.message_processor import MessageProcessor
+from models.provider_response import ProviderResponse
 from models.tool_call import ToolCall
 from services.file_index_service import FileIndexService
 from services.file_mapper_service import FileMapperService
@@ -45,6 +47,29 @@ if TYPE_CHECKING:
     AuthedClient = tuple[FlaskClient, sqlite3.Connection, MemoryStore]
 
 pytestmark = pytest.mark.unit
+
+
+class _ScriptedProvider:
+    """Replays one scripted ``ProviderResponse`` per ``send()``, in order, and
+    records every request DTO. Past the end of the script it returns an empty
+    terminal — under the empty-completion guard a zero-tool turn hitting it
+    repeatedly CRASHES (never hangs), so the overflow tolerance for unscripted
+    post-turn daemon turns still terminates them."""
+
+    _TERMINAL = ProviderResponse(text="", model="scripted-overflow", tool_calls=None)
+
+    def __init__(self, *responses: ProviderResponse) -> None:
+        self._responses = list(responses)
+        self.requests: list[object] = []
+
+    def get_context_limit(self) -> int:
+        return 200000
+
+    def send(self, dto: object) -> ProviderResponse:
+        self.requests.append(dto)
+        if len(self.requests) > len(self._responses):
+            return self._TERMINAL
+        return self._responses[len(self.requests) - 1]
 
 
 def _png_with_text(text: str) -> bytes:
@@ -91,22 +116,24 @@ def _stage_attachment(name: str, content: bytes) -> str:
 
 def _seed_attachment_turn(attachments: list[str]) -> tuple[MessageProcessor, int]:
     """Build the REAL MessageProcessor via its actual public constructor, then
-    run the exact sequence ``begin()`` runs synchronously — turn allocation +
-    anchoring input row inside one transaction, then ``_land_attachments``
-    once it has committed — before driving the REAL ``_seed_turn_zero`` the
-    way the drive thread does. Every method here is the production one, in
-    production order. Stops short of spawning the drive thread / the ACT loop
-    itself (no provider is configured in this test DB).
+    run the sequence ``MessageProcessor.deliver`` runs for a message that
+    carries files, in production order: ``place_uploads`` copies the staged
+    files into the store before anything opens; inside one transaction the
+    turn's id and anchoring input row are written and ``_link_files`` writes
+    the link rows; then the REAL ``_seed_turn_zero`` runs the way the drive
+    thread does. ``deliver`` itself is not used here because it also starts
+    the drive thread, and no provider is configured in this test DB — the
+    ACT loop would fail instead of stopping at the seeding these tests
+    inspect (the working-frame test below does go through ``deliver``).
     Returns the transcript id as a plain ``int`` (narrowed from ``mp.uid``'s
     ``int | None`` type) since every caller needs it as a definite id."""
-    mp = MessageProcessor(UserConfig(), -1, "Here's a file.", {"attachments": attachments})
-    with mp.db.transaction():
-        mp.turn_id = mp.transcript_service.allocate_turn()
-        mp.uid = mp.transcript_service.append_input(mp.raw_input)
-        mp.current_transcript_id = mp.uid
+    placed = MessageProcessor.place_uploads(attachments)
+    mp = MessageProcessor(UserConfig(), -1, "Here's a file.")
+    with mp._atomic():
+        mp._open_turn()
+        mp._link_files(placed)
     assert mp.uid is not None
     uid = mp.uid
-    mp._land_attachments()
     mp._seed_turn_zero()
     return mp, uid
 
@@ -242,18 +269,14 @@ def test_link_rows_exist_before_the_working_frame_is_broadcast(
     seeding is WS-silent — so a ``working`` frame emitted before the
     ``transcript_files`` rows land renders a permanently attachment-less user
     bubble, with nothing to signal the correction. This drives the REAL
-    ``begin()`` (the only substitution is the LLM network boundary) and
+    ``deliver()`` (the only substitution is the LLM network boundary) and
     observes the live DB at the instant the frame is pushed.
 
     Fails on the pre-split ordering, where the rows were written on the drive
     thread after an ingest that takes ~9s for an image."""
     from services.database import Database
     from models.turn_execution import TurnExecution
-    from models.provider_response import ProviderResponse
-    from tests.test_message_processor_empty_completion import (
-        _ScriptedProvider,
-        _drain_background_turns,
-    )
+    from tests.helpers import drain_background_turns
 
     _redirect_docs_and_index(tmp_path, monkeypatch)
     staged = _stage_attachment("agenda.txt", b"Board agenda: three items.")
@@ -263,8 +286,11 @@ def test_link_rows_exist_before_the_working_frame_is_broadcast(
 
     def _observe(self: MessageProcessor, instance: "JsonSerializable | None") -> None:
         """Pass-through observer — records the committed link rows at the
-        moment the working frame goes out, then delegates to the real emit."""
-        if isinstance(instance, TurnExecution) and instance.state == TurnExecution.WORKING:
+        moment the user turn's working frame goes out, then delegates to the
+        real emit. The label call the finished turn launches pushes its own
+        working frame, which carries no attachment and is not recorded."""
+        working = isinstance(instance, TurnExecution) and instance.state == TurnExecution.WORKING
+        if working and isinstance(self.config, UserConfig):
             rows_at_working.append([
                 r[0] for r in Database.conn().execute(
                     "SELECT path FROM transcript_files WHERE transcript_id = ?", (self.uid,)
@@ -274,12 +300,13 @@ def test_link_rows_exist_before_the_working_frame_is_broadcast(
 
     monkeypatch.setattr(MessageProcessor, "push_websocket", _observe)
 
-    mp = MessageProcessor(UserConfig(), -1, "Here's a file.", {"attachments": [staged]})
     provider = _ScriptedProvider(ProviderResponse(text="Noted.", model="scripted", tool_calls=None))
     with patch("services.provider_service.build_client", return_value=provider):
-        mp.begin()
+        placed = MessageProcessor.place_uploads([staged])
+        mp = MessageProcessor.deliver(UserConfig(), "Here's a file.", role="user", files=placed)
+        assert mp is not None
         mp.result()
-        _drain_background_turns()
+        drain_background_turns()
 
     assert rows_at_working == [["uploads/agenda.txt"]], rows_at_working
 

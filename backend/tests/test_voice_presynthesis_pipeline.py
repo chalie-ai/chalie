@@ -41,7 +41,7 @@ from services.websocket import Websocket
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider")]
 
-# The LLM network boundary — the same seam test_context_usage_signal.py patches.
+# The LLM network boundary — the same seam test_context_size_signal.py patches.
 _BUILD_CLIENT = "services.provider_service.build_client"
 
 _REPLY = "The kettle is on. It should be ready in about three minutes."
@@ -54,6 +54,9 @@ class _RecordingClient:
 
     def __init__(self) -> None:
         self.frames: list[dict[str, object]] = []
+
+    def close(self) -> None:
+        """Nothing to release: the captured frames stay readable after the registry lets go."""
 
     def send(self, data: str) -> None:
         self.frames.append(json.loads(data))
@@ -143,6 +146,7 @@ class TestSettleKicksSynthesis:
         if row.file_path is not None:
             assert (voice_dir / row.file_path).exists()
             assert states[-1] == "ready"
+
 
     def test_an_unsettled_turn_is_left_alone(
         self, db: sqlite3.Connection, voice_dir: Path,

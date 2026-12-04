@@ -17,13 +17,14 @@ function block(messages: ConversationMessage[]): ConversationTurnBlock {
     last_activity_at: null,
     working: false,
     duration_ms: 0,
+    context_size: null,
     messages,
     type: 'user',
   };
 }
 
 function msg(role: ConversationMessage['role'], overrides: Partial<ConversationMessage> = {}): ConversationMessage {
-  return { id: '1', role, content: '', timestamp: '2026-01-01 00:00:00', day: '2026-01-01', turn_id: 1, ...overrides };
+  return { id: '1', role, content: '', timestamp: '2026-01-01 00:00:00', created_at: '2026-01-01T00:00:00Z', turn_id: 1, ...overrides };
 }
 
 describe('blockSpeechText', () => {

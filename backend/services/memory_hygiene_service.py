@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 _HYGIENE_HOUR = 4
 _GRACE = timedelta(minutes=5)
 
-# The stable hygiene turn_id is persisted here (discovery's mechanism): the
+# The stable hygiene turn_id is persisted here: the
 # first fire allocates a fresh MAIN turn and stores its id; every later fire
 # forks into that same turn, so all passes cluster as one thread.
 _TURN_ID_KEY = "memory_hygiene:turn_id"

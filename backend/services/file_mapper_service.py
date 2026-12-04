@@ -40,10 +40,9 @@ class FileMapperService:
     _CAPABILITIES_DIR: Path = _BACKEND_DIR / "capabilities"
     _MODELS_DIR: Path = _DATA_DIR / "models"
     _DOCUMENTS_DIR: Path = _DATA_DIR / "documents"
-    _USER_SKILLS_DIR: Path = _DATA_DIR / "skills" / "user"
     _VOICE_MODELS_DIR: Path = _RESOURCES_DIR / "voice-models"
+    _BROWSER_DIR: Path = _RESOURCES_DIR / "browser"
     _VOICE_DIR: Path = _DATA_DIR / "generated" / "voice"
-    _ABILITIES_SKILLS_DIR: Path = _ABILITIES_DIR / "skills"
     _CODE_AGENT_WORKSPACE_DIR: Path = _DATA_DIR / "code_agent_workspace"
 
     # ── Well-known file paths ────────────────────────────────────────────────
@@ -145,11 +144,6 @@ class FileMapperService:
         return cls._CHALIE_ROOT / "credentials.json"
 
     @classmethod
-    def get_skills_db_path(cls) -> Path:
-        """Return path to the skills vector+FTS5 search index."""
-        return cls._ABILITIES_DIR / "assets" / "skills.sqlite"
-
-    @classmethod
     def get_policy_defaults_path(cls) -> Path:
         """Return path to the static hand-authored policy seed (flat triples)."""
         return cls._ABILITIES_DIR / "assets" / "policy_defaults.json"
@@ -181,11 +175,6 @@ class FileMapperService:
     def get_abilities_sha_path(cls) -> Path:
         """Return path to the abilities drift-sidecar SHA file."""
         return cls._PRETRAINED_DIR / "abilities_sha.json"
-
-    @classmethod
-    def get_skills_sha_path(cls) -> Path:
-        """Return path to the skills drift-sidecar SHA file."""
-        return cls._PRETRAINED_DIR / "skills_sha.json"
 
     # ── Directory helpers ────────────────────────────────────────────────────
 
@@ -250,24 +239,24 @@ class FileMapperService:
         return cls._DOCUMENTS_DIR.joinpath(*parts) if parts else cls._DOCUMENTS_DIR
 
     @classmethod
-    def get_user_skills_path(cls, *parts: str) -> Path:
-        """Return data/skills/user/ joined with any additional path parts."""
-        return cls._USER_SKILLS_DIR.joinpath(*parts) if parts else cls._USER_SKILLS_DIR
-
-    @classmethod
     def get_voice_models_path(cls, *parts: str) -> Path:
         """Return resources/voice-models/ joined with any additional path parts."""
         return cls._VOICE_MODELS_DIR.joinpath(*parts) if parts else cls._VOICE_MODELS_DIR
 
     @classmethod
+    def get_browser_executable_path(cls) -> Path:
+        """Return resources/browser/chrome-headless-shell — the browser the installer bundles."""
+        return cls._BROWSER_DIR / "chrome-headless-shell"
+
+    @classmethod
+    def get_browser_profile_path(cls) -> Path:
+        """Return data/browser/profile/ — the browser's one persistent profile, so logins outlive a run."""
+        return cls._DATA_DIR / "browser" / "profile"
+
+    @classmethod
     def get_voice_path(cls, *parts: str) -> Path:
         """Return data/generated/voice/ joined with any additional path parts."""
         return cls._VOICE_DIR.joinpath(*parts) if parts else cls._VOICE_DIR
-
-    @classmethod
-    def get_abilities_skills_path(cls, *parts: str) -> Path:
-        """Return backend/abilities/skills/ joined with any additional path parts."""
-        return cls._ABILITIES_SKILLS_DIR.joinpath(*parts) if parts else cls._ABILITIES_SKILLS_DIR
 
     @classmethod
     def get_capabilities_path(cls, *parts: str) -> Path:

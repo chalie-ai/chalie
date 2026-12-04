@@ -433,8 +433,7 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
 
     try:
         test_config: dict[str, object] = {
-            'platform': platform, 'model': model,
-            'api_key': api_key, 'max_tokens': 1,
+            'platform': platform, 'model': model, 'api_key': api_key,
         }
         if host:
             test_config['host'] = host
@@ -445,9 +444,12 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
             system="You are a test assistant.",
             messages=[{"role": "user", "content": "Say: ok"}],
             type=ProviderType.CHAT,
-            thinking_mode=ThinkingLevel.LOW,
+            # Thinking off, and a cap above the thinking floor of models that
+            # cannot turn it off: thinking counts against the cap, so a cap of
+            # a token or two leaves such a model no room to answer at all.
+            thinking_mode=ThinkingLevel.NONE,
             cache_prefix=False,
-            max_tokens=1,
+            max_tokens=256,
         )
         client.send(dto)
         latency_ms = int((time.time() - start) * 1000)

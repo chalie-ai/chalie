@@ -1,6 +1,6 @@
 """UserSynthesisGenerator — compaction-fired background distillation of the user.
 
-When chat-history compaction folds the USER channel, a conversation window has
+When thread compaction folds the USER channel, a conversation window has
 closed and is worth distilling. The compactor hands over its own tool-call-free
 ``previous_messages()`` render — captured BEFORE ``Compaction.write`` advanced
 the watermark, because afterwards the folded rows can no longer be read — and

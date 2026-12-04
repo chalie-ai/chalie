@@ -7,7 +7,7 @@ stamped ``vault_backup_<stamp>.json`` and never overwrites or deletes an earlier
 one. Recovery tries every retained backup, newest first — a corrupt latest
 backup is simply skipped and an older valid one restores the original DEK.
 
-NOTE on the transient-exception branch (login() returns 200 locked when
+NOTE on the transient-exception branch (login answers 500 with no session when
 unlock_or_restore raises an unexpected Exception): this path cannot be exercised
 without mocks because the password-hash check and the vault access share the same
 DB connection. Killing the DB after the hash check passes is architecturally
@@ -28,6 +28,7 @@ from werkzeug.security import generate_password_hash
 
 import services.vault_service as _vault_mod
 from api.user_auth import user_auth_ns
+from contracts.constants.auth import SESSION_COOKIE_NAME
 from services.file_mapper_service import FileMapperService
 from services.provider_db_service import ProviderDbService
 from services.vault_service import _vault_state
@@ -267,13 +268,15 @@ class TestVaultUnrecoverable:
             content_type="application/json",
         )
 
-        # The password was correct, so this is a successful login against a
-        # vault that would not open — not a rejected credential.
-        assert resp.status_code == 200
+        # The password was correct, so this is not a rejected credential (401):
+        # a right password against a vault that will not open is a server
+        # fault — a failed login, not a successful one.
+        assert resp.status_code == 500
         data = resp.get_json()
-        assert data.get("vault_state") == "locked", (
-            "An unrecoverable vault must report itself locked, not unlocked"
+        assert data.get("error") == "The vault could not be opened", (
+            "A right password against a sealed vault must fail loudly, not log in"
         )
+        assert SESSION_COOKIE_NAME not in resp.headers.get("Set-Cookie", "")
         assert "onboarding_required" not in data, (
             "An unrecoverable vault must never demand re-onboarding"
         )

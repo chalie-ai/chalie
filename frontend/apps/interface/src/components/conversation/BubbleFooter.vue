@@ -1,47 +1,32 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import type { ConversationMessage } from '../../api/conversation';
+import { HAS_DOCK } from '../../utils/hasDock';
+import { readDomContext } from '../../utils/domContext';
 import { messagePlaintext } from '../../utils/speech';
+import { formatElapsed } from '../../utils/time';
 import { emit as busEmit } from '../../composables/useEventBus';
 import { useVoiceTranscriptsStore } from '../../stores/voiceTranscripts';
 import { voice } from '../../api/voice';
-import { Copy, Reply, Volume2 } from '@lucide/vue';
+import { Copy, Volume2 } from '@lucide/vue';
 
 const props = withDefaults(defineProps<{
   message: ConversationMessage;
-  canReply?: boolean;
-  toolCalls?: NonNullable<ConversationMessage['tool_calls']>;
-  thinking?: { traces: string[]; duration_ms: number; tokens: number };
-  threadPill?: { status: 'working' | 'done' | 'thread' | 'idle'; label: string } | null;
+  /** The exchange's wall-clock duration in ms, read next to the timestamp. */
+  durationMs?: number | null;
 }>(), {
-  canReply: false,
-  toolCalls: () => [],
-  threadPill: null,
-  thinking: undefined,
+  durationMs: null,
 });
-
-const emit = defineEmits<{ reply: []; openThread: [] }>();
-
-const rootRef = ref<HTMLElement | null>(null);
-const expanded = ref(false);
-const thinkingExpanded = ref(false);
 
 const voiceStore = useVoiceTranscriptsStore();
 
 // Only the row that CLOSES a turn is spoken, so only it gets a button — the
 // mid-turn "let me check…" rows have no audio and never will.
 const transcriptId = computed(() => Number(props.message.id));
-const canSpeak = computed(() => !!props.message.settled && Number.isFinite(transcriptId.value));
-
-// Format the thinking duration as "thought for {S}s" or "thought for {M}m {S}s".
-const thinkingLabel = computed(() => {
-  if (!props.thinking) return '';
-  const seconds = Math.round(props.thinking.duration_ms / 1000);
-  const mins = Math.floor(seconds / 60);
-  const rem = seconds % 60;
-  if (mins === 0) return `thought for ${seconds}s`;
-  return `thought for ${mins}m ${rem}s`;
-});
+const hasDock = inject(HAS_DOCK, computed(() => true));
+const canSpeak = computed(
+  () => hasDock.value && !!props.message.settled && Number.isFinite(transcriptId.value),
+);
 
 // Live state wins over the snapshot this message was fetched with; null means
 // nothing has been attempted, which is normal for history that predates
@@ -61,13 +46,24 @@ const speakLabel = computed(() => {
   return 'Read this message aloud';
 });
 
+// The dock the player belongs in: the row's own `data-dock-scope` (set by an
+// open thread panel; absent in the main feed) travels with the speak event so
+// only that dock renders it. See InputDock + VoicePlayerDialog.
+const metaWrapRef = ref<HTMLDivElement | null>(null);
+function dockScopeOfRow(): number | null {
+  return readDomContext(metaWrapRef.value).dockScope;
+}
+
 // A row with stored audio opens the player straight away. One with no attempt
 // on record has to start the pipeline first — the GET does that and answers
 // 202, and the pipeline's own WS frames drive the button from there.
 async function onSpeak(): Promise<void> {
   if (speakDisabled.value) return;
   if (voiceState.value === 'ready') {
-    busEmit('chalie:speak-message', { transcriptId: transcriptId.value });
+    busEmit('chalie:speak-message', {
+      transcriptId: transcriptId.value,
+      dockScope: dockScopeOfRow(),
+    });
     return;
   }
   voiceStore.record(transcriptId.value, 'pending');
@@ -75,15 +71,20 @@ async function onSpeak(): Promise<void> {
     const resp = await voice.transcript(transcriptId.value);
     if (resp.ok) {
       voiceStore.record(transcriptId.value, 'ready');
-      busEmit('chalie:speak-message', { transcriptId: transcriptId.value });
+      busEmit('chalie:speak-message', {
+        transcriptId: transcriptId.value,
+        dockScope: dockScopeOfRow(),
+      });
       return;
     }
     // 202 leaves it pending — the pipeline is running and will push its own
     // terminal frame. Anything else is terminal here and now.
     if (resp.status !== 202) voiceStore.record(transcriptId.value, 'failed');
   } catch (err) {
+    // No answer from the server is not its verdict on the speech: leave the
+    // button pressable rather than marking it dead until a reload.
     console.error('[BubbleFooter] speech request failed:', err);
-    voiceStore.record(transcriptId.value, 'failed');
+    voiceStore.forget(transcriptId.value);
   }
 }
 
@@ -98,45 +99,11 @@ function onCopy(): void {
 </script>
 
 <template>
-  <div ref="rootRef" class="speech-form__meta-wrap">
+  <div ref="metaWrapRef" class="speech-form__meta-wrap">
     <div class="speech-form__meta">
       <span class="speech-form__timestamp">{{ message.timestamp }}</span>
 
-      <button
-        v-if="toolCalls.length > 0"
-        class="trace-pill"
-        :class="{ 'trace-pill--open': expanded }"
-        :aria-expanded="expanded"
-        type="button"
-        @click="expanded = !expanded"
-      >
-        <span class="trace-pill__dot" aria-hidden="true" />
-        {{ toolCalls.length }} tool{{ toolCalls.length === 1 ? '' : 's' }} used
-      </button>
-
-      <a
-        v-if="thinking"
-        class="thinking-link"
-        :class="{ 'thinking-link--open': thinkingExpanded }"
-        href="#"
-        role="button"
-        :aria-expanded="thinkingExpanded"
-        @click.prevent="thinkingExpanded = !thinkingExpanded"
-      >
-        {{ thinkingLabel }}
-      </a>
-
-      <button
-        v-if="threadPill"
-        class="thread-pill"
-        :class="`thread-pill--${threadPill.status}`"
-        type="button"
-        @click="emit('openThread')"
-      >
-        <span class="thread-pill__dot" aria-hidden="true" />
-        <span class="thread-pill__label">{{ threadPill.label }}</span>
-        <span class="thread-pill__chevron" aria-hidden="true">›</span>
-      </button>
+      <span v-if="durationMs && durationMs > 0">· {{ formatElapsed(durationMs) }}</span>
 
       <span class="speech-form__acts">
         <button
@@ -163,54 +130,7 @@ function onCopy(): void {
         >
           <Copy :size="16" />
         </button>
-
-        <button
-          v-if="canReply && !threadPill"
-          class="speech-form__act-btn speech-form__act-btn--reply"
-          aria-label="Reply in a thread"
-          type="button"
-          @click="emit('reply')"
-        >
-          <Reply :size="16" />
-        </button>
       </span>
-    </div>
-
-    <div
-      v-if="toolCalls.length > 0"
-      class="trace-body"
-      :class="{ 'trace-body--open': expanded }"
-    >
-      <div class="trace-body__inner">
-        <div class="calls">
-          <div
-            v-for="(c, i) in toolCalls"
-            :key="i"
-            class="call"
-            :class="{ 'call--error': c.state === 'error' }"
-          >
-            <span class="call__fn">{{ c.tool_name }}</span>
-            <span class="call__summary">{{ c.summary }}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div
-      v-if="thinking"
-      class="trace-body"
-      :class="{ 'trace-body--open': thinkingExpanded }"
-    >
-      <div class="trace-body__inner">
-        <div class="thinking-traces">
-          <div
-            v-for="(trace, i) in thinking.traces"
-            :key="i"
-            class="thinking-trace"
-          >
-            <pre>{{ trace }}</pre>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 </template>

@@ -51,9 +51,10 @@ class ProviderRequest(Serializable):
     def resolve_max_tokens(self) -> int:
         """Return the output-token ceiling for this request.
 
-        Uses the explicit ``max_tokens`` when set; otherwise reserves the same
-        headroom used by the over-cap check (``max(10% window, 8 000)``) so the
-        request-sizing formula and the output ceiling stay symmetric.
+        Uses the explicit ``max_tokens`` when set; otherwise reserves ``max(10% window, 8 000)`` for
+        the reply. The MessageProcessor holds a turn's answer under 90% of the
+        window (its ``safe_window``, handed to every send), so prompt plus reply
+        stays inside it.
 
         Raises when neither is available: a silent guess here is exactly the
         fiction ``providers.context_window`` exists to eliminate.

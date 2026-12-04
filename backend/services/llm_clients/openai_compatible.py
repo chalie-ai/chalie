@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
     class _ToolCall(Protocol):
         id: str
+        type: str
         function: _ToolFunction
 
     class _ChatMessage(Protocol):
@@ -58,10 +59,10 @@ from contracts.provider_client import ProviderClient
 from exceptions import (
     ContextLimit,
     ProviderResponseError,
-    ProviderTimeoutError,
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
     OPENAI_COMPATIBLE_NONE_BODY,
     OPENAI_NONE_FALLBACK_EFFORT,
@@ -71,6 +72,8 @@ from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
     is_token_limit_message,
+    native_message,
+    without_native,
 )
 
 logger = logging.getLogger(__name__)
@@ -156,7 +159,10 @@ def _openai_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
     """Convert normalised messages to OpenAI format."""
     result: "list[_Msg]" = []
     for msg in messages:
-        if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        native = native_message(msg, 'openai')
+        if native is not None:
+            result.append(native)
+        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append({
                 "role": "assistant",
                 "content": msg.get('content') or None,
@@ -190,8 +196,30 @@ def _openai_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
                 })
                 result.append({"role": msg['role'], "content": parts})
             else:
-                result.append(msg)
+                result.append(without_native(msg))
     return result
+
+
+def _native_message(msg: "_ChatMessage") -> "_Msg":
+    """The reply as the server sent it: content before any think-strip, the
+    server's reasoning under whichever field it used (``reasoning`` and/or
+    ``reasoning_content``), and each call's arguments string untouched — a
+    re-parsed or re-serialised copy would differ from what the server cached."""
+    native: "_Msg" = {"role": "assistant", "content": msg.content}
+    for field in ("reasoning", "reasoning_content"):
+        reasoning = getattr(msg, field, None)
+        if reasoning is not None:
+            native[field] = reasoning
+    if msg.tool_calls:
+        native["tool_calls"] = [
+            {
+                "id": tc.id,
+                "type": tc.type,
+                "function": {"name": tc.function.name, "arguments": tc.function.arguments},
+            }
+            for tc in msg.tool_calls
+        ]
+    return native
 
 
 class OpenAICompatibleClient(ProviderClient):
@@ -221,6 +249,13 @@ class OpenAICompatibleClient(ProviderClient):
     #: Whether the reasoning toggle for ThinkingLevel.NONE travels as a body
     #: field. Vendor extension: official OpenAI rejects unknown top-level keys.
     SENDS_THINKING_EXTRA_BODY: ClassVar[bool] = True
+
+    #: The body field that caps the reply's length. Every send carries it:
+    #: a self-hosted server left uncapped can generate until the window is
+    #: full, and the next request then overflows. ``max_tokens`` is the
+    #: spelling every OpenAI-protocol host accepts; a vendor that has retired
+    #: it names its replacement here.
+    OUTPUT_CAP_FIELD: ClassVar[str] = 'max_tokens'
 
     #: This vendor's ``reasoning_effort`` vocabulary, keyed by ThinkingLevel.
     #: A level absent from the map sends no flag and takes the vendor default.
@@ -264,6 +299,12 @@ class OpenAICompatibleClient(ProviderClient):
         self._config = config
         self.model: str = cast(str, config.get('model', ''))
         self.platform: str = cast(str, config.get('platform', self.PLATFORM))
+        self._abort = SocketAbort()
+
+    def abort(self) -> None:
+        """End this client's in-flight call from another thread."""
+        self._abort.abort()
+
     def _api_key(self) -> str:
         """The credential to present, honouring this platform's own key rule.
 
@@ -284,12 +325,13 @@ class OpenAICompatibleClient(ProviderClient):
         return _resolve_api_key(self._config)
 
     def _get_client(self) -> "_openai_mod.OpenAI":
-        from openai import OpenAI  # noqa: PLC0415
+        from openai import DefaultHttpxClient, OpenAI  # noqa: PLC0415
         from services.llm_service import _app_user_agent  # noqa: PLC0415
-        from services.provider_api import PROVIDER_CALL_TIMEOUT_S  # noqa: PLC0415
         kwargs: dict[str, object] = {
             'api_key': self._api_key(),
-            'timeout': PROVIDER_CALL_TIMEOUT_S,
+            'timeout': None,
+            'max_retries': 0,  # Chalie's own retry loop is the only thing that re-sends
+            'http_client': DefaultHttpxClient(timeout=None, event_hooks=self._abort.hooks()),
             'default_headers': {
                 "HTTP-Referer": _APP_URL,
                 "X-Title": _APP_TITLE,
@@ -345,8 +387,6 @@ class OpenAICompatibleClient(ProviderClient):
             return cast("Callable[..., _openai_mod.types.chat.ChatCompletion]", client.chat.completions.create)(**create_kwargs)
         except openai_mod.RateLimitError as exc:
             raise RateLimitError(str(exc), provider='openai') from exc
-        except openai_mod.APITimeoutError as exc:
-            raise ProviderTimeoutError(str(exc), provider='openai') from exc
         except (openai_mod.BadRequestError, openai_mod.APIError) as exc:
             # Confirmed: OpenAI sends HTTP 400 with error.code == 'context_length_exceeded'.
             # That code is OpenAI's own — the openai_compatible hosts sharing this
@@ -407,13 +447,13 @@ class OpenAICompatibleClient(ProviderClient):
         """Transform DTO → OpenAI Chat Completions API → ProviderApiResponse."""
         from services.llm_service import _strip_think_blocks  # noqa: PLC0415
 
-        client = self._get_client()
         start = time.time()
 
         api_messages = _openai_convert_messages(dto.messages)
         create_kwargs: dict[str, object] = {
             'model': self.model,
             'messages': [{"role": "system", "content": dto.system}] + api_messages,
+            self.OUTPUT_CAP_FIELD: dto.resolve_max_tokens(),
         }
         if dto.tools:
             create_kwargs['tools'] = self._build_openai_tools(dto.tools)
@@ -427,7 +467,8 @@ class OpenAICompatibleClient(ProviderClient):
             if self.SENDS_THINKING_EXTRA_BODY and dto.thinking_mode is ThinkingLevel.NONE:
                 create_kwargs['extra_body'] = OPENAI_COMPATIBLE_NONE_BODY
 
-        response = self._invoke_create(client, create_kwargs)
+        with self._get_client() as client:
+            response = self._invoke_create(client, create_kwargs)
         latency_ms = int((time.time() - start) * 1000)
 
         msg = response.choices[0].message
@@ -468,12 +509,17 @@ class OpenAICompatibleClient(ProviderClient):
             prefill_ms = None
             decode_ms = None
 
+        # prompt_tokens counts the whole prompt, cached part included; the
+        # response contract keeps the two disjoint (see ProviderResponse.context_tokens).
+        prompt_tokens = cast(_COMPLETION_USAGE, response.usage).prompt_tokens
+        tokens_input = prompt_tokens - (tokens_cache_read or 0)
+
         log_fn = logger.info if (text and text.strip()) or tool_calls else logger.warning
         log_fn(
             "[%s] model=%s tokens=%d+%d latency=%dms finish=%s%s",
             type(self).__name__,
             response.model,
-            cast(_COMPLETION_USAGE, response.usage).prompt_tokens,
+            prompt_tokens,
             cast(_COMPLETION_USAGE, response.usage).completion_tokens,
             latency_ms,
             finish_reason,
@@ -484,7 +530,7 @@ class OpenAICompatibleClient(ProviderClient):
             text=text,
             model=response.model,
             provider='openai',
-            tokens_input=cast(_COMPLETION_USAGE, response.usage).prompt_tokens,
+            tokens_input=tokens_input,
             tokens_output=cast(_COMPLETION_USAGE, response.usage).completion_tokens,
             tokens_thinking=_reasoning,
             tokens_cache_read=tokens_cache_read,
@@ -495,6 +541,7 @@ class OpenAICompatibleClient(ProviderClient):
             stop_reason=finish_reason,
             thinking_block=thinking_block,
             response_code=200,
+            native=_native_message(cast("_ChatMessage", msg)),
         )
 
     def get_context_limit(self) -> int | None:
@@ -564,7 +611,8 @@ class OpenAICompatibleClient(ProviderClient):
         try:
             # Materialised eagerly: the SDK returns a lazily-iterated page, and
             # a network failure part-way through must be caught here, not later.
-            entries = list(self._get_client().models.list())
+            with self._get_client() as client:
+                entries = list(client.models.list())
         except Exception as exc:
             logger.warning(
                 "[%s] /models unavailable for window detection on model=%s: %s",
@@ -592,19 +640,19 @@ class OpenAICompatibleClient(ProviderClient):
         import openai as openai_mod  # noqa: PLC0415
 
         try:
-            client = self._get_client()
-            create = cast(
-                "Callable[..., _openai_mod.types.chat.ChatCompletion]",
-                client.chat.completions.create,
-            )
-            resp = create(
-                model=self.model,
-                messages=[{
-                    "role": "user",
-                    "content": "Do NOT think, answer immediately with 'pong'.",
-                }],
-                max_tokens=5,
-            )
+            with self._get_client() as client:
+                create = cast(
+                    "Callable[..., _openai_mod.types.chat.ChatCompletion]",
+                    client.chat.completions.create,
+                )
+                resp = create(
+                    model=self.model,
+                    messages=[{
+                        "role": "user",
+                        "content": "Do NOT think, answer immediately with 'pong'.",
+                    }],
+                    max_tokens=5,
+                )
         except openai_mod.APIStatusError as exc:
             # The host answered, and an answer is the liveness this probe exists
             # to establish. Reasoning models reject max_tokens outright (they
