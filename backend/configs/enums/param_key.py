@@ -152,6 +152,7 @@ class Keys(StrEnum):
     target = "target"
     task = "task"
     tasks = "tasks"
+    thread_id = "thread_id"
     time_range = "time_range"
     timeout = "timeout"
     timeout_s = "timeout_s"

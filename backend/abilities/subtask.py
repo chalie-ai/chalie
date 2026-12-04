@@ -28,6 +28,8 @@ from abilities._agents import label
 from abilities._delegate import DelegateAbility, replies_late, reply_label
 from abilities._result import ToolResult
 from abilities.message_parent import MessageParentAbility, sender
+from abilities.message_thread import MessageThreadAbility, thread_label
+from abilities.message_thread import sender as thread_sender
 from configs.channels import (
     EAMPConfig,
     ExternalAgentSubtaskConfig,
@@ -178,6 +180,11 @@ def speaker(row: Transcript, *, interface: bool = False) -> str | None:
       there, and those stored rows keep their label.
     * ``"Message from <tool> #N"`` — a message a running subagent sent the
       chat with ``message_parent``, the link being that call's own id.
+    * ``"Message from thread <label> (thread_id N)"`` — a message another of
+      the person's own chat threads sent this thread with ``message_thread``,
+      the link again being that call's own id: ``<label>`` names the sending
+      thread (its summary, or its ``#turn`` while nothing has named it) and
+      ``N`` is the ``thread_id`` a reply goes back to.
 
     Any other channel returns ``None``.
     """
@@ -195,6 +202,9 @@ def speaker(row: Transcript, *, interface: bool = False) -> str | None:
             return "Reply from a delegate"
         if call.tool_name == MessageParentAbility.NAME:
             return f"Message from {label(sender(call))}"
+        if call.tool_name == MessageThreadAbility.NAME:
+            thread = thread_sender(call)
+            return f"Message from thread {thread_label(thread)} (thread_id {thread.turn_id})"
         call_id = cast("int", call.id)
         entry = Transcript.delegate_turns(
             {call_id: (call.created_at, call.ended_at)},
@@ -214,6 +224,9 @@ def reply_from(tool_call_id: str | None, channel: str) -> dict[str, str | None] 
     subagent's kind and ``summary`` the one-line summary of the call that
     spawned it, empty when that call carried none. Both are ``None`` once the
     link's call no longer exists (purged), when a message reads as a reply.
+    ``kind`` is also ``"thread"`` for a message another of the person's chat
+    threads sent with ``message_thread``, ``summary`` then being that thread's
+    own summary, empty while the thread carries none.
 
     ``tool_call_id`` is the row's link and ``channel`` its channel — taken
     apart so any producer of the two, a stored transcript row or a waiting
@@ -229,4 +242,7 @@ def reply_from(tool_call_id: str | None, channel: str) -> dict[str, str | None] 
     if call.tool_name == MessageParentAbility.NAME:
         agent = sender(call)
         return {"tool_name": agent.type, "summary": AgentService.summary(agent), "kind": "message"}
+    if call.tool_name == MessageThreadAbility.NAME:
+        thread = thread_sender(call)
+        return {"tool_name": MessageThreadAbility.NAME, "summary": thread.summary or "", "kind": "thread"}
     return {"tool_name": call.tool_name, "summary": call.summary or "", "kind": "reply"}

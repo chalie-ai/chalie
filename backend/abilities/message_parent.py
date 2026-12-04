@@ -40,7 +40,10 @@ the bare text, so later history shows it alone. There are four cases:
    :data:`SPAWN_INSTRUCTIONS_FINISH` when it does not.
 2. The chat turn a message sent with this tool opens reads that message in
    :data:`SUBAGENT_MESSAGE`, which asks the chat to reply (:func:`chat_turn`).
-   Later chat history shows the message alone, under its speaker label.
+   Later chat history shows the message alone, under its speaker label. The
+   same read wraps a message another of the person's threads sent with
+   ``message_thread``, in that tool's own text
+   (:data:`~abilities.message_thread.THREAD_MESSAGE`).
 3. A subagent's later turn whose previous turn delivered a message with this
    tool reads the chat's answer beside the last such message, in
    :data:`PARENT_RESPONSE` (:func:`later_turn`).
@@ -57,6 +60,7 @@ from abilities._ability import Ability
 from abilities._agents import label
 from abilities._result import ToolResult
 from abilities.message_subagent import MessageSubagentAbility
+from abilities.message_thread import THREAD_MESSAGE, MessageThreadAbility, sender as thread_sender, thread_label
 from configs.enums.channels import Channel
 from configs.enums.param_key import Keys
 from contracts.params.agent_params_bag import MessageParentParams
@@ -233,16 +237,21 @@ def chat_turn(opener: int | None, message: str) -> str:
     """``message`` as the chat reads it on the turn it opened, ``opener``
     being the ``tool_calls`` id its input row is linked to: a subagent's
     ``message_parent`` message in :data:`SUBAGENT_MESSAGE`, naming the
-    sender's ``agent_id`` (:func:`sender`) and asking for the reply; any other
-    message — the person's own, or a delegate's late reply — as it is."""
-    call = (
-        None
-        if opener is None
-        else ToolCall.filter("id", opener).filter("tool_name", MessageParentAbility.NAME).first()
-    )
+    sender's ``agent_id`` (:func:`sender`) and asking for the reply; another of
+    the person's threads' ``message_thread`` message in
+    :data:`~abilities.message_thread.THREAD_MESSAGE`, naming the sending thread
+    (:func:`~abilities.message_thread.sender`) and the ``thread_id`` its reply
+    goes back to; any other message — the person's own, or a delegate's late
+    reply — as it is."""
+    call = None if opener is None else ToolCall.get(opener)
     if call is None:
         return message
-    return SUBAGENT_MESSAGE.format(agent_id=sender(call).agent_id, message=message)
+    if call.tool_name == MessageParentAbility.NAME:
+        return SUBAGENT_MESSAGE.format(agent_id=sender(call).agent_id, message=message)
+    if call.tool_name == MessageThreadAbility.NAME:
+        thread = thread_sender(call)
+        return THREAD_MESSAGE.format(thread=thread_label(thread), thread_id=thread.turn_id, message=message)
+    return message
 
 
 def _origin(call: ToolCall) -> Transcript:

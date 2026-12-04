@@ -226,6 +226,35 @@ describe('a message a subagent sent the chat while still working', () => {
   });
 });
 
+describe('a message another thread sent this one', () => {
+  it('reads "Received message from <b>{thread summary}</b>" — "another thread" when unnamed — folded like a reply', async () => {
+    const wrapper = track(mount(TurnView, {
+      props: {
+        block: userBlock(TURN, [
+          row('6060', 'user', 'the hotel is booked', TURN, {
+            reply_from: { tool_name: 'message_thread', summary: 'Malta trip', kind: 'thread' },
+          }),
+          row('6061', 'user', 'the fence is done', TURN, {
+            reply_from: { tool_name: 'message_thread', summary: '', kind: 'thread' },
+          }),
+        ]),
+      },
+      attachTo: document.body,
+    }));
+
+    expect(replyLabel(wrapper, '6060')).toEqual({ text: 'Received message from Malta trip', bold: ['Malta trip'] });
+    expect(replyLabel(wrapper, '6061')).toEqual({ text: 'Received message from another thread', bold: [] });
+
+    const bubble = wrapper.find('.user-message[data-transcript-row-id="6060"]');
+    const text = bubble.find('.user-text');
+    expect(text.isVisible()).toBe(false);
+    await bubble.find('button.user-message__label--toggle').trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(text.isVisible()).toBe(true);
+    expect(text.text()).toBe('the hotel is booked');
+  });
+});
+
 describe("a plain-text reply's text", () => {
   it('shows exactly as the subagent wrote it — line breaks, & < > and markdown-like marks as typed, no markup', async () => {
     const answer = 'Opens at 9 & closes at 5.\nIf a < b and c > d, see <div> or *notes* and _hours_.\n\nSee you.';

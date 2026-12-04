@@ -205,16 +205,21 @@ def replying_tools(tool_name: str) -> tuple[str, ...]:
     """The tools a turn answering a late reply from ``tool_name`` needs active:
     the delegate itself, to follow up, and the tools its follow-up instruction
     names. A message a subagent sent with ``message_parent`` needs the tool
-    that replies to it. Empty for any other tool."""
+    that replies to it, and a message another chat thread sent with
+    ``message_thread`` needs ``message_thread``, to answer it. Empty for any
+    other tool."""
     # Lazy: the registry imports this module.
     from abilities._registry import AbilityRegistry  # noqa: PLC0415
 
     # Lazy: these abilities import this module.
     from abilities.message_parent import MessageParentAbility  # noqa: PLC0415
     from abilities.message_subagent import MessageSubagentAbility  # noqa: PLC0415
+    from abilities.message_thread import MessageThreadAbility  # noqa: PLC0415
 
     if tool_name == MessageParentAbility.NAME:
         return (MessageSubagentAbility.NAME,)
+    if tool_name == MessageThreadAbility.NAME:
+        return (MessageThreadAbility.NAME,)
     if not AbilityRegistry.is_watchable_delegate(tool_name):
         return ()
     ability = cast("DelegateAbility", AbilityRegistry.get(tool_name))

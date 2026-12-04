@@ -36,7 +36,9 @@ class ReplyFrom(DTO):
     """The subagent a late reply or a mid-run message came from: its
     ``tool_name`` and the one-line ``summary`` of the call that started it,
     empty when the call carried none — both ``None`` once purged — and
-    ``kind``, ``"message"`` for a mid-run message, else ``"reply"``."""
+    ``kind``, ``"message"`` for a mid-run message, ``"thread"`` for a message
+    another of the person's chat threads sent with ``message_thread`` (its
+    ``summary`` then being that thread's own label), else ``"reply"``."""
 
     tool_name: str | None
     summary: str | None

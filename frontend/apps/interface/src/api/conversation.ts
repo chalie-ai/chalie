@@ -106,9 +106,11 @@ export interface ConversationMessage {
    * still working (`kind` 'message', else 'reply'): the subagent's tool and
    * the one-line summary of the call that started it (empty when the call
    * carried none) — plain data the interface words the caption from. Both are
-   * null once the call was purged. Absent on every other row.
+   * null once the call was purged. On a message another of the person's
+   * threads sent (`kind` 'thread'), `summary` is that thread's summary.
+   * Absent on every other row.
    */
-  reply_from?: { tool_name: string | null; summary: string | null; kind: 'message' | 'reply' } | null;
+  reply_from?: { tool_name: string | null; summary: string | null; kind: 'message' | 'reply' | 'thread' } | null;
   /**
    * Pre-synthesis outcome for a settled row, as of this fetch: 'ready' (audio
    * stored), 'failed' (gave up after its attempts), or absent/null for a row

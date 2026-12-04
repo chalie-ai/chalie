@@ -38,6 +38,8 @@ import threading
 from collections.abc import Callable
 from typing import cast
 
+from abilities.list_threads import ListThreadsAbility
+from abilities.message_thread import MessageThreadAbility
 from abilities.thread_compaction import ThreadCompaction
 from configs.enums.policy_channel import PolicyChannel
 from models.policy import Policy
@@ -66,10 +68,13 @@ VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 # INTERNAL tools runs unconditionally;
 # they never appear in the Brain policy surface, and the reap pass removes any
 # stale rows for them so this frozenset stays the single source of truth.
+# Listing the person's other chat threads and messaging one of them fall under
+# ground (2): talking to the person's own threads is internal mechanics too.
 INTERNAL = frozenset({
     "agent_status", "browser", "chalie_docs", ThreadCompaction.NAME, "code_agent",
-    "delete_graph", "find_tools", "image_preview", "list_agents", "mcp_tools",
-    "message_parent", "message_subagent", "news", "pim", "plan", "read", "recall",
+    "delete_graph", "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
+    "mcp_tools", "message_parent", "message_subagent", MessageThreadAbility.NAME,
+    "news", "pim", "plan", "read", "recall",
     "review_tool_calls", "review_transcript", "save_graph", "save_map",
     "save_synthesis", "search", "stop_subagent", "subtask", "web_browse",
     "web_fetch", "web_search",

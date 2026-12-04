@@ -31,10 +31,15 @@ const showText = computed(() => {
 // sent while still working "Message from <b>{name}</b> agent": the name is the
 // summary of the call that started it, or its type when the call had none —
 // never its tool name or number. One whose call was purged names neither.
+// A message another of the person's threads sent reads "Received message from
+// <b>{summary}</b>", the sending thread's summary.
+const fromThread = computed(() => props.message.reply_from?.kind === 'thread');
 const replyName = computed(() => {
   const origin = props.message.reply_from;
   if (!origin) return null;
-  return origin.summary?.trim() || (origin.tool_name ? subagentKind(origin.tool_name).name : null);
+  const summary = origin.summary?.trim();
+  if (fromThread.value) return summary || null;
+  return summary || (origin.tool_name ? subagentKind(origin.tool_name).name : null);
 });
 const replyKind = computed(() => (props.message.reply_from?.kind === 'message' ? 'Message' : 'Reply'));
 
@@ -106,7 +111,9 @@ function openAttachment(att: ConversationAttachment): void {
       @click="open = !open"
     >
       <ChevronRight class="user-message__chevron" :size="14" />
-      <span v-if="replyName">{{ replyKind }} from <b>{{ replyName }}</b> agent</span>
+      <span v-if="fromThread && replyName">Received message from <b>{{ replyName }}</b></span>
+      <span v-else-if="fromThread">Received message from another thread</span>
+      <span v-else-if="replyName">{{ replyKind }} from <b>{{ replyName }}</b> agent</span>
       <span v-else>{{ replyKind }} from a subagent</span>
     </button>
     <span v-else-if="label" class="user-message__label">{{ label }}</span>
