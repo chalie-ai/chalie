@@ -1,0 +1,16 @@
+# Cargo build output — 1.5 GB+ per SPIKE 0a's measurement (§15.8). Never commit.
+/target/
+
+# Local environment files: DATABASE_URL and APP_KEY live here, not in git.
+.env
+.env.local
+
+# Runtime state. The one long-lived database file (decision 18 option D) and its
+# WAL sidecars, plus logs. Never commit a database.
+/storage/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Test scratch databases written by the pass 1A acceptance test.
+/tests/tmp/

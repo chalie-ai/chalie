@@ -1,0 +1,64 @@
+# Chalie v2 — the Rust application crate.
+#
+# Crate shape is fixed by the framework (§5 of PORTING_PLAN.md): the package may be
+# named anything, but the LIBRARY must be named `app`, because Laravel and the
+# integration tests under tests/ find the code by that name (`use app::db::...`).
+#
+# Driver: SQLite only, per option B (§4) — never add database-postgres.
+# Feature notes:
+#   * default-features = false + "database-sqlite" is the exact shape SPIKE 0a
+#     measured with (§15): laravel-rust 0.2.0 over sqlx 0.9.1 with the bundled
+#     SQLite amalgamation, fts5 compiled in, sqlite-vec registered with
+#     sqlite3_auto_extension.
+#   * No inertia / reverb / redis / mail features yet: pass 1A is the database
+#     layer only. Add a feature when the pass that needs it starts.
+#   * Decision 4 (§16): no OpenAPI/Swagger generation at all, so nothing here
+#     generates a schema from the DTO structs.
+[package]
+name = "chalie"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Chalie v2 — personal AI companion (Laravel for Rust)"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "chalie"
+path = "src/main.rs"
+
+[dependencies]
+laravel-rust = { version = "=0.2.0", default-features = false, features = ["database-sqlite"] }
+
+# vec0: the C amalgamation is compiled INTO this binary and registered
+# process-wide with sqlite3_auto_extension (SPIKE 0a §15.1). SQL load_extension()
+# returns "not authorized" in every mode under sqlx, and the
+# ConnectionConfig::initialize hook path times out the pool and leaves a 0-byte
+# database file — both measured, do not retry them.
+#
+# =0.1.9 is load-bearing, not cargo-cult (§15.6): 0.1.10-alpha.4's published
+# tarball #includes four files that are not in the package
+# (sqlite-vec-diskann.c, sqlite-vec-ivf-kmeans.c, sqlite-vec-ivf.c,
+# sqlite-vec-rescore.c) and does not compile. IVF / rescore / diskann are simply
+# not in the published Rust crate.
+sqlite-vec = "=0.1.9"
+
+# The SQLite amalgamation every connection in the process is built from. Pinning
+# it here keeps `sqlite3_auto_extension` and the driver's SQLite on the SAME
+# linked copy of the library — if they were two copies, the auto-extension list
+# would be registered on one and used by the other and vec0 would be invisible.
+# 0.40.0 is the version sqlx 0.9.1 pulls in (measured in SPIKE 0a §15).
+libsqlite3-sys = { version = "=0.40.0", features = ["bundled"] }
+
+# Reading the seed assets (database/seeders/assets/policy_defaults.json). These are
+# not pinned: Cargo already resolves a single `serde` 1.0.229 and `serde_json`
+# 1.0.154 for the whole graph (measured in Cargo.lock), so nothing can fork a
+# second copy the way two libsqlite3-sys copies would.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]

@@ -1,0 +1,19 @@
+# Chalie v2 — toolchain pin (PORTING_PLAN.md §16.5 item 1).
+#
+# Measured on this machine, 5 Dec 2026:
+#   rustc 1.96.0 / cargo 1.96.0, and `rustup toolchain list` showed only
+#   stable-aarch64-apple-darwin. laravel-rust 0.2.0 and its 21 sub-crates declare
+#   rust-version = "1.99", so cargo refuses the build outright (§15.6).
+#
+# `rustup toolchain install 1.99 --profile minimal` succeeded on 5 Dec 2026 and
+# installed rustc 1.99.1 (58cf8f9c3 2026-10-13), so the version gap is CLOSED:
+# the build no longer needs `--ignore-rust-version`. rustfmt and clippy were added
+# with `rustup component add rustfmt clippy --toolchain 1.99` (the minimal profile
+# does not ship them, and `cargo fmt` / `cargo clippy` in the justfile need them).
+#
+# 1.96.0 is known-good in practice (§15.6) if a machine cannot fetch 1.99, but
+# then every cargo invocation must carry --ignore-rust-version.
+[toolchain]
+channel = "1.99"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
