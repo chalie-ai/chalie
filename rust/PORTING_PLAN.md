@@ -1,6 +1,14 @@
 # Chalie v2.0.0 — Python → Rust (Laravel for Rust) porting plan
 
-**Status:** planning. Nothing in this folder has been built yet, and the Python backend is untouched.
+> **SUPERSEDED — SPLIT.** This monolith (1,454 lines / 228 KB) is being split into
+> indexed chunks under `rust/plan/`. **Load `rust/plan/INDEX.md`, then only the chunks
+> a given job needs.** This file is retained unmodified only until `code_agent #217`
+> closes pass 1A, then it is deleted; history keeps it at commit `d7f8dd6a`.
+
+**Status:** pass 1A in progress on branch `rc-2.0.0`. `rust/` is no longer plan-only —
+`code_agent #217` has an untracked skeleton (`Cargo.toml`, `rust-toolchain.toml`,
+`Makefile`, `src/`, `database/migrations/`, `database/seeders/`) under review.
+The Python backend under `backend/` is untouched.
 **Owner:** Chalie, for Dylan.
 
 ---

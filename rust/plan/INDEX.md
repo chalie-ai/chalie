@@ -3,6 +3,14 @@ LOAD-WHEN: always, first and by itself. It is the only file to load by default.
 SOURCE: replaces `rust/PORTING_PLAN.md` as the thing to load. The monolith (1,454 lines / 228,489 bytes when the split was specified; 1,462 / 229,022 on disk at split time) is left **unmodified**; it is deleted only once `code_agent #217` closes pass 1A, and history keeps it at `d7f8dd6a`.
 RULE: **load this index by default; open a chunk only when its LOAD-WHEN line matches the task in hand.** Never load the monolith, and never load more than one chunk per fact — each fact lives in one chunk, other chunks carry a pointer to it.
 
+## FRAMEWORK REFERENCE — always available, never guess an API
+- `rust/AGENTS.md` (+ `CLAUDE.md` → `@AGENTS.md`) — the app's own rules: layout, commands, the decisions that change what you write, the skills list. Read before writing framework code.
+- `rust/.agents/skills/` — the 7 official Laravel-for-Rust skills (52 KB). Load the one matching the area. `inertia-frontend` **does not apply** (decision 10 keeps the Vue SPA). Installed 5 Dec from the `laravel new` scaffold; skill text is 0.1-vintage, but it resolves docs at runtime, so the docs it points at are 0.2.0.
+- Version-matched docs come from the **pinned crate**, not the web: `sh .agents/skills/writing-laravel-rust-apps/scripts/docs-path.sh` → `~/.cargo/registry/src/index.crates.io-…/laravel-rust-0.2.0/docs` — **69 guides, 1.8 MB**, verified resolving from this app. Start at `<docs>/documentation.md`. Crate root also carries `UPGRADE.md`.
+- **`export PATH="$HOME/.cargo/bin:$PATH"` first.** cargo is absent from a non-login shell's PATH, which makes both `make` and `docs-path.sh` fail (`command not found`). Still unfixed in the Makefile → spike-0a.md §15.6.
+- The web mirror `~/notes/laravel-rust/raw` (65 files, 64 valid pages) is now **secondary**: the crate corpus has 5 pages it lacks (`documentation.md`, `head.md`, `installation.md`, `search.md`, `upgrade.md`) and is guaranteed to match the `=0.2.0` pin.
+- The bundled docs are not infallible: `docs/search.md:92` claims the `database` engine searches SQLite directly — the 0.2.0 code refuses it → corrections.md, framework-fit.md.
+
 ## Current state — one screen
 | | |
 |---|---|
