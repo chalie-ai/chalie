@@ -125,9 +125,10 @@ class ProcessorConfig(ABC):
 
     # ── Loop control ──────────────────────────────────────────────────────────
     #
-    # There is no iteration cap. The loop runs until the model stops
+    # There is no default iteration cap. The loop runs until the model stops
     # emitting tool calls or cooperative cancellation fires; a runaway turn is a
-    # hard-restart condition, not a silently-capped one.
+    # hard-restart condition, not a silently-capped one. A channel may pin its own
+    # hard cap with ``max_steps`` (below), which trips that same loud crash.
 
     skip_transcript: bool
     """True → no transcript row written at all (background processors)."""
@@ -181,6 +182,12 @@ class ProcessorConfig(ABC):
     step pins a limit: it runs after every settle, so the rows it has not
     recorded yet are always the newest ones, and an uncapped view would re-read
     the whole post-checkpoint spine on every turn."""
+
+    max_steps: int | None = None
+    """The most model steps one turn may take; ``None`` ⇒ no cap. A background
+    loop that must not run unbounded pins one: the runaway guard only catches a
+    call repeated with identical parameters. Past the cap the step raises and
+    ``_drive`` stamps the turn CRASHED."""
 
     # ── Derived properties ────────────────────────────────────────────────────
 

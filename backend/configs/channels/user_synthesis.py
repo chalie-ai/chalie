@@ -51,6 +51,7 @@ class UserSynthesisConfig(ProcessorConfig):
             skip_input_row=False,
             suppress_history=True,
             memory_seed=False,
+            max_steps=500,
         )
 
     @property

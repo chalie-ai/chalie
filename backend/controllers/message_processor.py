@@ -96,6 +96,7 @@ from exceptions import (
     ProviderResponseError,
     ProviderRetriesExhaustedError,
     RunAwayLoop,
+    StepCapExceeded,
     ThreadArchived,
     VaultLockedError,
 )
@@ -150,7 +151,7 @@ _PROVIDER_RETRY_WAITS_S: tuple[float, ...] = (
 #: slice.
 _RETRY_STOP_POLL_S = 1.0
 
-#: Runaway-loop thresholds. A turn has no iteration cap, so a model stuck
+#: Runaway-loop thresholds. A turn has no default iteration cap, so a model stuck
 #: re-emitting the same tool call or the same prose would loop until the context
 #: caps out. The same (tool, params) invoked this many times, or the same
 #: non-empty response text emitted this many times, within one turn_execution
@@ -370,6 +371,8 @@ class MessageProcessor:
         # ``_guard_runaway`` is the only writer.
         self._tool_invocations: Counter[tuple[str, str]] = Counter()
         self._text_emissions: Counter[str] = Counter()
+        # Model steps this turn_execution has taken, read against ``config.max_steps``.
+        self._model_steps: int = 0
 
         # Empty-completion guard — scoped to this turn_execution like the tallies
         # above: counts completions with no tool calls and no text on a turn with
@@ -950,8 +953,9 @@ class MessageProcessor:
         assistant row with settled=0 — empty when the call carried no prose —
         so the call's tool calls and thinking trace anchor to it, add it to the
         conversation, dispatch the calls, and return it if it answered by
-        closing its plan (:meth:`_closes_plan`); else recurse. A call that ran
-        a tool other than the plan lets the exchange be nudged again
+        closing its plan (:meth:`_closes_plan`); else recurse. Every recursing
+        step counts against ``config.max_steps`` and raises past it. A call that
+        ran a tool other than the plan lets the exchange be nudged again
         (:meth:`_owes_nudge`). A retried send writes no row and takes nothing
         in; the empty-completion steer writes no row either and joins the
         conversation with the empty call's thinking trace, the call itself
@@ -1000,6 +1004,10 @@ class MessageProcessor:
             self._append_reply(response, response.text or "")
             return response
         response.text = _without_echoed_calls(response.text, tool_calls)
+        self._model_steps += 1
+        max_steps = self.config.max_steps
+        if max_steps is not None and self._model_steps > max_steps:
+            raise StepCapExceeded(f"turn {self.turn_id} exceeded max_steps={max_steps}")
         self._guard_runaway(response.text, tool_calls)
         self._store(response.text, settled=False)
         self._capture_thinking_trace(response)
@@ -1578,7 +1586,7 @@ class MessageProcessor:
 
     def _guard_runaway(self, text: str, tool_calls: list[dict[str, object]]) -> None:
         """Trip a loud ``RunAwayLoop`` when this turn's step chain is repeating
-        itself instead of converging — the hard backstop for the uncapped loop.
+        itself instead of converging — the backstop when no ``max_steps`` is set.
 
         Called on every tool-bearing (recursing) step BEFORE the calls are stored
         or dispatched, and NEVER on the terminal (no-tool) step, so a clean final

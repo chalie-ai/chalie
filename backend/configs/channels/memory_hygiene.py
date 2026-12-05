@@ -56,6 +56,7 @@ class MemoryHygieneConfig(ProcessorConfig):
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,
+            max_steps=500,
         )
 
     @property

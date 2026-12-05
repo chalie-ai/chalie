@@ -125,10 +125,15 @@ class ProviderRetriesExhaustedError(ProviderResponseError):
 # ── Turn-execution layer ──────────────────────────────────────────────────────
 
 
+class StepCapExceeded(ChalieException):
+    """A turn took more model steps than its config's ``max_steps`` allows;
+    ``_drive`` stamps the turn CRASHED."""
+
+
 class RunAwayLoop(ChalieException):
     """A turn's step chain is repeating itself instead of converging.
 
-    A turn has no iteration cap (``processor_config`` — a runaway is a
+    A turn has no default iteration cap (``processor_config`` — a runaway is a
     hard-restart condition, not a silently-capped one), so a model stuck
     re-emitting the same tool call or the same prose would loop until the context
     caps out. The MessageProcessor trips this loudly when, within one
