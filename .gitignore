@@ -34,6 +34,11 @@ venv/
 .claude/
 Claude.md
 CLAUDE.md
+# Agent-instruction and skill files stay local — never committed (Dylan, 5 Dec).
+# rust/AGENTS.md + rust/.agents/ are copied verbatim from the laravel-rust crate
+# scaffold; they reference local cargo paths, so they have no place in the repo.
+AGENTS.md
+.agents/
 
 
 # Frontend build artifacts (none currently, vanilla JS)
