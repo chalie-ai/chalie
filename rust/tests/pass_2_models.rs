@@ -1,13 +1,16 @@
-//! Pass 2 tranche 1 — the eight models, the tables they name, and four probes.
+//! Pass 2 — the sixteen models of tranches 1 and 2, the tables they name, and four
+//! probes.
 //!
 //! THE MAIN POINT
 //! --------------
 //! `#[model]` turns a wrong table name into a run-time `no such table`: nothing at
 //! compile time notices. So the first test here does not exercise behaviour at all —
-//! it reads every model's declared table and column list back out of the framework's
-//! own `M::META` and diffs them against `sqlite_master` on a migrated database. A
-//! typo, a dropped `table =`, or a field that no longer matches `schema.sql` fails
-//! there, in the tranche that adds the models, instead of in the pass that uses them.
+//! it puts three lists of every model's columns side by side: the columns its
+//! migration's `CREATE TABLE` names, transcribed by hand; the columns `sqlite_master`
+//! says the migrated database has; and the columns the framework reads back out of the
+//! model's own `M::META`. A typo, a dropped `table =`, or a field that no longer
+//! matches the migration fails there, in the tranche that adds the models, instead of
+//! in the pass that uses them.
 //!
 //! THE FOUR PROBES, AND WHERE EACH IS PINNED
 //! -----------------------------------------
@@ -23,6 +26,30 @@
 //! 4. `#[derive(Enum)]` over a `CHECK` column (`policy.setting`) — WORKS.
 //!    Pinned by [`a_policy_setting_survives_as_a_rust_enum_variant`], which also shows
 //!    the DDL `CHECK` still refuses a fifth value written by raw SQL.
+//!
+//! TRANCHE 2 — EIGHT MORE MODELS, AND THE KEY TRAP ALL EIGHT SIT ON
+//! ----------------------------------------------------------------
+//! Tranche 1's eight are `users`, `threads`, `transcript`, `transcript_files`,
+//! `voice_transcript`, `memory_graph`, `data_graph` and `policy`. Tranche 2 adds
+//! `settings` (`AppSetting`), `auth_sessions` (`AuthSession`), `providers`
+//! (`Provider`), `tool_configs` (`ToolConfig`), `mcp_client_servers`
+//! (`McpClientServer`), `vault_config` (`VaultConfig`), `vault_secrets`
+//! (`VaultSecret`) and `wrapper_tokens` (`WrapperToken`) — sixteen entries in
+//! `models()`, and each of the eight new ones also gets its own create-and-find test
+//! below, because a table the census can name is not yet a table the model can write.
+//!
+//! Which side supplies the key is the trap under the whole set. The framework reads no
+//! DDL: it decides from the Rust type alone. Every integer type is
+//! `KeySource::Database` (`laravel-rust-database-0.2.0/src/model/mod.rs:307`), which
+//! covers `vault_config.id` even though that column is
+//! `INTEGER PRIMARY KEY CHECK (id = 1)` with no AUTOINCREMENT — so the create has to
+//! take the key back from the database and pass 1 itself, and
+//! `a_vault_config_create_that_omits_the_id_inherits_a_rowid` pins what happens when
+//! it does not. A `String` key is `KeySource::Input`
+//! (`laravel-rust-database-0.2.0/src/model/mod.rs:326`), and the macro makes the create
+//! prove it at compile time (`laravel-rust-model-macros-0.2.0/src/model.rs:1064`):
+//! `auth_sessions.token`, `tool_configs.id`, `wrapper_tokens.id` and
+//! `mcp_client_servers.id`.
 //!
 //! WHY `DB_TIME_PRECISION=0` IS SET HERE
 //! -------------------------------------
@@ -47,8 +74,9 @@
 use std::collections::HashMap;
 
 use app::models::{
-    DataGraph, MemoryGraph, Policy, Setting, Thread, Transcript, TranscriptFile, User,
-    VoiceTranscript,
+    AppSetting, AuthSession, DataGraph, McpClientServer, MemoryGraph, Policy, Provider, Setting,
+    Thread, ToolConfig, Transcript, TranscriptFile, User, VaultConfig, VaultSecret,
+    VoiceTranscript, WrapperToken,
 };
 use laravel::db;
 use laravel::model::{Model, create};
@@ -80,51 +108,184 @@ fn declared_columns<M: Model>() -> Vec<&'static str> {
         .collect()
 }
 
-/// The model list: struct name, declared table, declared columns — all read out of
-/// the framework's own metadata, never retyped from the source. If a model is added
-/// and not listed here, `the_model_list_is_the_eight_of_this_tranche` fails.
-fn models() -> Vec<(&'static str, &'static str, Vec<&'static str>)> {
+/// One model's two column lists. Two on purpose: if the expected list came from
+/// `M::META` the first diff would only be the framework checking its own arithmetic,
+/// and the thing that has to be proven is that the struct matches the migration.
+struct Mapped {
+    name: &'static str,
+    table: &'static str,
+    /// The columns transcribed by hand out of this table's `CREATE TABLE` under
+    /// `database/migrations/` — not out of `backend/schema.sql`, which those migrations
+    /// copy, and not out of the struct, whose whole job is to be the thing under test.
+    migrated: &'static [&'static str],
+    /// The same list read back out of `M::META`, compared in the other direction.
+    declared: fn() -> Vec<&'static str>,
+}
+
+/// One entry of `models()`: name and table from the framework, columns from the
+/// migration that created the table.
+fn mapped<M: Model>(migrated: &'static [&'static str]) -> Mapped {
+    Mapped {
+        name: M::META.name,
+        table: M::META.table,
+        migrated,
+        declared: declared_columns::<M>,
+    }
+}
+
+/// The model list: both tranches of pass 2, sixteen models. If a model is mounted in
+/// `src/models/mod.rs` and not listed here, the `models.len()` assert in
+/// `every_model_names_a_table_that_the_migration_created` fails.
+fn models() -> Vec<Mapped> {
     vec![
-        (
-            User::META.name,
-            User::META.table,
-            declared_columns::<User>(),
-        ),
-        (
-            Thread::META.name,
-            Thread::META.table,
-            declared_columns::<Thread>(),
-        ),
-        (
-            Transcript::META.name,
-            Transcript::META.table,
-            declared_columns::<Transcript>(),
-        ),
-        (
-            TranscriptFile::META.name,
-            TranscriptFile::META.table,
-            declared_columns::<TranscriptFile>(),
-        ),
-        (
-            VoiceTranscript::META.name,
-            VoiceTranscript::META.table,
-            declared_columns::<VoiceTranscript>(),
-        ),
-        (
-            MemoryGraph::META.name,
-            MemoryGraph::META.table,
-            declared_columns::<MemoryGraph>(),
-        ),
-        (
-            DataGraph::META.name,
-            DataGraph::META.table,
-            declared_columns::<DataGraph>(),
-        ),
-        (
-            Policy::META.name,
-            Policy::META.table,
-            declared_columns::<Policy>(),
-        ),
+        // Tranche 1 — `2026_12_02_000100_create_identity_tables.rs:41`,
+        // `2026_12_02_000300_create_conversation_tables.rs:27,58,167,176` and
+        // `2026_12_02_000400_create_memory_tables.rs:88,137`.
+        mapped::<User>(&[
+            "id",
+            "username",
+            "password_hash",
+            "remember_token",
+            "created_at",
+        ]),
+        mapped::<Thread>(&[
+            "id",
+            "channel",
+            "turn_id",
+            "summary",
+            "provider_id",
+            "thinking_level",
+            "archived",
+            "project_id",
+            "read_row_id",
+        ]),
+        mapped::<Transcript>(&[
+            "id",
+            "channel",
+            "role",
+            "content",
+            "tool_call_id",
+            "tool_name",
+            "internal",
+            "deliberation_score",
+            "created_at",
+            "xml_migrated",
+            "location_lat",
+            "location_lon",
+            "location_name",
+            "turn_id",
+            "settled",
+            "joined",
+            "thread_id",
+        ]),
+        // The surrogate `id` is the crate's own decision, not v1's: `#[model]` cannot
+        // key a composite primary key (PROBE 1), so the migration carries one.
+        mapped::<TranscriptFile>(&["id", "transcript_id", "path"]),
+        mapped::<VoiceTranscript>(&["transcript_id", "file_path"]),
+        mapped::<MemoryGraph>(&[
+            "id",
+            "created_at",
+            "last_updated_at",
+            "subject",
+            "contents",
+            "sourced_from",
+            "indexed_at",
+        ]),
+        mapped::<DataGraph>(&[
+            "id",
+            "kind",
+            "key",
+            "value",
+            "storage_strength",
+            "retrieval_weight",
+            "salience_score",
+            "evidence_count",
+            "first_seen_at",
+            "last_confirmed_at",
+            "last_accessed_at",
+            "source",
+            "deleted_at",
+            "active",
+            "indexed_at",
+            "valid_from",
+            "valid_to",
+        ]),
+        mapped::<Policy>(&["id", "channel", "permission", "setting"]),
+        // Tranche 2 — `2026_12_02_000200_create_configuration_tables.rs:26,42,74,92`,
+        // `2026_12_02_000550_create_auth_sessions_table.rs:30` and
+        // `2026_12_02_000100_create_identity_tables.rs:51,64,84`.
+        mapped::<AppSetting>(&[
+            "id",
+            "key",
+            "value",
+            "value_type",
+            "description",
+            "is_sensitive",
+            "encrypted_value",
+            "created_at",
+            "updated_at",
+        ]),
+        mapped::<AuthSession>(&["token", "created_at", "expires_at"]),
+        mapped::<Provider>(&[
+            "id",
+            "name",
+            "platform",
+            "model",
+            "host",
+            "api_key",
+            "dimensions",
+            "timeout",
+            "supports_vision",
+            "context_window",
+            "created_at",
+            "updated_at",
+        ]),
+        mapped::<ToolConfig>(&[
+            "id",
+            "tool_name",
+            "config_key",
+            "config_value",
+            "created_at",
+            "updated_at",
+        ]),
+        mapped::<McpClientServer>(&[
+            "id",
+            "name",
+            "host",
+            "headers",
+            "enabled",
+            "created_at",
+            "updated_at",
+        ]),
+        mapped::<VaultConfig>(&[
+            "id",
+            "kdf_salt",
+            "kdf_algorithm",
+            "kdf_iterations",
+            "wrapped_dek",
+            "dek_nonce",
+            "created_at",
+            "updated_at",
+        ]),
+        mapped::<VaultSecret>(&[
+            "id",
+            "scope",
+            "scope_ref",
+            "encrypted_value",
+            "nonce",
+            "migrated_from_fernet",
+            "created_at",
+        ]),
+        mapped::<WrapperToken>(&[
+            "id",
+            "name",
+            "token_hash",
+            "wrapper_id",
+            "metadata",
+            "last_seen_at",
+            "created_at",
+            "revoked_at",
+        ]),
     ]
 }
 
@@ -185,28 +346,31 @@ async fn every_model_names_a_table_that_the_migration_created(
 
     let models = models();
 
-    let mut names: Vec<&str> = models.iter().map(|(_, table, _)| *table).collect();
+    let mut names: Vec<&str> = models.iter().map(|model| model.table).collect();
     names.sort_unstable();
     names.dedup();
 
     assert_eq!(
         models.len(),
-        8,
-        "the tranche is eight models; a new model must join the list in `models()`"
+        16,
+        "pass 2 is sixteen models in two tranches; a new model must join the list in \
+         `models()`"
     );
-    assert_eq!(names.len(), 8, "two models must not share one table");
+    assert_eq!(names.len(), 16, "two models must not share one table");
 
-    for (model, table, columns) in &models {
-        let stored = tables.get(*table).cloned().unwrap_or_default();
+    for model in &models {
+        let stored = tables.get(model.table).cloned().unwrap_or_default();
 
         assert!(
             !stored.is_empty(),
-            "`{model}` declares table `{table}`, which is not in the migrated database. \
+            "`{}` declares table `{}`, which is not in the migrated database. \
              Present: {}",
+            model.name,
+            model.table,
             tables.keys().cloned().collect::<Vec<_>>().join(", ")
         );
 
-        let mut expected = columns.clone();
+        let mut expected = model.migrated.to_vec();
         expected.sort_unstable();
 
         let mut actual = stored.clone();
@@ -214,9 +378,21 @@ async fn every_model_names_a_table_that_the_migration_created(
 
         assert_eq!(
             expected, actual,
-            "`{model}`'s declared columns are not `{table}`'s columns as the migration \
-             created them (missing = declared but absent, unexpected = present but \
-             undeclared); `{table}` holds {actual:?}"
+            "`{}`'s transcribed migration columns are not `{}`'s columns as the migration \
+             created them (missing = transcribed but absent, unexpected = present but \
+             untranscribed); `{}` holds {actual:?}",
+            model.name, model.table, model.table
+        );
+
+        let mut declared = (model.declared)();
+        declared.sort_unstable();
+
+        assert_eq!(
+            declared, expected,
+            "`{}` does not declare exactly the columns its migration created for `{}` \
+             (missing = in the migration but not on the struct, unexpected = on the \
+             struct but not in the migration); `{}`'s migration names {expected:?}",
+            model.name, model.table, model.table
         );
     }
 
