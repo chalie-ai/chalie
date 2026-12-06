@@ -3,8 +3,9 @@
 //! Pass 1A's contract is not "it compiles". It is four claims, each asserted here
 //! against a real migrated database rather than argued in prose:
 //!
-//! 1. the initial migration reproduces `backend/schema.sql`'s 37 tables, plus the
-//!    single-row `users` table decision 19 asked for;
+//! 1. the initial migration reproduces 33 of `backend/schema.sql`'s 37 tables — the
+//!    three bookkeeping tables decision 30 dropped and `master_account` decision 31
+//!    dropped — plus the single-row `users` table decision 19 asked for;
 //! 2. `vec0` and `fts5` are live on the framework's own pooled connections, and the
 //!    virtual-table census is the 2 + 4 decision 20 left standing;
 //! 3. a real `MATCH` and a real `k = ?` KNN work through `laravel::db`;
@@ -24,11 +25,13 @@
 use laravel::testing::prelude::*;
 use laravel::{Application, db};
 
-/// The 35 tables the initial migration must create: the 37 in `backend/schema.sql`
+/// The 34 tables the initial migration must create: the 37 in `backend/schema.sql`
 /// at base `cf9fa264`, minus the three bookkeeping tables decision 18 option D
 /// orphaned (`database_lineage`, `schema_migrations`, `schema_version` — removed
-/// 6 Dec 2026), plus `users`. Diffed against `schema.sql` on 5 Dec 2026 — `comm`
-/// reported zero missing and exactly one extra (`users`).
+/// 6 Dec 2026), minus `master_account` (decision 31, "Drop it from migration. The
+/// first time a user runs the rust port they must re-setup their account"), plus
+/// `users`. Diffed against `schema.sql` on 5 Dec 2026 — `comm` reported zero
+/// missing and exactly one extra (`users`) — before the four drops.
 const EXPECTED_TABLES: &[&str] = &[
     "agents",
     "auth_sessions",
@@ -40,7 +43,6 @@ const EXPECTED_TABLES: &[&str] = &[
     "list_items",
     "lists",
     "llm_call_log",
-    "master_account",
     "mcp_client_servers",
     "memory_graph",
     "memory_map",
@@ -136,9 +138,10 @@ async fn the_initial_migration_creates_every_v1_table(app: Application) -> larav
 
     assert_eq!(
         EXPECTED_TABLES.len(),
-        35,
+        34,
         "the census is 37 tables from `schema.sql`, minus the three bookkeeping tables \
-         decision 18 option D orphaned (removed 6 Dec 2026), plus `users`"
+         decision 18 option D orphaned and minus `master_account` (decision 31), both \
+         removed 6 Dec 2026, plus `users`"
     );
 
     for deleted in DELETED_COMPANIONS {
