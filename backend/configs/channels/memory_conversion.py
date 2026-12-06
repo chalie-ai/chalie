@@ -12,18 +12,8 @@ These are records from Chalie's old memory. Rewrite what is still worth knowing 
 
 
 class MemoryConversionConfig(ProcessorConfig):
-    """One-time first-boot pass rewriting the old memory store into the memories
-    index, on a background loop of its own channel.
+    """Processor config for the one-time first-boot memory conversion turn."""
 
-    ``suppress_history=True`` makes each batch a one-shot: the records in hand
-    are all the turn sees, and no earlier batch is re-read. The role is distinct
-    ("memory_conversion") so the FORK history read does not exclude it alongside
-    the "memory" role, and ``memory_seed=False`` stops the turn seeding recall of
-    the very store it is converting.
-    """
-
-    # Re-declared, not inherited: background posture is a
-    # deliberate declaration, never an accident of the base class.
     BROADCASTS_STATE = False
     RENDERS_HTML = False
     USAGE_TYPE = "background"
@@ -48,4 +38,5 @@ class MemoryConversionConfig(ProcessorConfig):
 
     @property
     def system_prompt(self) -> str:
+        """Invoked by PromptService._system_prompt_body for this channel."""
         return _SYSTEM_PROMPT

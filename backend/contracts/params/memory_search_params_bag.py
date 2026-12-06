@@ -1,13 +1,3 @@
-"""MemorySearchParamsBag — the typed input contract of the ``memory_search``
-ability (the keywords to walk the index by).
-
-The keywords are normalised through the SAME function the write side indexes
-with (:func:`~contracts.params.memory_write_params_bag.normalise_keyword`), so
-a search can only miss on vocabulary, never on case or spacing:
-:class:`~models.memory.MemoryRow` matches stored keywords exactly and never
-rewrites them, so this is the one place that form can be decided.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,17 +10,16 @@ from contracts.params.param_bag import ParamBag
 
 @dataclass(frozen=True, slots=True)
 class MemorySearchParamsBag(ParamBag):
-    """``keywords`` — every term to look for, normalised and deduplicated in
-    order; the store ranks a hit by how many of them it carries, so a wider set
-    is a better query than a longer one, up to the cap."""
+    """Typed input of ``memory_search``: ``keywords``, normalised and
+    deduplicated in order — the store ranks a hit by how many it carries."""
 
-    #: Bounds the query: how many terms one search may ask with.
     MAX_KEYWORDS: ClassVar[int] = 24
 
     keywords: tuple[str, ...]
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
+        """Invoked by DispatchService._run, through ability.PARAMS."""
         keywords = cls.require_str_list(params, "keywords")
         if isinstance(keywords, ToolResult):
             return keywords

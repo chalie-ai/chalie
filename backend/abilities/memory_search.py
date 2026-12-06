@@ -1,12 +1,3 @@
-"""MemorySearch — walk the memories index by keyword.
-
-One pointer line per memory — ``#id (date) line`` plus the keywords that found
-it — ranked by how many of the query's keywords a memory carries. Keywords are
-matched exactly as stored, and normalised through the same function the write
-side indexed with, so a miss can only ever be vocabulary. The body lives behind
-:mod:`abilities.memory_read`.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -20,18 +11,16 @@ from models.memory import MemoryHit, MemoryRow
 
 
 def pointer(memory_id: int, happened_on: str, line: str) -> str:
-    """One memory as the index shows it: ``#<id> (<date>) <line>``. The single
-    renderer, so a pointer looks the same wherever the model meets one."""
     return f"#{memory_id} ({happened_on}) {line}"
 
 
 def pointer_line(hit: MemoryHit) -> str:
-    """A hit's pointer, then the keywords it carries — the terms that aim the
-    next query without another search to look them up."""
     return f"{pointer(hit.id, hit.happened_on, hit.line)} — keywords: {', '.join(hit.keywords)}"
 
 
 class MemorySearch(Ability[MemorySearchParamsBag]):
+    """Walk the memories index by keyword, one pointer line per hit."""
+
     SYSTEM = True
     DISCOVERABLE: ClassVar[bool] = False
     NAME: ClassVar[str] = "memory_search"
@@ -75,9 +64,8 @@ class MemorySearch(Ability[MemorySearchParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: MemorySearchParamsBag) -> ToolResult:
+        """Invoked by DispatchService._run on tool dispatch."""
         hits = MemoryRow.search(params.keywords)
         if not hits:
-            # Naming the keywords back is what tells the model to re-ask with
-            # different words.
             return ToolResult.ok(f"No memories match: {', '.join(params.keywords)}.")
         return ToolResult.ok("\n".join(pointer_line(hit) for hit in hits))

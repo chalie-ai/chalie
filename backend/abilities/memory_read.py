@@ -1,10 +1,3 @@
-"""MemoryRead — one memory in full, and the links that walk on from it.
-
-Links render through the same :func:`~abilities.memory_search.pointer` shape the
-index shows, so the id the model copies is one it already knows. An unknown id is
-refused with ``not-found``: a blank memory reads like a memory that says nothing.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -19,6 +12,8 @@ from models.memory import MemoryPointer, MemoryRow
 
 
 class MemoryRead(Ability[MemoryReadParamsBag]):
+    """One memory in full, and the links that walk on from it."""
+
     SYSTEM = True
     DISCOVERABLE: ClassVar[bool] = False
     NAME: ClassVar[str] = "memory_read"
@@ -53,6 +48,7 @@ class MemoryRead(Ability[MemoryReadParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: MemoryReadParamsBag) -> ToolResult:
+        """Invoked by DispatchService._run on tool dispatch."""
         record = MemoryRow.read(params.memory_id)
         if record is None:
             return ToolResult.err(
@@ -66,14 +62,12 @@ class MemoryRead(Ability[MemoryReadParamsBag]):
             "",
             record.body,
         ]
-        # An empty "links to:" heading teaches the model to distrust the render.
         lines.extend(_section("links to:", record.links_out))
         lines.extend(_section("linked from:", record.linked_from))
         return ToolResult.ok("\n".join(lines))
 
 
 def _section(heading: str, pointers: "list[MemoryPointer]") -> "list[str]":
-    """A heading and one pointer per link, or nothing when the list is empty."""
     if not pointers:
         return []
     return ["", heading] + [pointer(p.id, p.happened_on, p.line) for p in pointers]

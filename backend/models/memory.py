@@ -1,13 +1,3 @@
-"""The ``memories`` keyword-index store: a dated ``line`` + ``body`` per memory,
-walked by keyword and by ``[[id]]`` links.
-
-:class:`MemoryRow` is the sole home of the SQL for its three tables
-(``memories``, ``memory_keywords``, ``memory_links``); every write spans all
-three inside one ``Database.transaction()``. ``memory_links.to_id`` carries no
-ON DELETE cascade on purpose — a memory something still points at cannot go.
-Keywords arrive already normalised: they are compared exactly, never rewritten.
-"""
-
 from __future__ import annotations
 
 import json
@@ -60,15 +50,11 @@ class MemoryRow(Model):
     def get_table(cls) -> str:
         return "memories"
 
-    # Real columns (annotation-only; populated by Model.__init__ from kwargs /
-    # hydrate, so mypy knows their types on attribute access).
     happened_on: str
     line: str
     body: str
     created_at: str
     updated_at: str
-
-    # ── Write ───────────────────────────────────────────────────────────────
 
     @classmethod
     def write(
@@ -80,14 +66,6 @@ class MemoryRow(Model):
         link_ids: Sequence[int],
         memory_id: int | None = None,
     ) -> tuple[int, str]:
-        """Write a memory with its keyword and link children, updating
-        ``memory_id`` in place when given. Returns ``(id, happened_on)`` — the
-        date the row actually carries, which callers echo rather than guess.
-
-        ``happened_on`` is required on insert; on update ``None`` leaves the
-        stored date alone. An unknown ``memory_id`` raises :class:`ValueError`
-        rather than writing orphan children — callers pre-check with
-        :meth:`missing_ids` to answer nicely."""
         with Database.transaction() as conn:
             if memory_id is None:
                 if happened_on is None:
@@ -133,14 +111,8 @@ class MemoryRow(Model):
                 )
             return row_id, stored_on
 
-    # ── Reads ───────────────────────────────────────────────────────────────
-
     @classmethod
     def missing_ids(cls, ids: Sequence[int]) -> list[int]:
-        """Which of ``ids`` name no memory, order preserved and duplicates
-        dropped. The whole set rides one JSON-array parameter through
-        ``json_each``, so a large id list never hits SQLite's bound-variable
-        limit; empty input is a clean no-op."""
         unique = list(dict.fromkeys(ids))
         if not unique:
             return []
@@ -153,9 +125,6 @@ class MemoryRow(Model):
 
     @classmethod
     def read(cls, memory_id: int) -> MemoryRecord | None:
-        """One memory in full, or ``None`` when no row has that id. Keywords are
-        sorted and both link directions are most-recent-first, so a walker keeps
-        moving without a second read per hop."""
         conn = cls._bound_connection()
         row = conn.execute(
             "SELECT id, happened_on, line, body FROM memories WHERE id = ?",
@@ -197,13 +166,6 @@ class MemoryRow(Model):
 
     @classmethod
     def search(cls, keywords: Sequence[str], limit: int = 24) -> list[MemoryHit]:
-        """Every memory carrying ANY of ``keywords`` — exact match, no
-        normalisation — ranked by how many it carries, then ``happened_on``
-        desc, then id desc, capped at ``limit``. Each hit carries its own full
-        keyword set.
-
-        Raw SQL: the match-count ranking is beyond the AND-only structured
-        filter builder. Empty ``keywords`` or ``limit <= 0`` is a clean no-op."""
         if not keywords or limit <= 0:
             return []
         conn = cls._bound_connection()

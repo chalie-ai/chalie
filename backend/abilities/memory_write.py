@@ -1,15 +1,3 @@
-"""MemoryWrite — save one memory, or rewrite one in place.
-
-The bag owns the shape; only the store answers whether the linked ids and the
-``id`` being rewritten exist, so both are pre-checked and refused by name. An
-``id`` replaces keywords and links wholesale — the whole memory again, not a
-patch — and a rewrite with no ``date`` keeps the date it already had.
-
-``local_now`` is the one clock allowed to answer "today" for a new memory:
-``datetime.now()`` answers in the server's timezone and silently moves a memory
-written near midnight.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -25,6 +13,8 @@ from services.locale_service import local_now
 
 
 class MemoryWrite(Ability[MemoryWriteParamsBag]):
+    """Save one memory, or rewrite one in place."""
+
     SYSTEM = True
     DISCOVERABLE: ClassVar[bool] = False
     NAME: ClassVar[str] = "memory_write"
@@ -100,7 +90,7 @@ class MemoryWrite(Ability[MemoryWriteParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: MemoryWriteParamsBag) -> ToolResult:
-        # Every dead link named in one pass, so a bad body is fixed in one retry.
+        """Invoked by DispatchService._run on tool dispatch."""
         missing = MemoryRow.missing_ids(params.link_ids)
         if missing:
             named = ", ".join(f"[[{memory_id}]]" for memory_id in missing)
@@ -109,8 +99,6 @@ class MemoryWrite(Ability[MemoryWriteParamsBag]):
                 code="invalid-param",
                 hint=f"drop the link, or save that memory first — {MemorySearch.NAME} gives its id.",
             )
-        # Pre-checked so the model gets `not-found` naming the id instead of the
-        # ValueError MemoryRow.write raises to keep its children clean.
         if params.memory_id is not None and MemoryRow.missing_ids([params.memory_id]):
             return ToolResult.err(
                 f"No memory with id {params.memory_id} to rewrite.",
@@ -128,6 +116,5 @@ class MemoryWrite(Ability[MemoryWriteParamsBag]):
             link_ids=params.link_ids,
             memory_id=params.memory_id,
         )
-        # The pointer shape back, so the next call's [[id]] and 'id' are at hand.
         verb = "Rewrote" if params.memory_id is not None else "Saved"
         return ToolResult.ok(f"{verb} #{row_id} ({stored_on}) {params.line}")
