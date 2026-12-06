@@ -18,6 +18,14 @@ SOURCE: §0 (16-33), §1 baseline + port-forward (34-52, 77-90), §15.8 (1407-14
 | Identity (§4) | promote `master_account` → `users` | Laravel auth, `Authenticated<User>`, policies, password reset, `remember_token` native; no custom guard for the account itself |
 | Wire contract (§7.4) | go RESTful now | `resource!` replaces the CRUD groups; `-1` create sentinel dies; Rust route surface not diffable route-for-route against Python, so §2.2 becomes a mapping table; chat, Brain and wrapper clients change in the same pass → api.md |
 
+## Pass 1A — the code has landed and the gate is green (measured in `rust/`, 5 Dec evening)
+- Toolchain: `rust-toolchain.toml` pins `channel = "1.99"` with `components = ["rustfmt", "clippy"]`; `rustup toolchain install 1.99 --profile minimal` installed **rustc 1.99.1 / cargo 1.99.1** (`58cf8f9c3` 2026-10-13). No `--ignore-rust-version` anywhere in the build → spike-0a-build-facts.md §15.6.
+- `vec0` is **statically linked, not loaded**: `sqlite-vec = "=0.1.9"` with `libsqlite3-sys = "=0.40.0"` (`bundled`), registered process-wide via `sqlite3_auto_extension` → spike-0a.md.
+- Schema: **38 tables** — the **37** in `backend/schema.sql` at `cf9fa264` plus `users` (decision 19) — and **2 fts5 + 4 vec0** virtual tables, the census decision 20 left standing → memory-search.md, database.md.
+- Seeders: `database/seeders/assets/policy_defaults.json` is an array of **249** policy triples; the seeder converges a drifted row back to the seed and re-running it changes nothing → security-live-db.md.
+- Gate: `cd rust && make check` = `cargo fmt --all -- --check` + `cargo clippy --all-targets -- -D warnings` + `cargo test --all-targets`; **9** `#[laravel::test]` acceptance tests in `tests/pass_1a_acceptance.rs`, each on its own in-memory database → test-harness.md.
+- Migrations: **8** files under `database/migrations/` — `0001_01_01_000000_create_sessions_table.rs`, then `2026_12_02_000100_create_identity_tables.rs`, `_000200_configuration_`, `_000300_conversation_`, `_000400_memory_`, `_000500_product_`, `_000550_legacy_bookkeeping_`, `_000600_search_` → migrations-1a.md.
+
 ## Baseline & provenance
 | field | value |
 |---|---|
@@ -49,3 +57,6 @@ SOURCE: §0 (16-33), §1 baseline + port-forward (34-52, 77-90), §15.8 (1407-14
 - 4 Dec pre-code: `git status --porcelain` → `?? rust/`, HEAD `cf9fa264`, no Rust code. Superseded: `rust/` now carries an untracked skeleton (`Cargo.toml`, `rust-toolchain.toml`, `Makefile`, `src/`, `database/migrations/`, `database/seeders/`) under review by `code_agent #217`; `backend/` untouched.
 - The `*:8462` MCP exposure (decision 21) is still unaddressed and was not part of the 5 Dec batch → security-mcp.md.
 - Monolith `rust/PORTING_PLAN.md` is retained unmodified only until `code_agent #217` closes pass 1A, then deleted; history keeps it at commit `d7f8dd6a`.
+- Monolith size at split time: **1,462 lines / 229,022 bytes** on disk — **1,454 / 228,489** when the split was specified.
+- Split audit, done by grep and not by section count: every monolith line range **16-1462** is claimed by exactly one chunk, and **18 constants** were re-grepped. One fact was dropped by the first pass (§12.6 skills — including the live `source NOT LIKE 'skill:memory:store:%'` migration predicate) and restored by hand → corrections-figures.md, memory-search.md §12.6.
+- 5 Dec evening re-split: §12.5/§12.16 (→ runtime.md), §12.10/§12.26 (→ providers.md), §2.4 (→ layers.md), §12.17 (→ test-harness.md) were duplicated in python-surface.md and are now single-sourced there; `channels-media.md` was created to close the dangling reference in decisions 11 and 14. Every chunk file now carries its own SOURCE line.
