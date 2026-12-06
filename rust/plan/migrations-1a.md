@@ -1,5 +1,15 @@
 SOURCE: database.md §6.2 (the initial migration set) and §6.3 (schema-builder gaps that force raw SQL) — moved verbatim out of database.md on 5 Dec, which now carries a pointer here. Migration file names, timestamps and SQL strings are untouched.
 LOAD-WITH: database.md (engine, skeleton, pass 1A goal), spike-0a.md, spike-0a-alter-safekeep.md, memory-search.md, corrections.md, corrections-reversed.md
+## AS SHIPPED — measured 6 Dec, supersedes the §6.2 table and the numbered list below wherever they differ
+- **8 files, not the 10 planned:** `0001_01_01_000000_create_sessions_table.rs` (`laravel::session::table!()`), then `2026_12_02_000100_create_identity_tables.rs`, `_000200_create_configuration_tables.rs`, `_000300_create_conversation_tables.rs`, `_000400_create_memory_tables.rs`, `_000500_create_product_tables.rs`, `_000550_create_auth_sessions_table.rs` (renamed 6 Dec, decision 30 — it carried the bookkeeping trio, now holds `auth_sessions` alone), `_000600_create_search_tables.rs`.
+- **No `cache` and no `jobs` tables were shipped.** `laravel::cache::tables!()` and `laravel::queue::tables!()` are absent. That is an open consequence, not a settled one: while decision 8 stays open, `queue:work` has no table to consume from, so the day 8 is answered with any process set, those two migrations land then.
+- **`auth_sessions` was KEPT**, contrary to this file's "dropped outright" line: live at `services/auth_session_service.py`, exercised by `tests/test_preflight_login.py`. Whether `laravel::session::table!()` replaces it is an auth-pass question, not a schema one → decisions.md #30.
+- **Item 5 (composite PKs) is superseded.** `table.primary([...])` is not a usable answer: `laravel::model::key()` refuses a second `#[key]` at compile time (`laravel-rust-model-macros-0.2.0/src/model.rs:1482`) and keying the model on SQLite's implicit rowid fails at runtime, `no column found for name: rowid`. Decision 29 → surrogate `id INTEGER PRIMARY KEY AUTOINCREMENT` + `UNIQUE (transcript_id, path)`.
+- **`master_account` is still created today** by `_000100_identity_`. **Decision 31 (6 Dec) drops it** — census **35 → 34**, and a first v2 run means re-onboarding (account + vault set up again). Edit queued, not yet applied.
+- **Decision 32 (6 Dec): fresh install only.** Every `CREATE TABLE` in the 8 files is `IF NOT EXISTS`, so against an existing 1.4 file `migrate` records the 8 migrations, no-ops on every statement and leaves the file at its **1.4 column set** silently. No v1-baseline step will be written; 1.4 → v2 data movement is a product question for later, not a schema one.
+- **Item 8 is a deferred decision, not a fact.** Decision 24 is DEFERRED, so `indexed_at` on `scheduled_items` stays **out** of the initial migration until pass 8; answering it later costs a forward migration plus a backfill.
+- **`000700_seed_settings` never existed as a migration.** The settings rows and the **249** policy triples ship as `#[seeder]`s, convergent by decision 25.
+
 ## Initial migration set (§6.2) — one file per concern, flat directory; `migrations!` does **not** scan subdirectories
 | file | contents |
 |---|---|

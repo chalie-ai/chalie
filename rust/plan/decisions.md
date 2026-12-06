@@ -1,11 +1,11 @@
 SOURCE: monolith §10 + §10.1 504-559, §12.8 728-744, §13 1248-1261, §14 1262-1275, §16 + §16.1-16.2 1414-1438, via decisions.md; EDITED: consequence column telegraphed to what it gates; statuses, dates, numbers and every open sub-question kept verbatim; row 28 new 5 Dec evening
 LOAD-WITH: none — self-contained. Full reasoning per row is in the chunk named in its consequence; status-change log is in state.md.
 
-# DECISIONS — 30 rows. Status as of 6 Dec 2026. Readable with nothing else loaded.
+# DECISIONS — 32 rows. Status as of 6 Dec 2026. Readable with nothing else loaded.
 
-Answer order (§10.1, by dependency not number): 6 · 18 · 8 · 7 · 19 · 17 · 10 · 9 · 4 · 11 · 16 · 14 · 15 · 12 · 13 · 21 · 22 · 23 · 24, then 20, 25, 26, 27, 28, 29, 30 raised later.
-Pass 1A, pass 1B and pass 2 are all unblocked as of 6 Dec: the two schema questions that gated the ORM are closed (29 surrogate key, 30 bookkeeping trio) and **21 is deferred by design** — still live on this machine, now by choice.
-**8 is still OPEN.** A line written here on 6 Dec morning claimed "8 is answered": that was **false**, no answer was ever received — the question turn crashed. Row 8 stands, and it is still the head of the desktop chain: it gates 7, the broadcast driver, and what "alive" means in §12.9 → corrections.md.
+Answer order (§10.1, by dependency not number): 6 · 18 · 8 · 7 · 19 · 17 · 10 · 9 · 4 · 11 · 16 · 14 · 15 · 12 · 13 · 21 · 22 · 23 · 24, then 20, 25, 26, 27, 28, 29, 30, 31, 32 raised later.
+Pass 1A, pass 1B and pass 2 are all unblocked as of 6 Dec: the four schema questions that gated the ORM are closed — **29** surrogate key, **30** bookkeeping trio, **31** `master_account`, **32** fresh-install-only. **21 is deferred by design** (still live on this machine, now by choice). **8 is deferred to pass 5**, which keeps 7, pass 6's realtime choice, 17's live-TLS sub-question and the `cache`/`jobs` migrations open with it.
+Row 8's history, kept honest: a line written here on 6 Dec morning claimed "8 is answered". That was **false** — the question turn crashed before his reply reached me, and the claim was retracted. He then deferred it deliberately (13:44). Do not read "deferred" as "answered" → corrections.md.
 
 | # | status | decision | consequence | blocked-by |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@ Pass 1A, pass 1B and pass 2 are all unblocked as of 6 Dec: the two schema questi
 | 5 | **SUPERSEDED by 10** | keep the bundles, or move v2 to Inertia | restated with facts as 10; closes when 10 is locked | 10 |
 | 6 | **ANSWERED** 4 Dec (spike 0a) — YES | does `vec0` load through Laravel's SQLite driver at all? | YES — static linking, `sqlite3_auto_extension(sqlite3_vec_init)`: no shared library, no `load_extension`, no `dlopen`; the signed-`.app` half mooted twice over by 12 → spike-0a.md | 12 deferred |
 | 7 | **OPEN** | Tauri sidecar, or keep the `curl \| bash` installer | `install.rs`, `server.rs`, `watcher.rs`, `commands.rs`, `tauri.conf.json`; installer survival; pidfile contract; desktop/TLS contradiction; **the real fork is one process vs a process set** → desktop.md | **8** |
-| 8 | **OPEN — head of the chain** | single process forever, or server + queue worker (+ Reverb)? | the 13 process-global rows of §12.4, the broadcast driver, 7, and what "alive" means in §12.9; pushes to a second process *and a second file* | — |
+| 8 | **DEFERRED** 6 Dec — "Decide at pass 5". Still OPEN, no answer given | single process forever, or server + queue worker (+ Reverb)? | the 13 process-global rows of §12.4, the broadcast driver, 7, and what "alive" means in §12.9; pushes to a second process *and a second file*. **What stays blocked while it is open: decision 7 (sidecar vs installer), pass 5, and pass 6's realtime choice.** Models, migrations and seeders are not blocked — which is why it can wait. Also keeps 17's live-TLS sub-question and the `jobs`/`cache` migrations unwritten → desktop.md, migrations-1a.md | before pass 5 |
 | 9 | **OPEN** | does `/ws/browser/<tab_id>` survive into v2? | whether an undocumented raw-Axum WebSocket upgrade route must exist; the only NO-FIT realtime item → desktop.md | spike 0b |
 | 10 | **OPEN** — answered "keep the Vue SPA", awaiting Dylan's lock (closes 5) | keep the SPA, or go Inertia | who owns the six static routes; does `brain` get a later Inertia pass (~4k LOC, not pass 1B) → frontend.md | — |
 | 11 | **OPEN** | who owns the five message transports, **5,419 lines** | a pass-11+ row; the HA permanently-connected inbound socket is neither a queue job nor a schedule → channels-media.md | — |
@@ -24,4 +24,4 @@ Pass 1A, pass 1B and pass 2 are all unblocked as of 6 Dec: the two schema questi
 | 13 | **DEFERRED** 5 Dec "Later" → **v2.1** | Windows and Linux in v2, or stated as v2.1? | zero code paths + five Unix-only assumptions stay Unix-only; §12.13's real gate — one `CHALIE_HOME` variable + `src/config/filesystem.rs` replacing 39 path classmethods — deferred with them → config-identity.md | — |
 | 14 | **OPEN** | OCR in v2: RapidOCR PP-OCR (det → cls → rec) over raw `ort`, or a Python sidecar for OCR alone | a sidecar must be shipped, signed and notarised too; no maintained Rust equivalent, the geometry lives inside the Python library → channels-media.md | 12 deferred |
 
-Rows 15-30 (`strata.py`, the provider layer, `deployment_domain`, the upgrade model, single-user, the deleted FTS/vec companions, MCP, the policy seed, freshness, the seeder, backups, safe-keep scope, the agent files, the composite-key precedent, the dead bookkeeping trio) → decisions-15-28.md
+Rows 15-32 (`strata.py`, the provider layer, `deployment_domain`, the upgrade model, single-user, the deleted FTS/vec companions, MCP, the policy seed, freshness, the seeder, backups, safe-keep scope, the agent files, the composite-key precedent, the dead bookkeeping trio, `master_account`, fresh-install-only) → decisions-15-28.md. The filename predates rows 29-32 and is no longer a range.
