@@ -24,16 +24,17 @@
 use laravel::testing::prelude::*;
 use laravel::{Application, db};
 
-/// The 38 tables the initial migration must create: the 37 in `backend/schema.sql`
-/// at base `cf9fa264`, plus `users`. Diffed against `schema.sql` on 5 Dec 2026 —
-/// `comm` reported zero missing and exactly one extra (`users`).
+/// The 35 tables the initial migration must create: the 37 in `backend/schema.sql`
+/// at base `cf9fa264`, minus the three bookkeeping tables decision 18 option D
+/// orphaned (`database_lineage`, `schema_migrations`, `schema_version` — removed
+/// 6 Dec 2026), plus `users`. Diffed against `schema.sql` on 5 Dec 2026 — `comm`
+/// reported zero missing and exactly one extra (`users`).
 const EXPECTED_TABLES: &[&str] = &[
     "agents",
     "auth_sessions",
     "compactions",
     "data_graph",
     "data_graph_edges",
-    "database_lineage",
     "emails_sent",
     "episodes",
     "list_items",
@@ -50,8 +51,6 @@ const EXPECTED_TABLES: &[&str] = &[
     "projects",
     "providers",
     "scheduled_items",
-    "schema_migrations",
-    "schema_version",
     "settings",
     "threads",
     "tool_calls",
@@ -137,8 +136,9 @@ async fn the_initial_migration_creates_every_v1_table(app: Application) -> larav
 
     assert_eq!(
         EXPECTED_TABLES.len(),
-        38,
-        "the census is 37 tables from `schema.sql` plus `users`"
+        35,
+        "the census is 37 tables from `schema.sql`, minus the three bookkeeping tables \
+         decision 18 option D orphaned (removed 6 Dec 2026), plus `users`"
     );
 
     for deleted in DELETED_COMPANIONS {

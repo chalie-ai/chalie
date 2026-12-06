@@ -7,6 +7,7 @@
 pub mod app;
 pub mod config;
 pub mod db;
+pub mod models;
 pub mod testing;
 
 /// Seeders live beside the migrations, not under `src/`, and are mounted from
