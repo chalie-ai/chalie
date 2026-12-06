@@ -38,6 +38,8 @@ CLAUDE.md
 # rust/AGENTS.md + rust/.agents/ are copied verbatim from the laravel-rust crate
 # scaffold; they reference local cargo paths, so they have no place in the repo.
 AGENTS.md
+# rust/DEV-WORKFLOW.md is the same kind of file: agent instructions, local only.
+rust/DEV-WORKFLOW.md
 .agents/
 
 

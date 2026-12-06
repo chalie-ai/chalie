@@ -13,7 +13,7 @@ LOAD-WHEN: always, first, by itself. RULE: open a chunk only when its LOAD-WHEN/
 | Upgrade model | decision 18 option **D**, amended 6 Dec: in-place **forward-only** migrations, one live file, **no pre-DDL safe-keep, no restore tooling**; 0.2.0 has no `down()` (`docs/migrations.md:95`) → decisions-15-28.md #18 #26, upgrade.md |
 | Upstream | **7 commits** past base, newest `2539f69e`; **154 files, +8,124 / −2,633**; `54800b0a` deleted the compaction code this plan describes → upstream-drift.md |
 | Live risk | decision 21 **deferred by design** 6 Dec: MCP on `*:8462`, no auth, unchanged. v2 direction = an enable/disable switch, operator protects it; no token → security-mcp.md |
-| Decisions | **32 rows; only 5 still open.** 5 Dec: 4, 17, 19, 20, 26 answered; 12 + 13 deferred past v2. 6 Dec: 21 deferred by design, 26 amended (**no safe-keep**), 27 moot, **29 + 30 + 31 + 32 answered**, **8 deferred to pass 5**. **6 Dec evening: 9 (framework broadcasting), 10 (**LOCKED — keep the Vue SPA**, one pnpm workspace is already one codebase and mobile reuses the REST API), 14 (pure Rust `ort`), 16 (Rust crates where they exist, **byte-exact wire parity** as the gate), 22 (**rule = framework first, crate second, own code third**), 23 (**ship the strict seed**) ANSWERED; 17 answered — **the restart rule stays**; 11 left open by him; 24 deferred again. **Open rows now: 7, 8, 11, 24, and spike 0b behind 9** → decisions.md, decisions-15-28.md |
+| Decisions | **34 rows; 7 still open** (7, 8, 11, 24, 33, 34 + spike 0b behind 9). 5 Dec: 4, 17, 19, 20, 26 answered; 12 + 13 deferred past v2. 6 Dec: 21 deferred by design, 26 amended (**no safe-keep**), 27 moot, **29 + 30 + 31 + 32 answered**, **8 deferred to pass 5**. **6 Dec evening: 9 (framework broadcasting), 10 (**LOCKED — keep the Vue SPA**, one pnpm workspace is already one codebase and mobile reuses the REST API), 14 (pure Rust `ort`), 16 (Rust crates where they exist, **byte-exact wire parity** as the gate), 22 (**rule = framework first, crate second, own code third**), 23 (**ship the strict seed**) ANSWERED; 17 answered — **the restart rule stays**; 11 left open by him; 24 deferred again. **Open rows now: 7, 8, 11, 24, and spike 0b behind 9**, plus two raised by my own 6 Dec re-measure: **33 which ref v2 mirrors (base 1.4.1 vs upstream 1.4.3, 23 commits) and 34 whether Rust inherits v1's no-tests-without-a-bug + no-comments policies** → decisions.md + decisions-15-28.md (both, always) |
 | Lane now | **pass 1B — the HTTP surface.** Measured at `cf9fa264`: `ROUTES` table = **51 mounted controllers** (12 `Endpoint` + 39 `Action`) across **19 slugs**, plus `user_auth.py` (4 routes), `system.py` (9), health (`/health`, `/ready`, `/metrics`), 4 static SPA routes. **The plan's "55 controllers" was wrong** → corrections.md. Rust side has **zero routes**: `app.rs` is `with_migrations()` only → api.md, api-translations.md |
 | Frontend | pnpm workspace, one lockfile: `apps/interface` 145 files / **30,627** lines, `apps/brain` 55 / **5,383**, `packages/shared` 22 / **761**. Decision 10 keeps it; Inertia rejected because it yields **no JSON API** for a mobile client → frontend.md |
 | Pass 2 models | tranche 1 `2b5de4b1` + tranche 2 **`168dae35`**: **17 model structs over 16 of the 34 tables**, each with an explicit `table = "…"`. Gate green by hand-run `make check`: fmt clean, `clippy --all-targets -D warnings` clean, tests green (9 pass 1A + 9 pass 2), including the census diff of every declared table and column set against real `sqlite_master`. **18 tables still have no model** → state.md |
@@ -23,8 +23,8 @@ LOAD-WHEN: always, first, by itself. RULE: open a chunk only when its LOAD-WHEN/
 | file | B | what is in it | when to load it |
 |---|---|---|---|
 | state.md | 7543 | ground rules, baseline, port-forward, pass-1A gate facts | any task |
-| decisions.md | 4671 | ledger rows 1-14 verbatim, answer order | a decision |
-| decisions-15-28.md | 5448 | rows 15-28: strata, providers, upgrade, single-user, MCP, seed, safe-keep | rows 15-28 |
+| decisions.md | 8739 | ledger rows **1-14 ONLY** + answer order — never load this without the row below | a decision |
+| decisions-15-28.md | 17381 | rows **15-34** — filename is stale, it carries 15-34: providers 16, restart 17, upgrade model 18, single-user 19, deleted virtual tables 20, MCP 21-22, seed 23, safe-keep 25-27, fresh-install 32, **33 which ref to mirror, 34 house style** | rows 15-34 |
 | ladder.md | 7317 | passes 0-9, pass-0 spikes, what pass 1A commits hold | a pass |
 | database.md | 6655 | engine B LOCKED, `rust/` skeleton, pass-1A acceptance | engine/schema |
 | migrations-1a.md | 5480 | §6.2 migration set, §6.3 builder gaps forcing raw SQL | a migration |
@@ -58,17 +58,18 @@ LOAD-WHEN: always, first, by itself. RULE: open a chunk only when its LOAD-WHEN/
 | framework-hazards.md | 3026 | §9 known hazards carried forward | framework code |
 | framework-docs.md | 6650 | §11 crate docs, skills, web mirror, the nine audits | before an API |
 | gap-register.md | 7631 | §12 gap register, §12.12 ADOPT/PARTIAL/NONE ledger | sizing a pass |
-| upstream-drift.md | 8177 | base, drift log, commit anatomy, §12.24, re-measure | rebasing |
-| corrections.md | 3339 | claims withdrawn with `~~` in the source | a struck claim |
+| upstream-drift.md | 12396 | base, drift log (**23 commits / 338 files / +9,365 −37,810 / VERSION 1.4.3** as of 6 Dec), commit anatomy, re-measures. OVER the 8 KB chunk budget after the 6 Dec append — pull the drift-log table row, not the whole file | rebasing |
+| corrections.md | 11614 | claims withdrawn with `~~` in the source, plus a plain-text register of my own errors incl. the stale-tree measurement trap | a struck claim |
 | corrections-figures.md | 6155 | figures re-measured by the audit; stale strings | a figure |
 | corrections-reversed.md | 7778 | claims reversed by later measurement | an old verdict |
 
 Three chunks exceed 8 KB and were left whole rather than fragmented: upstream-drift.md (8,177 B), spike-0a.md (8,076 B) and INDEX.md itself (~9.7 KB, over its 7 KB budget: it carries the whole chunk table). Every other chunk is ≤ 7,889 B. The byte column is measured from disk on 6 Dec.
 
 ## LOAD SETS — binding rule: CORE + this INDEX ≤ 25 KB. The REST is optional; pull it only when its trigger fires
+**Pairing rule, added 6 Dec after I found the defect: `decisions.md` holds rows 1-14 and `decisions-15-28.md` holds rows 15-34. Until 6 Dec every load set named only the first, so an agent told to load "the decisions" never saw rules 18, 20, 22, 23, 25, 26 or 32 — the ones that actually constrain what it writes. Load both or neither.**
 - **pass 1A / migrations — CORE 22,687 B with INDEX:** state.md migrations-1a.md. REST: database.md decisions.md types-consequences.md spike-0a.md spike-0a-build-facts.md memory-search.md. Before DDL add spike-0a-alter-safekeep.md upgrade.md; before trusting an FTS5/`vec0` claim add corrections-figures.md corrections-reversed.md.
 - **pass 2 models — CORE 24,716 B with INDEX:** state.md memory-search.md. REST: layers.md database.md decisions.md (#19 #20) config-identity.md types-consequences.md.
-- **pass 1B API — CORE 21,199 B with INDEX:** api.md frontend-pass-1b.md. REST: decisions.md database.md types-consequences.md framework-fit.md corrections.md frontend.md.
+- **pass 1B API — CORE 21,199 B with INDEX:** api.md frontend-pass-1b.md. REST: **decisions.md + decisions-15-28.md** database.md types-consequences.md framework-fit.md corrections.md frontend.md. Auth layer is small enough to read whole: `api/auth.py` **61 lines**, `user_auth.py` 215, `api/__init__.py` 307 (`create_app`), `endpoint.py` 399, `action.py` 118, `dto/boundary.py` 201. Mounted surface: **51 entries = 12 `Endpoint` + 39 `Action`, 19 slugs, ~102 routes**; 6 endpoints declare `cookie_only_methods`.
 - **desktop spike — CORE 24,178 B with INDEX:** desktop.md desktop-realtime.md. REST: decisions.md upgrade.md config-identity.md identity.md frontend.md.
 - **security remediation — CORE 24,139 B with INDEX:** security-mcp.md security-live-db.md. REST: config-identity.md identity.md decisions.md desktop.md ladder.md.
 - **upgrade / safe-keep — CORE 21,334 B with INDEX:** upgrade.md upgrade-old-model.md. REST: spike-0a.md spike-0a-alter-safekeep.md spike-0a-build-facts.md corrections-reversed.md decisions-15-28.md.

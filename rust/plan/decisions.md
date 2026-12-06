@@ -1,7 +1,9 @@
 SOURCE: monolith §10 + §10.1 504-559, §12.8 728-744, §13 1248-1261, §14 1262-1275, §16 + §16.1-16.2 1414-1438, via decisions.md; EDITED: consequence column telegraphed to what it gates; statuses, dates, numbers and every open sub-question kept verbatim; row 28 new 5 Dec evening
 LOAD-WITH: none — self-contained. Full reasoning per row is in the chunk named in its consequence; status-change log is in state.md.
 
-# DECISIONS — 32 rows. Status as of 6 Dec 2026. Readable with nothing else loaded.
+# DECISIONS — this file holds ledger rows **1-14**. Status as of 6 Dec 2026.
+
+**The ledger is split across two files and the split is not obvious from either name. Rows 15-34 are in `decisions-15-28.md` — the filename is stale, it carries 15-34. Load both or neither.** The rules a pass is actually written under — 18 upgrade model, 20 deleted virtual tables, 22 framework→crate→own code, 23 strict seed, 25, 26 no safe-keep, 32 fresh-install-only — are **all in the second half, none in this file**. `INDEX.md` listed only this file in its load sets until 6 Dec evening; that routing defect could have produced code written against rules it never saw → corrections.md.
 
 Answer order (§10.1, by dependency not number): 6 · 18 · 8 · 7 · 19 · 17 · 10 · 9 · 4 · 11 · 16 · 14 · 15 · 12 · 13 · 21 · 22 · 23 · 24, then 20, 25, 26, 27, 28, 29, 30, 31, 32 raised later.
 **6 Dec evening (18:53): 9, 10, 14, 16, 22, 23 ANSWERED; 17 answered — the restart rule stays; 11 explicitly left open by him; 24 deferred again.** Lane chosen: **pass 1B**. His rule restated in his own words via row 22: **framework first, library second, write it yourself third** — "I never said only framework native stuff" → framework-fit.md.
