@@ -19,6 +19,10 @@ No machine check exists (decision 34), so this was measured against a real `migr
 - `schema.sql` column census re-confirmed at HEAD: **31** `created_at`, **9** `updated_at` occurrences. The framework auto-populates only when both exist, so 29 of 34 tables get no managed stamps at all — that is v1's shape, deliberately not "fixed".
 - `emails_sent` is `(id, key, value)` — a key/value store, not an email log. Faithful copy, but name and shape disagree; worth a look at review.
 
+## Pass 2 — machine check ran once, then was deleted per decision 34 (7 Dec 00:15)
+`#236` built the census test after all (1,200 lines, `tests/pass_2_models.rs`) and ran it. **27 passed, 0 failed**, including `every_model_table_exists_in_the_migrated_database` and `every_model_column_list_matches_the_migrated_database` — so the hand-census above is now corroborated by a real run, for all **34** models, not just tranche 3. Its `src/testing.rs` harness (59 lines) survives; the test file does not: rule 34/DEV-WORKFLOW line 135+144 ("delete them before the commit") means it was moved out of the tree to `~/notes/chalie-port/scratch/pass_2_models.rs`, sha256 `086578e3…4ca437`, and `rust/tests/` is gone. Restore + file the bug marker if it ever earns its place.
+- Tranche-3 headers carried **8 inflated v1 raw-SQL counts**; corrected at `cfd874b0` (doc comments only — non-comment changed lines measured **0**). I re-derived six with `grep -cE "\.execute(_raw|_script)?\("` at `cf9fa264`: `email_sent` 2, `list` 7, `memory_map` 5, `scheduled_item` 3, `user_synthesis` 1, `policy_blocked_log` 1 — all match its numbers, so it was right and the original headers were wrong.
+
 ## Ground rules — Dylan, 2 Dec 2026
 - Rule 1, the Laravel way: where Chalie hand-rolled something because Python had no equivalent, use Laravel's built-in and delete the custom code. Laravel-native wins unless it breaks the product.
 - Rule-1 reflex: if we wrote it, assume Laravel has it; check before porting it. Boilerplate is the part that stops needing tests.

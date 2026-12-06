@@ -14,3 +14,13 @@ LOAD-WITH: framework-fit.md, gap-register.md, spike-0a.md, database.md
 - Workflows: never the memory store in production; pin `name`; steps must be idempotent; a wait token is not a secret.
 - Broadcasting: registering a channel is not authentication — a callback returning `true` lets guests subscribe; extracting `Authenticated<User>` 403s guests automatically.
 - Views: template route names are handler module paths rustc cannot check — docs carry an explicit warning to cover views with HTTP tests.
+
+## Model-layer gaps, hit for real by pass 2 tranche 3 (7 Dec, `cargo clippy --all-targets -D warnings` was RED with 26 errors before the fix)
+- **`#[derive(Enum)]` emits no `as_str()`.** `laravel-rust-model-macros-0.2.0/src/binding.rs:86-131` generates only `Decode`, `Project` and a Text binding — there is **no accessor for a variant's stored spelling**, which caused 8 of the 26 errors. Four models (`agents.status`, `plan_tasks.status`, `tool_calls.state`, `turn_executions.state`) now depend on it for any string comparison. Workaround that is better anyway: read the TEXT column back as the enum type (`scalar::<AgentStatus>()`), which exercises the framework's own write codec. Worth raising upstream.
+- **`db::Json` cannot decode `''`** — pinned as a query *error*, not `None`. Every JSON column whose DDL default is `''` must therefore stay `String` (that is why `memory_map.cues` is not JSON: v1 writes `", ".join(...)`).
+- **Composite / `COLLATE NOCASE` UNIQUE constraints cannot be named from `#[model]`** (`data_graph_edges`, `plan_tasks`, `projects`). They ride the DDL; the model sees no unique scope, so a duplicate-key error arrives as a raw constraint failure.
+- **`create!` has no insert-select.** `user_synthesis.version` is `NOT NULL` with no default and v1 computes it inside `INSERT … SELECT MAX(version)+1` (`user_synthesis.py:50-53`) — v2 loses that atomicity unless the insert stays raw SQL.
+- **No `INSERT OR IGNORE` equivalent.** `emails_sent`'s idempotence in v1 is `INSERT OR IGNORE` on UNIQUE `key` (`email_sent.py:43`); in v2 it becomes a catchable constraint violation or a check-then-insert race.
+- **`db::query!` interpolation needs an in-scope name or field path** — a bare `{id}` that was never bound is a compile error (8 of the 26).
+- **Key sources, once measured:** every integer key in tranche 3 is `KeySource::Database`; the only `#[key]` in it is `agents.agent_id`. `episodes.id`, `lists.id`, `list_items.id` are String keys.
+- **`rustfmt --edition 2021` is the wrong command in this crate** — `Cargo.toml:20` is `edition = "2024"`, and under 2021 rustfmt reorders `use laravel::Enum;` against the approved idiom in `src/models/policy.rs`. Use `cargo fmt`, which reads the manifest.
