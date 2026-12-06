@@ -35,11 +35,22 @@ SOURCE: §2.2 (120-137), §7 (395-464). §7.2 and §7.3 moved to api-translation
 
 ## Response envelope (§7.5)
 - Today: every success wrapped in `{"result": …}` plus a `pagination` block; every failure in one error envelope. Laravel's paginator serialises to its own shape.
-- **Pass 1 keeps reproducing the envelope** — one function, and all error semantics live in it; rewriting it alongside the paths loses the behavioural comparison.
-- Flagged, not re-decided: REST paths + a `{"result": …}` body is a half-move — idiomatic URLs, legacy body. Moving to Laravel's paginator/response shapes is a clean **pass-2** task, taken at the same moment the frontend is rewritten against new paths. One change, one client break, not two.
+~~- **Pass 1 keeps reproducing the envelope**~~ — **SUPERSEDED by decision 35 (6 Dec 22:15), recorded before this file was reconciled.** The bullet was the pre-ruling position: one function, all error semantics in it, so rewriting it alongside the paths loses the behavioural comparison. Ruling is RESTful, so the wrapper goes.
+- Flagged, not re-decided: ~~REST paths + a `{"result": …}` body is a half-move~~ — that half-move is what actually shipped in `890e828c`, and it is the honest interim state: idiomatic URLs, legacy body, one point of change. Client break is still singular because nothing in the SPA runs against v2 routes until the frontend pass.
 
 ## Realtime (§7.6) → full treatment in desktop.md
 - Decision **9 ANSWERED 6 Dec: framework broadcasting, option B** — but functionality first, framework only where it fits. `/ws` fan-out → broadcasting + Echo + Reverb. **Cost, measured from the crate docs:** Reverb is a **separate process** (`reverb:start`, off-by-default `reverb` Cargo feature) and broadcasts travel **through the queue**, so UI fan-out = app + queue worker + Reverb. `/ws/browser/<tab_id>` carries inbound `BrowserKey/Mouse/Wheel/Size/Text` input plus screencast frames (`api/websocket.py:12-22`) — not a channels-and-events shape, so spike 0b now asks "can Reverb carry the viewer path" rather than "may we add a raw route" → decisions.md #9.
+
+## LANDED 6 Dec 23:30 — `890e828c`, 103 files, the skeleton
+Measured by hand off the commit, not from an agent report. `#235` died at ~23:14 (crash notice 23:25, the sixth) after writing and formatting everything below.
+- `src/routes.rs` — 299 lines, **108 routes**: 59 GET, 38 POST, 9 DELETE, 2 PUT. 22 `/api/*` prefixes (`agents, asks, browser, capabilities, files, lists, mcp-clients, mcp-server, memory, policies, projects, providers, scheduler, settings, snapshot, threads, tool-calls, voice, wrappers, auth, system`) + 2 non-API groups.
+- **Gating is one group attribute**: `gate::gated()` on every group; exactly three routes carry `without_middleware::<Authenticate>()` — `/auth/status`, `/auth/register`, `/auth/login`. That is the whole of decision 37 in code.
+- **107 `NotBuilt<T>` stubs.** `T` is the success DTO, so the route table states its shape at compile time while every handler answers 501 — nothing can accidentally return 200. That is why the pass is reviewable but not functional.
+- `src/dto/` 58 files / 1,401 lines; `src/http/` 1,390 lines; `app.rs` mounts via `.with_routing()`; `lib.rs` declares `dto` / `http` / `routes`.
+- Gate: `cargo fmt --all -- --check` clean, `cargo clippy --all-targets -- -D warnings` clean, `cargo check --all-targets` clean, `cargo test` **0 tests** (decision 34).
+- **Route-count arithmetic, so nobody re-opens it:** the header of `routes.rs` reconciles 51 controller entries → 108 routes. `Endpoint(slug)` generates `/all` + `/<id>`; `Action(slug, verb)` generates `/{verb}` + `/{verb}/<id>`, and each pair collapses to ONE Rust route `/{verb}/{id?}` where `Params(None)` is v1's create sentinel `-1` (`laravel-rust-http-0.2.0/src/routing/router.rs:56-58`). v1's **326 unimplemented** method registrations exist only to answer an enveloped 405 and are deliberately not mounted — the router 405s a known URI/unknown method on its own.
+- **Next task, cheapest now:** decision-35 conversion. `envelope.rs` is `PENDING DYLAN` and referenced by 31 files, but the body is the easy half — 201 + `Location`, 204, 404, 422 are **call-site** decisions, so it must be done across the stub layer *before* handler bodies exist, not after.
+- Not done by `#235`: the two auth registrations. `app.rs` has no `.with_auth`, `users.rs` no `#[derive(Authenticatable)]`. `gate.rs` reports them instead of inventing them — correct call, and it is `#237`'s job → INDEX, auth-processes.md.
 
 ## Pass 1B acceptance (§7.7)
 1. `src/routes/api.rs` mounts all **51** controller groups (19 slugs); `route:list` matches the §2.2 **mapping** table — new REST paths, not today's literals.
