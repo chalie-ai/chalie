@@ -11,6 +11,7 @@
 # anywhere.
 #
 #   make check    fmt --check + clippy -D warnings + tests   (the gate)
+#   make hooks    wire the commit-signature hook into this repository
 #   make fmt      write the formatting
 #   make migrate  run the migrations against the configured database
 #   make seed     run the default seeder
@@ -28,11 +29,13 @@
 # `?=` keeps the override ergonomic: `make check CARGO=/path/to/cargo`.
 CARGO ?= $(shell command -v cargo 2>/dev/null || echo $(HOME)/.cargo/bin/cargo)
 RUSTC ?= $(shell command -v rustc 2>/dev/null || echo $(HOME)/.cargo/bin/rustc)
+GIT ?= $(shell command -v git 2>/dev/null || echo /usr/bin/git)
+PREFIX := $(shell $(GIT) rev-parse --show-prefix 2>/dev/null)
 
 .DEFAULT_GOAL := check
-.PHONY: check fmt clippy test build migrate seed clean tools
+.PHONY: check fmt clippy test build migrate seed clean tools hooks
 
-check: fmt-check clippy test
+check: hooks fmt-check clippy test
 	@echo "gate: fmt + clippy + test all passed"
 
 tools:
@@ -40,6 +43,14 @@ tools:
 	@$(CARGO) --version
 	@$(CARGO) --version | grep -q ' 1\.99' || \
 		echo "WARNING: cargo is not the 1.99 pinned in rust-toolchain.toml"
+
+hooks:
+	@$(GIT) rev-parse --git-dir >/dev/null 2>&1 || { echo "hooks: not a git repository, skipping"; exit 0; }
+	@test -n "$(PREFIX)" || { echo "hooks: run make from the rust/ directory so the hook path resolves"; exit 1; }
+	@test -f githooks/prepare-commit-msg || { echo "hooks: githooks/prepare-commit-msg missing"; exit 1; }
+	@chmod +x githooks/prepare-commit-msg
+	@$(GIT) config core.hooksPath $(PREFIX)githooks
+	@echo "hooks: core.hooksPath = $(PREFIX)githooks"
 
 fmt:
 	$(CARGO) fmt --all

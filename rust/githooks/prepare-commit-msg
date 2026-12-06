@@ -1,0 +1,22 @@
+#!/bin/sh
+# Invoked by git as the prepare-commit-msg hook; wired up by `make hooks` (rust/Makefile).
+
+LINE="co-authored by @chalie-ai"
+MSG="$1"
+
+[ -n "$MSG" ] || exit 0
+[ -f "$MSG" ] || exit 0
+grep -qxF "$LINE" "$MSG" && exit 0
+
+TMP="$MSG.chalie-tmp"
+if awk -v l="$LINE" '
+	/^#/ { if (!done) { if (NR > 1 && prev != "") print ""; print l; done = 1 } }
+	{ print; prev = $0 }
+	END { if (!done) { if (NR > 0 && prev != "") print ""; print l } }
+' "$MSG" > "$TMP"; then
+	mv "$TMP" "$MSG"
+else
+	rm -f "$TMP"
+fi
+
+exit 0
