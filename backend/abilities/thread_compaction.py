@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 
     class _CompactionParent(Protocol):
         _compaction_kept_rows: int
-        _compaction_folded_block: str
         turn_id: "int | None"
         fork_view: bool
         provider_id: "int | None"
@@ -108,7 +107,7 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: ThreadCompactionParamsBag) -> ToolResult:
-        from controllers.message_processor import MessageProcessor  # noqa: PLC0415
+        from controllers.message_processor import MessageProcessor
 
         mp = cast("_CompactionParent", self.mp)
         channel = mp.config.channel
@@ -117,7 +116,7 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
         prior = (prior_row.content or "").strip() if prior_row is not None else ""
 
         dropped = 0
-        combined = self._fit_compaction_input(mp, prior, dropped)
+        combined, _ = self._fit_compaction_input(mp, prior, dropped)
         if combined is None:
             return ToolResult.ok("")
 
@@ -138,8 +137,7 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
                     + (f" (sub-processor failed: {reason})" if reason is not None else "")
                 ) from reason
             dropped += 1
-            combined = self._fit_compaction_input(mp, prior, dropped)
-            left = len(mp._compaction_folded_block)
+            combined, left = self._fit_compaction_input(mp, prior, dropped)
             if combined is None or left < COMPACTION_FLOOR_CHARS:
                 raise CompactionFailed(
                     f"thread compaction could not fit on channel={channel} "
@@ -165,25 +163,17 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
 
         rows = mp.transcript_service.read()
         mp.compaction_service.write(max(cast(int, r.id) for r in rows), summary)
-        try:
-            from services.user_synthesis_generator import UserSynthesisGenerator  # noqa: PLC0415
-
-            UserSynthesisGenerator.instance().on_compaction(channel, mp._compaction_folded_block)
-        except Exception:  # noqa: BLE001
-            logger.exception("[thread_compaction] user-synthesis handoff failed")
         return ToolResult.ok("Thread compacted.", rows_compacted=rows_compacted)
 
     @staticmethod
     def _fit_compaction_input(
         parent: "_CompactionParent", prior: str, drop_oldest: int = 0,
-    ) -> str | None:
+    ) -> tuple[str | None, int]:
         total = len(parent.transcript_service.read())
         prev = parent.prompt_service.previous_messages(drop_oldest=drop_oldest)
         if not prev.strip():
             parent._compaction_kept_rows = 0
-            parent._compaction_folded_block = ""
-            return None
+            return (None, 0)
         combined = prev if not prior else f"## Previous Summary\n\n{prior}\n\n## New Turns\n\n{prev}"
         parent._compaction_kept_rows = total - drop_oldest
-        parent._compaction_folded_block = prev
-        return combined
+        return (combined, len(prev))

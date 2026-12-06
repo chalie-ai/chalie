@@ -1,94 +1,123 @@
-"""UserSynthesisGenerator — compaction-fired background distillation of the user.
-
-When thread compaction folds the USER channel, a conversation window has
-closed and is worth distilling. The compactor hands over its own tool-call-free
-``previous_messages()`` render — captured BEFORE ``Compaction.write`` advanced
-the watermark, because afterwards the folded rows can no longer be read — and
-``on_compaction`` runs one background :class:`UserSynthesisConfig` turn over
-it. The model reads the current synthesis, cross-checks with ``recall``, and
-persists a new version via ``save_synthesis``.
-
-Single-flight per process, mirroring MemoryStepService: while a run is live,
-further folded blocks APPEND to a pending buffer (a dropped window is lost
-observation — accumulate, never replace) and one trailing run absorbs the
-accumulation.
-"""
-
 from __future__ import annotations
 
 import logging
-import threading
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
-from configs.channels.user_synthesis import UserSynthesisConfig
-from configs.enums.channels import Channel
+from exceptions import ContextLimit
+from models.machine_state import MachineStateRow
+from models.memory import MemoryChange, MemoryRow
 from models.user_synthesis import UserSynthesisRow
+from services.memory_capture_service import turn_completed
+from services.time_utils import PARSE_SENTINEL, parse_utc, utc_now
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
+
+_LOG = "[USER SYNTHESIS]"
+
+_SOURCE = "user_synthesis_job"
+
+_PROFILED_KEY = "user_synthesis:profiled_until"
+
+_ROW_TIME = "%Y-%m-%d %H:%M:%S"
 
 logger = logging.getLogger(__name__)
 
 
+def _stamp(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime(_ROW_TIME)
+
+
+def render_input(changed: list[MemoryChange]) -> str:
+    current = UserSynthesisRow.latest_content() or "(none — this is the first profile)"
+    lines = [
+        "## Current profile",
+        current,
+        "",
+        "## Memories written or changed since the last rebuild",
+        "",
+    ]
+    for memory in changed:
+        lines.append(f"#{memory.id} ({memory.happened_on}) {memory.line}")
+        lines.append(f"keywords: {', '.join(memory.keywords)}")
+        lines.append(memory.body)
+        lines.append("")
+    return "\n".join(lines)
+
+
 class UserSynthesisGenerator:
-    """Process-wide single-flight runner for user-synthesis turns."""
+    """Nightly profile rebuild: one turn over the memories written or changed
+    since the last rebuild."""
 
-    _instance: "UserSynthesisGenerator | None" = None
-    _instance_lock = threading.Lock()
+    def rebuild(self, since: datetime) -> bool:
+        cut = utc_now()
+        start = self._stored_stamp()
+        if start is None:
+            self._store(since)
+            start = _stamp(since)
+        changed = MemoryRow.changed_between(start, _stamp(cut))
+        if not changed:
+            logger.info("%s nothing written or changed since %s", _LOG, start)
+            return True
+        if not self._profile(changed):
+            return False
+        self._store(cut)
+        logger.info(
+            "%s profiled %s memory(s) from %s to %s",
+            _LOG, len(changed), start, _stamp(cut),
+        )
+        return True
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._running = False
-        self._pending: list[str] = []
-
-    @classmethod
-    def instance(cls) -> "UserSynthesisGenerator":
-        """Return the process-wide singleton."""
-        if cls._instance is None:
-            with cls._instance_lock:
-                if cls._instance is None:
-                    cls._instance = cls()
-        return cls._instance
-
-    def on_compaction(self, channel: str, folded_block: str) -> None:
-        """Called from the compacting parent's drive thread; must be quick and
-        never raise. Gates (silent return): not the user channel, or an
-        empty folded block."""
-        if channel != Channel.USER.value or not folded_block.strip():
-            return
-        with self._lock:
-            if self._running:
-                self._pending.append(folded_block)
-                return
-            self._running = True
-            threading.Thread(
-                target=self._run,
-                args=(folded_block,),
-                daemon=True,
-                name="user-synthesis-generator",
-            ).start()
-
-    def _run(self, block: str) -> None:
-        """Run one generator turn over *block*, then release and drain pending."""
-        try:
-            current = UserSynthesisRow.latest_content() or "(none — first conversation)"
-            from controllers.message_processor import MessageProcessor  # noqa: PLC0415
-
-            MessageProcessor.process(
-                UserSynthesisConfig(),
-                raw_input=f"## Current synthesis\n{current}\n\n## Transcript\n{block}",
-            ).result()
-        except Exception as exc:  # noqa: BLE001
-            logger.error(
-                "[UserSynthesis] generator turn failed: %s", exc, exc_info=True
+    def _profile(self, changed: list[MemoryChange]) -> bool:
+        before = UserSynthesisRow.latest_content()
+        mp = self._run_turn(render_input(changed))
+        if isinstance(mp.crash_exception, ContextLimit):
+            if len(changed) == 1:
+                logger.error(
+                    "%s memory %s is over the context window on its own — skipped",
+                    _LOG, changed[0].id,
+                )
+                return True
+            mid = len(changed) // 2
+            return self._profile(changed[:mid]) and self._profile(changed[mid:])
+        if not turn_completed(mp, "profile turn"):
+            return False
+        if UserSynthesisRow.latest_content() == before:
+            logger.warning(
+                "%s profile turn over %s memory(s) completed without saving a new profile",
+                _LOG, len(changed),
             )
-        finally:
-            with self._lock:
-                if self._pending:
-                    next_block = "\n\n".join(self._pending)
-                    self._pending.clear()
-                    # _running stays True; the trailing run absorbs the buffer.
-                    threading.Thread(
-                        target=self._run,
-                        args=(next_block,),
-                        daemon=True,
-                        name="user-synthesis-generator",
-                    ).start()
-                else:
-                    self._running = False
+        return True
+
+    def _run_turn(self, listing: str) -> "MessageProcessor":
+        from configs.channels.user_synthesis import UserSynthesisConfig
+        from controllers.message_processor import MessageProcessor
+
+        mp: MessageProcessor = MessageProcessor.process(
+            UserSynthesisConfig(), raw_input=listing
+        )
+        mp.result()
+        return mp
+
+    @staticmethod
+    def _store(moment: datetime) -> None:
+        MachineStateRow.store(
+            key=_PROFILED_KEY,
+            value=moment.astimezone(timezone.utc).isoformat(),
+            source=_SOURCE,
+        )
+
+    @staticmethod
+    def _stored_stamp() -> str | None:
+        row = MachineStateRow.newest_active_by_key(_PROFILED_KEY)
+        if row is None or not row.value:
+            return None
+        moment = parse_utc(row.value)
+        if moment == PARSE_SENTINEL:
+            logger.error(
+                "%s %s %r is unreadable — profiling from this run's start",
+                _LOG, _PROFILED_KEY, row.value,
+            )
+            return None
+        return _stamp(moment)

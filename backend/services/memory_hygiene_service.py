@@ -11,6 +11,7 @@ from models.memory import MemoryChange, MemoryRow
 from models.transcript import Transcript
 from services.locale_service import get_timezone
 from services.memory_capture_service import MemoryCaptureService, turn_completed
+from services.user_synthesis_generator import UserSynthesisGenerator
 from services.time_utils import PARSE_SENTINEL, parse_utc, utc_now
 
 if TYPE_CHECKING:
@@ -74,6 +75,8 @@ class MemoryHygieneService:
         if changed and not self._tidy(window_start, window_end, changed):
             return "hygiene failed"
         self._store(_TIDIED_KEY, cut)
+        if not UserSynthesisGenerator().rebuild(tidied_from):
+            return "profile failed"
         self._store(_COVERED_KEY, window_end)
         return None
 

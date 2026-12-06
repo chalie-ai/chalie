@@ -153,17 +153,6 @@ def _instant_provider_resends() -> Iterator[None]:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _quiesce_user_synthesis() -> "Iterator[None]":
-    from services.user_synthesis_generator import UserSynthesisGenerator
-    patch_ = pytest.MonkeyPatch()
-    patch_.setattr(
-        UserSynthesisGenerator, "on_compaction", lambda self, channel, folded_block: None
-    )
-    yield
-    patch_.undo()
-
-
-@pytest.fixture(scope="session", autouse=True)
 def _quiesce_voice_presynthesis() -> "Iterator[None]":
     from controllers.message_processor import MessageProcessor
     patch_ = pytest.MonkeyPatch()
