@@ -1,15 +1,3 @@
-//! `threads` — one thread per exchange (`backend/schema.sql:401`).
-//!
-//! The struct is `Thread`, the table is `threads`; the explicit `table =` is what
-//! keeps that pair from depending on an inflection rule (`Thread` → `threads` happens
-//! to be right, `Transcript` → `transcripts` is not — see `super::mod`).
-//!
-//! `thinking_level` is `TEXT NOT NULL DEFAULT 'auto'` with no `CHECK` in v1, so it
-//! stays a `String`: the values are `auto|medium|high` in the Python service, but the
-//! schema does not constrain them and porting an enum the database does not enforce
-//! would silently reject rows that v1 accepted. Only `policy.setting` — which does
-//! carry a `CHECK` — becomes a Rust enum.
-
 use laravel::model::model;
 
 #[model(table = "threads")]

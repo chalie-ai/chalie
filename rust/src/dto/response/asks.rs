@@ -1,5 +1,3 @@
-//! v1: `backend/api/response/asks.py` — pass 1B shape only, no behaviour.
-
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,8 +42,6 @@ pub struct OpenAskResponse {
     pub asked_at: String,
 }
 
-/// v1: `PermissionAskDataResponse | HandoffAskDataResponse | QuestionAskDataResponse |
-/// CodeAskDataResponse` (`backend/api/response/asks.py:52`) — discriminated by shape, not by tag.
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum AskData {

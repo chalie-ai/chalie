@@ -1,15 +1,3 @@
-//! `transcript` — the conversation log (`backend/schema.sql:431`).
-//!
-//! Singular table name, so `table = "transcript"` is load-bearing: the framework's
-//! inference would pluralise `Transcript` to `transcripts` and every query would fail
-//! with `no such table` at run time.
-//!
-//! `turn_id` and `thread_id` are nullable with no default by design — v1 leaves them
-//! NULL only on rows copied forward from a release that predates turns — so they are
-//! `Option<i64>`, not `i64`. `created_at` is the one timestamp column named
-//! `created_at` on this table, and there is no `updated_at`: the framework therefore
-//! sets `created_at` on create and never touches an `updated_at` that does not exist.
-
 use laravel::model::model;
 use laravel::time::Timestamp;
 

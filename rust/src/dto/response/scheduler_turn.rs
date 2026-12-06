@@ -1,5 +1,3 @@
-//! v1: `backend/api/response/scheduler_turn.py` — pass 1B shape only, no behaviour.
-
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]

@@ -1,5 +1,3 @@
-//! v1: `backend/api/response/provider_models.py` — pass 1B shape only, no behaviour.
-
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]

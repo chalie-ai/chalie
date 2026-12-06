@@ -1,5 +1,3 @@
-//! v1: `backend/api/request/mcp_server.py` — pass 1B shape only, no behaviour.
-
 use serde_json::Value;
 
 #[derive(Debug, Clone)]

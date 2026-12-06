@@ -1,5 +1,3 @@
-//! v1: `backend/api/request/thread_settings.py` — pass 1B shape only, no behaviour.
-
 #[derive(Debug, Clone)]
 #[laravel::input]
 #[validate(anyone)]

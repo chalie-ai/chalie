@@ -1,28 +1,8 @@
-//! conversation — 21 statements, copied verbatim from `backend/schema.sql`.
-//!
-//! The conversation store: threads, transcript, and the turn machinery.
-//!
-//! One composite primary key kept verbatim — `voice_transcript (transcript_id)` —
-//! and four `CHECK` state machines. `transcript_files` is the single deliberate
-//! divergence from `schema.sql` in this repo: v1's composite PRIMARY KEY is a
-//! surrogate `id` plus `UNIQUE (transcript_id, path)` here, because laravel-rust
-//! 0.2.0 cannot model a composite key (see the statement's own comment, and the
-//! decision recorded 6 Dec 2026).
-//! (`tool_calls.state`, `plan_tasks.status`, `agents.status`,
-//! `turn_executions.state`) are the SQLite constructs the schema builder cannot
-//! emit verbatim, which is why this whole group is raw SQL (§6.3 items 4 and 5).
-//! `idx_turn_executions_open` is a partial index (§6.3 item 2).
 
 use laravel::db::AnyTransaction;
 
-/// Every statement below is SQLite as `schema.sql` writes it. The schema builder is
-/// not used anywhere in this file: partial indexes, `CHECK` state machines,
-/// `COLLATE NOCASE` unique names, composite primary keys and `datetime('now')`
-/// defaults are all inexpressible in it, and §6.3 settles that fidelity to
-/// `schema.sql` beats builder purity.
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     const STATEMENTS: &[&str] = &[
-        // schema.sql:401 — table
         r#"
 CREATE TABLE IF NOT EXISTS threads (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,11 +29,9 @@ CREATE TABLE IF NOT EXISTS threads (
     read_row_id    INTEGER
 );
 "#,
-        // schema.sql:426 — index on threads
         r#"
 CREATE UNIQUE INDEX IF NOT EXISTS ux_threads_channel_turn ON threads(channel, turn_id);
 "#,
-        // schema.sql:431 — table
         r#"
 CREATE TABLE IF NOT EXISTS transcript (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,19 +67,15 @@ CREATE TABLE IF NOT EXISTS transcript (
     thread_id   INTEGER REFERENCES threads(id)
 );
 "#,
-        // schema.sql:465 — index on transcript
         r#"
 CREATE INDEX IF NOT EXISTS idx_transcript_channel ON transcript(channel, created_at);
 "#,
-        // schema.sql:466 — index on transcript
         r#"
 CREATE INDEX IF NOT EXISTS idx_transcript_channel_created_desc ON transcript(channel, created_at DESC);
 "#,
-        // schema.sql:467 — index on transcript
         r#"
 CREATE INDEX IF NOT EXISTS idx_transcript_channel_turn ON transcript(channel, turn_id);
 "#,
-        // schema.sql:472 — table
         r#"
 CREATE TABLE IF NOT EXISTS tool_calls (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -130,15 +104,12 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     FOREIGN KEY (transcript_id) REFERENCES transcript(id)
 );
 "#,
-        // schema.sql:499 — index on tool_calls
         r#"
 CREATE INDEX IF NOT EXISTS idx_tool_calls_transcript ON tool_calls(transcript_id);
 "#,
-        // schema.sql:500 — index on tool_calls
         r#"
 CREATE INDEX IF NOT EXISTS idx_tool_calls_created ON tool_calls(created_at DESC);
 "#,
-        // schema.sql:518 — table
         r#"
 CREATE TABLE IF NOT EXISTS compactions (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -149,20 +120,9 @@ CREATE TABLE IF NOT EXISTS compactions (
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 "#,
-        // schema.sql:526 — index on compactions
         r#"
 CREATE INDEX IF NOT EXISTS ix_compactions_scope ON compactions(channel, opening_id, id);
 "#,
-        // schema.sql:545 — table, with one deliberate divergence (decision, 6 Dec
-        // 2026): v1's `PRIMARY KEY (transcript_id, path)` becomes a surrogate
-        // `id INTEGER PRIMARY KEY AUTOINCREMENT` plus `UNIQUE (transcript_id, path)`.
-        // laravel-rust 0.2.0 cannot model a composite key (`model-macros-0.2.0/src/
-        // model.rs:1482` refuses a second `#[key]`), and keying the model on the
-        // implicit rowid fails at runtime with `no column found for name: rowid`.
-        // Uniqueness, the ON DELETE CASCADE, insert-or-ignore re-link behaviour and the
-        // `transcript_id` index prefix are all unchanged. The table is in use: written
-        // at `controllers/message_processor.py:820`, read at
-        // `services/turn_serializer_service.py:106,119` to re-render attachments.
         r#"
 CREATE TABLE IF NOT EXISTS transcript_files (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -171,7 +131,6 @@ CREATE TABLE IF NOT EXISTS transcript_files (
     UNIQUE (transcript_id, path)
 );
 "#,
-        // schema.sql:553 — table
         r#"
 CREATE TABLE IF NOT EXISTS voice_transcript (
     transcript_id INTEGER NOT NULL REFERENCES transcript(id) ON DELETE CASCADE,
@@ -179,7 +138,6 @@ CREATE TABLE IF NOT EXISTS voice_transcript (
     PRIMARY KEY (transcript_id)
 );
 "#,
-        // schema.sql:566 — table
         r#"
 CREATE TABLE IF NOT EXISTS plan_tasks (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -192,7 +150,6 @@ CREATE TABLE IF NOT EXISTS plan_tasks (
     UNIQUE (transcript_id, position)
 );
 "#,
-        // schema.sql:600 — table
         r#"
 CREATE TABLE IF NOT EXISTS agents (
     agent_id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -207,7 +164,6 @@ CREATE TABLE IF NOT EXISTS agents (
     context_id         INTEGER REFERENCES transcript(id) ON DELETE SET NULL
 );
 "#,
-        // schema.sql:617 — table
         r#"
 CREATE TABLE IF NOT EXISTS transcript_thinking (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -217,11 +173,9 @@ CREATE TABLE IF NOT EXISTS transcript_thinking (
     tokens        INTEGER NOT NULL
 );
 "#,
-        // schema.sql:625 — index on transcript_thinking
         r#"
 CREATE INDEX IF NOT EXISTS idx_transcript_thinking_transcript ON transcript_thinking(transcript_id);
 "#,
-        // schema.sql:637 — table
         r#"
 CREATE TABLE IF NOT EXISTS turn_executions (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -239,12 +193,10 @@ CREATE TABLE IF NOT EXISTS turn_executions (
     input_id          INTEGER
 );
 "#,
-        // schema.sql:658 — index on turn_executions
         r#"
 CREATE INDEX IF NOT EXISTS idx_turn_executions_open
     ON turn_executions(channel, turn_id) WHERE ended_at IS NULL;
 "#,
-        // schema.sql:671 — table
         r#"
 CREATE TABLE IF NOT EXISTS message_queue (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -260,7 +212,6 @@ CREATE TABLE IF NOT EXISTS message_queue (
     time         TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 "#,
-        // schema.sql:684 — index on message_queue
         r#"
 CREATE UNIQUE INDEX IF NOT EXISTS idx_message_queue_key ON message_queue(channel, role, thread_id);
 "#,

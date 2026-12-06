@@ -1,24 +1,8 @@
-//! product surfaces — 11 statements, copied verbatim from `backend/schema.sql`.
-//!
-//! The product surfaces: scheduled items, lists, sent email, and the LLM call log.
-//!
-//! `scheduled_items` holds user-defined recurring schedules. Laravel's scheduler
-//! is static and UTC, so the DB-driven poller stays ONE scheduled task that reads
-//! this table (§6.5) — the rows are domain state, not schedule entries.
-//!
-//! `scheduled_items_vec` is created in the search migration; it is one of the
-//! four live vec0 lanes.
 
 use laravel::db::AnyTransaction;
 
-/// Every statement below is SQLite as `schema.sql` writes it. The schema builder is
-/// not used anywhere in this file: partial indexes, `CHECK` state machines,
-/// `COLLATE NOCASE` unique names, composite primary keys and `datetime('now')`
-/// defaults are all inexpressible in it, and §6.3 settles that fidelity to
-/// `schema.sql` beats builder purity.
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     const STATEMENTS: &[&str] = &[
-        // schema.sql:192 — table
         r#"
 CREATE TABLE IF NOT EXISTS scheduled_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,          -- also the thread's turn_id on the 'schedule' channel (§13.1). AUTOINCREMENT: a cancelled schedule's id is never reissued, so a dead thread can never be re-entered.
@@ -35,11 +19,9 @@ CREATE TABLE IF NOT EXISTS scheduled_items (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 "#,
-        // schema.sql:206 — index on scheduled_items
         r#"
 CREATE INDEX IF NOT EXISTS idx_scheduled_items_enabled ON scheduled_items(enabled, start_at);
 "#,
-        // schema.sql:212 — table
         r#"
 CREATE TABLE IF NOT EXISTS lists (
     id TEXT PRIMARY KEY,
@@ -51,17 +33,14 @@ CREATE TABLE IF NOT EXISTS lists (
     deleted_at TEXT
 );
 "#,
-        // schema.sql:222 — index on lists
         r#"
 CREATE UNIQUE INDEX IF NOT EXISTS idx_lists_name_unique
     ON lists(name COLLATE NOCASE)
     WHERE deleted_at IS NULL;
 "#,
-        // schema.sql:226 — index on lists
         r#"
 CREATE INDEX IF NOT EXISTS idx_lists_active ON lists(created_at DESC) WHERE deleted_at IS NULL;
 "#,
-        // schema.sql:228 — table
         r#"
 CREATE TABLE IF NOT EXISTS list_items (
     id TEXT PRIMARY KEY,
@@ -75,11 +54,9 @@ CREATE TABLE IF NOT EXISTS list_items (
     removed_at TEXT
 );
 "#,
-        // schema.sql:240 — index on list_items
         r#"
 CREATE INDEX IF NOT EXISTS idx_list_items_active ON list_items(list_id) WHERE removed_at IS NULL;
 "#,
-        // schema.sql:268 — table
         r#"
 CREATE TABLE IF NOT EXISTS emails_sent (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -87,7 +64,6 @@ CREATE TABLE IF NOT EXISTS emails_sent (
     value TEXT NOT NULL DEFAULT (datetime('now'))
 );
 "#,
-        // schema.sql:335 — table
         r#"
 CREATE TABLE IF NOT EXISTS llm_call_log (
     id INTEGER PRIMARY KEY,
@@ -106,12 +82,10 @@ CREATE TABLE IF NOT EXISTS llm_call_log (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 "#,
-        // schema.sql:356 — index on llm_call_log
         r#"
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_created
     ON llm_call_log (created_at);
 "#,
-        // schema.sql:358 — index on llm_call_log
         r#"
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_channel
     ON llm_call_log (channel, id);
