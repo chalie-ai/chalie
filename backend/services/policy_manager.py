@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import cast
 
 from abilities.list_threads import ListThreadsAbility
+from abilities.memory_delete import MemoryDelete
 from abilities.memory_read import MemoryRead
 from abilities.memory_search import MemorySearch
 from abilities.memory_write import MemoryWrite
@@ -26,7 +27,7 @@ VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 INTERNAL = frozenset({
     "agent_status", "browser", "chalie_docs", ThreadCompaction.NAME, "code_agent",
     "delete_graph", "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
-    "mcp_tools", MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
+    "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "news", "pim", "plan", QuestionAbility.NAME, "read", "recall",
     "review_tool_calls", "review_transcript", "save_graph", "save_map",

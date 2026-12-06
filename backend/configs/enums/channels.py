@@ -26,6 +26,7 @@ class Channel(str, Enum):
     SCHEDULE      = "schedule"
     MEMORY_HYGIENE    = "memory_hygiene"
     MEMORY_CONVERSION = "memory_conversion"
+    MEMORY_CAPTURE    = "memory_capture"
     USER_SYNTHESIS    = "user_synthesis"
     COMPACTION      = "compaction"
     DELEGATE_PIM        = "delegate:pim"

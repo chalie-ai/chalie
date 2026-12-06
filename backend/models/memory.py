@@ -48,6 +48,16 @@ class MemoryMatch(NamedTuple):
     matched: list[str]
 
 
+class MemoryChange(NamedTuple):
+    """One memory touched in a window: id, date, line, body, sorted keywords."""
+
+    id: int
+    happened_on: str
+    line: str
+    body: str
+    keywords: list[str]
+
+
 class MemoryRow(Model):
     """One ``memories`` row together with its keyword rows and its outgoing
     ``memory_links`` rows."""
@@ -120,6 +130,86 @@ class MemoryRow(Model):
                     (row_id, target),
                 )
             return row_id, stored_on
+
+    @classmethod
+    def delete_with_replacement(
+        cls, memory_id: int, replaced_by: int | None = None
+    ) -> list[int]:
+        with Database.transaction() as conn:
+            if conn.execute(
+                "SELECT 1 FROM memories WHERE id = ?", (memory_id,)
+            ).fetchone() is None:
+                raise ValueError(
+                    f"MemoryRow.delete_with_replacement: no memory with id {memory_id}"
+                )
+            if replaced_by is not None:
+                if replaced_by == memory_id:
+                    raise ValueError(
+                        f"MemoryRow.delete_with_replacement: memory {memory_id} cannot "
+                        "replace itself"
+                    )
+                if conn.execute(
+                    "SELECT 1 FROM memories WHERE id = ?", (replaced_by,)
+                ).fetchone() is None:
+                    raise ValueError(
+                        f"MemoryRow.delete_with_replacement: no memory with id "
+                        f"{replaced_by} to supersede {memory_id}"
+                    )
+
+            linkers = [
+                int(row[0])
+                for row in conn.execute(
+                    "SELECT from_id FROM memory_links WHERE to_id = ? ORDER BY from_id",
+                    (memory_id,),
+                ).fetchall()
+            ]
+            if linkers and replaced_by is None:
+                named = ", ".join(str(linker) for linker in linkers)
+                raise ValueError(
+                    f"MemoryRow.delete_with_replacement: memories {named} link to "
+                    f"{memory_id}; pass replaced_by to point them at its replacement"
+                )
+
+            rewritten: list[int] = []
+            if replaced_by is not None:
+                token = f"[[{memory_id}]]"
+                for linker in linkers:
+                    row = conn.execute(
+                        "SELECT body FROM memories WHERE id = ?", (linker,)
+                    ).fetchone()
+                    body = "" if row is None else str(row[0])
+                    if linker == replaced_by:
+                        conn.execute(
+                            "UPDATE memories SET body = ?, updated_at = datetime('now') "
+                            "WHERE id = ?",
+                            (body.replace(token, "").strip(), linker),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE memories SET body = ?, updated_at = datetime('now') "
+                            "WHERE id = ?",
+                            (body.replace(token, f"[[{replaced_by}]]"), linker),
+                        )
+                    conn.execute(
+                        "DELETE FROM memory_links WHERE from_id = ? AND to_id = ?",
+                        (linker, memory_id),
+                    )
+                    if replaced_by != linker and conn.execute(
+                        "SELECT 1 FROM memory_links WHERE from_id = ? AND to_id = ?",
+                        (linker, replaced_by),
+                    ).fetchone() is None:
+                        conn.execute(
+                            "INSERT INTO memory_links (from_id, to_id) VALUES (?, ?)",
+                            (linker, replaced_by),
+                        )
+                    rewritten.append(linker)
+
+            conn.execute(
+                "DELETE FROM memory_keywords WHERE memory_id = ?", (memory_id,)
+            )
+            conn.execute("DELETE FROM memory_links WHERE from_id = ?", (memory_id,))
+            conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+            return rewritten
 
     @classmethod
     def missing_ids(cls, ids: Sequence[int]) -> list[int]:
@@ -206,6 +296,34 @@ class MemoryRow(Model):
         return [
             MemoryHit(hit[0], hit[1], hit[2], keywords_by_id.get(hit[0], []))
             for hit in hits
+        ]
+
+    @classmethod
+    def changed_between(cls, start: str, end: str) -> list[MemoryChange]:
+        conn = cls._bound_connection()
+        rows = conn.execute(
+            "SELECT id, happened_on, line, body FROM memories "
+            "WHERE (created_at >= ? AND created_at <= ?) "
+            "OR (updated_at >= ? AND updated_at <= ?) ORDER BY id",
+            (start, end, start, end),
+        ).fetchall()
+        if not rows:
+            return []
+
+        keywords_by_id: dict[int, list[str]] = {}
+        for row in conn.execute(
+            "SELECT memory_id, keyword FROM memory_keywords "
+            "WHERE memory_id IN (SELECT value FROM json_each(?)) ORDER BY keyword",
+            (json.dumps([int(item[0]) for item in rows]),),
+        ).fetchall():
+            keywords_by_id.setdefault(int(row[0]), []).append(str(row[1]))
+
+        return [
+            MemoryChange(
+                int(row[0]), str(row[1]), str(row[2]), str(row[3]),
+                keywords_by_id.get(int(row[0]), []),
+            )
+            for row in rows
         ]
 
     @classmethod

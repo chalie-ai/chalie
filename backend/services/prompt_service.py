@@ -52,6 +52,7 @@ _CHANNEL_EXTERNAL_AGENT = "external_agent"
 _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
+_CHANNEL_MEMORY_CAPTURE = Channel.MEMORY_CAPTURE
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
 
 _USER_DEFINITION_FALLBACK = (
@@ -188,6 +189,8 @@ class PromptService:
             return self._memory_hygiene_prompt()
         if channel == _CHANNEL_MEMORY_CONVERSION:
             return self._memory_conversion_prompt()
+        if channel == _CHANNEL_MEMORY_CAPTURE:
+            return self._memory_capture_prompt()
         if channel == _CHANNEL_THREAD_GIST:
             return self._thread_gist_prompt()
         if channel == _CHANNEL_WEB_BROWSE:
@@ -410,6 +413,9 @@ class PromptService:
         return "\n\n".join(parts)
 
     def _memory_conversion_prompt(self) -> str:
+        return self.mp.raw_input
+
+    def _memory_capture_prompt(self) -> str:
         return self.mp.raw_input
 
     def _thread_gist_prompt(self) -> str:
