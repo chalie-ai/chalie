@@ -152,6 +152,10 @@ describe('the question card in the input dock on a phone screen', () => {
         close: measure('.qcard__panel [aria-label="Close"]'),
         heading: measure('.qcard__heading'),
         answers: measure('.qcard__answers'),
+        rows: [...document.querySelectorAll('.qcard__answer')].map((el) => ({
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+        })),
       };
     });
 
@@ -163,5 +167,7 @@ describe('the question card in the input dock on a phone screen', () => {
     expect(box.close.right).toBeLessThanOrEqual(390);
     expect(box.heading.scrollHeight).toBeGreaterThan(box.heading.clientHeight);
     expect(box.answers.scrollHeight).toBeGreaterThan(box.answers.clientHeight);
+    expect(box.rows).toHaveLength(4);
+    for (const row of box.rows) expect(row.scrollHeight).toBeLessThanOrEqual(row.clientHeight);
   });
 });

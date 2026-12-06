@@ -48,26 +48,34 @@ class QuestionParamsBag(ParamBag):
             )
         answers: list[QuestionAnswer] = []
         for i, item in enumerate(raw):
-            label = item.get(Keys.label) if isinstance(item, dict) else None
-            label = extract_plaintext(label) if isinstance(label, str) else ""
-            if not label:
+            answer = cls._answer(i, item)
+            if isinstance(answer, ToolResult):
+                return answer
+            if any(seen.label == answer.label for seen in answers):
                 return ToolResult.err(
-                    f"'answers' item at index {i} needs a 'label'.",
-                    code="invalid-param",
-                    hint="give each answer a non-empty 'label' string.",
-                )
-            description = item.get(Keys.description)
-            if description is not None and not isinstance(description, str):
-                return ToolResult.err(
-                    f"'answers' item at index {i}: 'description' must be text.",
-                    code="invalid-param",
-                    hint="pass 'description' as a string, or leave it out.",
-                )
-            if any(answer.label == label for answer in answers):
-                return ToolResult.err(
-                    f"'answers' has the label '{label}' twice.",
+                    f"'answers' has the label '{answer.label}' twice.",
                     code="invalid-param",
                     hint="give each answer a different label.",
                 )
-            answers.append(QuestionAnswer(label=label, description=extract_plaintext(description or "")))
+            answers.append(answer)
         return tuple(answers)
+
+    @staticmethod
+    def _answer(i: int, item: object) -> QuestionAnswer | ToolResult:
+        fields = item if isinstance(item, dict) else {}
+        label = fields.get(Keys.label)
+        label = extract_plaintext(label) if isinstance(label, str) else ""
+        if not label:
+            return ToolResult.err(
+                f"'answers' item at index {i} needs a 'label'.",
+                code="invalid-param",
+                hint="give each answer a non-empty 'label' string.",
+            )
+        description = fields.get(Keys.description)
+        if description is not None and not isinstance(description, str):
+            return ToolResult.err(
+                f"'answers' item at index {i}: 'description' must be text.",
+                code="invalid-param",
+                hint="pass 'description' as a string, or leave it out.",
+            )
+        return QuestionAnswer(label=label, description=extract_plaintext(description or ""))

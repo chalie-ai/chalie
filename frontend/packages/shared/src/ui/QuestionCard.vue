@@ -282,6 +282,7 @@ function onKeydown(e: KeyboardEvent): void {
 
 .qcard__answer {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 12px;
   width: 100%;
