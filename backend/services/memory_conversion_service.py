@@ -4,19 +4,16 @@ import logging
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
 
+from configs.channels.memory_conversion import MemoryConversionConfig
 from models.machine_state import MachineStateRow
 from models.memory import MemoryRow
-from models.turn_execution import TurnExecution
 from services.app_version import get_version
+from services.background_turn import BackgroundThread
 from services.file_mapper_service import FileMapperService
 from services.locale_service import to_local
 from services.time_utils import PARSE_SENTINEL, parse_utc, utc_now
 from services.versioned_database_service import VersionedDatabaseService
-
-if TYPE_CHECKING:
-    from controllers.message_processor import MessageProcessor
 
 _LOG = "[MEMORY CONVERSION]"
 
@@ -41,6 +38,8 @@ _GRAPH_SQL = (
 _MAP_SQL = "SELECT id, contents, cues, created_at FROM memory_map ORDER BY id"
 
 logger = logging.getLogger(__name__)
+
+_THREAD = BackgroundThread(MemoryConversionConfig, _LOG, _SOURCE, _TURN_ID_KEY)
 
 
 def _text(value: object) -> str:
@@ -93,6 +92,16 @@ class MemoryConversionService:
 
     def __init__(self) -> None:
         self._done = False
+        self._pin_checked = False
+
+    def pin_source(self) -> None:
+        if self._pin_checked:
+            return
+        done = MachineStateRow.newest_active_by_key(_DONE_KEY)
+        pinned = MachineStateRow.newest_active_by_key(_SOURCE_KEY)
+        if not (done is not None and done.value) and not (pinned is not None and pinned.value):
+            self._pin()
+        self._pin_checked = True
 
     def due(self) -> bool:
         if self._done:
@@ -123,17 +132,12 @@ class MemoryConversionService:
                 )
                 return self._mark_done(f"{name} is gone at offset {converted}")
         else:
-            try:
-                found = VersionedDatabaseService().previous_database(
-                    FileMapperService.get_data_path(), get_version()
-                )
-            except (FileNotFoundError, ValueError) as exc:
-                logger.error("%s cannot tell which version is running: %s", _LOG, exc)
-                return self._back_off("version unreadable")
+            found = self._pin()
+            if isinstance(found, str):
+                return self._back_off(found)
             if found is None:
                 return self._mark_done("no previous database")
             source = found
-            MachineStateRow.store(key=_SOURCE_KEY, value=source.name, source=_SOURCE)
 
         records = self._read_records(source)
         if isinstance(records, str):
@@ -149,21 +153,14 @@ class MemoryConversionService:
             batch = records[converted:converted + _BATCH_SIZE]
             first, last = converted + 1, converted + len(batch)
             written = MemoryRow.count()
-            mp = self._run_turn("\n".join(batch))
-            execution = mp.turn_execution_service.latest_for_turn()
-            state = execution.state if execution is not None else "no execution row"
-            crash = mp.crash_exception
-            if state != TurnExecution.COMPLETED or crash is not None:
-                detail = "" if crash is None else f": {type(crash).__name__}: {crash}"
+            mp = _THREAD.run("\n".join(batch))
+            if not _THREAD.completed(mp, f"records {first}-{last} of {source.name}"):
                 logger.error(
-                    "%s records %d-%d of %s did not convert (turn state %s%s) — "
-                    "the offset stays at record %d",
+                    "%s records %d-%d of %s did not convert — the offset stays at record %d",
                     _LOG,
                     first,
                     last,
                     source.name,
-                    state,
-                    detail,
                     converted,
                 )
                 return self._back_off(f"crashed at records {first}-{last} of {total}")
@@ -180,6 +177,19 @@ class MemoryConversionService:
             batches += 1
 
         return self._mark_done(f"converted={total} batches={batches}")
+
+    @staticmethod
+    def _pin() -> Path | str | None:
+        try:
+            found = VersionedDatabaseService().previous_database(
+                FileMapperService.get_data_path(), get_version()
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            logger.error("%s cannot tell which version is running: %s", _LOG, exc)
+            return "version unreadable"
+        if found is not None:
+            MachineStateRow.store(key=_SOURCE_KEY, value=found.name, source=_SOURCE)
+        return found
 
     def _back_off(self, status: str) -> str:
         MachineStateRow.store(key=_CRASHED_AT_KEY, value=utc_now().isoformat(), source=_SOURCE)
@@ -211,39 +221,6 @@ class MemoryConversionService:
             return "source unreadable"
         finally:
             conn.close()
-
-    def _run_turn(self, batch: str) -> "MessageProcessor":
-        from configs.channels.memory_conversion import MemoryConversionConfig
-        from controllers.message_processor import MessageProcessor
-
-        turn_id = self._load_turn_id()
-        mp = MessageProcessor.process(
-            MemoryConversionConfig(),
-            batch,
-            turn_id=turn_id if turn_id is not None else -1,
-        )
-        mp.result()
-        if turn_id is None:
-            MachineStateRow.store(
-                key=_TURN_ID_KEY,
-                value=str(mp.turn_id),
-                source=_SOURCE,
-            )
-        return mp
-
-    def _load_turn_id(self) -> int | None:
-        row = MachineStateRow.newest_active_by_key(_TURN_ID_KEY)
-        if not row or not row.value:
-            return None
-        try:
-            return int(row.value)
-        except (TypeError, ValueError):
-            logger.error(
-                "%s turn_id %r is not a number — starting a fresh thread",
-                _LOG,
-                row.value,
-            )
-            return None
 
     def _converted(self) -> int:
         row = MachineStateRow.newest_active_by_key(_CONVERTED_KEY)

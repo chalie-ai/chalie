@@ -48,7 +48,7 @@ from exceptions import (
     VaultLockedError,
 )
 from models.agent import Agent
-from models.plan_task import PlanTask
+from models.plan_task import PLAN_NUDGE, PlanTask
 from models.provider_request import ProviderRequest
 from models.message_queue import MessageQueue
 from models.tool_call import ToolCall
@@ -97,10 +97,6 @@ _EMPTY_COMPLETION_STEER = (
     "tools you need, or write your reply."
 )
 
-_PLAN_NUDGE = (
-    "Your session was interrupted, continue where you left off. "
-    "If there is nothing left to do mark every open task in your plan as done or cancelled"
-)
 _CLOSED_TASK = (PlanTaskStatus.DONE, PlanTaskStatus.CANCELLED)
 
 _CONTEXT_LIMIT_RECOVERY_LIMIT = 3
@@ -747,7 +743,7 @@ class MessageProcessor:
                 if not nudge and not self.config.skip_transcript:
                     self.transcript_service.settle(cast("int", self.current_transcript_id))
             if nudge:
-                self.transcript_service.append_input(_PLAN_NUDGE, joined=True)
+                self.transcript_service.append_input(PLAN_NUDGE, joined=True)
                 self._idle_since_nudge = True
             else:
                 closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)

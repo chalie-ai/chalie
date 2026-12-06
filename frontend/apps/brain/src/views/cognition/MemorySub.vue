@@ -25,7 +25,8 @@ async function fetchPage(fresh: boolean): Promise<void> {
       q: query.value || undefined,
     });
     if (gen !== generation) return;
-    records.value = [...records.value, ...page.rows];
+    const shown = new Set(records.value.map((r) => r.id));
+    records.value = [...records.value, ...page.rows.filter((r) => !shown.has(r.id))];
     hasMore.value = page.has_more;
   } catch (e) {
     if (gen !== generation) return;

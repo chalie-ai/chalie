@@ -1,27 +1,23 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone, tzinfo
-from typing import TYPE_CHECKING
 
+from configs.channels.memory_hygiene import MemoryHygieneConfig
 from configs.enums.channels import Channel
-from exceptions import ContextLimit
 from models.machine_state import MachineStateRow
 from models.memory import MemoryChange, MemoryRow
 from models.transcript import Transcript
+from services.background_turn import BackgroundThread, row_stamp
 from services.locale_service import get_timezone
-from services.memory_capture_service import MemoryCaptureService, turn_completed
+from services.memory_capture_service import MemoryCaptureService
 from services.user_synthesis_generator import UserSynthesisGenerator
 from services.time_utils import PARSE_SENTINEL, parse_utc, utc_now
-
-if TYPE_CHECKING:
-    from controllers.message_processor import MessageProcessor
 
 _HYGIENE_HOUR = 4
 _GRACE = timedelta(minutes=5)
 _CRASH_BACKOFF = timedelta(hours=1)
-
-_ROW_TIME = "%Y-%m-%d %H:%M:%S"
 
 _LOG = "[MEMORY HYGIENE]"
 
@@ -32,9 +28,7 @@ _TIDIED_KEY = "memory_hygiene:tidied_until"
 
 logger = logging.getLogger(__name__)
 
-
-def _stamp(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).strftime(_ROW_TIME)
+_THREAD = BackgroundThread(MemoryHygieneConfig, _LOG, _SOURCE, _TURN_ID_KEY)
 
 
 class MemoryHygieneService:
@@ -56,12 +50,12 @@ class MemoryHygieneService:
             try:
                 failure = self._run_window(window_start, window_end)
             except Exception as exc:
-                logger.exception("%s window %s→%s raised", _LOG, _stamp(window_start), _stamp(window_end))
+                logger.exception("%s window %s→%s raised", _LOG, row_stamp(window_start), row_stamp(window_end))
                 failure = f"{type(exc).__name__}: {exc}"
             if failure is not None:
                 return self._back_off(
                     f"{failure} in window {index}/{total} "
-                    f"{_stamp(window_start)}→{_stamp(window_end)}"
+                    f"{row_stamp(window_start)}→{row_stamp(window_end)}"
                 )
             covered += 1
         return f"windows={covered}/{total}"
@@ -71,7 +65,7 @@ class MemoryHygieneService:
             return "capture failed"
         tidied_from = self._stored(_TIDIED_KEY) or window_start
         cut = utc_now()
-        changed = MemoryRow.changed_between(_stamp(tidied_from), _stamp(cut))
+        changed = MemoryRow.changed_between(row_stamp(tidied_from), row_stamp(cut))
         if changed and not self._tidy(window_start, window_end, changed):
             return "hygiene failed"
         self._store(_TIDIED_KEY, cut)
@@ -86,51 +80,12 @@ class MemoryHygieneService:
         window_end: datetime,
         changed: list[MemoryChange],
     ) -> bool:
-        mp = self._run_turn(render_listing(window_start, window_end, changed))
-        if not isinstance(mp.crash_exception, ContextLimit):
-            return turn_completed(mp, "hygiene turn")
-        if len(changed) == 1:
-            logger.error(
-                "%s memory %s is over the context window on its own — skipped",
-                _LOG, changed[0].id,
-            )
-            return True
-        mid = len(changed) // 2
-        return self._tidy(window_start, window_end, changed[:mid]) and self._tidy(
-            window_start, window_end, changed[mid:],
+        return _THREAD.run_halving(
+            changed,
+            lambda part: render_listing(window_start, window_end, part),
+            "hygiene turn",
+            lambda memory: f"memory {memory.id}",
         )
-
-    def _run_turn(self, listing: str) -> "MessageProcessor":
-        from configs.channels.memory_hygiene import MemoryHygieneConfig
-        from controllers.message_processor import MessageProcessor
-
-        turn_id = self._load_turn_id()
-        mp = MessageProcessor.process(
-            MemoryHygieneConfig(),
-            listing,
-            turn_id=turn_id if turn_id is not None else -1,
-        )
-        mp.result()
-        if turn_id is None:
-            MachineStateRow.store(
-                key=_TURN_ID_KEY,
-                value=str(mp.turn_id),
-                source=_SOURCE,
-            )
-        return mp
-
-    @staticmethod
-    def _load_turn_id() -> int | None:
-        row = MachineStateRow.newest_active_by_key(_TURN_ID_KEY)
-        if row is None or not row.value:
-            return None
-        try:
-            return int(row.value)
-        except (TypeError, ValueError):
-            logger.error(
-                "%s turn_id %r is not a number — starting a fresh thread", _LOG, row.value,
-            )
-            return None
 
     @staticmethod
     def _store(key: str, moment: datetime) -> None:
@@ -230,7 +185,7 @@ def pending_windows(
 def render_listing(
     window_start: datetime,
     window_end: datetime,
-    changed: list[MemoryChange],
+    changed: Sequence[MemoryChange],
 ) -> str:
     lines = [f"window: {window_start.isoformat()} → {window_end.isoformat()}", ""]
     for memory in changed:

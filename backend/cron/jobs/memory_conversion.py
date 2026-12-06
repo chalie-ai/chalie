@@ -28,6 +28,7 @@ class MemoryConversionJob(ScheduledJob):
         """Invoked by cron.runner._poll_and_dispatch on each minute poll."""
         if not super().should_run():
             return False
+        self._get_service().pin_source()
         if not llm_provider_configured():
             return False
         return self._get_service().due()

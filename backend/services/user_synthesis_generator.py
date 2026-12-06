@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
 
-from exceptions import ContextLimit
+from configs.channels.user_synthesis import UserSynthesisConfig
 from models.machine_state import MachineStateRow
 from models.memory import MemoryChange, MemoryRow
 from models.user_synthesis import UserSynthesisRow
-from services.memory_capture_service import turn_completed
+from services.background_turn import BackgroundThread, row_stamp
 from services.time_utils import PARSE_SENTINEL, parse_utc, utc_now
-
-if TYPE_CHECKING:
-    from controllers.message_processor import MessageProcessor
 
 _LOG = "[USER SYNTHESIS]"
 
@@ -20,16 +17,12 @@ _SOURCE = "user_synthesis_job"
 
 _PROFILED_KEY = "user_synthesis:profiled_until"
 
-_ROW_TIME = "%Y-%m-%d %H:%M:%S"
-
 logger = logging.getLogger(__name__)
 
-
-def _stamp(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).strftime(_ROW_TIME)
+_THREAD = BackgroundThread(UserSynthesisConfig, _LOG, _SOURCE)
 
 
-def render_input(changed: list[MemoryChange]) -> str:
+def render_input(changed: Sequence[MemoryChange]) -> str:
     current = UserSynthesisRow.latest_content() or "(none — this is the first profile)"
     lines = [
         "## Current profile",
@@ -55,8 +48,8 @@ class UserSynthesisGenerator:
         start = self._stored_stamp()
         if start is None:
             self._store(since)
-            start = _stamp(since)
-        changed = MemoryRow.changed_between(start, _stamp(cut))
+            start = row_stamp(since)
+        changed = MemoryRow.changed_between(start, row_stamp(cut))
         if not changed:
             logger.info("%s nothing written or changed since %s", _LOG, start)
             return True
@@ -65,40 +58,21 @@ class UserSynthesisGenerator:
         self._store(cut)
         logger.info(
             "%s profiled %s memory(s) from %s to %s",
-            _LOG, len(changed), start, _stamp(cut),
+            _LOG, len(changed), start, row_stamp(cut),
         )
         return True
 
     def _profile(self, changed: list[MemoryChange]) -> bool:
         before = UserSynthesisRow.latest_content()
-        mp = self._run_turn(render_input(changed))
-        if isinstance(mp.crash_exception, ContextLimit):
-            if len(changed) == 1:
-                logger.error(
-                    "%s memory %s is over the context window on its own — skipped",
-                    _LOG, changed[0].id,
-                )
-                return True
-            mid = len(changed) // 2
-            return self._profile(changed[:mid]) and self._profile(changed[mid:])
-        if not turn_completed(mp, "profile turn"):
-            return False
-        if UserSynthesisRow.latest_content() == before:
+        ok = _THREAD.run_halving(
+            changed, render_input, "profile turn", lambda m: f"memory {m.id}",
+        )
+        if ok and UserSynthesisRow.latest_content() == before:
             logger.warning(
                 "%s profile turn over %s memory(s) completed without saving a new profile",
                 _LOG, len(changed),
             )
-        return True
-
-    def _run_turn(self, listing: str) -> "MessageProcessor":
-        from configs.channels.user_synthesis import UserSynthesisConfig
-        from controllers.message_processor import MessageProcessor
-
-        mp: MessageProcessor = MessageProcessor.process(
-            UserSynthesisConfig(), raw_input=listing
-        )
-        mp.result()
-        return mp
+        return ok
 
     @staticmethod
     def _store(moment: datetime) -> None:
@@ -120,4 +94,4 @@ class UserSynthesisGenerator:
                 _LOG, _PROFILED_KEY, row.value,
             )
             return None
-        return _stamp(moment)
+        return row_stamp(moment)
