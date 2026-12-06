@@ -39,6 +39,9 @@ from collections.abc import Callable
 from typing import cast
 
 from abilities.list_threads import ListThreadsAbility
+from abilities.memory_read import MemoryRead
+from abilities.memory_search import MemorySearch
+from abilities.memory_write import MemoryWrite
 from abilities.message_thread import MessageThreadAbility
 from abilities.thread_compaction import ThreadCompaction
 from configs.enums.policy_channel import PolicyChannel
@@ -69,11 +72,15 @@ VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 # they never appear in the Brain policy surface, and the reap pass removes any
 # stale rows for them so this frozenset stays the single source of truth.
 # Listing the person's other chat threads and messaging one of them fall under
-# ground (2): talking to the person's own threads is internal mechanics too.
+# ground (2): talking to the person's own threads is internal mechanics too. The
+# memories-store tools fall under ground (1) with recall/save_graph/save_map:
+# they maintain the person's own memory, and their first consumer is a
+# background agent no human is watching — an ask there would park it forever.
 INTERNAL = frozenset({
     "agent_status", "browser", "chalie_docs", ThreadCompaction.NAME, "code_agent",
     "delete_graph", "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
-    "mcp_tools", "message_parent", "message_subagent", MessageThreadAbility.NAME,
+    "mcp_tools", MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
+    "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "news", "pim", "plan", "read", "recall",
     "review_tool_calls", "review_transcript", "save_graph", "save_map",
     "save_synthesis", "search", "stop_subagent", "subtask", "web_browse",

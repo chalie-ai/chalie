@@ -237,7 +237,7 @@ class VersionedDatabaseService:
                 "and rebuilding from the newest earlier database"
             )
 
-        source = self._select_source(target.parent, version)
+        source = self.previous_database(target.parent, version)
         logger.info(
             f"{_LOG} provisioning {target.name} from "
             f"{source.name if source else 'a fresh schema (no earlier database)'}"
@@ -316,8 +316,13 @@ class VersionedDatabaseService:
 
     # ── Source selection ─────────────────────────────────────────────────────
 
-    def _select_source(self, data_dir: Path, version: str) -> Path | None:
+    def previous_database(self, data_dir: Path, version: str) -> Path | None:
         """Return the newest database file older than *version*, or None.
+
+        Public because it is the one answer to "which file did this build upgrade
+        from": :meth:`provision` copies that file forward, and
+        :class:`~services.memory_conversion_service.MemoryConversionService`
+        converts its memory records, so the two may never disagree about it.
 
         A file whose version is equal to or newer than the running one is never
         a source: downgrading must re-open the older release's own file, never

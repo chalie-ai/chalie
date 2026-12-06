@@ -194,6 +194,9 @@ _EXPECTED_NON_DISCOVERABLE = frozenset({
     "save_map",                # memory step only (Map episodic lineage)
     "delete_graph",            # memory step only
     "recall",                  # memory-v3 — model's only memory surface
+    "memory_search",           # memories store — reached only by being pinned
+    "memory_read",             # memories store — reached only by being pinned
+    "memory_write",            # memories store — reached only by being pinned
     "find_tools",              # the discovery entry point itself
     "mcp_manager",             # framework — always_available only
     ThreadCompaction.NAME,  # internal — dispatched programmatically

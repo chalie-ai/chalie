@@ -794,6 +794,40 @@ CREATE TABLE IF NOT EXISTS data_graph_edges (
 CREATE INDEX IF NOT EXISTS idx_data_graph_edges_from ON data_graph_edges(from_id, edge_type);
 CREATE INDEX IF NOT EXISTS idx_data_graph_edges_to   ON data_graph_edges(to_id, edge_type);
 
+-- ────────────────────────────────────────────────────────────────
+-- MEMORIES — keyword-indexed memory store: one terse dated ``line`` plus its
+-- ``body``, indexed by keyword rows and walked between memories by ``[[id]]``
+-- links (replaces the memory_graph / memory_map pair).
+-- ``happened_on`` is a 'YYYY-MM-DD' date so ordering and range filters stay
+-- lexicographic. ``memory_links.to_id`` deliberately carries NO ON DELETE
+-- CASCADE: with the ``PRAGMA foreign_keys=ON`` every app connection opens with,
+-- a memory that another one still links to cannot be deleted.
+-- ────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS memories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    happened_on TEXT NOT NULL,                      -- YYYY-MM-DD
+    line        TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS memory_keywords (
+    memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    keyword   TEXT NOT NULL,                        -- normalised by the writer (lowercase, whitespace collapsed)
+    PRIMARY KEY (memory_id, keyword)
+);
+
+CREATE INDEX IF NOT EXISTS idx_memory_keywords_keyword ON memory_keywords(keyword);
+
+CREATE TABLE IF NOT EXISTS memory_links (
+    from_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    to_id   INTEGER NOT NULL REFERENCES memories(id), -- no cascade: a still-linked memory cannot be deleted
+    PRIMARY KEY (from_id, to_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_memory_links_to ON memory_links(to_id);
+
 -- ============================================================================
 -- POLICY — per-action permission control (allow / ask / deny).
 -- ============================================================================

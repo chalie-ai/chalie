@@ -81,6 +81,7 @@ _CHANNEL_CODE_AGENT = Channel.DELEGATE_CODE_AGENT
 _CHANNEL_EXTERNAL_AGENT = "external_agent"
 _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
+_CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
 _CHANNEL_MEMORY_STEP = MEMORY_STEP_PROMPT_CHANNEL
 
@@ -281,6 +282,8 @@ class PromptService:
             return self._schedule_prompt()
         if channel == _CHANNEL_MEMORY_HYGIENE:
             return self._memory_hygiene_prompt()
+        if channel == _CHANNEL_MEMORY_CONVERSION:
+            return self._memory_conversion_prompt()
         if channel == _CHANNEL_MEMORY_STEP:
             return self._memory_step_prompt()
         if channel == _CHANNEL_THREAD_GIST:
@@ -647,6 +650,12 @@ class PromptService:
         if trail:
             parts.append(trail)
         return "\n\n".join(parts)
+
+    # ── MemoryConversionConfig (channel="memory_conversion") ───────────────
+
+    def _memory_conversion_prompt(self) -> str:
+        """The rendered batch of old records, passed straight through."""
+        return self.mp.raw_input
 
     # ── MemoryStepConfig (prompt_channel="memory_step") ──────────────────────
 

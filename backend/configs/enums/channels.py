@@ -45,8 +45,9 @@ class Channel(str, Enum):
     SCHEDULE      = "schedule"
 
     # ── Reflection / subconscious ────────────────────────────────────────────
-    MEMORY_HYGIENE  = "memory_hygiene"
-    USER_SYNTHESIS  = "user_synthesis"
+    MEMORY_HYGIENE    = "memory_hygiene"
+    MEMORY_CONVERSION = "memory_conversion"
+    USER_SYNTHESIS    = "user_synthesis"
 
     # ── Compaction ───────────────────────────────────────────────────────────
     COMPACTION      = "compaction"
