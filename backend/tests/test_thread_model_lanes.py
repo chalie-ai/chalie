@@ -1,16 +1,3 @@
-"""Feature test: which model a turn compaction and a thread compaction run on.
-
-When a reply in a thread runs out of room, the fold of its own steps and the
-thread fold it escalates to run on the model of the turn they shrink, and
-neither starts a thread of its own.
-
-Real throughout: the ``MessageProcessor`` step loop, the thread settings
-endpoint and the migrated SQLite database. The only substitution is the LLM
-network boundary (``services.provider_service.build_client``): it builds one
-client per provider row, as the real factory does, and records the row and the
-thinking level of every call before the scripted double answers it.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -22,7 +9,9 @@ from unittest.mock import patch
 import pytest
 from flask.testing import FlaskClient
 
+from abilities._turn_compaction_config import TurnCompactionConfig
 from abilities.find_tools import FindToolsAbility
+from abilities.thread_compaction import ThreadCompactionConfig
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel
 from configs.enums.thinking_level import ThinkingLevel
@@ -33,8 +22,10 @@ from models.thread import Thread
 from services.provider_api import ProviderApiRequest
 from tests._delegates import BUILD_CLIENT, ChannelProvider, calls, drain, text, tool
 from tests.test_thread_settings import _change
-from tests.test_turn_compaction import _COMPACTION_MARK, _TURN_COMPACTION_MARK
 from tests.test_turn_join import AuthedClient
+
+_TURN_COMPACTION_MARK = TurnCompactionConfig().system_prompt.splitlines()[0]
+_COMPACTION_MARK = ThreadCompactionConfig().system_prompt.splitlines()[0]
 
 pytestmark = pytest.mark.unit
 
@@ -48,9 +39,6 @@ class _Answers(Protocol):
 
 
 class _Lanes:
-    """Builds a client per provider row and records, under the route
-    *route_of* names, the row and thinking level each call went out on.
-    *answers* answers every call."""
 
     def __init__(self, answers: _Answers, route_of: Callable[[ProviderApiRequest], str]) -> None:
         self._answers = answers
@@ -70,8 +58,6 @@ class _Lanes:
         return self._answers.get_context_limit()
 
     def on(self, route: str) -> list[Call]:
-        """Every call on *route*, in arrival order; fails on none, so a check
-        over them can never pass vacuously."""
         with self._lock:
             found = [(provider_id, level) for r, provider_id, level in self._calls if r == route]
         assert found, f"no call on the {route} route"
@@ -87,7 +73,7 @@ class _Client:
         return self._lanes.get_context_limit()
 
     def abort(self) -> None:
-        """Nothing in flight to abort: every call answers at once or on its gate."""
+        pass
 
     def send(self, dto: ProviderApiRequest) -> ProviderResponse:
         return self._lanes.send(dto, self._provider_id)
@@ -95,8 +81,6 @@ class _Client:
 
 @contextmanager
 def _serving(lanes: _Lanes, release: Callable[[], None] = lambda: None) -> Generator[None, None, None]:
-    """Serve every provider call through *lanes* for the block; on the way out
-    open every held call and wait for every turn to end."""
     with patch(BUILD_CLIENT, side_effect=lanes.build):
         try:
             yield
@@ -110,16 +94,12 @@ def _channel_lanes(provider: ChannelProvider) -> _Lanes:
 
 
 def _chat(raw_input: str, turn_id: int = -1) -> MessageProcessor:
-    """Start a chat turn — a new thread, or a reply into *turn_id*."""
     mp = MessageProcessor(UserConfig(), turn_id=turn_id, raw_input=raw_input)
     mp.begin()
     return mp
 
 
 def _first_thread(client: FlaskClient, provider_id: int, level: str) -> int:
-    """Run the chat's first thread, then set it to *provider_id* at *level*
-    through the settings endpoint, so the next new thread copies them; return
-    its turn id."""
     provider = ChannelProvider(chat=[text("Noted.")])
     with _serving(_channel_lanes(provider), provider.release_all):
         mp = _chat("remember that the plan is due on Friday")
@@ -130,11 +110,6 @@ def _first_thread(client: FlaskClient, provider_id: int, level: str) -> int:
 
 
 class _OverrunProvider:
-    """Scripts the turn that runs out of room: it makes one real tool call, is
-    refused for length twice — once with a step to fold, once with only the fold
-    left — and then answers. Both compaction passes are answered on whatever
-    model they are sent to, and nothing is measured: the refusals come from
-    ``send``, as the only shape a real refusal has."""
 
     def __init__(self) -> None:
         self._made_its_call = False
@@ -156,9 +131,6 @@ class _OverrunProvider:
             )
         if not self._made_its_call:
             self._made_its_call = True
-            # ``id`` because every real client hands one with the call and the
-            # step loop answers each call under it (``_dispatch_tools``); the
-            # ``_delegates`` helper's shorthand leaves it out.
             return calls({**tool(FindToolsAbility.NAME, query=["Read"]), "id": "toolu_read_1"})
         if self._refusals:
             self._refusals -= 1
@@ -177,10 +149,6 @@ def _pass_of(dto: ProviderApiRequest) -> str:
 def test_a_turn_compaction_and_a_thread_compaction_run_on_the_model_of_the_turn_they_shrink(
     authed_client: AuthedClient, models: tuple[int, int],
 ) -> None:
-    """A reply in a thread set to the second model overruns its context: the
-    fold of its own steps, and the thread fold it escalates to once those are
-    gone, run on that model — not the default — and neither starts a thread of
-    its own."""
     client, _db, _store = authed_client
     _default, other = models
     thread = _first_thread(client, other, "high")

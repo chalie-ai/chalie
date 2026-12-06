@@ -1,33 +1,12 @@
-"""ThreadCompaction — internal thread compaction, fired by dispatch.
-
-NEVER discoverable and NEVER in any always_available list: the model never sees
-`thread_compaction` in find_tools or its toolbox. The orchestrator dispatches
-it programmatically when a compaction limit is reached (``_dispatch_compaction``),
-exactly like the memory.recall turn-0 seed. It fires its own
-MessageProcessor.process() loop with ThreadCompactionConfig, reads the parent
-channel's history via ``prompt_service.previous_messages()`` from the bound ``mp``,
-and writes the model's output VERBATIM into the ``compactions`` table — never a transcript
-row, so firing never moves a ``turn_id`` and the turn boundary survives.
-
-The checkpoint is scoped to the parent's VIEW through ``mp.compaction_service``: a
-FORK turn's checkpoint (every user-channel turn) belongs to its thread, the MAIN
-view's (any other channel) to the channel. On
-both, the watermark is the max transcript.id of the folded rows — exactly what the
-matching ``transcript_service.read()`` cuts on, so the next read returns nothing
-through the watermark.
-
-No tags, no parser: whatever the model writes IS the new checkpoint. The watermark
-ALWAYS advances on a non-empty history, so compaction can never silently no-op into
-an infinite loop."""
-
 import logging
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
-from abilities._compaction_config import CompactionConfig
+from abilities._compaction_config import COMPACTION_FLOOR_CHARS, CompactionConfig
 from abilities._result import ToolResult
 from contracts.params.thread_compaction_params_bag import ThreadCompactionParamsBag
 from contracts.params.param_bag import ParamBag
+from exceptions import CompactionFailed, ContextLimit
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -68,9 +47,6 @@ logger = logging.getLogger(__name__)
 
 
 class ThreadCompactionConfig(CompactionConfig):
-    """Single-pass thread compaction. No tools, no transcript writes of its
-    own (the ability writes the durable watermark row explicitly). Thinking is
-    forced high so the model reasons hard about what continuity to preserve."""
 
     @property
     def system_prompt(self) -> str:
@@ -105,7 +81,7 @@ Rules:
 
 
 class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
-    DISCOVERABLE: ClassVar[bool] = False  # internal-only compaction tool; pinned, never discovered
+    DISCOVERABLE: ClassVar[bool] = False
     NAME: ClassVar[str] = "thread_compaction"
     PARAMS: ClassVar[type[ParamBag] | None] = ThreadCompactionParamsBag
 
@@ -135,48 +111,60 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
         mp = cast("_CompactionParent", self.mp)
-        # ``channel`` names the checkpoint in the log and the user-synthesis
-        # handoff; ``mp.compaction_service`` keys it on the same channel.
         channel = mp.config.channel
 
-        # Carry forward the prior checkpoint so continuity chains across
-        # compactions instead of restarting from the recent tail each time.
         prior_row = mp.compaction_service.get()
         prior = (prior_row.content or "").strip() if prior_row is not None else ""
 
-        combined = self._fit_compaction_input(mp, prior)
+        dropped = 0
+        combined = self._fit_compaction_input(mp, prior, dropped)
         if combined is None:
-            # Nothing to compact — suppress_history channel or no rows past the
-            # watermark. Do NOT write a watermark (there is no backlog to fold).
             return ToolResult.ok("")
 
-        # _fit_compaction_input surfaced the count of transcript rows actually
-        # folded into the checkpoint (kept after the rare drop-oldest fallback) —
-        # an honest scalar already computed there, no extra provider call.
-        rows_compacted = mp._compaction_kept_rows
-
-        summary = (MessageProcessor.process(
-            ThreadCompactionConfig(), raw_input=combined,
-            metadata={"provider_id": mp.provider_id},
-        ).result() or "").strip()
-        if not summary:
+        while True:
+            sub = MessageProcessor.process(
+                ThreadCompactionConfig(), raw_input=combined,
+                metadata={"provider_id": mp.provider_id},
+            )
+            summary = (sub.result() or "").strip()
+            if summary:
+                break
+            reason = sub.crash_exception
+            if not isinstance(reason, ContextLimit):
+                raise CompactionFailed(
+                    f"thread compaction returned nothing on channel={channel} "
+                    f"turn={mp.turn_id} fork={mp.fork_view} — refusing to advance "
+                    f"the watermark over an empty checkpoint"
+                    + (f" (sub-processor failed: {reason})" if reason is not None else "")
+                ) from reason
+            dropped += 1
+            combined = self._fit_compaction_input(mp, prior, dropped)
+            left = len(mp._compaction_folded_block)
+            if combined is None or left < COMPACTION_FLOOR_CHARS:
+                raise CompactionFailed(
+                    f"thread compaction could not fit on channel={channel} "
+                    f"turn={mp.turn_id} fork={mp.fork_view}: the provider refused "
+                    f"the fold for length {dropped} time(s), and only {left} "
+                    f"character(s) of transcript were left to fold — under the "
+                    f"{COMPACTION_FLOOR_CHARS}-character floor, so the rows are not "
+                    f"what overflowed"
+                ) from reason
             logger.warning(
-                "[thread_compaction] empty summary on channel=%s turn=%s fork=%s; advancing watermark anyway",
-                channel, mp.turn_id, mp.fork_view,
+                "[thread_compaction] channel=%s turn=%s: provider refused the fold for "
+                "length — dropped the oldest row, %s still to fold",
+                channel, mp.turn_id, mp._compaction_kept_rows,
             )
 
-        # The model's output IS the checkpoint — write it verbatim into the
-        # compactions table. The watermark covers everything just read (the full
-        # transcript_service.read(), not the kept subset) so a rare drop-oldest
-        # stays covered and the next read returns nothing through it. Both views
-        # store the max transcript.id. This advance only holds because
-        # transcript_service.read() returns rows ABOVE the prior watermark — keep
-        # that contract (its flow narrative spells out why).
+        rows_compacted = mp._compaction_kept_rows
+        if dropped:
+            logger.warning(
+                "[thread_compaction] channel=%s turn=%s folded %s row(s): the %s oldest "
+                "were dropped unsummarised to fit the fold",
+                channel, mp.turn_id, rows_compacted, dropped,
+            )
+
         rows = mp.transcript_service.read()
         mp.compaction_service.write(max(cast(int, r.id) for r in rows), summary)
-        # A folded USER window is the user-synthesis trigger — hand over the
-        # block stashed pre-watermark. Never allowed to break the recovery
-        # path the compactor sits on.
         try:
             from services.user_synthesis_generator import UserSynthesisGenerator  # noqa: PLC0415
 
@@ -186,34 +174,16 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
         return ToolResult.ok("Thread compacted.", rows_compacted=rows_compacted)
 
     @staticmethod
-    def _fit_compaction_input(parent: "_CompactionParent", prior: str) -> str | None:
-        """Build the bare compaction request body.
-
-        The compaction request includes ONLY the system prompt, the prior
-        checkpoint, and ``prompt_service.previous_messages`` — no tools, no
-        act-trail.  It is a strict subset of the request that triggered
-        compaction (system + prior checkpoint + previous_messages, no tools, no
-        act-trail), so it cannot be larger than a request the provider already
-        accepted.  No sizing is needed.
-
-        Returns the combined text to summarise, or None when there is nothing
-        left to compact.  Surfaces the row count folded into
-        ``parent._compaction_kept_rows`` so ``run()`` can attach an honest
-        ``rows_compacted`` to the success result without recomputing, and the
-        folded window itself into ``parent._compaction_folded_block`` for the
-        user-synthesis handoff (it cannot be re-read once the watermark
-        advances).
-        """
+    def _fit_compaction_input(
+        parent: "_CompactionParent", prior: str, drop_oldest: int = 0,
+    ) -> str | None:
         total = len(parent.transcript_service.read())
-        prev = parent.prompt_service.previous_messages()
+        prev = parent.prompt_service.previous_messages(drop_oldest=drop_oldest)
         if not prev.strip():
             parent._compaction_kept_rows = 0
             parent._compaction_folded_block = ""
             return None
         combined = prev if not prior else f"## Previous Summary\n\n{prior}\n\n## New Turns\n\n{prev}"
-        parent._compaction_kept_rows = total
-        # The folded window WITHOUT the prior checkpoint — stashed here because
-        # the handoff fires only after the checkpoint write, when these rows can no
-        # longer be read.
+        parent._compaction_kept_rows = total - drop_oldest
         parent._compaction_folded_block = prev
         return combined

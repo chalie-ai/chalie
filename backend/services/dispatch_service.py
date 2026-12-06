@@ -6,6 +6,7 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
+
 from __future__ import annotations
 
 import json
@@ -32,11 +33,11 @@ logger = logging.getLogger(__name__)
 
 
 class DispatchService:
-    """Dispatches one tool call on behalf of the owning ``MessageProcessor``."""
 
     def __init__(self, mp: "MessageProcessor") -> None:
         self.mp = mp
         self._ordinals: dict[str, int] = {}
+
 
     def dispatch(self, tool_name: str, params: dict[str, object]) -> str:
         params, act_summary, ability = self._prepare(tool_name, params)
@@ -143,6 +144,7 @@ class DispatchService:
             return _REPEAT_CALL_STEER
         return ""
 
+
     def _authorize(self, permission: str, callback: "Callable[[], str]", summary: str | None = None) -> str:
         return PolicyManager().authorize(
             channel=self.mp.config.policy_channel,
@@ -153,6 +155,7 @@ class DispatchService:
             summary=summary or "",
         )
 
+
     def _bind(self, tool_name: str) -> "Ability | None":
         if tool_name.startswith("_mcp_"):
             return _MCPAbility(tool_name, mp=self.mp)
@@ -161,6 +164,7 @@ class DispatchService:
         except KeyError:
             return None
         return type(template)(mp=self.mp)
+
 
     def _execute(
         self, ability: "Ability", params: dict[str, object], act_summary: "str | None" = None,
@@ -185,6 +189,7 @@ class DispatchService:
         shown = self._render(tool_name, tr, ordinal, follow_up=follow_up) if follow_up else bare
         return bare, shown, call_id, state
 
+
     def _refuse_unknown(self, ability: "Ability", params: dict[str, object]) -> "ToolResult | None":
         if self.mp.seeding_turn_zero:
             return None
@@ -202,6 +207,7 @@ class DispatchService:
             valid=tuple(str(key) for key in properties),
         )
 
+
     def _prevalidate(self, ability: "Ability", params: dict[str, object]) -> "ToolResult | None":
         action_map = ability.ACTION_REQUIRED
         if not action_map:
@@ -217,11 +223,7 @@ class DispatchService:
                 valid=tuple(k for k in action_map if k),
             )
 
-        exempt = ability.ALLOW_EMPTY
-        missing = [
-            p for p in action_map[key]
-            if (p not in params if p in exempt else not params.get(p))
-        ]
+        missing = [p for p in action_map[key] if not params.get(p)]
         if missing:
             named = ", ".join(missing)
             return ToolResult.err(
@@ -231,6 +233,7 @@ class DispatchService:
                 valid=tuple(action_map[key]),
             )
         return None
+
 
     def _run(self, ability: "Ability", params: dict[str, object], call_id: "int | None") -> ToolResult:
         try:
@@ -275,6 +278,7 @@ class DispatchService:
                 code="non-canonical-result",
             )
         return raw
+
 
     def _next_ordinal(self, tool_name: str) -> int:
         self._ordinals[tool_name] = self._ordinals.get(tool_name, 0) + 1

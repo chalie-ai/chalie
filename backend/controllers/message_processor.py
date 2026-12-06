@@ -6,6 +6,7 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
+
 from __future__ import annotations
 
 import json
@@ -36,6 +37,7 @@ from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
 from exceptions import (
     AgentStopped,
+    CompactionFailed,
     ContextLimit,
     EmptyCompletionLoop,
     ProviderResponseError,
@@ -147,7 +149,8 @@ def _lane_busy(channel: str, thread_id: int, type_: str | None, agent: Agent | N
 
 @dataclass
 class _Waiter:
-    """A caller blocked on a queued message, and the future its turn completes."""
+    """A caller blocked on a queued message: the config its turn runs on, and
+    the future the turn that opens it completes."""
 
     config: ProcessorConfig
     future: Future[MessageProcessor] = field(default_factory=Future)
@@ -157,11 +160,11 @@ _waiters: dict[int, _Waiter] = {}
 
 
 class _TurnCancelled(Exception):
-    """The internal signal raised when a cancel is observed mid-turn."""
+    """Raised internally when a cancel request is observed mid-turn; caught by
+    ``_drive`` to stamp the execution CANCELLED (never leaves this module)."""
 
 
 class _ExternalAgentConfig(Protocol):
-    """The external-agent config surface ``_disclose_to_human`` reads."""
 
     _agent_name: str
     _project: str
@@ -234,6 +237,7 @@ class MessageProcessor:
         self.prompt_service = PromptService(self)
         self.gist_service = GistService(self)
 
+
     def push_websocket(self, instance: "JsonSerializable | None") -> None:
         self._send(partial(self.broadcast_as, instance, self.channel, self.config))
 
@@ -267,6 +271,7 @@ class MessageProcessor:
             self._held = None
         for emit in sends:
             emit()
+
 
     @property
     def fork_view(self) -> bool:
@@ -524,8 +529,8 @@ class MessageProcessor:
             self._thread.join()
         return self._result_text
 
+
     def _drive(self) -> None:
-        """Invoked by Thread.start on the turn's daemon thread."""
         answer = ""
         try:
             self._setup()
@@ -695,9 +700,15 @@ class MessageProcessor:
         self._compact_thread()
 
     def _compact_thread(self) -> None:
-        self.dispatch_service.dispatch(
+        rendered = self.dispatch_service.dispatch(
             ThreadCompaction.NAME, {"act_summary": "Compacting conversation"},
         )
+        head = rendered.splitlines()[0] if rendered else ""
+        if head.startswith(f"[{ThreadCompaction.NAME}(status=error"):
+            raise CompactionFailed(
+                f"thread compaction failed on turn {self.turn_id} channel={self.channel}: "
+                f"{rendered.strip()}"
+            )
 
     def _rebuild_after_compaction(self) -> None:
         self._conversation = []
@@ -772,6 +783,7 @@ class MessageProcessor:
             for name in replying_tools(call.tool_name):
                 if name not in self.active_tools:
                     self.active_tools.append(name)
+
 
     def _send_with_retry(self, request: ProviderRequest) -> ProviderResponse:
         last_exc: Exception | None = None
@@ -868,6 +880,7 @@ class MessageProcessor:
     def _append(self, content: str) -> None:
         self._conversation.append({"role": "user", "content": content})
 
+
     def _store(self, text: str, *, settled: bool) -> str:
         formatted = self._format(text or "")
         if self.config.skip_transcript:
@@ -939,6 +952,7 @@ class MessageProcessor:
                 "content": self.dispatch_service.dispatch_model_call(name, cast("dict[str, object]", call["input"])),
             })
 
+
     def _post_turn(self, response_text: str) -> None:
         role = self.config.role
         try:
@@ -994,6 +1008,7 @@ class MessageProcessor:
             "Let the user know about this exchange in your own words."
         )
         MessageProcessor.deliver(UserConfig({"hidden_input": True}), disclosure_input, role=self.config.role)
+
 
     def _setup(self) -> None:
         self.waiting_reminder = waiting_reminder(
@@ -1105,7 +1120,6 @@ class MessageProcessor:
         return placed
 
     def _seed_upload_attachment(self, saved_path: str) -> None:
-        """Invoked by ThreadPoolExecutor.map on the attachment-seeding threads."""
         import mimetypes
 
         from services.file_parser_service import FileParserService

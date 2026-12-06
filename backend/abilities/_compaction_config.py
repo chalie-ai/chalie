@@ -1,14 +1,3 @@
-"""Shared base for the single-pass compaction ProcessorConfig.
-
-``ThreadCompactionConfig`` describes a fixed processor shape: no tools, no
-transcript writes, subconscious policy channel, thinking forced high, history
-suppressed.
-
-``CompactionConfig`` owns that shape once. The concrete config overrides the
-inherited :attr:`~services.processor_config.ProcessorConfig.system_prompt`
-property with its compaction-instruction literal and inherits everything else.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -17,16 +6,10 @@ from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
 from services.processor_config import ProcessorConfig
 
+COMPACTION_FLOOR_CHARS = 300
+
 
 class CompactionConfig(ProcessorConfig):
-    """Single-pass compaction processor: no tools, no transcript writes,
-    thinking forced high so no fact a later step needs is dropped.
-
-    Subclasses override :attr:`system_prompt` (inherited from ``ProcessorConfig``)
-    with the literal that supplies the compaction instructions. A compaction
-    request carries no tools, so the loop completes in a single send with no
-    iteration.
-    """
 
     thinking_mode: ClassVar[str] = "high"
 

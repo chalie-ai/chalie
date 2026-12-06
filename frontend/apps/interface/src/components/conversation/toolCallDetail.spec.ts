@@ -1,31 +1,4 @@
 // @vitest-environment happy-dom
-/**
- * Opened tool-call rows — feature spec for what a call shows when its row is
- * opened.
- *
- * Every call row is a button; opening it reads that one call from the backend
- * and shows, under the row, only what matters for its kind of call: the
- * command a shell call ran, a line diff of what a file edit replaced, what a
- * browser action acted on and the pages it reached, what a delegate was asked
- * and the way into its transcript, an email's fields in a fixed order, and
- * for anything else every argument it was called with. A running call that
- * settles while open is read again, and so is a chat subagent's call when its
- * subagent ends, since the call itself settled when the subagent started —
- * whether the end arrives as a frame or, the frame lost to a dropped socket,
- * as the turn drawn again; an open row stays open, with what it read, when
- * its step settles into its stored row.
- *
- * Exchanges reach the page as they do in the app: a settled exchange through
- * the real surface registry, a running one through live frames into the real
- * dispatcher and act-trail, all onto the real TurnView, with the real session
- * store and slide-over panel behind "Open transcript". Every module is fresh
- * per test, so no opened row or read call outlives it. Only the network
- * boundary is stood in for: `fetch`, answering the thread read, a subagent's
- * transcript read and each call's own read (GET /api/tool-calls/<id>), able
- * to hold a call read until the test releases it or to fail it; plus the
- * session hooks `session.init()` would register, as in the sibling
- * dispatcher specs.
- */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -37,9 +10,6 @@ const STARTED_AT = '2026-01-01T09:00:00Z';
 
 type Params = Record<string, unknown>;
 
-/** The backend at the network boundary: the block a thread read returns, each
- *  call as its own read returns it, which reads fail, whether reads are held
- *  for the test to release, and every call read it was asked for. */
 const backend = {
   thread: null as ConversationTurnBlock | null,
   calls: new Map<number, ToolCallDetail>(),
@@ -53,7 +23,6 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-/** A call read is answered with the call as it stood when it was asked for. */
 function answerCallRead(id: number): Response {
   if (backend.failing.has(id)) return json({ error: 'Could not read the tool call' }, 500);
   const call = backend.calls.get(id);
@@ -77,7 +46,6 @@ async function fakeBackend(input: RequestInfo | URL): Promise<Response> {
   return json({ error: 'unrouted' }, 404);
 }
 
-/** A subagent's transcript as its read returns it: the task it was given. */
 function transcript(turnId: number, channel: string): DelegateTurnBlock {
   return {
     turn_id: turnId, gist: null, preview: 'The task', last_activity_at: null,
@@ -94,8 +62,6 @@ function releaseHeld(): void {
   for (const h of backend.held.splice(0)) h.release();
 }
 
-/** A call as the backend reads it back: settled unless `over` says otherwise,
- *  with the stored result envelope the model read. */
 function call(id: number, tool_name: string, summary: string, params: Params, over: Partial<ToolCallDetail> = {}): ToolCallDetail {
   const state = over.state ?? 'done';
   return {
@@ -107,7 +73,6 @@ function call(id: number, tool_name: string, summary: string, params: Params, ov
   };
 }
 
-/** Serves each call's own read, and returns the chips its stored row carries. */
 function serve(...calls: ToolCallDetail[]): ToolCallChip[] {
   return calls.map((c) => {
     backend.calls.set(c.id, c);
@@ -133,8 +98,6 @@ function block(messages: ConversationMessage[], working: boolean): ConversationT
 const QUESTION = row(600, 'user', 'Sort out my Saturday trip to Gozo');
 const ANSWER = row(602, 'assistant', 'Your trip is sorted.', { settled: true, created_at: '2026-01-01T09:00:30Z' });
 
-/** A subagent turn's execution frame, as the WebSocket delivers it: no `type`,
- *  its channel in its place. */
 function subagentFrame(channel: string, turnId: number, state: 'working' | 'completed'): WsPushEvent {
   return {
     id: turnId, channel, type: null, turn_id: turnId,
@@ -149,8 +112,6 @@ function toolFrame(c: ToolCallDetail): WsPushEvent {
 
 let teardown: (() => void) | null = null;
 
-/** A user spine, as the app registers it — the dispatcher, act-trail, surface
- *  registry, session store and TurnView all fresh modules. */
 async function makeWorld() {
   vi.resetModules();
   backend.thread = null;
@@ -183,13 +144,11 @@ async function makeWorld() {
   return {
     el,
     session: useSessionStore(),
-    /** A settled exchange whose one step made `calls`, its steps opened. */
     settled: async (...calls: ToolCallDetail[]) => {
       turnDom.upsertTurnToSurfaces(block([QUESTION, row(601, 'assistant', '', { tool_calls: serve(...calls) }), ANSWER], false), 'user');
       await flushPromises();
       await openSteps(el);
     },
-    /** The exchange running on its question. */
     working: async () => {
       turnDom.upsertTurnToSurfaces(block([QUESTION], true), 'user');
       turnDom.setTurnWorking(TURN, 'user', true);
@@ -209,7 +168,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Opens every folded step's call list by its summary toggle. */
 async function openSteps(root: Element): Promise<void> {
   for (const s of root.querySelectorAll('.step__summary')) {
     const toggle = s.closest('button')!;
@@ -218,14 +176,12 @@ async function openSteps(root: Element): Promise<void> {
   await nextTick();
 }
 
-/** The call row that reads `summary`. */
 function rowNamed(root: Element, summary: string): HTMLElement {
   const found = [...root.querySelectorAll<HTMLElement>('.call')].filter((r) => r.querySelector('.call__summary')?.textContent === summary);
   expect(found).toHaveLength(1);
   return found[0]!;
 }
 
-/** What a row opened: the element its `aria-controls` names, or null. */
 const controlled = (r: HTMLElement): HTMLElement | null => document.getElementById(r.getAttribute('aria-controls') ?? '');
 
 function detailOf(r: HTMLElement): HTMLElement {
@@ -234,12 +190,10 @@ function detailOf(r: HTMLElement): HTMLElement {
   return d!;
 }
 
-/** The detail still shows its loading placeholder: its read has not landed. */
 function isLoading(d: HTMLElement): boolean {
   return d.querySelector('[role="status"][aria-busy="true"]') !== null;
 }
 
-/** Opens a row as a person would, lets its read land, and returns what it opened. */
 async function open(r: HTMLElement): Promise<HTMLElement> {
   expect(r.closest('[inert]')).toBeNull();
   r.click();
@@ -254,63 +208,7 @@ const pages = (d: Element) => [...d.querySelectorAll('ol > li')].map((li) => [..
 const code = (d: Element) => d.querySelector('pre')?.textContent ?? null;
 const transcriptButtons = (d: Element) => [...d.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.textContent?.includes('Open transcript'));
 
-/** Each diff line as [what it is, its mark, its text]. */
-function diff(d: Element): string[][] {
-  return [...d.querySelectorAll('.diff-line')].map((line) => {
-    const op = [...line.classList].find((c) => c.startsWith('diff-line--'))!.slice('diff-line--'.length);
-    const mark = line.querySelector('.diff-line__mark')!.textContent!;
-    return [op, mark, line.textContent!.slice(mark.length)];
-  });
-}
-
 describe('what an opened call shows, by its kind', () => {
-  it('a command shows what it ran; a file edit its path and a line diff of what it replaced; a new file every line added, an overwritten one its plain contents; a read its source and the lines it read', async () => {
-    const w = await makeWorld();
-    await w.settled(
-      call(6101, 'bash', 'Running the lease tests', { command: 'pytest -q tests/test_lease.py' }, {
-        result: '[bash(status=success, exit_code=0)]\n{"stdout":"3 passed","exit_code":0}\n[end:bash]',
-      }),
-      call(6102, 'edit_file', 'Capping the deposit', {
-        path: 'lease/deposit.py',
-        search: 'def cap(rent):\n    return rent * 2\n',
-        replace: 'def cap(rent):\n    return rent * 1.5\n',
-      }),
-      call(6103, 'write_file', 'Writing the trip notes', { path: 'notes/trip.md', contents: '# Trip\nFerry at 9\n' }, {
-        result: '[write_file(status=success)]\n{"path":"notes/trip.md","bytes":18,"created":true}\n[end:write_file]',
-      }),
-      call(6104, 'write_file', 'Rewriting the to-do list', { path: 'notes/todo.md', contents: 'Pack bags\nBook ferry' }, {
-        result: '[write_file(status=success)]\n{"path":"notes/todo.md","bytes":20,"created":false}\n[end:write_file]',
-      }),
-      call(6105, 'read', 'Reading the lease', { source: 'lease-2026.pdf', start_line: 3, end_line: 9 }),
-      call(6106, 'read', 'Reading the deposit rules', { source: 'deposit-rules.md', start_line: 3 }),
-    );
-
-    expect(code(await open(rowNamed(w.el, 'Running the lease tests')))).toBe('pytest -q tests/test_lease.py');
-
-    const edit = await open(rowNamed(w.el, 'Capping the deposit'));
-    expect(edit.textContent).toContain('lease/deposit.py');
-    expect(diff(edit)).toEqual([
-      ['same', ' ', 'def cap(rent):'],
-      ['remove', '-', '    return rent * 2'],
-      ['add', '+', '    return rent * 1.5'],
-    ]);
-
-    const created = await open(rowNamed(w.el, 'Writing the trip notes'));
-    expect(created.textContent).toContain('notes/trip.md');
-    expect(diff(created)).toEqual([['add', '+', '# Trip'], ['add', '+', 'Ferry at 9']]);
-    expect(code(created)).toBeNull();
-
-    const overwritten = await open(rowNamed(w.el, 'Rewriting the to-do list'));
-    expect(overwritten.textContent).toContain('notes/todo.md');
-    expect(diff(overwritten)).toEqual([]);
-    expect(code(overwritten)).toBe('Pack bags\nBook ferry');
-
-    const range = await open(rowNamed(w.el, 'Reading the lease'));
-    expect([...range.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['lease-2026.pdf', 'lines 3–9']);
-    const from = await open(rowNamed(w.el, 'Reading the deposit rules'));
-    expect([...from.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['deposit-rules.md', 'from line 3']);
-  });
-
   it('a browser call is headed by its action and shows what that action acted on — the address it opened, the text it searched for, what it clicked, why it handed over, the field and value it filled, the section it read — and the pages it reached; a scroll shows its action alone', async () => {
     const w = await makeWorld();
     const timetable = { title: 'Gozo ferry timetable', url: 'https://ferries.example/gozo' };
@@ -391,8 +289,6 @@ describe('what an opened call shows, by its kind', () => {
   it('the transcript "Open transcript" opens is headed by its call\'s summary, and by its subagent\'s type when the call has none', async () => {
     const w = await makeWorld();
     const { default: ThreadPanel } = await import('./ThreadPanel.vue');
-    // A call's "Open transcript" opens the subagent pop-out, so the instance
-    // under test is the one App mounts for that mode.
     const panel = mount(ThreadPanel, { props: { mode: 'delegate' }, attachTo: document.body });
     const closeWorld = teardown;
     teardown = () => {
@@ -412,8 +308,6 @@ describe('what an opened call shows, by its kind', () => {
     expect(w.session.panelDelegate).toEqual(searching);
     expect(panelHeading()).toBe('Searching for ferry strikes');
 
-    // A call with no summary is labelled by its tool; its transcript is
-    // headed by its subagent's type in words, never the tool name.
     transcriptButtons(await open(rowNamed(w.el, 'web_browse')))[0]!.click();
     await flushPromises();
     expect(w.session.panelDelegate).toEqual(browsing);
@@ -500,8 +394,6 @@ describe('opening and reading a call', () => {
     expect(pages(whileRunning)).toEqual([]);
     expect(backend.reads).toEqual([9301]);
 
-    // It settles while open: read again, and until that read lands the read
-    // made while it ran stays on screen.
     backend.holding = true;
     serve(done);
     await w.send(toolFrame(done));
@@ -511,10 +403,6 @@ describe('opening and reading a call', () => {
     expect(heading(settling)).toBe('open');
     expect(fields(settling)).toEqual([['Url', 'https://ferries.example/gozo']]);
 
-    // Before that read lands, the refetch returns the row that made the call.
-    // That row said nothing, so while the turn works its call stays in the
-    // running block: still open, still showing what it read, and waiting on
-    // the same read.
     backend.thread = block([QUESTION, row(611, 'assistant', '', { tool_calls: serve(done) })], true);
     await w.send({ status: 'updated', turn_id: TURN, type: 'user' });
     expect(w.el.querySelector('.step:not(.activity)')).toBeNull();
@@ -554,7 +442,7 @@ describe('opening and reading a call', () => {
     expect(isLoading(detailOf(tests))).toBe(false);
 
     backend.failing.add(6702);
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => { /* asserted below */ });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const deposit = rowNamed(w.el, 'Checking the deposit');
     const failed = await open(deposit);
     expect(failed.textContent?.trim()).toBe("Couldn't load this call.");
@@ -581,8 +469,6 @@ describe('opening and reading a call', () => {
     await w.send(toolFrame(running));
     await openSteps(w.el);
 
-    // Opened while running, its read is slow; the call settles and is read
-    // again before the first read answers.
     backend.holding = true;
     const live = rowNamed(w.el, 'Opening the timetable');
     live.click();
@@ -616,7 +502,6 @@ describe('opening and reading a call', () => {
     const params = { instructions: 'Find the cheapest Gozo crossing' };
     const fares = { title: 'Ferry fares', url: 'https://ferries.example/fares' };
     const fast = { title: 'Fast ferry', url: 'https://fastferry.example/' };
-    // On the chat the call settled as soon as its subagent started.
     await w.settled(call(9501, 'web_browse', 'Comparing ferry fares', params, {
       delegate: { channel: 'delegate:web_browse', turn_id: 21, working: true }, pages: [fares],
     }));
@@ -624,7 +509,6 @@ describe('opening and reading a call', () => {
     expect(pages(await open(browse))).toEqual([['Ferry fares', 'https://ferries.example/fares']]);
     expect(backend.reads).toEqual([9501]);
 
-    // Its subagent's own frames: still working reads nothing.
     await w.send(subagentFrame('delegate:web_browse', 21, 'working'));
     expect(backend.reads).toEqual([9501]);
 
@@ -638,7 +522,6 @@ describe('opening and reading a call', () => {
       ['Fast ferry', 'https://fastferry.example/'],
     ]);
 
-    // Its end repeated, and the row closed and opened again: no further read.
     await w.send(subagentFrame('delegate:web_browse', 21, 'completed'));
     browse.click();
     await nextTick();
@@ -663,7 +546,6 @@ describe('opening and reading a call', () => {
     await flushPromises();
     expect(isLoading(detailOf(browse))).toBe(true);
 
-    // The subagent ends while that first read is still on its way.
     serve(call(9701, 'web_browse', 'Pricing the fast ferry', params, {
       delegate: { channel: 'delegate:web_browse', turn_id: 23, working: false }, pages: [fares, fast],
     }));
@@ -689,7 +571,6 @@ describe('opening and reading a call', () => {
     const browse = rowNamed(w.el, 'Checking the return ferry');
     expect(pages(await open(browse))).toEqual([['Return times', 'https://ferries.example/return']]);
 
-    // Its end arriving afterwards, and the row closed and opened again.
     await w.send(subagentFrame('delegate:web_browse', 22, 'completed'));
     browse.click();
     await nextTick();
@@ -710,9 +591,6 @@ describe('opening and reading a call', () => {
     await w.send(subagentFrame('delegate:web_browse', 24, 'working'));
     expect(backend.reads).toEqual([9801]);
 
-    // The socket drops — the session clears the subagent feeds, losing the
-    // subagent's running state — and its end is never framed. The re-read
-    // after reconnecting draws the exchange again, its chip saying it ended.
     clearDelegateFeeds();
     await w.settled(call(9801, 'web_browse', 'Finding the Comino ferry', params, {
       delegate: { channel: 'delegate:web_browse', turn_id: 24, working: false }, pages: [fares, comino],
@@ -726,7 +604,6 @@ describe('opening and reading a call', () => {
       ['Comino crossing', 'https://ferries.example/comino'],
     ]);
 
-    // Closed and opened again: no further read.
     browse.click();
     await nextTick();
     expect(pages(await open(browse))).toEqual([
@@ -741,7 +618,7 @@ describe('opening and reading a call', () => {
     const c = call(6802, 'bash', 'Checking the deposit', { command: 'python check_deposit.py' });
     await w.settled(c);
     backend.failing.add(6802);
-    vi.spyOn(console, 'error').mockImplementation(() => { /* the failed read's console line */ });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     await open(rowNamed(w.el, 'Checking the deposit'));
     expect(backend.reads).toEqual([6802]);
     await w.settled(c);

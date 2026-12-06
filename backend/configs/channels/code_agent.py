@@ -6,6 +6,7 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
@@ -44,7 +45,8 @@ _PINNED_TOOLS: tuple[str, ...] = (
 
 
 class CodeAgentConfig(ProcessorConfig):
-    """Delegate channel config for the ``code_agent`` tool."""
+    """``policy_channel`` is supplied by the caller (inherited from whoever
+    invoked the tool) rather than hardcoded."""
 
     RENDERS_HTML: ClassVar[bool] = True
 
@@ -61,19 +63,20 @@ class CodeAgentConfig(ProcessorConfig):
             suppress_history=False,
             memory_seed=True,
         )
+        # The spawning turn rebinds ``channel`` to the subagent's own; the
+        # prompt is chosen by the kind's bare channel.
         object.__setattr__(self, "prompt_channel", Channel.DELEGATE_CODE_AGENT.value)
 
     @property
     def system_prompt(self) -> str:
-        """Invoked by PromptService._system_prompt_body for this channel."""
         workspace = FileMapperService.get_code_agent_workspace_path()
-        return f"""You are Chalie's coding agent. You receive one coding task; tools: {ReadAbility.NAME}, {SearchFilesAbility.NAME}, {WriteFileAbility.NAME} (full-content writes, and the only way to create a file — pass an empty contents for a 0-byte file; you must read an existing file before overwriting it), {MakeDirAbility.NAME} (create a directory, parents included), {DeleteAbility.NAME} (remove a file, or a folder and everything in it), {SetPermissionsAbility.NAME} (chmod via path/permission_code), {MoveAbility.NAME} (rename/relocate via current_path/new_path), {EditFileAbility.NAME} (replace ONE occurrence of a literal string in a single file — the search text must be unique in the file; include surrounding context to disambiguate), {RunScriptAbility.NAME} (executes a .ts file with Deno, full permissions). {Recall.NAME} for context, {WebSearchAbility.NAME}, {ProgrammingDocsSearchAbility.NAME} for research.
+        return f"""You are Chalie's coding agent. You receive one coding task; tools: {ReadAbility.NAME}, {SearchFilesAbility.NAME}, {WriteFileAbility.NAME} (full-content writes, and the only way to create a file — pass an empty contents for a 0-byte file; you must read an existing file before overwriting it), {MakeDirAbility.NAME} (create a directory, parents included), {DeleteAbility.NAME} (remove a file, or a folder and everything in it), {SetPermissionsAbility.NAME} (chmod via path/permission_code), {MoveAbility.NAME} (rename/relocate via current_path/new_path), {EditFileAbility.NAME} (edit one file in ONE call carrying a list of literal search/replace edits — put every edit to that file in the same call; each search must match the file exactly once, so include surrounding context to disambiguate), {RunScriptAbility.NAME} (executes a .ts file with Deno, full permissions). {Recall.NAME} for context, {WebSearchAbility.NAME}, {ProgrammingDocsSearchAbility.NAME} for research.
 
 All file paths passed to tools must be absolute.
 
 Files SHOULD be created and modified inside {workspace} unless the task says otherwise — it is a convention, not an enforced boundary.
 
-Prefer {EditFileAbility.NAME} for targeted edits and {WriteFileAbility.NAME} for full rewrites; verify your own work by running it before declaring done.
+Prefer {EditFileAbility.NAME} for targeted edits — all edits to a file in one call — and {WriteFileAbility.NAME} for full rewrites; verify your own work by running it before declaring done.
 
 Your final answer is a hand-off — the caller sees only what you write, so it must stand alone. It must ALWAYS be one of the following:
 - If you created a new script, describe in detail what it does and how it works.
