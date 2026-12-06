@@ -29,15 +29,14 @@
 //!    run, so a database can state which seed shape it converged to. v1 had no such thing,
 //!    which is why the drift was invisible.
 //!
-//! The seed rows are a byte-identical copy of
-//! `backend/abilities/assets/policy_defaults.json`, kept at
-//! `database/seeders/assets/policy_defaults.json` — verified with `cmp` and
-//! `shasum -a 256` on 5 Dec 2026 (sha256
-//! f4a48ed891ee4ae0190af7c6f0fb2788ab4b555e18707bff7e24a163a38df1bf). Nothing was omitted:
-//! the 83 distinct permissions in that file are all tool abilities (`bash.read`,
-//! `list.rename`, `email.send`, …) and none names `episodes_fts`, `episodes_vec` or
-//! `lists_vec`, so decision 20's three deletions cost zero seed rows. Checked against the
-//! asset, not assumed.
+//! The 249 triples are inline below as `POLICY_SEED`, transcribed mechanically from
+//! `backend/abilities/assets/policy_defaults.json` at `cf9fa264` (sha256 of that source
+//! f4a48ed891ee4ae0190af7c6f0fb2788ab4b555e18707bff7e24a163a38df1bf, which the removed asset
+//! copy matched byte for byte under `cmp` on 5 Dec 2026). There is no asset file and no parse
+//! step: the seed is compiled data, so nothing has to ship beside the binary. Nothing was
+//! omitted — the 83 distinct permissions are all tool abilities (`bash.read`, `list.rename`,
+//! `email.send`, …) and none names `episodes_fts`, `episodes_vec` or `lists_vec`, so decision
+//! 20's three deletions cost zero seed rows.
 //!
 //! WHY THE WORK IS NOT IN THE `#[seeder]` ITSELF
 //! ---------------------------------------------
@@ -50,7 +49,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use laravel::db::{self, seeder};
-use serde::Deserialize;
 
 /// Which seed this seeder converges to.
 ///
@@ -62,25 +60,269 @@ pub const POLICY_SEED_VERSION: &str = "1.4.1-1";
 /// The `settings` key the applied version is recorded under.
 pub const POLICY_SEED_VERSION_KEY: &str = "policy_seed_version";
 
-/// The seed, verbatim.
-const SEED_JSON: &str = include_str!("assets/policy_defaults.json");
-
-/// The `CHECK` domain of `policy.setting`, from `backend/schema.sql:797`. Checked in Rust
-/// before any SQL runs, so a bad asset names the triple that is wrong instead of failing a
-/// 100-row batch with an opaque constraint error.
-const SETTINGS: &[&str] = &["internal", "allow", "ask", "deny"];
-
 /// Triples per upsert statement: 3 bound fields x 100 = 300 parameters, far inside SQLite's
 /// 32,766-variable ceiling, and 249 triples become 3 statements.
 const BATCH: usize = 100;
 
-/// One seeded triple: `{"channel": …, "permission": …, "setting": …}`.
-#[derive(Deserialize)]
-struct SeedRow {
-    channel: String,
-    permission: String,
-    setting: String,
-}
+/// One seeded triple: `(channel, permission, setting)`.
+type Triple = (&'static str, &'static str, &'static str);
+
+/// The seed, as compiled data.
+///
+/// `setting` is constrained by `CHECK (setting IN ('internal','allow','ask','deny'))` and each
+/// pair by `UNIQUE (channel, permission)` (`backend/schema.sql:797,799`), so a mistyped entry
+/// fails the next `db:seed` on the database itself rather than needing a validation pass here.
+const POLICY_SEED: &[Triple] = &[
+    ("chat", "bash.compound", "ask"),
+    ("chat", "bash.installation", "ask"),
+    ("chat", "bash.modify_file", "ask"),
+    ("chat", "bash.read", "allow"),
+    ("chat", "bash.remote_execution", "ask"),
+    ("chat", "bash.web_fetch", "ask"),
+    ("chat", "calendar.create_event", "ask"),
+    ("chat", "calendar.delete_event", "ask"),
+    ("chat", "calendar.get_event", "ask"),
+    ("chat", "calendar.list_events", "ask"),
+    ("chat", "calendar.update_event", "ask"),
+    ("chat", "contacts.get", "ask"),
+    ("chat", "contacts.list", "ask"),
+    ("chat", "email.download", "ask"),
+    ("chat", "email.draft", "ask"),
+    ("chat", "email.forward", "ask"),
+    ("chat", "email.manage", "ask"),
+    ("chat", "email.read", "ask"),
+    ("chat", "email.reply", "ask"),
+    ("chat", "email.search", "ask"),
+    ("chat", "email.send", "ask"),
+    ("chat", "edit_file", "allow"),
+    ("chat", "write_file", "allow"),
+    ("chat", "make_dir", "allow"),
+    ("chat", "delete", "allow"),
+    ("chat", "set_permissions", "allow"),
+    ("chat", "move", "allow"),
+    ("chat", "home.control", "ask"),
+    ("chat", "home.get_state", "allow"),
+    ("chat", "home.list_automations", "allow"),
+    ("chat", "home.list_devices", "allow"),
+    ("chat", "home.subscribe_events", "allow"),
+    ("chat", "home.trigger_automation", "ask"),
+    ("chat", "image_search", "allow"),
+    ("chat", "imessage.send", "allow"),
+    ("chat", "list.add", "allow"),
+    ("chat", "list.check", "allow"),
+    ("chat", "list.clear", "allow"),
+    ("chat", "list.create", "allow"),
+    ("chat", "list.delete", "ask"),
+    ("chat", "list.list_all", "allow"),
+    ("chat", "list.remove", "allow"),
+    ("chat", "list.rename", "allow"),
+    ("chat", "list.view", "allow"),
+    ("chat", "mcp_manager.add", "internal"),
+    ("chat", "mcp_manager.disable", "internal"),
+    ("chat", "mcp_manager.enable", "internal"),
+    ("chat", "mcp_manager.list", "internal"),
+    ("chat", "programming_docs_search", "allow"),
+    ("chat", "question", "allow"),
+    ("chat", "run_script", "allow"),
+    ("chat", "schedule.cancel", "allow"),
+    ("chat", "schedule.create", "allow"),
+    ("chat", "schedule.list", "allow"),
+    ("chat", "schedule.search", "allow"),
+    ("chat", "schedule.update", "allow"),
+    ("chat", "search_files.glob", "allow"),
+    ("chat", "search_files.grep", "allow"),
+    ("chat", "telegram.send", "allow"),
+    ("chat", "text_to_speech", "internal"),
+    ("chat", "timer", "internal"),
+    ("chat", "ubiquiti.authorize_guest", "ask"),
+    ("chat", "ubiquiti.block_client", "ask"),
+    ("chat", "ubiquiti.create_port_forward", "ask"),
+    ("chat", "ubiquiti.device_status", "allow"),
+    ("chat", "ubiquiti.disconnect_client", "ask"),
+    ("chat", "ubiquiti.list_clients", "allow"),
+    ("chat", "ubiquiti.list_devices", "allow"),
+    ("chat", "ubiquiti.list_port_forwards", "allow"),
+    ("chat", "ubiquiti.list_traffic_rules", "allow"),
+    ("chat", "ubiquiti.list_wifi", "allow"),
+    ("chat", "ubiquiti.locate_device", "ask"),
+    ("chat", "ubiquiti.power_cycle_port", "ask"),
+    ("chat", "ubiquiti.restart_device", "ask"),
+    ("chat", "ubiquiti.site_health", "allow"),
+    ("chat", "ubiquiti.stop_locate_device", "ask"),
+    ("chat", "ubiquiti.unblock_client", "ask"),
+    ("chat", "ubiquiti.update_port_forward", "ask"),
+    ("chat", "ubiquiti.update_traffic_rule", "ask"),
+    ("chat", "ubiquiti.update_wifi", "ask"),
+    ("chat", "user_device", "allow"),
+    ("chat", "vision", "allow"),
+    ("chat", "weather", "allow"),
+    ("external_agent", "bash.compound", "deny"),
+    ("external_agent", "bash.installation", "deny"),
+    ("external_agent", "bash.modify_file", "deny"),
+    ("external_agent", "bash.read", "deny"),
+    ("external_agent", "bash.remote_execution", "deny"),
+    ("external_agent", "bash.web_fetch", "deny"),
+    ("external_agent", "calendar.create_event", "deny"),
+    ("external_agent", "calendar.delete_event", "deny"),
+    ("external_agent", "calendar.get_event", "deny"),
+    ("external_agent", "calendar.list_events", "deny"),
+    ("external_agent", "calendar.update_event", "deny"),
+    ("external_agent", "contacts.get", "deny"),
+    ("external_agent", "contacts.list", "deny"),
+    ("external_agent", "email.download", "deny"),
+    ("external_agent", "email.draft", "deny"),
+    ("external_agent", "email.forward", "deny"),
+    ("external_agent", "email.manage", "deny"),
+    ("external_agent", "email.read", "deny"),
+    ("external_agent", "email.reply", "deny"),
+    ("external_agent", "email.search", "deny"),
+    ("external_agent", "email.send", "deny"),
+    ("external_agent", "edit_file", "allow"),
+    ("external_agent", "write_file", "allow"),
+    ("external_agent", "make_dir", "allow"),
+    ("external_agent", "delete", "allow"),
+    ("external_agent", "set_permissions", "allow"),
+    ("external_agent", "move", "allow"),
+    ("external_agent", "home.control", "deny"),
+    ("external_agent", "home.get_state", "allow"),
+    ("external_agent", "home.list_automations", "allow"),
+    ("external_agent", "home.list_devices", "allow"),
+    ("external_agent", "home.subscribe_events", "allow"),
+    ("external_agent", "home.trigger_automation", "deny"),
+    ("external_agent", "image_search", "allow"),
+    ("external_agent", "imessage.send", "deny"),
+    ("external_agent", "list.add", "allow"),
+    ("external_agent", "list.check", "allow"),
+    ("external_agent", "list.clear", "allow"),
+    ("external_agent", "list.create", "allow"),
+    ("external_agent", "list.delete", "deny"),
+    ("external_agent", "list.list_all", "allow"),
+    ("external_agent", "list.remove", "allow"),
+    ("external_agent", "list.rename", "allow"),
+    ("external_agent", "list.view", "allow"),
+    ("external_agent", "mcp_manager.add", "internal"),
+    ("external_agent", "mcp_manager.disable", "internal"),
+    ("external_agent", "mcp_manager.enable", "internal"),
+    ("external_agent", "mcp_manager.list", "internal"),
+    ("external_agent", "programming_docs_search", "allow"),
+    ("external_agent", "question", "allow"),
+    ("external_agent", "run_script", "deny"),
+    ("external_agent", "schedule.cancel", "deny"),
+    ("external_agent", "schedule.create", "deny"),
+    ("external_agent", "schedule.list", "allow"),
+    ("external_agent", "schedule.search", "allow"),
+    ("external_agent", "schedule.update", "deny"),
+    ("external_agent", "search_files.glob", "allow"),
+    ("external_agent", "search_files.grep", "allow"),
+    ("external_agent", "telegram.send", "deny"),
+    ("external_agent", "text_to_speech", "internal"),
+    ("external_agent", "timer", "internal"),
+    ("external_agent", "ubiquiti.authorize_guest", "deny"),
+    ("external_agent", "ubiquiti.block_client", "deny"),
+    ("external_agent", "ubiquiti.create_port_forward", "deny"),
+    ("external_agent", "ubiquiti.device_status", "allow"),
+    ("external_agent", "ubiquiti.disconnect_client", "deny"),
+    ("external_agent", "ubiquiti.list_clients", "allow"),
+    ("external_agent", "ubiquiti.list_devices", "allow"),
+    ("external_agent", "ubiquiti.list_port_forwards", "allow"),
+    ("external_agent", "ubiquiti.list_traffic_rules", "allow"),
+    ("external_agent", "ubiquiti.list_wifi", "allow"),
+    ("external_agent", "ubiquiti.locate_device", "deny"),
+    ("external_agent", "ubiquiti.power_cycle_port", "deny"),
+    ("external_agent", "ubiquiti.restart_device", "deny"),
+    ("external_agent", "ubiquiti.site_health", "allow"),
+    ("external_agent", "ubiquiti.stop_locate_device", "deny"),
+    ("external_agent", "ubiquiti.unblock_client", "deny"),
+    ("external_agent", "ubiquiti.update_port_forward", "deny"),
+    ("external_agent", "ubiquiti.update_traffic_rule", "deny"),
+    ("external_agent", "ubiquiti.update_wifi", "deny"),
+    ("external_agent", "user_device", "deny"),
+    ("external_agent", "vision", "allow"),
+    ("external_agent", "weather", "allow"),
+    ("subconscious", "bash.compound", "deny"),
+    ("subconscious", "bash.installation", "deny"),
+    ("subconscious", "bash.modify_file", "deny"),
+    ("subconscious", "bash.read", "deny"),
+    ("subconscious", "bash.remote_execution", "deny"),
+    ("subconscious", "bash.web_fetch", "deny"),
+    ("subconscious", "calendar.create_event", "deny"),
+    ("subconscious", "calendar.delete_event", "deny"),
+    ("subconscious", "calendar.get_event", "deny"),
+    ("subconscious", "calendar.list_events", "deny"),
+    ("subconscious", "calendar.update_event", "deny"),
+    ("subconscious", "contacts.get", "deny"),
+    ("subconscious", "contacts.list", "deny"),
+    ("subconscious", "email.download", "deny"),
+    ("subconscious", "email.draft", "deny"),
+    ("subconscious", "email.forward", "deny"),
+    ("subconscious", "email.manage", "deny"),
+    ("subconscious", "email.read", "deny"),
+    ("subconscious", "email.reply", "deny"),
+    ("subconscious", "email.search", "deny"),
+    ("subconscious", "email.send", "deny"),
+    ("subconscious", "edit_file", "allow"),
+    ("subconscious", "write_file", "allow"),
+    ("subconscious", "make_dir", "allow"),
+    ("subconscious", "delete", "allow"),
+    ("subconscious", "set_permissions", "allow"),
+    ("subconscious", "move", "allow"),
+    ("subconscious", "home.control", "deny"),
+    ("subconscious", "home.get_state", "allow"),
+    ("subconscious", "home.list_automations", "allow"),
+    ("subconscious", "home.list_devices", "allow"),
+    ("subconscious", "home.subscribe_events", "deny"),
+    ("subconscious", "home.trigger_automation", "deny"),
+    ("subconscious", "image_search", "allow"),
+    ("subconscious", "imessage.send", "deny"),
+    ("subconscious", "list.add", "allow"),
+    ("subconscious", "list.check", "allow"),
+    ("subconscious", "list.clear", "allow"),
+    ("subconscious", "list.create", "allow"),
+    ("subconscious", "list.delete", "deny"),
+    ("subconscious", "list.list_all", "allow"),
+    ("subconscious", "list.remove", "allow"),
+    ("subconscious", "list.rename", "allow"),
+    ("subconscious", "list.view", "allow"),
+    ("subconscious", "mcp_manager.add", "internal"),
+    ("subconscious", "mcp_manager.disable", "internal"),
+    ("subconscious", "mcp_manager.enable", "internal"),
+    ("subconscious", "mcp_manager.list", "internal"),
+    ("subconscious", "programming_docs_search", "allow"),
+    ("subconscious", "question", "allow"),
+    ("subconscious", "run_script", "deny"),
+    ("subconscious", "schedule.cancel", "deny"),
+    ("subconscious", "schedule.create", "deny"),
+    ("subconscious", "schedule.list", "allow"),
+    ("subconscious", "schedule.search", "allow"),
+    ("subconscious", "schedule.update", "deny"),
+    ("subconscious", "search_files.glob", "allow"),
+    ("subconscious", "search_files.grep", "allow"),
+    ("subconscious", "telegram.send", "deny"),
+    ("subconscious", "text_to_speech", "internal"),
+    ("subconscious", "timer", "internal"),
+    ("subconscious", "ubiquiti.authorize_guest", "deny"),
+    ("subconscious", "ubiquiti.block_client", "deny"),
+    ("subconscious", "ubiquiti.create_port_forward", "deny"),
+    ("subconscious", "ubiquiti.device_status", "allow"),
+    ("subconscious", "ubiquiti.disconnect_client", "deny"),
+    ("subconscious", "ubiquiti.list_clients", "allow"),
+    ("subconscious", "ubiquiti.list_devices", "allow"),
+    ("subconscious", "ubiquiti.list_port_forwards", "allow"),
+    ("subconscious", "ubiquiti.list_traffic_rules", "allow"),
+    ("subconscious", "ubiquiti.list_wifi", "allow"),
+    ("subconscious", "ubiquiti.locate_device", "deny"),
+    ("subconscious", "ubiquiti.power_cycle_port", "deny"),
+    ("subconscious", "ubiquiti.restart_device", "deny"),
+    ("subconscious", "ubiquiti.site_health", "allow"),
+    ("subconscious", "ubiquiti.stop_locate_device", "deny"),
+    ("subconscious", "ubiquiti.unblock_client", "deny"),
+    ("subconscious", "ubiquiti.update_port_forward", "deny"),
+    ("subconscious", "ubiquiti.update_traffic_rule", "deny"),
+    ("subconscious", "ubiquiti.update_wifi", "deny"),
+    ("subconscious", "user_device", "allow"),
+    ("subconscious", "vision", "deny"),
+    ("subconscious", "weather", "allow"),
+];
 
 /// What one pass of the seeder found and did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -96,51 +338,13 @@ pub struct Report {
     pub unseeded: usize,
 }
 
-/// Parse and validate the seed asset.
-///
-/// # Errors
-/// When the asset is not the expected JSON array, when a `setting` is outside the `CHECK`
-/// domain, or when the same `(channel, permission)` appears twice.
-fn seed() -> laravel::Result<Vec<SeedRow>> {
-    let rows: Vec<SeedRow> = serde_json::from_str(SEED_JSON).map_err(|error| {
-        laravel::Error::msg(format!("policy seed asset is unreadable: {error}"))
-    })?;
-
-    if rows.is_empty() {
-        return Err(laravel::Error::msg("policy seed asset is empty"));
-    }
-
-    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
-
-    for row in &rows {
-        if !SETTINGS.contains(&row.setting.as_str()) {
-            return Err(laravel::Error::msg(format!(
-                "policy seed triple `{} / {}` has setting `{}`, outside {}",
-                row.channel,
-                row.permission,
-                row.setting,
-                SETTINGS.join(" | ")
-            )));
-        }
-
-        if !seen.insert((row.channel.clone(), row.permission.clone())) {
-            return Err(laravel::Error::msg(format!(
-                "policy seed lists `{} / {}` twice",
-                row.channel, row.permission
-            )));
-        }
-    }
-
-    Ok(rows)
-}
-
 /// Converge `policy` to the seed: insert what is missing, UPDATE what drifted, and touch
 /// nothing else. Runs every time it is called — it is not memoised like a `#[seeder]`.
 ///
 /// # Errors
-/// On a seed-asset problem or a failed statement.
+/// On a failed statement.
 pub async fn apply() -> laravel::Result<Report> {
-    let rows = seed()?;
+    let rows = POLICY_SEED;
 
     // Read what is there once. This is a reference table of a few hundred rows, so one scan
     // beats 249 point lookups, and it yields honest inserted / re-tightened counts instead
@@ -164,7 +368,7 @@ pub async fn apply() -> laravel::Result<Report> {
 
     let seeded: BTreeSet<(String, String)> = rows
         .iter()
-        .map(|row| (row.channel.clone(), row.permission.clone()))
+        .map(|(channel, permission, _)| ((*channel).to_string(), (*permission).to_string()))
         .collect();
 
     let mut report = Report {
@@ -172,23 +376,23 @@ pub async fn apply() -> laravel::Result<Report> {
         ..Default::default()
     };
 
-    for row in &rows {
-        match current.get(&(row.channel.clone(), row.permission.clone())) {
+    for &(channel, permission, setting) in rows {
+        match current.get(&(channel.to_string(), permission.to_string())) {
             None => report.inserted += 1,
-            Some(setting) if *setting != row.setting => report.retightened += 1,
+            Some(live) if live != setting => report.retightened += 1,
             Some(_) => {}
         }
     }
 
     report.unseeded = current.keys().filter(|key| !seeded.contains(*key)).count();
 
-    // Batched upsert. `{...batch(channel, permission, setting)}` expands to one
-    // parenthesised, fully-bound row per item — the framework's "Inserting many rows"
-    // expansion — so no triple is ever string-formatted into SQL text.
-    for batch in rows.chunks(BATCH) {
+    // Batched upsert. `{...chunk(0, 1, 2)}` expands to one parenthesised, fully-bound row per
+    // item — the framework's "Inserting many rows" expansion over tuple fields — so no triple
+    // is ever string-formatted into SQL text.
+    for chunk in rows.chunks(BATCH) {
         db::query!(
             "INSERT INTO policy (channel, permission, setting)
-                VALUES {...batch(channel, permission, setting)}
+                VALUES {...chunk(0, 1, 2)}
              ON CONFLICT (channel, permission) DO UPDATE SET setting = excluded.setting"
         )
         .insert()
@@ -213,7 +417,7 @@ pub async fn apply() -> laravel::Result<Report> {
     Ok(report)
 }
 
-/// Seed `policy` from the versioned asset. `db:seed policy`.
+/// Seed `policy` from the compiled seed. `db:seed policy`.
 #[seeder(without_events)]
 pub async fn policy() -> laravel::Result<()> {
     apply().await?;

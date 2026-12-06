@@ -22,7 +22,7 @@ SOURCE: §12.13 (847-880), §12.14 (881-908)
 
 ## Absorb (clean) / Keep (domain state — Laravel must not take it into `src/config/`)
 - Absorb: the two CLI flags → `Env` + the server's listen config; `contracts/constants/auth.py` (4 constants — cookie name, 30-day TTL, `auth_session:` prefix, 10-per-60s login limit) → `src/config/session.rs` + `rate_limit::attempt("login", …)`; the three hand-rolled security headers → `SecurityHeaders`; `MAX_CONTENT_LENGTH = 50 MB` → request limits; `ProxyFix` → `TrustProxies`/`TrustHosts`; worker/scheduler registration → `#[schedule::tasks]` + `queue:work`.
-- Keep: `settings`; `tool_configs` (26 rows / 5 namespaces live, **18 vault-sealed blobs**, **no sensitivity column — encryption is a per-caller convention**, unlike `settings` where it is a column); `providers`; `mcp_client_servers`; `policy` (493 rows live, 5 channels × 131 permissions, seeded idempotently from a 20,516-byte JSON asset); `vault_config`/`vault_secrets`.
+- Keep: `settings`; `tool_configs` (26 rows / 5 namespaces live, **18 vault-sealed blobs**, **no sensitivity column — encryption is a per-caller convention**, unlike `settings` where it is a column); `providers`; `mcp_client_servers`; `policy` (493 rows live, 5 channels × 131 permissions; v2 seeds idempotently from **249 triples compiled into the seeder** — the JSON asset is gone, 6 Dec); `vault_config`/`vault_secrets`.
 - Ambiguous → **decision 17**: `deployment_domain` and `ssl_enabled` are DB rows only so the System page can change them and restart; in Laravel CORS and TLS are config and middleware concerns.
 
 
