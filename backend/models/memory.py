@@ -299,6 +299,80 @@ class MemoryRow(Model):
         ]
 
     @classmethod
+    def records_page(
+        cls, offset: int, limit: int, q: str | None
+    ) -> tuple[list[MemoryRecord], bool]:
+        if limit <= 0:
+            return [], False
+        conn = cls._bound_connection()
+        args: list[str | int] = []
+        clause = ""
+        if q:
+            pattern = (
+                "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            )
+            clause = (
+                "WHERE line LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' "
+                "OR EXISTS (SELECT 1 FROM memory_keywords k "
+                "WHERE k.memory_id = memories.id AND k.keyword LIKE ? ESCAPE '\\') "
+            )
+            args = [pattern, pattern, pattern]
+        args += [limit + 1, offset]
+        rows = conn.execute(
+            "SELECT id, happened_on, line, body FROM memories "
+            + clause
+            + "ORDER BY happened_on DESC, id DESC LIMIT ? OFFSET ?",
+            args,
+        ).fetchall()
+        has_more = len(rows) > limit
+        page = rows[:limit]
+        if not page:
+            return [], has_more
+
+        ids = json.dumps([int(row[0]) for row in page])
+        keywords_by_id: dict[int, list[str]] = {}
+        for row in conn.execute(
+            "SELECT memory_id, keyword FROM memory_keywords "
+            "WHERE memory_id IN (SELECT value FROM json_each(?)) ORDER BY keyword",
+            (ids,),
+        ).fetchall():
+            keywords_by_id.setdefault(int(row[0]), []).append(str(row[1]))
+
+        links_out_by_id: dict[int, list[MemoryPointer]] = {}
+        for row in conn.execute(
+            "SELECT l.from_id, m.id, m.happened_on, m.line FROM memory_links l "
+            "JOIN memories m ON m.id = l.to_id "
+            "WHERE l.from_id IN (SELECT value FROM json_each(?)) "
+            "ORDER BY m.happened_on DESC, m.id DESC",
+            (ids,),
+        ).fetchall():
+            links_out_by_id.setdefault(int(row[0]), []).append(
+                MemoryPointer(int(row[1]), str(row[2]), str(row[3]))
+            )
+
+        linked_from_by_id: dict[int, list[MemoryPointer]] = {}
+        for row in conn.execute(
+            "SELECT l.to_id, m.id, m.happened_on, m.line FROM memory_links l "
+            "JOIN memories m ON m.id = l.from_id "
+            "WHERE l.to_id IN (SELECT value FROM json_each(?)) "
+            "ORDER BY m.happened_on DESC, m.id DESC",
+            (ids,),
+        ).fetchall():
+            linked_from_by_id.setdefault(int(row[0]), []).append(
+                MemoryPointer(int(row[1]), str(row[2]), str(row[3]))
+            )
+
+        return [
+            MemoryRecord(
+                int(row[0]), str(row[1]), str(row[2]), str(row[3]),
+                keywords_by_id.get(int(row[0]), []),
+                links_out_by_id.get(int(row[0]), []),
+                linked_from_by_id.get(int(row[0]), []),
+            )
+            for row in page
+        ], has_more
+
+    @classmethod
     def changed_between(cls, start: str, end: str) -> list[MemoryChange]:
         conn = cls._bound_connection()
         rows = conn.execute(

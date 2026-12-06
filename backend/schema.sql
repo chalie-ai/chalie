@@ -448,39 +448,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS data_graph_fts USING fts5(
 CREATE VIRTUAL TABLE IF NOT EXISTS data_graph_key_vec   USING vec0(embedding float[768]);
 CREATE VIRTUAL TABLE IF NOT EXISTS data_graph_value_vec USING vec0(embedding float[768]);
 
-CREATE TABLE IF NOT EXISTS memory_graph (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at        TEXT NOT NULL DEFAULT (datetime('now')),
-    last_updated_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    subject           TEXT NOT NULL UNIQUE,
-    contents          TEXT NOT NULL,
-    sourced_from      TEXT NOT NULL DEFAULT '[]',
-    indexed_at        TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_memory_graph_subject ON memory_graph(subject);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_graph_fts USING fts5(
-    subject, content='memory_graph', content_rowid='rowid'
-);
-
-CREATE TABLE IF NOT EXISTS memory_map (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    generated_at TEXT NOT NULL DEFAULT (datetime('now')),
-    contents     TEXT NOT NULL,
-    source       TEXT NOT NULL DEFAULT '',
-    cues         TEXT NOT NULL DEFAULT '',
-    derived_from TEXT NOT NULL DEFAULT '[]',
-    sourced_from TEXT NOT NULL DEFAULT '[]',
-    iteration    INTEGER NOT NULL DEFAULT 1,
-    indexed_at   TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_memory_map_iteration ON memory_map(iteration DESC);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_map_cues_vec USING vec0(embedding float[768]);
-
 CREATE TABLE IF NOT EXISTS data_graph_edges (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     from_id          INTEGER NOT NULL REFERENCES data_graph(id) ON DELETE CASCADE,

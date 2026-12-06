@@ -1,24 +1,3 @@
-"""routes — the single place a URL path is decided.
-
-Every ``/api/*`` route the :class:`~api.endpoint.Endpoint` contract generates
-comes from the table below. A controller never names its own path: ``Endpoint``
-takes its slug and :class:`~api.action.Action` its slug and verb as constructor
-arguments, so the same controller can mount under more than one path and a path
-change never touches controller code.
-
-Each entry generates the routes its base class documents:
-
-- ``Endpoint(slug)``       → ``/api/{slug}/all``, ``/api/{slug}/<id>``
-- ``Action(slug, verb)``   → ``/api/{slug}/{verb}``, ``/api/{slug}/{verb}/<id>``
-
-Controllers hold no instance state, so one instance each is built here at import
-and shared by every app :func:`~api.create_app` produces. Adding a class under
-``api/endpoints/`` or ``api/actions/`` does nothing until it is listed here, so
-the table is checked against those two packages at the bottom of this module: a
-controller this table forgets refuses to import rather than serving a 404 nobody
-traces back to a missing line.
-"""
-
 from __future__ import annotations
 
 from importlib import import_module
@@ -39,7 +18,6 @@ from .actions.lists.items import ListItems
 from .actions.mcp_clients.discoverable import McpDiscoverable
 from .actions.mcp_clients.test import McpTest
 from .actions.mcp_clients.tools import McpTools
-from .actions.memory.search import MemorySearch
 from .actions.policies.blocked import BlockedAction
 from .actions.policies.reset import ResetAction
 from .actions.providers.api_key import ProviderApiKey
@@ -108,8 +86,6 @@ ROUTES: tuple[Endpoint, ...] = (
 
     McpSettingsEndpoint("mcp-server"),
 
-    MemorySearch("memory", "search"),
-
     PoliciesEndpoint("policies"),
     BlockedAction("policies", "blocked"),
     ResetAction("policies", "reset"),
@@ -152,23 +128,9 @@ ROUTES: tuple[Endpoint, ...] = (
 
     WrappersEndpoint("wrappers"),
 )
-"""Every mounted controller, grouped by slug. Order is presentational only —
-Flask matches on the generated rule, never on registration order."""
 
 
 def _verify_every_controller_is_mounted() -> None:
-    """Refuse to import while a declared controller has no URL.
-
-    Walks every module under ``api/endpoints`` and ``api/actions`` and diffs the
-    controller classes it finds against the table above. Classes are matched on
-    ``__module__``, so one a package ``__init__`` re-exports is judged once —
-    where it is defined — and the shared ``Endpoint``/``Action`` bases, which
-    live outside both packages, are never candidates.
-
-    Raising here rather than reporting it from a test is deliberate: the failure
-    mode this catches is a 404 in production that reads like a frontend bug, and
-    no amount of green test output makes an unreachable controller reachable.
-    """
     mounted = {type(controller) for controller in ROUTES}
     unmounted: set[type[Endpoint]] = set()
     for subpackage_name in ("endpoints", "actions"):

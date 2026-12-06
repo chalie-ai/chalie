@@ -1,8 +1,5 @@
-import math
-import re
 import shutil
 import sqlite3
-import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -184,37 +181,3 @@ def authed_client(db: sqlite3.Connection) -> Iterator[tuple[object, sqlite3.Conn
         app.config['TESTING'] = True
         with app.test_client() as client:
             yield (client, db, real_store)
-
-
-class _FixedEmbedder:
-    """Deterministic stand-in for the embedding model: every text maps to the
-    same 768-d unit vector, matching the vec-table dimension."""
-
-    def generate_embedding(self, text: str, mp: object = None) -> list[float]:
-        return [1.0] + [0.0] * 767
-
-
-@pytest.fixture
-def fixed_embedder(monkeypatch: pytest.MonkeyPatch) -> None:
-    emb = _FixedEmbedder()
-    monkeypatch.setattr("services.embedding_service.get_embedding_service", lambda: emb)
-    monkeypatch.setattr("services.memory_recall_service.get_embedding_service", lambda: emb)
-
-
-class _LexicalEmbedder:
-    """Deterministic stand-in whose vectors move with the words in the text: each
-    token claims a dimension, so vec0 distance falls as word overlap rises."""
-
-    def generate_embedding(self, text: str, mp: object = None) -> list[float]:
-        vec = [0.0] * 768
-        for token in re.findall(r"[a-z0-9]+", text.lower()):
-            vec[zlib.crc32(token.encode()) % 768] += 1.0
-        norm = math.sqrt(sum(v * v for v in vec))
-        return [v / norm for v in vec] if norm else vec
-
-
-@pytest.fixture
-def lexical_embedder(monkeypatch: pytest.MonkeyPatch) -> None:
-    emb = _LexicalEmbedder()
-    monkeypatch.setattr("services.embedding_service.get_embedding_service", lambda: emb)
-    monkeypatch.setattr("services.memory_recall_service.get_embedding_service", lambda: emb)

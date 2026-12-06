@@ -44,7 +44,6 @@ class ProcessorConfig(ABC):
 
     prompt_channel: str | None = None
     external_turn_id: bool = False
-    recall_k: int = 3
     max_steps: int | None = None
 
     @property

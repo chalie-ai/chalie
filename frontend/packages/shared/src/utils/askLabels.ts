@@ -1,12 +1,6 @@
-/**
- * Ask labels and wait time — the readable label for a gated action (and an
- * off-turn ask's origin), the words of a sign-in code ask, plus whole seconds
- * since the ask parked.
- */
 import { ConfigType } from '../config/configType';
 import type { AskOrigin, CodeAskData } from '../stores/asks';
 
-/** Where an ask shown away from its turn came from: a scheduled task or a thread. */
 export function originLabel(origin: AskOrigin): string {
   return origin.type === ConfigType.SCHEDULED ? 'Scheduled task' : 'Thread';
 }
@@ -33,7 +27,6 @@ const ACTION_LABELS: Record<string, string> = {
   'email.manage': 'Manage Email',
   'list.delete': 'Delete List',
   'memory.store': 'Store Memory',
-  'memory.recall': 'Recall Memory',
   'memory.forget': 'Forget Memory',
   'memory.reflect': 'Reflect on Memory',
   'schedule.create': 'Create Schedule',
@@ -46,13 +39,11 @@ const ACTION_LABELS: Record<string, string> = {
   timer: 'Set Timer',
 };
 
-/** Readable label for an action_id; falls back to formatting the id (dots/underscores → spaces, title case). */
 export function actionLabel(actionId: string): string {
   if (ACTION_LABELS[actionId]) return ACTION_LABELS[actionId];
   return actionId.replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** What a sign-in code ask's row says, by the service whose sign-in waits on the code. */
 export const CODE_ASK_WORDS: Record<
   CodeAskData['service'],
   { heading: string; field: string; button: string }
@@ -64,9 +55,6 @@ export const CODE_ASK_WORDS: Record<
   },
 };
 
-/** Whole seconds since an ask parked — 0 when the stamp is unparseable or in
- * the future (a clock skew); the server stamp is what makes the age survive a
- * reload. */
 export function waitedSeconds(askedAt: string, now: number): number {
   const parked = Date.parse(askedAt);
   return Number.isNaN(parked) ? 0 : Math.max(0, Math.floor((now - parked) / 1000));

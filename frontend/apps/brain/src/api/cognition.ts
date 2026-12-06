@@ -1,31 +1,26 @@
-/**
- * Cognition API — endpoints derived from frontend/brain/cognition.js fetch calls.
- *
- * GET  /system/observability/records?source=&limit=&offset=&q=  → memory records
- * GET  /system/observability/tools                               → tool list
- * GET  /system/observability/world-state                         → world state
- * GET  /settings/personality                                     → personality tuple + voice (Action contract)
- * POST /settings/personality                                     → update personality (legacy PUT → POST)
- * GET  /system/observability/errors                              → recent errors
- * GET  /system/observability/token-usage?window=&type=           → token usage
- */
 import { api } from '@chalie/shared';
 
+export interface MemoryPointer {
+  id: number;
+  happened_on: string;
+  line: string;
+}
+
 export interface MemoryRecord {
-  created: string | null;
-  last_accessed: string | null;
-  key?: string | null;
-  value: string | null;
+  id: number;
+  happened_on: string;
+  line: string;
+  body: string;
+  keywords: string[];
+  links_out: MemoryPointer[];
+  linked_from: MemoryPointer[];
 }
 
 export interface MemoryResponse {
   rows: MemoryRecord[];
   has_more: boolean;
-  generated_at: string | null;
+  generated_at: string;
 }
-
-// Fields are derived from what the legacy cognition.js render code reads off each
-// response (production-proven); an index signature keeps each shape forward-compatible.
 
 export interface Tool {
   tool_name: string;
@@ -98,15 +93,8 @@ export interface UsageResponse {
 }
 
 export const cognition = {
-  memory(params: {
-    source?: string;
-    limit?: number;
-    offset?: number;
-    q?: string;
-  }): Promise<MemoryResponse> {
+  memory(params: { offset?: number; q?: string }): Promise<MemoryResponse> {
     const p = new URLSearchParams();
-    if (params.source) p.set('source', params.source);
-    if (params.limit != null) p.set('limit', String(params.limit));
     if (params.offset != null) p.set('offset', String(params.offset));
     if (params.q) p.set('q', params.q);
     return api.get(`/api/system/observability/records?${p.toString()}`);

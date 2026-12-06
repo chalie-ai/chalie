@@ -1,5 +1,3 @@
-// Colors must use CSS variables from @chalie/shared/styles/afterhours.css — never
-// hardcode theme-specific values for a single theme.
 :root {
   --sidebar-w: 248px;
   --sidebar-w-collapsed: 64px;
@@ -12,7 +10,6 @@
   box-sizing: border-box;
 }
 
-// Override Lucide's default stroke-width 2 to the brain house weight 1.75.
 .lucide {
   stroke-width: 1.75;
 }
@@ -42,7 +39,6 @@ body {
   }
 }
 
-// Mobile overlay scrim; structural rules live after .sidebar base styles.
 .scrim { display: none; }
 
 .topbar {
@@ -94,8 +90,6 @@ body {
   -webkit-appearance: none;
   cursor: pointer;
 
-  // Native <button> is now the element — kill Firefox's inner focus box and
-  // any UA button chrome so the div-era look is byte-for-byte unchanged.
   &::-moz-focus-inner {
     border: 0;
     padding: 0;
@@ -326,10 +320,7 @@ body {
   .sidebar-lock-icon { flex-shrink: 0; margin-top: 1px; }
 }
 
-// Mobile sidebar overlay — must come after .sidebar base styles (cascade order).
 @media (max-width: 900px) {
-  // clip, not hidden: hidden makes the page a scroll container of its own, so
-  // the sticky ask dock would pin to it instead of to the window.
   html,
   body { overflow-x: clip; }
 
@@ -351,7 +342,6 @@ body {
 
   .app-shell[data-mobile-open='true'] .sidebar { transform: translateX(0); }
 
-  // Transparent click-catcher: the drawer stands on its own ground.
   .scrim {
     display: block;
     position: fixed;
@@ -366,9 +356,6 @@ body {
 .main { grid-area: main; padding: 24px; overflow-y: auto; }
 .main-inner { width: 100%; }
 
-// Open asks, pinned to the bottom of the window over the page as it scrolls,
-// across the content column: the chat's off-screen ask rows in their muted
-// 12px type. Their own row ends the page, so its last content scrolls clear.
 .ask-dock {
   grid-area: asks;
   position: sticky;
@@ -385,7 +372,6 @@ body {
   color: var(--muted);
 }
 
-// Raised off the page that scrolls under it: the foundation's one shadow.
 .ask-dock:not(:empty) {
   padding: var(--space-sm) var(--space-lg);
   background: var(--surface);
@@ -422,8 +408,6 @@ body {
   position: relative;
 }
 
-// .btn, .btn-primary and .btn-danger come from the foundation. The size variants
-// only tighten padding; every button keeps the shared control height.
 .btn-sm,
 .btn-xs { padding: 0 var(--space-sm); }
 
@@ -579,7 +563,6 @@ body {
 .badge-muted,
 .badge-disabled { color: var(--muted); }
 
-// Fill, border, focus ring and height come from the foundation.
 input[type='text'],
 input[type='password'],
 input[type='email'],
@@ -593,7 +576,6 @@ textarea {
 
 textarea { padding-block: 8px; }
 
-// Padding and the chevron come from the foundation.
 select {
   width: 100%;
   cursor: pointer;
@@ -601,8 +583,6 @@ select {
   option { background: var(--surface); color: var(--text); }
 }
 
-// A role picker holds one provider name; the full content width only stretched it.
-// A fill like every other control, not a border.
 select.role-select { max-width: 380px; border: 0; background-color: var(--surface-2); }
 
 input[type='checkbox'] {
@@ -666,7 +646,6 @@ input[type='checkbox'] {
 }
 
 .key-cell { color: var(--text); font-weight: 500; }
-.val-cell { max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-actions { white-space: nowrap; }
 
 .records-controls {
@@ -788,8 +767,6 @@ input[type='checkbox'] {
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 
-// The track rounds as a card and insets its options by 2px, so the whole
-// control keeps the one control height.
 .segmented {
   display: flex;
   gap: 2px;
@@ -810,7 +787,6 @@ input[type='checkbox'] {
 
   &:hover { color: var(--text); }
 
-  // The chosen option reads at a glance.
   &.active {
     background: var(--cell);
     color: var(--text);
@@ -910,7 +886,6 @@ input[type='checkbox'] {
   &:hover { background: var(--cell); }
 }
 
-// Transparent click-catcher: the modal stands on its own ground.
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -958,9 +933,6 @@ input[type='checkbox'] {
   &:hover { background: var(--cell); color: var(--text); }
 }
 
-// A switch is a control, not a caption, so it keeps its own layout. `:where`
-// leaves this rule's weight as plain `.form-group label`, so a view's own label
-// rules still win over it.
 .form-group label:where(:not(.switch)) {
   display: block;
   font-size: var(--fs-body);
@@ -969,10 +941,6 @@ input[type='checkbox'] {
   margin-bottom: 4px;
 }
 
-// Same visual treatment as `.form-group label`, for group captions that don't
-// describe a single control (e.g. a fieldset-like group of buttons/inputs) —
-// a bare <label> there isn't associated with any one control, so this text is
-// a plain element instead, paired with role="group"/aria-labelledby.
 .form-group-label {
   display: block;
   font-size: var(--fs-body);
@@ -1042,7 +1010,6 @@ input[type='checkbox'] {
 .provider-wizard { width: 100%; }
 .wizard-hint { font-size: var(--fs-body); color: var(--muted); margin: 0 0 18px; line-height: 1.5; }
 .wizard-error { color: var(--deny-text); }
-// A code the user must type into another app: a display number, read at a glance.
 .setup-code {
   display: inline-block;
   margin: 0 0 18px;
@@ -1091,7 +1058,6 @@ input[type='checkbox'] {
 .provider-tile-name { font-size: var(--fs-body); font-weight: 600; line-height: 1.2; }
 .provider-tile-platform { font-size: var(--fs-body); color: var(--muted); }
 
-// Progressive reveal: a step stays hidden until its prerequisite is met.
 .wizard-form { max-width: 460px; }
 .wizard-step[hidden] { display: none; }
 
@@ -1105,7 +1071,6 @@ input[type='checkbox'] {
   &.err { color: var(--deny-text); }
 }
 
-// A field label with a control sitting beside it (the model list's reload).
 .label-row {
   display: flex;
   align-items: center;
@@ -1123,7 +1088,6 @@ input[type='checkbox'] {
 
 .spinning { animation: spin 800ms linear infinite; }
 
-// Transparent click-catcher: the palette stands on its own ground.
 .cp-overlay {
   position: fixed;
   inset: 0;
@@ -1235,8 +1199,6 @@ input[type='checkbox'] {
 
 .cap-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-sm); width: 100%; }
 
-// An unavailable capability stays readable but dimmed, with the reason it
-// cannot run on its own line under it.
 .cap-card.unavailable {
   display: grid;
   place-items: start stretch;
@@ -1378,9 +1340,6 @@ input[type='checkbox'] {
   cursor: pointer;
 }
 
-// The title is a native <button> for keyboard use, with the UA button chrome
-// dropped so it looks as the div did. Its ::after spans the header so a click
-// anywhere on the row still opens the list; the actions sit above it.
 .list-card-title {
   display: flex;
   align-items: center;
@@ -1516,7 +1475,6 @@ input[type='checkbox'] {
 .panel-placeholder { padding: 40px; text-align: center; color: var(--muted); }
 .panel-placeholder h2 { color: var(--text); margin: 0 0 8px; }
 
-// Responsive — breakpoint must match the 900px sidebar breakpoint above.
 @media (max-width: 900px) {
   .main { padding: 16px 12px; overflow-x: hidden; }
   .ask-dock:not(:empty) { padding: var(--space-sm) var(--space-md); }
@@ -1566,9 +1524,6 @@ input[type='checkbox'] {
   .seg-btn { padding: 0 var(--space-sm); }
 }
 
-// System and Import / Export pages: left-aligned sections like the Providers
-// page's Vision/Delegate blocks, not boxed cards. .form-input is declared
-// above and intentionally not repeated here.
 .brain-overview {
   display: flex;
   flex-direction: column;

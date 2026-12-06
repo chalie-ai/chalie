@@ -26,11 +26,11 @@ VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 
 INTERNAL = frozenset({
     "agent_status", "browser", "chalie_docs", ThreadCompaction.NAME, "code_agent",
-    "delete_graph", "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
+    "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
-    "news", "pim", "plan", QuestionAbility.NAME, "read", "recall",
-    "review_tool_calls", "review_transcript", "save_graph", "save_map",
+    "news", "pim", "plan", QuestionAbility.NAME, "read",
+    "review_tool_calls", "review_transcript",
     "save_synthesis", "search", "stop_subagent", "subtask", "web_browse",
     "web_fetch", "web_search",
 })
@@ -134,7 +134,7 @@ class PolicyManager:
         return PolicyBlockedLog.clear_all()
 
     def apply_seed(self) -> int:
-        from services.file_mapper_service import FileMapperService  # noqa: PLC0415
+        from services.file_mapper_service import FileMapperService
         with open(FileMapperService.get_policy_defaults_path()) as f:
             seed = cast(list[dict[str, str]], json.load(f))
         inserted = 0
