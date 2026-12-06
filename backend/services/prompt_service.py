@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 from abilities._delegate import replies_late, reply_follow_up
 from abilities.code_agent import CodeAgentAbility
 from abilities.find_tools import FindToolsAbility
+from abilities.memory_write import MemoryWrite
 from abilities.message_parent import chat_turn, first_turn, later_turn
 from abilities.pim import PimAbility
 from abilities.plan import PlanAbility, plans
@@ -52,7 +53,6 @@ _CHANNEL_EXTERNAL_AGENT = "external_agent"
 _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
-_CHANNEL_MEMORY_CAPTURE = Channel.MEMORY_CAPTURE
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
 
 _USER_DEFINITION_FALLBACK = (
@@ -88,6 +88,14 @@ _KEEP_PLAN_CURRENT = (
     "each plan item updated to its current state whenever a plan item is "
     "completed, in progress or cancelled. Update the plan in the same step as "
     "the work it reports on, never in a step of its own."
+)
+
+_SAVING_MEMORIES = (
+    "\n\n## Memory\n\n"
+    "Save anything from this conversation worth remembering: facts about the person, "
+    "their plans, decisions and why, and corrections. Some of it may already be stored, "
+    "so check before writing and update rather than duplicate. "
+    f"Follow {MemoryWrite.NAME}'s instructions."
 )
 
 _KEEPING_THE_CHAT_MOVING = (
@@ -140,6 +148,8 @@ class PromptService:
         if plans(self.mp.config):
             loads = FindToolsAbility.NAME in self.mp.config.always_available
             base += _PLAN_FIRST + (_LOAD_WITH_PLAN if loads else "") + _KEEP_PLAN_CURRENT
+        if self.mp.config.memory_seed and MemoryWrite.NAME in self.mp.config.always_available:
+            base += _SAVING_MEMORIES
         if replies_late(self.mp.config.type()):
             base += _KEEPING_THE_CHAT_MOVING
         if self.mp.config.RENDERS_HTML:
@@ -189,8 +199,6 @@ class PromptService:
             return self._memory_hygiene_prompt()
         if channel == _CHANNEL_MEMORY_CONVERSION:
             return self._memory_conversion_prompt()
-        if channel == _CHANNEL_MEMORY_CAPTURE:
-            return self._memory_capture_prompt()
         if channel == _CHANNEL_THREAD_GIST:
             return self._thread_gist_prompt()
         if channel == _CHANNEL_WEB_BROWSE:
@@ -413,9 +421,6 @@ class PromptService:
         return "\n\n".join(parts)
 
     def _memory_conversion_prompt(self) -> str:
-        return self.mp.raw_input
-
-    def _memory_capture_prompt(self) -> str:
         return self.mp.raw_input
 
     def _thread_gist_prompt(self) -> str:

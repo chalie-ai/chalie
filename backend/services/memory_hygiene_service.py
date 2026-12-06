@@ -11,7 +11,6 @@ from models.memory import MemoryChange, MemoryRow
 from models.transcript import Transcript
 from services.background_turn import BackgroundThread, row_stamp
 from services.locale_service import get_timezone
-from services.memory_capture_service import MemoryCaptureService
 from services.user_synthesis_generator import UserSynthesisGenerator
 from services.time_utils import PARSE_SENTINEL, parse_utc, utc_now
 
@@ -32,7 +31,7 @@ _THREAD = BackgroundThread(MemoryHygieneConfig, _LOG, _SOURCE, _TURN_ID_KEY)
 
 
 class MemoryHygieneService:
-    """Nightly driver: capture the day's chat, then tidy the memories that window changed."""
+    """Nightly driver: tidy the memories the window changed, then rebuild the user profile."""
 
     def __init__(self) -> None:
         self._retry_at: datetime | None = None
@@ -61,8 +60,6 @@ class MemoryHygieneService:
         return f"windows={covered}/{total}"
 
     def _run_window(self, window_start: datetime, window_end: datetime) -> str | None:
-        if not MemoryCaptureService().capture(window_start, window_end):
-            return "capture failed"
         tidied_from = self._stored(_TIDIED_KEY) or window_start
         cut = utc_now()
         changed = MemoryRow.changed_between(row_stamp(tidied_from), row_stamp(cut))

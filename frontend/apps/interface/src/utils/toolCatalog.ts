@@ -63,7 +63,7 @@ const KINDS: CallKind[] = [
   times('chalie_docs', BookOpen, "looked up Chalie's docs"),
   times('memory_search', Brain, 'searched memory'),
   kind('memory_read', BookOpen, 'read 1 memory', 'read {n} memories', 'id'),
-  kind('memory_write', BookmarkPlus, 'saved 1 memory', 'saved {n} memories'),
+  kind('memory_write', BookmarkPlus, 'saved 1 memory', 'saved {n} memories', 'memories'),
   times('review_tool_calls', History, 'reviewed earlier tool calls'),
   times('review_transcript', MessagesSquare, 'reviewed the conversation'),
   { ...times('find_tools', PackageSearch, 'looked for tools'), hidden: true },

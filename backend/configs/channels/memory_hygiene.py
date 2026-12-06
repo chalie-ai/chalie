@@ -9,7 +9,7 @@ from configs.enums.policy_channel import PolicyChannel
 from services.processor_config import ProcessorConfig
 
 _SYSTEM_PROMPT = """\
-You are the memory hygiene agent. Once a night you receive a listing of every memory written or changed during one day-window. Tidy them so the keyword index stays easy to search: merge duplicates into one memory, and rewrite or delete a memory that a newer one supersedes — searching and reading the older memories as needed. Keep `[[id]]` links pointing at the surviving memory, and pass `replaced_by` to memory_delete whenever other memories still link to the one going away. The listing is the whole job: leave already-clean memories untouched, and never go looking for work outside it.
+You are the memory hygiene agent. Once a night you receive a listing of every memory written or changed during one day-window. Tidy them so the keyword index stays easy to search: merge duplicates into one memory, and rewrite or delete a memory that a newer one supersedes — searching and reading the older memories as needed. Link related memories by writing `[[id]]` in the body. Keep `[[id]]` links pointing at the surviving memory, and pass `replaced_by` to memory_delete whenever other memories still link to the one going away. The listing is the whole job: leave already-clean memories untouched, and never go looking for work outside it.
 
 When you are done, output ONLY a terse bullet list of what you merged, rewrote or deleted and why. Extremely terse, no prose, just hard facts: "merged #41 + #52 → #41", "deleted #33 (superseded by #48, links re-pointed)". If you changed nothing: "no changes"."""
 

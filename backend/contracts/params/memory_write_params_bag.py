@@ -19,6 +19,24 @@ def normalise_keyword(raw: str) -> str:
     return " ".join(raw.split()).lower()
 
 
+_SHOWN_LINE_CHARS = 80
+
+
+def _shown_line(entry: object) -> str:
+    value = entry.get("line") if isinstance(entry, dict) else None
+    if not isinstance(value, str):
+        return ""
+    shown = " ".join(value.split())
+    return shown if len(shown) <= _SHOWN_LINE_CHARS else shown[: _SHOWN_LINE_CHARS - 1] + "…"
+
+
+def _text(params: dict[str, object], key: str, shape: str) -> str | ToolResult:
+    value = params.get(key)
+    if value is not None and not isinstance(value, str):
+        return ToolResult.err(f"'{key}' must be {shape}.", code="invalid-param")
+    return ParamBag.require_str(params, key)
+
+
 def _opt_date(params: dict[str, object], key: str) -> str | None | ToolResult:
     raw = ParamBag.opt_str(params, key)
     if isinstance(raw, ToolResult):
@@ -62,15 +80,9 @@ def _link_ids(body: str) -> tuple[int, ...] | ToolResult:
 
 
 @dataclass(frozen=True, slots=True)
-class MemoryWriteParamsBag(ParamBag):
-    """Typed input of ``memory_write``: ``line``, ``body``, ``keywords``, the
-    ``link_ids`` parsed from the body, and the optional ``date`` and ``memory_id``."""
+class MemoryWriteItem:
 
-    MAX_LINE_CHARS: ClassVar[int] = 120
-    MAX_BODY_CHARS: ClassVar[int] = 1500
-    MAX_KEYWORDS: ClassVar[int] = 8
-    MAX_KEYWORD_CHARS: ClassVar[int] = 40
-
+    position: int
     line: str
     body: str
     keywords: tuple[str, ...]
@@ -78,10 +90,72 @@ class MemoryWriteParamsBag(ParamBag):
     date: str | None
     memory_id: int | None
 
+
+@dataclass(frozen=True, slots=True)
+class MemoryWriteRejection:
+
+    position: int
+    line: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryWriteParamsBag(ParamBag):
+    """Typed input of ``memory_write``: the valid ``items`` parsed from the
+    ``memories`` list and the ``rejections`` of the ones skipped while parsing."""
+
+    MAX_LINE_WORDS: ClassVar[int] = 20
+    MIN_BODY_WORDS: ClassVar[int] = 5
+    MAX_BODY_WORDS: ClassVar[int] = 100
+    MAX_KEYWORDS: ClassVar[int] = 8
+    MAX_KEYWORD_CHARS: ClassVar[int] = 40
+    MAX_MEMORIES: ClassVar[int] = 20
+
+    items: tuple[MemoryWriteItem, ...]
+    rejections: tuple[MemoryWriteRejection, ...]
+
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
         """Invoked by DispatchService._run, through ability.PARAMS."""
-        line = cls.require_str(params, "line")
+        memories = params.get("memories")
+        if not isinstance(memories, list) or not memories:
+            return ToolResult.err(
+                "Required parameter 'memories' must be a non-empty list.",
+                code="missing-params",
+                hint="pass 'memories' as a list of objects, each with 'line', 'body' and 'keywords'.",
+                valid=("memories",),
+            )
+        if len(memories) > cls.MAX_MEMORIES:
+            return ToolResult.err(
+                f"'memories' accepts at most {cls.MAX_MEMORIES} (received {len(memories)}).",
+                code="invalid-param",
+                hint=f"send at most {cls.MAX_MEMORIES} memories per call.",
+            )
+        items: list[MemoryWriteItem] = []
+        rejections: list[MemoryWriteRejection] = []
+        for position, entry in enumerate(memories, start=1):
+            parsed = cls._item(position, entry)
+            if isinstance(parsed, ToolResult):
+                rejections.append(
+                    MemoryWriteRejection(
+                        position=position,
+                        line=_shown_line(entry),
+                        reason=f"{parsed.body} ({parsed.hint})" if parsed.hint else str(parsed.body),
+                    )
+                )
+            else:
+                items.append(parsed)
+        return cls(items=tuple(items), rejections=tuple(rejections))
+
+    @classmethod
+    def _item(cls, position: int, entry: object) -> MemoryWriteItem | ToolResult:
+        if not isinstance(entry, dict):
+            return ToolResult.err(
+                "each memory must be an object with 'line', 'body' and 'keywords'.",
+                code="invalid-param",
+            )
+        params: dict[str, object] = entry
+        line = _text(params, "line", "one sentence of text")
         if isinstance(line, ToolResult):
             return line
         if len(line.splitlines()) > 1:
@@ -90,44 +164,40 @@ class MemoryWriteParamsBag(ParamBag):
                 code="invalid-param",
                 hint="no line breaks in 'line' — put the detail in 'body'.",
             )
-        if len(line) > cls.MAX_LINE_CHARS:
+        if len(line.split()) > cls.MAX_LINE_WORDS:
             return ToolResult.err(
-                f"'line' exceeds {cls.MAX_LINE_CHARS} characters (received {len(line)}).",
+                f"'line' exceeds {cls.MAX_LINE_WORDS} words (received {len(line.split())}).",
                 code="invalid-param",
-                hint=f"one short sentence — about 90 characters, at most {cls.MAX_LINE_CHARS}.",
+                hint=f"one short sentence — {cls.MAX_LINE_WORDS} words at most.",
             )
-        body = cls.require_str(params, "body")
+        body = _text(params, "body", "text")
         if isinstance(body, ToolResult):
             return body
-        if len(body) > cls.MAX_BODY_CHARS:
+        words = len(body.split())
+        if not cls.MIN_BODY_WORDS <= words <= cls.MAX_BODY_WORDS:
             return ToolResult.err(
-                f"'body' exceeds {cls.MAX_BODY_CHARS} characters (received {len(body)}).",
+                f"'body' must be {cls.MIN_BODY_WORDS} to {cls.MAX_BODY_WORDS} words (received {words}).",
                 code="invalid-param",
-                hint=f"keep 'body' terse — {cls.MAX_BODY_CHARS} characters at most.",
+                hint=f"terse detail — {cls.MIN_BODY_WORDS} to {cls.MAX_BODY_WORDS} words.",
             )
-        keywords = cls.require_str_list(params, "keywords")
-        if isinstance(keywords, ToolResult):
-            return keywords
-        normalised: list[str] = []
-        for index, raw_keyword in enumerate(keywords):
-            keyword = normalise_keyword(raw_keyword)
-            if not keyword:
-                return ToolResult.err(
-                    f"'keywords' item {index} is empty after normalising.",
-                    code="invalid-param",
-                    hint="every keyword must be non-blank text.",
-                )
+        raw_keywords = _text(params, "keywords", "a comma-separated string")
+        if isinstance(raw_keywords, ToolResult):
+            return raw_keywords
+        keywords: list[str] = []
+        for part in raw_keywords.split(","):
+            keyword = normalise_keyword(part)
+            if keyword and keyword not in keywords:
+                keywords.append(keyword)
+        for keyword in keywords:
             if len(keyword) > cls.MAX_KEYWORD_CHARS:
                 return ToolResult.err(
-                    f"'keywords' item {index} exceeds {cls.MAX_KEYWORD_CHARS} characters.",
+                    f"'keywords' entry {keyword!r} exceeds {cls.MAX_KEYWORD_CHARS} characters.",
                     code="invalid-param",
                     hint=f"use one or two words — {cls.MAX_KEYWORD_CHARS} characters at most.",
                 )
-            if keyword not in normalised:
-                normalised.append(keyword)
-        if len(normalised) > cls.MAX_KEYWORDS:
+        if not 1 <= len(keywords) <= cls.MAX_KEYWORDS:
             return ToolResult.err(
-                f"'keywords' accepts at most {cls.MAX_KEYWORDS} (received {len(normalised)} distinct).",
+                f"'keywords' must carry 1 to {cls.MAX_KEYWORDS} (received {len(keywords)} distinct).",
                 code="invalid-param",
                 hint=f"keep the {cls.MAX_KEYWORDS} terms a search would most likely use.",
             )
@@ -146,10 +216,11 @@ class MemoryWriteParamsBag(ParamBag):
                 code="invalid-param",
                 hint="remove that link, or pass the other memory's id in 'id'.",
             )
-        return cls(
+        return MemoryWriteItem(
+            position=position,
             line=line,
             body=body,
-            keywords=tuple(normalised),
+            keywords=tuple(keywords),
             link_ids=link_ids,
             date=date_value,
             memory_id=memory_id,
