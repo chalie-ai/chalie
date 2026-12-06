@@ -46,7 +46,6 @@ class TestFileMapperService:
             FileMapperService.get_legacy_db_path(),
             FileMapperService.get_mcp_tools_db_path(),
             FileMapperService.get_file_index_db_path(),
-            FileMapperService.get_skills_db_path(),
             "chalie-.sqlite",
             "chalie-1.3.0",
             "db-chalie-1.3.0-beta.sqlite",
@@ -77,10 +76,8 @@ class TestFileMapperService:
             FileMapperService.get_legacy_db_path(),
             FileMapperService.get_schema_path(),
             FileMapperService.get_version_path(),
-            FileMapperService.get_skills_db_path(),
             FileMapperService.get_search_providers_db_path(),
             FileMapperService.get_abilities_sha_path(),
-            FileMapperService.get_skills_sha_path(),
         ]
         for path in candidates:
             assert str(path).startswith(str(root) + "/"), (

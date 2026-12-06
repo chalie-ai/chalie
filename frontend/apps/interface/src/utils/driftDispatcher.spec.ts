@@ -8,7 +8,8 @@
  * Boundaries mocked (network + DOM-effect modules, per the project's
  * established convention — see stores/session.spec.ts's "only WS/network is
  * mocked" note): api/conversation, utils/toast, utils/liveActTrail,
- * utils/turnDom, and the three Pinia stores the router touches. Because
+ * utils/turnDom, and the voice-transcripts store. Ask frames are routed to
+ * the real asks store; their routing is proven in stores/asks.spec.ts. Because
  * `utils/cancelReconcile.ts` imports the SAME `./liveActTrail` and
  * `./turnDom` modules (vi.mock is keyed by resolved path, not import
  * specifier), the cancelled branch's real `reconcileCancelledTurn` runs
@@ -25,12 +26,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WsPushEvent } from '@chalie/shared';
 
 vi.mock('@chalie/shared', () => ({
-  ConfigType: { USER: 'user', SCHEDULED: 'scheduled', DISCOVERY: 'discovery' },
+  ConfigType: { USER: 'user', SCHEDULED: 'scheduled' },
 }));
 
-const { threadMock } = vi.hoisted(() => ({ threadMock: vi.fn() }));
+// `markThreadReadMock` is the read-mark the settle path sends when the settled
+// turn is the one open in the panel (D16's other half) — it must answer a
+// promise, since the dispatcher fires it off without awaiting.
+const { threadMock, markThreadReadMock } = vi.hoisted(() => ({
+  threadMock: vi.fn(),
+  markThreadReadMock: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../api/conversation', () => ({
-  conversation: { thread: threadMock },
+  conversation: { thread: threadMock, markThreadRead: markThreadReadMock },
 }));
 
 const { showToastMock } = vi.hoisted(() => ({ showToastMock: vi.fn() }));
@@ -64,11 +71,9 @@ vi.mock('./turnDom', () => ({
   removeTurn: removeTurnMock,
   upsertTurnToSurfaces: upsertTurnToSurfacesMock,
   findTurnType: findTurnTypeMock,
-}));
-
-const { enqueueMock, removeMock } = vi.hoisted(() => ({ enqueueMock: vi.fn(), removeMock: vi.fn() }));
-vi.mock('../stores/permissions', () => ({
-  usePermissionsStore: () => ({ enqueue: enqueueMock, remove: removeMock }),
+  // Request ordering is turnDom's job, proven against the real module in
+  // driftDispatcher.refetchOrder.spec.ts; here every read just carries one.
+  nextTicket: () => 1,
 }));
 
 const { recordVoiceMock } = vi.hoisted(() => ({ recordVoiceMock: vi.fn() }));
@@ -84,18 +89,14 @@ const { dispatchDrift, registerSessionHooks } = await import('./driftDispatcher'
 // `getPanelThreadId`/`getPanelType` — the D16 gate is the FULL (turn_id,
 // type) pair (see `isOpenPanelTurn`'s own doc comment), so both must be
 // independently controllable per test, not just the turn id.
-const releasePendingSendMock = vi.fn();
 const setErrorMessageMock = vi.fn();
 const finishTurnMock = vi.fn();
-const drainQueuesMock = vi.fn();
 const hooksState = { panelThreadId: null as number | null, panelType: 'user' };
 registerSessionHooks({
-  releasePendingSend: releasePendingSendMock,
   getPanelThreadId: () => hooksState.panelThreadId,
   getPanelType: () => hooksState.panelType,
   setErrorMessage: setErrorMessageMock,
   finishTurn: finishTurnMock,
-  drainQueues: drainQueuesMock,
 });
 
 function frame(data: Record<string, unknown>): WsPushEvent {
@@ -146,12 +147,22 @@ describe('dispatchDrift — discrimination order', () => {
 });
 
 describe('dispatchDrift — tool_call frame', () => {
-  it('state=started calls startLiveTool with (type, turn_id, id, tool_name, summary, transcript_row_id)', () => {
+  it('state=started calls startLiveTool with (type, turn_id, id, tool_name, summary, params) — the call\'s params ride along', () => {
     dispatchDrift(frame({
       tool_name: 'calendar', state: 'started', turn_id: 3, id: 42,
-      summary: 'checking calendar', transcript_row_id: 7, type: 'scheduled',
+      summary: 'checking calendar', type: 'scheduled', params: { action: 'list_events', day: '2026-01-02' },
     }));
-    expect(startLiveToolMock).toHaveBeenCalledWith('scheduled', 3, 42, 'calendar', 'checking calendar', 7);
+    expect(startLiveToolMock).toHaveBeenCalledWith(
+      'scheduled', 3, 42, 'calendar', 'checking calendar', { action: 'list_events', day: '2026-01-02' },
+    );
+  });
+
+  it('state=started with no params on the frame starts the pill with params null', () => {
+    dispatchDrift(frame({
+      tool_name: 'calendar', state: 'started', turn_id: 3, id: 43,
+      summary: 'checking calendar', type: 'scheduled',
+    }));
+    expect(startLiveToolMock).toHaveBeenCalledWith('scheduled', 3, 43, 'calendar', 'checking calendar', null);
   });
 
   it('state=done calls finishLiveTool with ok=true', () => {
@@ -181,30 +192,11 @@ describe('dispatchDrift — turn_signal frame', () => {
     expect(upsertTurnToSurfacesMock).toHaveBeenCalledTimes(1);
   });
 
-  // The send's POST-scoped busy hold is released on ANY signal that proves the
-  // turn is now tracked by its own frames — an 'updated' signal is such proof,
-  // exactly like a turn_execution frame. This is the recovery path for a turn
-  // whose `turn_execution` frame is dropped or arrives before the turn is in
-  // the DOM (unresolvable type): the turn renders and settles from 'updated'
-  // frames alone. Without it, the SOLE releaser is the execution path and
-  // `_reconcileWorking` never touches the hold, so the spine's `isSurfaceBusy`
-  // gate strands forever and every later send silently queues.
-  it('status=updated releases the send\'s POST-scoped busy hold only AFTER the refetch settles — releasing sooner would let a second queued send slip through against stale state', async () => {
-    dispatchDrift(frame({ status: 'updated', turn_id: 11, type: 'user' }));
-    expect(releasePendingSendMock).not.toHaveBeenCalled();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(releasePendingSendMock).toHaveBeenCalledWith(11, 'user');
-  });
-
-  it('status=updated for an unresolvable-type frame drops WITHOUT releasing the hold — a wrong-channel release could free a different send', () => {
+  it('status=updated for an unresolvable-type frame is dropped without a refetch', () => {
     // No `type` on the frame, nothing rendered, no matching open panel — the
-    // channel can't be named, so the frame is dropped. Releasing here would
-    // key off a guessed type and could clear a hold for a same-numbered turn
-    // in another channel.
+    // channel can't be named, so the frame is dropped.
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { /* silence */ });
     dispatchDrift(frame({ status: 'updated', turn_id: 12 }));
-    expect(releasePendingSendMock).not.toHaveBeenCalled();
     expect(threadMock).not.toHaveBeenCalled();
     warnSpy.mockRestore();
   });
@@ -259,6 +251,9 @@ describe('dispatchDrift — turn_execution frame', () => {
     dispatchDrift(frame({ state: 'completed', turn_id: 21, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     expect(setTurnWorkingMock).toHaveBeenCalledWith(21, 'user', false);
     expect(setTurnDoneMock).toHaveBeenCalledWith(21, 'user', true);
+    // Nobody is reading it, so nothing is marked read on the server — the
+    // unseen mark is exactly what the row should still show.
+    expect(markThreadReadMock).not.toHaveBeenCalled();
     expect(finishTurnMock).toHaveBeenCalledWith(21, 'user');
   });
 
@@ -266,6 +261,10 @@ describe('dispatchDrift — turn_execution frame', () => {
     hooksState.panelThreadId = 21;
     dispatchDrift(frame({ state: 'completed', turn_id: 21, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     expect(setTurnDoneMock).not.toHaveBeenCalled();
+    // The person is reading it, so the reply that just landed is marked read
+    // server-side — otherwise the next load shows an unread dot on a thread
+    // they have already read.
+    expect(markThreadReadMock).toHaveBeenCalledWith(21, 'user');
     expect(finishTurnMock).toHaveBeenCalledWith(21, 'user');
   });
 
@@ -315,7 +314,7 @@ describe('dispatchDrift — turn_execution frame', () => {
     warnSpy.mockRestore();
   });
 
-  it('state=cancelled with a non-empty fetched block re-renders with force and clears working (version can shrink), then drains queues', async () => {
+  it('state=cancelled with a non-empty fetched block re-renders with force and clears working (version can shrink)', async () => {
     threadMock.mockResolvedValue({
       turn_id: 33, gist: null, preview: 'x', last_activity_at: null, working: false, duration_ms: 0, type: 'user',
       messages: [{ id: '1', role: 'user', content: 'hi', timestamp: '2026-01-01 00:00:00', turn_id: 33 }],
@@ -323,34 +322,25 @@ describe('dispatchDrift — turn_execution frame', () => {
     dispatchDrift(frame({ state: 'cancelled', turn_id: 33, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(upsertTurnToSurfacesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ turn_id: 33 }), 'user', { force: true },
+      expect.objectContaining({ turn_id: 33 }), 'user', expect.objectContaining({ force: true }),
     );
     expect(setTurnWorkingMock).toHaveBeenCalledWith(33, 'user', false);
     expect(removeTurnMock).not.toHaveBeenCalled();
-    expect(drainQueuesMock).toHaveBeenCalled();
   });
 
-  it('state=cancelled with an empty fetched block removes the turn nodes, then drains queues', async () => {
+  it('state=cancelled with an empty fetched block removes the turn nodes', async () => {
     threadMock.mockResolvedValue({
       turn_id: 34, gist: null, preview: '', last_activity_at: null, working: false, duration_ms: 0, messages: [], type: 'user',
     });
     dispatchDrift(frame({ state: 'cancelled', turn_id: 34, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(removeTurnMock).toHaveBeenCalledWith(34, 'user');
+    expect(removeTurnMock).toHaveBeenCalledWith(34, 'user', expect.any(Number));
     expect(upsertTurnToSurfacesMock).not.toHaveBeenCalled();
     // The cancel is terminal on EVERY branch — a remote-initiated cancel
     // (another tab/device) whose turn emptied must still clear the live
     // working record, or the thread's send gate stays wedged for the tab's
     // lifetime.
     expect(setTurnWorkingMock).toHaveBeenCalledWith(34, 'user', false);
-    expect(drainQueuesMock).toHaveBeenCalled();
-  });
-
-  it('completed/cancelled/crashed release the send\'s POST-scoped busy hold synchronously', () => {
-    for (const [i, state] of (['completed', 'cancelled', 'crashed'] as const).entries()) {
-      dispatchDrift(frame({ state, turn_id: 50 + i, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
-      expect(releasePendingSendMock).toHaveBeenCalledWith(50 + i, 'user');
-    }
   });
 
   // A crash is the ONLY terminal state with nothing behind it: the backend
@@ -358,7 +348,7 @@ describe('dispatchDrift — turn_execution frame', () => {
   // assistant row, so TranscriptService never fires the 'updated' signal that
   // masks the same hole on 'completed'. Without a refetch here the rendered
   // block keeps the `working: true` it was last upserted with — TurnView keeps
-  // appending its live-act row and renders 'thinking…' forever — and `crashed`,
+  // appending its live activity line and renders 'Thinking…' forever — and `crashed`,
   // which only ever arrives over REST, never reaches the crash note built for
   // exactly this case. Force, because a terminal frame outranks the version
   // guard.
@@ -372,7 +362,7 @@ describe('dispatchDrift — turn_execution frame', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(threadMock).toHaveBeenCalledWith(40, 'user');
     expect(upsertTurnToSurfacesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ turn_id: 40, working: false, crashed: true }), 'user', { force: true },
+      expect.objectContaining({ turn_id: 40, working: false, crashed: true }), 'user', expect.objectContaining({ force: true }),
     );
     expect(setErrorMessageMock).toHaveBeenCalled();
   });
@@ -389,7 +379,7 @@ describe('dispatchDrift — turn_execution frame', () => {
     dispatchDrift(frame({ state: 'completed', turn_id: 41, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(upsertTurnToSurfacesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ turn_id: 41, working: false }), 'user', { force: true },
+      expect.objectContaining({ turn_id: 41, working: false }), 'user', expect.objectContaining({ force: true }),
     );
     expect(setErrorMessageMock).not.toHaveBeenCalled();
   });
@@ -400,53 +390,25 @@ describe('dispatchDrift — turn_execution frame', () => {
     threadMock.mockRejectedValue(new Error('network down'));
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => { /* silence */ });
     dispatchDrift(frame({ state: 'crashed', turn_id: 42, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
-    expect(releasePendingSendMock).toHaveBeenCalledWith(42, 'user');
     expect(setTurnWorkingMock).toHaveBeenCalledWith(42, 'user', false);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(warnSpy).toHaveBeenCalled();
     warnSpy.mockRestore();
   });
 
-  // 'working' is the one state with an in-flight refetch — releasing the hold
-  // synchronously here would reopen the spine's busy gate before that refetch
-  // resolves, letting a second queued send slip through against stale
-  // (pre-refetch) state. The release must wait for the refetch to
-  // settle.
-  it('state=working releases the send\'s POST-scoped busy hold only AFTER the refetch settles', async () => {
-    dispatchDrift(frame({ state: 'working', turn_id: 60, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
-    expect(releasePendingSendMock).not.toHaveBeenCalled();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(releasePendingSendMock).toHaveBeenCalledWith(60, 'user');
-  });
-
-  it('state=cancelled still clears data-working and drains queues when the refetch rejects', async () => {
+  it('state=cancelled still clears data-working when the refetch rejects', async () => {
     threadMock.mockRejectedValue(new Error('network down'));
     dispatchDrift(frame({ state: 'cancelled', turn_id: 35, started_at: '2026-01-01T00:00:00Z', type: 'user' }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(setTurnWorkingMock).toHaveBeenCalledWith(35, 'user', false);
-    expect(drainQueuesMock).toHaveBeenCalled();
   });
 });
 
 describe('dispatchDrift — simple (content-free) events', () => {
-  it('permission_request reaches the permissions store', () => {
-    dispatchDrift(frame({ type: 'permission_request', request_id: 'r1', action_id: 'email.send' }));
-    expect(enqueueMock).toHaveBeenCalled();
-  });
-
-  it('permission_resolved removes that gate\'s card from the permissions store', () => {
-    dispatchDrift(frame({ type: 'permission_resolved', request_id: 'r1' }));
-    expect(removeMock).toHaveBeenCalledWith('r1');
-  });
-
-  it('permission_resolved without a request_id touches nothing', () => {
-    dispatchDrift(frame({ type: 'permission_resolved' }));
-    expect(removeMock).not.toHaveBeenCalled();
-  });
-
-  it('an unknown type is a no-op — no throw, no store touched', () => {
+  it('an unknown type is a no-op — no throw, nothing fetched, shown or painted', () => {
     expect(() => dispatchDrift(frame({ type: 'something_nobody_emits' }))).not.toThrow();
-    expect(enqueueMock).not.toHaveBeenCalled();
+    expect(threadMock).not.toHaveBeenCalled();
+    expect(showToastMock).not.toHaveBeenCalled();
+    expect(upsertTurnToSurfacesMock).not.toHaveBeenCalled();
   });
 });

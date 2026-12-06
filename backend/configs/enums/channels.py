@@ -6,49 +6,65 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""Channel — the transcript/telemetry namespace string scoping a conversation.
-
-Every ``ProcessorConfig`` carries a ``channel``: the value written to (or
-telemetry-tagged on) the ``transcript`` table's ``channel`` column. This enum
-catalogues every channel the system currently defines, so callers can reference
-them by name instead of repeating raw strings.
-
-The ``external-agent`` channel is dynamic — one per registered external agent,
-spelled ``external-agent:{name}``. ``EXTERNAL_AGENT`` holds the prefix; use
-:meth:`for_external_agent` to build a concrete value.
-"""
-
 from __future__ import annotations
 
 from enum import Enum
 
 
+_DELEGATE_PREFIX = "delegate:"
+
+DELEGATE_CHANNEL_SPAN: tuple[str, str] = (
+    _DELEGATE_PREFIX,
+    _DELEGATE_PREFIX[:-1] + chr(ord(_DELEGATE_PREFIX[-1]) + 1),
+)
+
+
 class Channel(str, Enum):
-    # ── User-facing spines ───────────────────────────────────────────────────
+    """The transcript/telemetry channel strings scoping a conversation."""
+
     USER          = "user"
-    DISCOVERY     = "discovery"
     SCHEDULE      = "schedule"
-
-    # ── Reflection / subconscious ────────────────────────────────────────────
-    SKILLS_BUILDING = "skills_building"
-    MEMORY_HYGIENE  = "memory_hygiene"
-    USER_SYNTHESIS  = "user_synthesis"
-
-    # ── Compaction ───────────────────────────────────────────────────────────
+    MEMORY_HYGIENE    = "memory_hygiene"
+    MEMORY_CONVERSION = "memory_conversion"
+    USER_SYNTHESIS    = "user_synthesis"
     COMPACTION      = "compaction"
-
-    # ── Delegates (tool-driven sub-loops) ────────────────────────────────────
     DELEGATE_PIM        = "delegate:pim"
     DELEGATE_THREAD_GIST = "delegate:thread_gist"
     DELEGATE_WEB_BROWSE  = "delegate:web_browse"
     DELEGATE_WEB_SEARCH  = "delegate:web_search"
     DELEGATE_VISION      = "delegate:vision"
     DELEGATE_CODE_AGENT  = "delegate:code_agent"
-
-    # ── External agents (dynamic: external-agent:{name}) ─────────────────────
+    DELEGATE_SUBTASK     = "delegate:subtask"
     EXTERNAL_AGENT = "external-agent"
 
     @classmethod
     def for_external_agent(cls, name: str) -> str:
-        """Build the dynamic ``external-agent:{name}`` channel string."""
         return f"{cls.EXTERNAL_AGENT.value}:{name}"
+
+    @classmethod
+    def for_agent(cls, name: str, agent_id: int) -> str:
+        return f"{_DELEGATE_PREFIX}{name}:{agent_id}"
+
+
+WATCHABLE_DELEGATE_CHANNELS: frozenset[str] = frozenset({
+    Channel.DELEGATE_WEB_SEARCH.value,
+    Channel.DELEGATE_WEB_BROWSE.value,
+    Channel.DELEGATE_PIM.value,
+    Channel.DELEGATE_CODE_AGENT.value,
+    Channel.DELEGATE_SUBTASK.value,
+})
+
+
+def delegate_agent_id(channel: str) -> int | None:
+    base, _, tail = channel.rpartition(":")
+    if base not in WATCHABLE_DELEGATE_CHANNELS or not (tail.isascii() and tail.isdigit()) or str(int(tail)) != tail:
+        return None
+    return int(tail)
+
+
+def delegate_type(channel: str) -> str | None:
+    if delegate_agent_id(channel) is not None:
+        channel = channel.rpartition(":")[0]
+    if channel not in WATCHABLE_DELEGATE_CHANNELS:
+        return None
+    return channel.removeprefix(_DELEGATE_PREFIX)

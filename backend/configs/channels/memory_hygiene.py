@@ -33,7 +33,7 @@ class MemoryHygieneConfig(ProcessorConfig):
     does not re-arm idle gates on a "user"-role turn.
     """
 
-    # Re-declared, not inherited (discovery's rule): background posture is a
+    # Re-declared, not inherited: background posture is a
     # deliberate declaration, never an accident of the base class.
     BROADCASTS_STATE = False
     RENDERS_HTML = False
@@ -56,6 +56,7 @@ class MemoryHygieneConfig(ProcessorConfig):
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,
+            max_steps=500,
         )
 
     @property

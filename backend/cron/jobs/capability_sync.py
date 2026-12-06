@@ -26,6 +26,13 @@ class CapabilitySyncJob(IdleGatedJob):
 
     name = "capability_sync"
 
+    def should_run(self) -> bool:
+        """The idle gates, only while the vault is unlocked: a capability's
+        credentials cannot be read while it is sealed."""
+        from services.vault_service import get_vault_service  # noqa: PLC0415
+
+        return get_vault_service().is_unlocked() and super().should_run()
+
     def _run(self) -> str:
         """Step 7 — IMAP / CalDAV / CardDAV server sync.
 

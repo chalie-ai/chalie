@@ -64,7 +64,7 @@ class SearchConfig:
 
 #: The footprint every searchable ``data_graph`` kind shares — the default
 #: declared on :class:`~models.data_graph.DataGraphRow` and inherited by every
-#: searchable vertical (facts, misc, places, discoveries, documents, contacts,
+#: searchable vertical (facts, misc, places, documents, contacts,
 #: system memories). Non-searchable kinds override ``__search__`` to ``None``.
 DATA_GRAPH_SEARCH = SearchConfig(
     base_table="data_graph",

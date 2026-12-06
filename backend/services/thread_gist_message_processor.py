@@ -1,10 +1,10 @@
 """Thread-gist daemon fire — launches a delegate MP that gists one thread.
 
-Mirrors ``skill_suggestion_message_processor``: a fire-and-forget daemon thread
-that runs the gist delegate through the sanctioned entry
-(``MessageProcessor.process(...).result()``), tagging the run with the trigger
+A fire-and-forget daemon thread that runs the gist delegate through the
+sanctioned entry (``MessageProcessor.process(...).result()``), tagging the run with the trigger
 thread's ``(channel, turn_id)`` via ``metadata`` so ``PromptService`` can read
-the thread's opening messages from the DB, then upserts the resulting gist.
+the thread's opening message and first reply from the DB, then upserts the
+resulting gist.
 No carried state across calls.
 
 After a successful upsert, broadcasts a ``turn_signal {status: 'updated'}``
@@ -83,8 +83,7 @@ def _persist_gist(trigger_channel: str, trigger_turn_id: int, raw_gist: str) -> 
     # Inert construction only (I2) — no .process(), purely to reach
     # gist_service for the upsert.
     inert = MessageProcessor(ThreadGistConfig())
-    inert.gist_service.upsert(trigger_channel, trigger_turn_id, label)
-    return True
+    return inert.gist_service.upsert(trigger_channel, trigger_turn_id, label)
 
 
 def _run_gist_processor(

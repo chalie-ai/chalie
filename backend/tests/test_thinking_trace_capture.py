@@ -108,6 +108,7 @@ def _capture(platform: str, message: dict[str, object]) -> ProviderApiResponse:
                 system="",
                 messages=[{"role": "user", "content": "hi"}],
                 thinking_mode=ThinkingLevel.MEDIUM,
+                context_window=32768,
             )
         )
 

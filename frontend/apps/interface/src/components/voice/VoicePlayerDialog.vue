@@ -1,9 +1,12 @@
 <template>
-  <!-- Non-modal dialog: uses show(), not showModal(). -->
-  <dialog ref="dialogEl" class="voice-player-overlay" @click.self="_close">
-    <div v-if="uiState === 'loading'" class="voice-player__loading">
-      <span class="voice-player__spinner" aria-label="Loading audio…" />
-    </div>
+  <!-- Non-modal: opened with show(), never showModal(). A row of the input dock. -->
+  <dialog ref="dialogEl" class="voice-player">
+    <LoadingSkeleton
+      v-if="uiState === 'loading'"
+      class="voice-player__loading"
+      :rows="1"
+      label="Loading audio"
+    />
 
     <div
       v-if="errorMsg"
@@ -31,8 +34,8 @@
         :aria-label="isPlaying ? 'Pause' : 'Play'"
         @click="_togglePlayPause"
       >
-        <Pause v-if="isPlaying" :size="20" />
-        <Play v-else :size="20" />
+        <Pause v-if="isPlaying" :size="16" />
+        <Play v-else :size="16" />
       </button>
 
       <input
@@ -63,25 +66,39 @@
 
 <script setup lang="ts">
 /**
- * VoicePlayerDialog — singleton non-modal TTS player.
+ * VoicePlayerDialog — non-modal TTS player row, mounted inside an InputDock.
  *
- * Player state is kept in local refs (not the Pinia voice store) because this
- * self-contained singleton never needs to expose playback state to other
- * components — it only talks to itself and the event bus.
+ * Every dock mounts one (the main composer's and an open thread's reply dock
+ * coexist), and only the one whose `dockScope` matches the scope the speaker
+ * button was pressed in reacts: the main feed carries no `data-dock-scope`
+ * (null), a thread panel's rows carry its thread id — the same value the
+ * panel's dock is mounted with as `turnId`.
+ *
+ * Player state is kept in local refs (not the Pinia voice store) because the
+ * row is self-contained — it only talks to itself and the event bus.
  */
 
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { Pause, Play, X } from '@lucide/vue';
 import type { WakeLockHandle } from '@chalie/shared';
-import { webPlatformAdapter } from '@chalie/shared';
+import { webPlatformAdapter, LoadingSkeleton } from '@chalie/shared';
 import { on } from '../../composables/useEventBus';
 import { voice } from '../../api/voice';
+
+/**
+ * `dockScope` is this dock's lane: the InputDock passes its `turnId` — the
+ * thread id of an in-panel reply dock, null for the main composer — which is
+ * exactly what the row's `data-dock-scope` resolves to.
+ */
+const props = withDefaults(defineProps<{ dockScope?: number | null }>(), {
+  dockScope: null,
+});
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const playBtnEl = ref<HTMLButtonElement | null>(null);
 const progressEl = ref<HTMLInputElement | null>(null);
 
-/** 'idle' = controls visible, 'loading' = spinner visible */
+/** 'idle' = controls visible, 'loading' = skeleton visible */
 const uiState = ref<'idle' | 'loading'>('idle');
 const errorMsg = ref<string | null>(null);
 const isPlaying = ref(false);
@@ -115,7 +132,14 @@ let _boundKeydown: ((e: KeyboardEvent) => void) | null = null;
 let _unsubSpeak: (() => void) | null = null;
 
 onMounted(() => {
-  _unsubSpeak = on('chalie:speak-message', ({ transcriptId }) => {
+  _unsubSpeak = on('chalie:speak-message', ({ transcriptId, dockScope }) => {
+    // Only the dock the play was started in shows the player: the event carries
+    // the row's `data-dock-scope`, this instance carries its own. A play started
+    // elsewhere stops this one, so only one plays at a time.
+    if (dockScope !== props.dockScope) {
+      _close();
+      return;
+    }
     void _open(transcriptId);
   });
 });
@@ -229,14 +253,16 @@ async function _open(transcriptId: number): Promise<void> {
   }
 }
 
-/** Promise wrapper around AudioContext.decodeAudioData (callback form for iOS compat). */
+/** Promise wrapper around AudioContext.decodeAudioData (callback form for iOS compat;
+ *  newer engines also return a promise that rejects alongside `reject`, so it is
+ *  routed there rather than left unhandled). */
 function _decodeAudio(arrayBuffer: ArrayBuffer): Promise<AudioBuffer> {
   return new Promise<AudioBuffer>((resolve, reject) => {
     if (!_audioCtx) {
       reject(new Error('AudioContext gone'));
       return;
     }
-    _audioCtx.decodeAudioData(arrayBuffer, resolve, reject);
+    Promise.resolve(_audioCtx.decodeAudioData(arrayBuffer, resolve, reject)).catch(reject);
   });
 }
 
@@ -424,64 +450,48 @@ function _unbindKeyboard(): void {
 </script>
 
 <style scoped lang="scss">
-.voice-player-overlay {
-  position: fixed;
-  top: 1.5rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 900;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  padding: 0.75rem 1rem;
+/* A row of the input dock, stacked above the compose row. Its box matches
+   .input-dock__outer's — same dock width, auto-centred — less the 2px padding
+   of .input-dock__inner, so its edges are the mic button's left edge and the
+   send button's right edge. */
+.voice-player {
+  // A dialog's UA sheet gives it position:absolute with insets, fit-content
+  // sizing, a border and a 1em padding — none of which belong in a flow row.
+  position: static;
+  inset: auto;
+  width: calc(var(--dock-width) - 4px);
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0 auto var(--space-sm);
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18);
-  color: var(--text);
-  min-width: 280px;
-
-  margin: 0;
-  max-width: none;
-  max-height: none;
-  outline: none;
-
-  &::backdrop {
-    background: transparent;
-  }
 }
 
-/* Our `display: flex` above overrides the UA `dialog:not([open]){display:none}`
-   rule, so a closed dialog would render permanently over the input dock. Re-gate
-   visibility on the native `open` attribute. */
-.voice-player-overlay:not([open]) {
+/* Our `display: flex` overrides the UA `dialog:not([open]){display:none}` rule,
+   so a closed player would still hold its row in the dock. Re-gate on `open`. */
+.voice-player:not([open]) {
   display: none;
 }
 
 .voice-player__loading {
-  display: flex;
-  align-items: center;
   justify-content: center;
   min-height: 2rem;
-  width: 100%;
-}
-
-.voice-player__spinner {
-  display: inline-block;
-  width: 1.25rem;
-  height: 1.25rem;
-  border: 2px solid var(--border);
-  border-top-color: var(--violet);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
 }
 
 .voice-player__error {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--error);
-  font-size: 0.8125rem;
+  color: var(--deny-text);
+  font-size: var(--fs-body);
   margin: 0;
   width: 100%;
   max-width: 22rem;
@@ -505,33 +515,33 @@ function _unbindKeyboard(): void {
   align-items: center;
   justify-content: center;
   background: transparent;
-  border: none;
   cursor: pointer;
   color: var(--text);
-  border-radius: 50%;
   padding: 0.25rem;
   flex-shrink: 0;
-  transition: color 0.15s;
 
   &:hover {
-    color: var(--violet);
+    color: var(--text);
+  }
+
+  &:active {
+    translate: 0 1px;
   }
 
   &--play {
     width: 2.25rem;
     height: 2.25rem;
-    background: var(--violet);
-    color: #fff;
-    border-radius: 50%;
+    background: var(--pink);
+    color: var(--on-pink);
 
     &:hover {
-      color: #fff;
-      opacity: 0.9;
+      background: var(--text);
+      color: var(--bg);
     }
   }
 
   &--close {
-    color: var(--text-tertiary);
+    color: var(--muted);
     margin-left: 0.25rem;
   }
 }
@@ -539,14 +549,15 @@ function _unbindKeyboard(): void {
 .voice-player__progress {
   flex: 1;
   min-width: 0;
-  accent-color: var(--violet);
+  accent-color: var(--pink);
   height: 4px;
   cursor: pointer;
 }
 
 .voice-player__time {
-  font-size: 0.75rem;
-  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-mono);
+  color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;

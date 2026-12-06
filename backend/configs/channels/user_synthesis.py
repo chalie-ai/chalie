@@ -34,8 +34,9 @@ class UserSynthesisConfig(ProcessorConfig):
 
     The caller (UserSynthesisGenerator) assembles the raw input — the current
     synthesis plus the folded transcript — so the prompt spine passes it
-    straight through. ``suppress_history=True`` keeps the turn context-gate
-    exempt (a ContextLimit re-raises instead of recursing into compaction) and
+    straight through. ``suppress_history=True`` makes the turn a one-shot — sent
+    against the whole window, and a ContextLimit re-raises rather than recursing
+    into a compaction it has no history for — and
     ``skip_transcript=True`` keeps it out of the memory step; the role is
     distinct so history reads never conflate it with the "memory" role.
     """
@@ -50,6 +51,7 @@ class UserSynthesisConfig(ProcessorConfig):
             skip_input_row=False,
             suppress_history=True,
             memory_seed=False,
+            max_steps=500,
         )
 
     @property

@@ -18,22 +18,33 @@
  * `init()` — dependency injection instead of a static import, breaking the
  * cycle in both directions.
  */
-import type { WsPushEvent, WsTurnExecutionEvent } from '@chalie/shared';
+import type { DelegateRef, TurnExecutionState, WsPushEvent, WsTurnExecutionEvent } from '@chalie/shared';
+import { useAsksStore } from '@chalie/shared';
 import { conversation as convoApi } from '../api/conversation';
 import { showToast } from './toast';
-import { clearLiveTurn, finishLiveTool, startLiveTool } from './liveActTrail';
+import { clearLiveTurn, finishLiveTool, setDelegateState, setLiveToolDelegate, startLiveTool } from './liveActTrail';
 import { reconcileCancelledTurn } from './cancelReconcile';
-import { findTurnType, setTurnDone, setTurnWorking, upsertTurnToSurfaces } from './turnDom';
-import { usePermissionsStore } from '../stores/permissions';
-import { useContextUsageStore } from '../stores/contextUsage';
+import { isDelegateChannel } from './delegateChannel';
+import {
+  findTurnType,
+  hasDelegateSurface,
+  nextTicket,
+  setTurnDone,
+  setTurnWorking,
+  upsertDelegateTurn,
+  upsertTurnToSurfaces,
+} from './turnDom';
+import { useBrowserStore } from '../stores/browser';
+import { useContextSizeStore } from '../stores/contextSize';
 import { useVoiceTranscriptsStore } from '../stores/voiceTranscripts';
+import { usePendingStore } from '../stores/pending';
+import { useAgentsStore } from '../stores/agents';
+import type { Agent } from '../api/agents';
 
 /** The session-owned side effects a turn_execution frame still needs — see
  *  module docblock for why this is dependency-injected rather than a static
  *  import of `stores/session.ts`. */
 export interface SessionHooks {
-  /** Release a send's POST-scoped busy hold — called for EVERY execution frame. */
-  releasePendingSend(turnId: number, type: string): void;
   /** turn_id currently open in the slide-over panel, or null (D16 gate). */
   getPanelThreadId(): number | null;
   /** ConfigType of the panel identified by `getPanelThreadId` — paired with it
@@ -44,11 +55,9 @@ export interface SessionHooks {
   getPanelType(): string;
   /** Surface a turn-level provider/quota error as a closable toast. */
   setErrorMessage(message: string): void;
-  /** Settle bookkeeping for a completed/crashed turn (queue drain, ambient
-   *  sensor, background notification). */
+  /** Settle bookkeeping for a completed/crashed turn (background
+   *  notification). */
   finishTurn(turnId: number, type: string): Promise<void>;
-  /** Drain every pending queued send — called once a cancel has resolved. */
-  drainQueues(): void;
 }
 
 let _hooks: SessionHooks | null = null;
@@ -86,12 +95,26 @@ function resolveFrameType(turnId: number, rawType: string | null | undefined): s
   return null;
 }
 
+/**
+ * The channel a delegate (subagent) turn's frame is addressed by, or null for
+ * every other frame. A delegate turn has no ConfigType: its frames reach the
+ * wire with `type` stripped and its `delegate:<name>:<agent_id>` channel in its place.
+ * Typed frames may carry a channel too (`user`, a scheduled channel) and keep
+ * routing by type exactly as before. A delegate's turn_id collides with user
+ * turn ids, so its frame is routed by this channel alone and must never reach
+ * `resolveFrameType`, whose DOM lookup would hand it a same-id user turn.
+ */
+function delegateChannel(data: WsPushEvent): string | null {
+  const channel = (data as { channel?: unknown }).channel;
+  return isDelegateChannel(channel) ? channel : null;
+}
+
 /** True when `(turnId, type)` identifies the turn currently open in the
  *  slide-over panel (D16 gate) — the FULL pair must match, since turn_id
- *  alone is only unique PER TYPE. */
-function isOpenPanelTurn(turnId: number, type: string): boolean {
-  const h = hooks();
-  return h.getPanelThreadId() === turnId && h.getPanelType() === type;
+ *  alone is only unique PER TYPE. No hooks registered = no panel open. */
+export function isOpenPanelTurn(turnId: number, type: string): boolean {
+  if (!_hooks) return false;
+  return _hooks.getPanelThreadId() === turnId && _hooks.getPanelType() === type;
 }
 
 /** Runtime membership check backing `isTurnExecutionEvent`'s discriminator — a
@@ -154,23 +177,29 @@ function _dispatchToolCall(data: WsPushEvent): boolean {
   if (!isToolCallEvent(data)) return false;
   const turnId = (data as { turn_id?: number | null }).turn_id ?? null;
   if (turnId == null) return true;
-  const type = resolveFrameType(turnId, (data as { type?: string | null }).type);
-  if (type == null) {
+  // A delegate turn's pills live in a feed keyed by its channel, never by a
+  // type resolved from the DOM (see `delegateChannel`).
+  const feed = delegateChannel(data) ?? resolveFrameType(turnId, (data as { type?: string | null }).type);
+  if (feed == null) {
     console.warn('[driftDispatcher] tool_call frame for turn', turnId, 'has no resolvable type — dropped');
     return true;
   }
   const frame = data as {
     id?: number;
     tool_name?: string;
+    params?: Record<string, unknown> | null;
     summary?: string;
     state?: string;
-    transcript_row_id?: number | null;
+    delegate?: DelegateRef | null;
   };
   if (frame.state === 'started') {
-    startLiveTool(type, turnId, frame.id ?? null, frame.tool_name ?? '', frame.summary, frame.transcript_row_id ?? null);
+    startLiveTool(feed, turnId, frame.id ?? null, frame.tool_name ?? '', frame.summary, frame.params ?? null);
   } else {
-    finishLiveTool(type, turnId, frame.id ?? null, frame.state === 'done');
+    finishLiveTool(feed, turnId, frame.id ?? null, frame.state === 'done');
   }
+  // A delegate call names the child turn it spawned on a frame sent after the
+  // pill opened, so the link is applied to whichever pill that frame names.
+  if (frame.delegate != null) setLiveToolDelegate(feed, turnId, frame.id ?? null, frame.delegate);
   return true;
 }
 
@@ -178,11 +207,13 @@ function _dispatchToolCall(data: WsPushEvent): boolean {
  * Mid-turn progress signals — stateless and turn-addressed, discriminated on
  * `status`. `updated` re-fetches the turn ONCE and fans it out to every
  * registered surface of its type; `provider_retry` is a transient toast (the
- * turn stays in flight, no error bubble); `context_usage` and
+ * turn stays in flight, no error bubble); `context_size` and
  * `voice_transcript` write straight to their stores — no refetch, no DOM
- * effect. Returns true when handled.
+ * effect; `message_queue` is addressed by the frame's `type` alone (no
+ * turn_id) and re-reads that channel's waiting rows into the pending store.
+ * Returns true when handled.
  *
- * The types of `updated` and `context_usage` are resolved (never coerced to
+ * The types of `updated` and `context_size` are resolved (never coerced to
  * `user`) since turn_id alone doesn't identify a turn across channels — see
  * `resolveFrameType`.
  */
@@ -190,46 +221,42 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
   if (!isTurnSignal(data)) return false;
   const status = (data as { status?: string }).status;
   const turnId = (data as { turn_id?: number | null }).turn_id ?? null;
+  const channel = delegateChannel(data);
   switch (status) {
     case 'updated': {
       if (turnId == null) return true;
+      if (channel != null) {
+        // No send hold to release: nobody sends into a delegate turn.
+        if (hasDelegateSurface(channel, turnId)) void refetchDelegate(turnId, channel);
+        return true;
+      }
       const type = resolveFrameType(turnId, (data as { type?: string | null }).type);
       if (type == null) {
         console.warn('[driftDispatcher] turn_signal "updated" for turn', turnId, 'has no resolvable type — dropped');
         return true;
       }
-      // An 'updated' signal is equally proof the send's turn is now tracked by
-      // its own signals — so it must release the POST-scoped busy hold too, not
-      // only the `turn_execution` path (see `_dispatchTurnExecution`, the other
-      // caller). A turn can render AND settle from 'updated' frames alone when
-      // its `turn_execution` frame is dropped or arrives before the turn is in
-      // the DOM (unresolvable type). That path is otherwise the SOLE releaser
-      // and `_reconcileWorking` never touches the hold, so without this the
-      // hold — and thus the spine's `isSurfaceBusy` gate — strands forever,
-      // silently queueing every later send. No-op when no hold is registered.
-      //
-      // The release must wait for the refetch to SETTLE, not fire alongside
-      // it — releasing synchronously reopens the spine's busy gate while this
-      // refetch is still in flight, letting a second queued send slip through
-      // against stale (pre-refetch) state. `.finally` (not `.then`)
-      // so a REJECTED refetch still releases the hold rather than stranding
-      // the gate closed forever.
-      void _refetchAndUpsert(turnId, type).finally(() => hooks().releasePendingSend(turnId, type));
+      void _refetchAndUpsert(turnId, type);
       return true;
     }
     case 'provider_retry':
       showToast((data as { message?: string }).message ?? 'The AI provider had a problem — retrying…');
       return true;
-    case 'context_usage': {
+    case 'context_size': {
       if (turnId == null) return true;
+      // The context ring reads the conversation's own threads; a delegate's
+      // context is not one of them.
+      if (channel != null) return true;
       const type = resolveFrameType(turnId, (data as { type?: string | null }).type);
       if (type == null) {
-        console.warn('[driftDispatcher] turn_signal "context_usage" for turn', turnId, 'has no resolvable type — dropped');
+        console.warn('[driftDispatcher] turn_signal "context_size" for turn', turnId, 'has no resolvable type — dropped');
         return true;
       }
-      const usage = data as { tokens_input?: number; context_window?: number };
-      if (usage.tokens_input == null || usage.context_window == null) return true;
-      useContextUsageStore().record(type, turnId, usage.tokens_input, usage.context_window);
+      // A frame with no reading is dropped rather than written: the backend
+      // stays silent when a response reported no token count, and a malformed
+      // frame must never erase the thread's last real reading with a zero.
+      const signal = data as { context_size?: number | null };
+      if (signal.context_size == null) return true;
+      useContextSizeStore().set(type, turnId, signal.context_size);
       return true;
     }
     case 'voice_transcript': {
@@ -243,6 +270,18 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
         return true;
       }
       useVoiceTranscriptsStore().record(signal.transcript_id, signal.state);
+      return true;
+    }
+    case 'message_queue': {
+      // A lane's waiting messages changed — re-read them from the backend.
+      // Addressed by the frame's `type` straight (there is no turn_id to
+      // resolve): the pending store is keyed by type. A delegate channel has
+      // no ConfigType to read, so its frame is claimed and dropped; an empty
+      // type would read the wrong queue, so it is dropped too.
+      if (channel != null) return true;
+      const type = (data as { type?: string | null }).type;
+      if (type == null || type === '') return true;
+      void usePendingStore().refresh(type);
       return true;
     }
     default:
@@ -274,6 +313,11 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
 function _dispatchTurnExecution(data: WsPushEvent): boolean {
   if (!isTurnExecutionEvent(data)) return false;
   const exec = data as unknown as WsTurnExecutionEvent;
+  const channel = delegateChannel(data);
+  if (channel != null) {
+    _dispatchDelegateExecution(exec.turn_id, channel, exec.state);
+    return true;
+  }
   const type = resolveFrameType(exec.turn_id, exec.type);
   if (type == null) {
     console.warn('[driftDispatcher] turn_execution frame for turn', exec.turn_id, 'has no resolvable type — dropped');
@@ -283,23 +327,9 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
 
   if (exec.state === 'working') {
     setTurnWorking(exec.turn_id, type, true);
-    // ANY execution frame proves the send's turn is now tracked by its own
-    // working/settle signals — release the POST-scoped busy hold (see
-    // session.sendMessage's `_pendingByTurn` comment). For 'working' the
-    // release must wait for the refetch to SETTLE rather than fire alongside
-    // it — releasing synchronously reopens the spine's busy gate while this
-    // refetch is still in flight, letting a second queued send slip through
-    // against stale (pre-refetch) state. `.finally` (not `.then`)
-    // so a REJECTED refetch still releases the hold rather than stranding the
-    // gate closed forever.
-    void _refetchAndUpsert(exec.turn_id, type).finally(() => h.releasePendingSend(exec.turn_id, type));
+    void _refetchAndUpsert(exec.turn_id, type);
     return true;
   }
-
-  // Every other state is already terminal/settled by the time this frame
-  // arrives — no in-flight refetch for a second send to race against — so the
-  // release stays synchronous here, same as before.
-  h.releasePendingSend(exec.turn_id, type);
 
   if (exec.state === 'cancelled') {
     _dispatchCancelled(exec.turn_id, type);
@@ -311,7 +341,7 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   // The settled block has to be REFETCHED, not just marked done. Everything
   // above is a DOM-attribute effect; the rendered block is still the snapshot
   // taken while the turn was alive (`working: true`), so TurnView keeps
-  // appending its live-act row and renders "thinking…" forever — and, having
+  // appending its live activity line and renders "Thinking…" forever — and, having
   // just had its pills cleared, as the bare placeholder. `crashed` is the
   // deterministic case: it carries no `updated` signal of its own (only
   // TranscriptService.append_assistant and the gist daemon emit those), and a
@@ -333,9 +363,51 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   }
   if (!isOpenPanelTurn(exec.turn_id, type)) {
     setTurnDone(exec.turn_id, type, true);
+  } else {
+    // Read as it lands: tell the server, or the next load shows it unread.
+    void convoApi.markThreadRead(exec.turn_id, type).catch((err: unknown) => {
+      console.warn('[driftDispatcher] mark-read failed for turn', exec.turn_id, type, err);
+    });
   }
   void h.finishTurn(exec.turn_id, type);
   return true;
+}
+
+/**
+ * A delegate turn's lifecycle. Nothing outside its panel tracks it — no send
+ * hold, no lane, no done mark, no settle bookkeeping — so each state only
+ * refetches the block, and only when a surface is following this exact turn.
+ * A settled turn drops its live trail and lands forced, for the same reason
+ * the typed settle does (see `_dispatchTurnExecution`).
+ */
+function _dispatchDelegateExecution(turnId: number, channel: string, state: TurnExecutionState): void {
+  const terminal = state !== 'working';
+  // On the chat a subagent outlives its caller: record its run state from its
+  // own frame.
+  setDelegateState(channel, turnId, state);
+  if (terminal) clearLiveTurn(channel, turnId);
+  if (!hasDelegateSurface(channel, turnId)) return;
+  void refetchDelegate(turnId, channel, { force: terminal });
+}
+
+/** Fetch a delegate turn's block by its channel and render it on the surfaces
+ *  following that exact turn — on its own frames, and once after a reconnect
+ *  (session.ts). Never rejects: a failed read (including a block echoed back
+ *  on another channel) is warned about and leaves the DOM as is. An empty
+ *  block is an expired transcript, which the panel shows itself, so it is
+ *  never rendered as a turn. Ticketed like `_refetchAndUpsert`. */
+export async function refetchDelegate(
+  turnId: number,
+  channel: string,
+  options: { force?: boolean } = {},
+): Promise<void> {
+  const ticket = nextTicket();
+  try {
+    const block = await convoApi.delegateThread(turnId, channel);
+    if (block.messages.length) upsertDelegateTurn(block, { ...options, ticket });
+  } catch (err) {
+    console.warn('[driftDispatcher] delegate refetch failed for turn', turnId, channel, err);
+  }
 }
 
 /**
@@ -343,12 +415,16 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
  * carries its own authoritative `type` (turn_id is only unique PER TYPE) —
  * that's trusted over whatever type this call was made with, loudly warning
  * on disagreement rather than silently upserting under the wrong channel.
+ * Ticketed before the read, so an earlier refetch answering after this one
+ * (an `updated` read landing after the settle's) is dropped rather than
+ * repainting the turn as still working (see turnDom's `UpsertOptions.ticket`).
  */
 async function _refetchAndUpsert(
   turnId: number,
   type: string,
   options: { force?: boolean } = {},
 ): Promise<void> {
+  const ticket = nextTicket();
   const block = await convoApi.thread(turnId, type);
   if (block.type !== type) {
     console.warn(
@@ -356,7 +432,7 @@ async function _refetchAndUpsert(
       'but was requested as', type, '— trusting the fetched type',
     );
   }
-  upsertTurnToSurfaces(block, block.type, options);
+  upsertTurnToSurfaces(block, block.type, { ...options, ticket });
 }
 
 /**
@@ -365,11 +441,9 @@ async function _refetchAndUpsert(
  * shared `reconcileCancelledTurn` fetch (see `utils/cancelReconcile.ts`) —
  * deduped against whatever `session.requestStop`'s own post-interrupt
  * reconcile already kicked off for the same turn, since this frame can also
- * be the ONLY signal for a cancel initiated from another tab/device. Queues
- * are drained via the session hook once the shared reconcile settles.
- */
+ * be the ONLY signal for a cancel initiated from another tab/device. */
 function _dispatchCancelled(turnId: number, type: string): void {
-  void reconcileCancelledTurn(turnId, type).then(() => hooks().drainQueues());
+  void reconcileCancelledTurn(turnId, type);
 }
 
 /** Route content-free push event types (keyed on `type`); returns true when
@@ -378,17 +452,22 @@ function _dispatchSimpleEvent(data: WsPushEvent): boolean {
   switch (data.type as string) {
     case 'capability_alert':
       return true;
-    case 'permission_request':
-      usePermissionsStore().enqueue(data);
+    case 'ask_opened':
+    case 'ask_closed':
+      useAsksStore().route(data);
+      // A hand-off does not change the tab list, so nothing else re-reads the
+      // tabs to open the panel on the tab it hands over.
+      if (data.type === 'ask_opened' && (data as { kind?: unknown }).kind === 'handoff') {
+        void useBrowserStore().refresh();
+      }
       return true;
-    case 'permission_resolved': {
-      // The gate ended elsewhere — answered in another tab, cancelled with its
-      // turn, or failed on the backend — so the card must not wait for an
-      // answer nobody can deliver.
-      const requestId = (data as { request_id?: unknown }).request_id;
-      if (typeof requestId === 'string') usePermissionsStore().remove(requestId);
+    case 'browser_tabs_changed':
+      void useBrowserStore().refresh();
       return true;
-    }
+    case 'agent_changed':
+      // An agents row was just written: a subagent started, or ended.
+      useAgentsStore().apply((data as unknown as { agent: Agent }).agent);
+      return true;
     default:
       return false;
   }

@@ -19,3 +19,10 @@ class PersonalityResponse(Response):
 
     tuple_: list[int] = Field(alias="tuple", min_length=5, max_length=5)
     voice: str
+
+
+class AutoArchiveResponse(Response):
+    """Read/write shape of the auto-archive setting: the idle window in days, or
+    None when the sweep is off (no setting row)."""
+
+    days: int | None

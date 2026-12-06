@@ -9,18 +9,17 @@ from flask_restx import Namespace, Resource
 from werkzeug.security import generate_password_hash
 
 from services.auth_service import AuthService
-from services.feature_flags import internal_dev_enabled
+from .auth import require_auth
 from contracts.constants.auth import LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_SECONDS
-from .auth import require_auth, _cookie_only, internal_only
 from .dto import Error, expects, responds, register_dto
-from .dto.auth import AuthStatus, LoginRequest, RegisterRequest, Username, VaultResult
+from .dto.auth import AuthStatus, LoginRequest, RegisterRequest, VaultResult
 
 
 logger = logging.getLogger(__name__)
 
 user_auth_ns = Namespace('user_auth', description='Master account authentication', path='/api/auth')
 
-register_dto(user_auth_ns, AuthStatus, Username, RegisterRequest, LoginRequest, VaultResult, Error)
+register_dto(user_auth_ns, AuthStatus, RegisterRequest, LoginRequest, VaultResult, Error)
 
 _m = user_auth_ns.models
 
@@ -41,7 +40,6 @@ class AuthStatusResource(Resource):
         * ``has_providers``      — ``True`` if at least one active provider is configured.
         * ``has_session``        — ``True`` if the request carries a valid session token.
         * ``vault_state``        — ``"unlocked" | "locked" | "uninitialized"``.
-        * ``internal_dev``       — ``True`` when in-development features are enabled.
         """
         try:
             from services.database import Database
@@ -57,8 +55,6 @@ class AuthStatusResource(Resource):
 
             has_session = validate_session(request)
             vault_state = AuthService().vault_state()
-            if has_session and vault_state == "locked":
-                has_session = False
 
             try:
                 from services.provider_db_service import ProviderDbService
@@ -75,42 +71,10 @@ class AuthStatusResource(Resource):
                 has_session=has_session,
                 vault_state=vault_state,
                 has_vision_provider=has_vision,
-                internal_dev=internal_dev_enabled(),
             )
         except Exception as e:
             logger.error(f"[REST API] Auth status error: {e}")
             return {"error": "Failed to check auth status"}, 500
-
-
-@user_auth_ns.route('/username')
-class UsernameResource(Resource):
-    @internal_only
-    @require_auth
-    @_cookie_only
-    @user_auth_ns.doc(security="cookieAuth")
-    @user_auth_ns.response(200, "Username", _m["Username"])
-    @user_auth_ns.response(401, "Not authenticated")
-    @user_auth_ns.response(403, "Internal only")
-    @user_auth_ns.response(404, "No master account")
-    @user_auth_ns.response(500, "Failed to read username", _m["Error"])
-    @responds(Username)
-    def get(self) -> Username | ResponseReturnValue:
-        """Return the master account LOGIN username for the authenticated dashboard
-        session — the credential the device's UnlockVault screen submits to
-        POST /api/auth/login. Cookie-session only; a wrapper bearer must not read it.
-        """
-        try:
-            from services.database import Database
-
-            row = Database.conn().execute(
-                "SELECT username FROM master_account LIMIT 1"
-            ).fetchone()
-            if not row:
-                return {"error": "No master account"}, 404
-            return Username(username=row[0])
-        except Exception:
-            logger.exception("[REST API] Get username error")
-            return {"error": "Failed to read username"}, 500
 
 
 @user_auth_ns.route('/register')
@@ -183,14 +147,16 @@ class LoginResource(Resource):
     @user_auth_ns.response(401, "Invalid credentials", _m["Error"])
     @user_auth_ns.response(422, "Validation failed", _m["Error"])
     @user_auth_ns.response(429, "Too many login attempts", _m["Error"])
-    @user_auth_ns.response(500, "Failed to authenticate", _m["Error"])
+    @user_auth_ns.response(500, "Failed to authenticate, or the vault could not be opened", _m["Error"])
     @expects(LoginRequest)
     def post(self, dto: LoginRequest) -> ResponseReturnValue:
         """Verify credentials and set session cookie. Returns 401 on invalid credentials.
 
-        The master password is verified against the account hash, the vault is opened
-        with the supplied password, and a session cookie is issued on success. The
-        resulting vault state is returned in the response body.
+        The master password is verified against the account hash and the vault is
+        opened with the supplied password. A session cookie is issued only when the
+        vault actually opens; a right password that still leaves the vault sealed is
+        a server fault (500), never a successful login. The resulting vault state is
+        returned in the response body.
         """
         try:
             from services.auth_session_service import create_session
@@ -209,6 +175,9 @@ class LoginResource(Resource):
             if vault_state is None:
                 return {"error": "Invalid credentials"}, 401
 
+            if vault_state == "locked":
+                return {"error": "The vault could not be opened"}, 500
+
             resp = make_response(
                 jsonify({"ok": True, "vault_state": vault_state}),
                 200,
@@ -222,11 +191,14 @@ class LoginResource(Resource):
 
 @user_auth_ns.route('/logout')
 class LogoutResource(Resource):
+    @require_auth
     @user_auth_ns.response(200, "Logged out", _m["VaultResult"])
+    @user_auth_ns.response(401, "Authentication required", _m["Error"])
     @user_auth_ns.response(500, "Failed to logout", _m["Error"])
     def post(self) -> ResponseReturnValue:
         """Invalidate the current session and clear the cookie.
 
+        Requires a live session — no unauthenticated request can seal the vault.
         Seals the vault by clearing the in-memory DEK before destroying the session
         so that no subsequent request can access encrypted data after the user has
         logged out.  Vault errors are caught and logged without preventing the

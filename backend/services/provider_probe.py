@@ -1,20 +1,3 @@
-"""Provider probe — live connectivity checks and model discovery for LLM providers.
-
-Bare-function toolkit (no service class, no DB access) covering three concerns
-that all boil down to "reach out to a provider and report back":
-
-- SSRF-hardened host validation for Ollama / openai_compatible endpoints.
-- Live model-list fetch per platform (never raises — always ``(models, error)``).
-- Live connectivity test per platform (never raises — always a
-  :class:`ProviderTestOutcome`, the plain dataclass equivalent of the API
-  layer's ``ProviderTestResult`` DTO; this module must not import from
-  ``api.*``, so it owns its own outcome shape and the API layer converts it).
-
-Also carries the small validation-message allowlist shared by the provider
-CRUD endpoint's create/update/delete paths, and the cache-invalidation call
-every provider-mutating write makes.
-"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -28,6 +11,7 @@ import requests as req
 
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
+from services.llm_clients.call_watch import CallWatch
 from services.provider_db_service import (
     PROVIDER_IN_USE_MSG,
     missing_host_msg,
@@ -40,13 +24,6 @@ DUPLICATE_NAME_MSG = "A provider with that name already exists"
 
 
 def _build_safe_validation_messages() -> set[str]:
-    """Every validation message that may be shown to the admin verbatim.
-
-    Built from the registry so each platform's own rejection text is covered.
-    Everything outside this set is replaced with a generic string, so a message
-    that goes missing here does not leak — it just stops being useful. Deriving
-    it means a new provider module is understood the moment it exists.
-    """
     from services.llm_clients.registry import PROVIDERS_BY_PLATFORM  # noqa: PLC0415
 
     messages = {"'model' is required", PROVIDER_IN_USE_MSG}
@@ -60,11 +37,6 @@ SAFE_VALIDATION_MESSAGES = _build_safe_validation_messages()
 
 
 def safe_validation_msg(exc: ValueError) -> str:
-    """Return a user-facing message from a provider validation error.
-
-    Only allowlisted messages are returned verbatim; anything else is
-    replaced with a generic string to prevent internal detail leakage.
-    """
     msg = str(exc)
     if msg in SAFE_VALIDATION_MESSAGES:
         return msg
@@ -72,7 +44,6 @@ def safe_validation_msg(exc: ValueError) -> str:
 
 
 def invalidate_provider_cache() -> None:
-    """Bust the in-memory provider cache after any provider row/role mutation."""
     try:
         from services.provider_cache_service import ProviderCacheService  # noqa: PLC0415
         ProviderCacheService.invalidate()
@@ -80,11 +51,9 @@ def invalidate_provider_cache() -> None:
         logger.warning(f"[Provider probe] Failed to invalidate provider cache: {e}")
 
 
-# SSRF hard denies — cloud metadata, link-local, and common cloud-provider
-# private endpoints. Loopback and RFC1918 ranges are allowed (local-first app).
 _SSRF_BLOCKED_HOSTS = {
-    '169.254.169.254',   # AWS / Azure / GCP metadata
-    '100.100.100.200',   # Alibaba Cloud metadata
+    '169.254.169.254',
+    '100.100.100.200',
     'metadata.google.internal',
     'metadata',
 }
@@ -126,16 +95,8 @@ def validate_ollama_host(host: str) -> tuple[str | None, str | None]:
     return safe, None
 
 
-# --- Live model-list fetch helpers -----------------------------------------
-#
-# Each helper returns ``(models, error)`` where ``models`` is a list of dicts
-# ``{"id": str, "display_name": str | None}`` and exactly one of the two is
-# non-None. All helpers cap upstream calls at 8s and never raise.
-
 _LIST_MODELS_TIMEOUT = 8
 
-# OpenAI model IDs we accept: chat-capable text models only. Drop audio/realtime/
-# image/tts/whisper/embedding/moderation variants — none are useful for ACT.
 _OPENAI_PREFIX_OK = ('gpt-', 'o1', 'o3', 'o4', 'o5')
 _OPENAI_DENY_SUBSTR = (
     'audio', 'realtime', 'image', 'tts', 'whisper', 'embedding', 'moderation',
@@ -166,7 +127,6 @@ def fetch_ollama_models(host: str) -> tuple[list[dict[str, str | None]] | None, 
 
 
 def fetch_openai_models(api_key: str) -> tuple[list[dict[str, str | None]] | None, str | None]:
-    """Filter to chat-capable text models only."""
     if not api_key:
         return None, "API key is required"
     try:
@@ -181,7 +141,6 @@ def fetch_openai_models(api_key: str) -> tuple[list[dict[str, str | None]] | Non
             return None, f"OpenAI API returned {r.status_code}"
         data = r.json()
         items = data.get('data') or []
-        # Filter to chat-capable text models, then sort newest first by 'created'.
         kept = []
         for m in items:
             mid = m.get('id') or ''
@@ -221,7 +180,6 @@ def fetch_anthropic_models(api_key: str) -> tuple[list[dict[str, str | None]] | 
             return None, f"Anthropic API returned {r.status_code}"
         data = r.json()
         items = list(data.get('data') or [])
-        # Sort by created_at desc when available; falsy values sink to the end.
         items.sort(key=lambda m: m.get('created_at') or '', reverse=True)
         models = []
         for m in items:
@@ -243,12 +201,10 @@ def fetch_anthropic_models(api_key: str) -> tuple[list[dict[str, str | None]] | 
 
 
 _GEMINI_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
-# Cap pagination follow-through so a misbehaving upstream cannot loop forever.
 _GEMINI_MAX_PAGES = 10
 
 
 def fetch_gemini_models(api_key: str) -> tuple[list[dict[str, str | None]] | None, str | None]:
-    """Cap pagination at 10 pages. Only ``generateContent`` models; strips ``models/`` prefix."""
     if not api_key:
         return None, "API key is required"
     try:
@@ -300,11 +256,6 @@ def fetch_openai_compatible_models(
     if err is not None:
         return None, err
     url = cast(str, safe_host).rstrip('/') + '/models'
-    # The key is sent when there is one and omitted when there is not: a
-    # self-hosted server started without --api-key serves this endpoint openly,
-    # and refusing to ask on the client's side would make every keyless host
-    # unlistable. A server that does want a key answers 401, which is mapped
-    # below — the server's rule, applied by the server.
     headers = {'Authorization': f'Bearer {api_key}'} if api_key else {}
     try:
         r = req.get(
@@ -368,9 +319,7 @@ def map_api_error(error_str: str, platform: str, model: str) -> str:
 
 @dataclass
 class ProviderTestOutcome:
-    """Result of a connectivity test — the services-layer equivalent of the API
-    layer's ``ProviderTestResult`` response DTO (this module cannot import
-    ``api.*``, so it owns this plain shape; the test action converts it)."""
+    """Result of a connectivity test, which the test action converts to its response DTO."""
 
     success: bool
     model: str | None = None
@@ -419,11 +368,6 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
 
     from services.llm_clients.registry import platform_requires_key
 
-    # Only refuse when the platform genuinely cannot be reached without a key.
-    # A self-hosted server (vLLM, llama.cpp) serves openly unless its operator
-    # opted in to a token, so demanding one here would make Test Connection the
-    # single button that fails on a provider whose models list and whose chat
-    # both work — a contradiction the user has no way to resolve.
     if not api_key and platform_requires_key(platform):
         return ProviderTestOutcome(
             success=False,
@@ -433,8 +377,7 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
 
     try:
         test_config: dict[str, object] = {
-            'platform': platform, 'model': model,
-            'api_key': api_key, 'max_tokens': 1,
+            'platform': platform, 'model': model, 'api_key': api_key,
         }
         if host:
             test_config['host'] = host
@@ -445,19 +388,18 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
             system="You are a test assistant.",
             messages=[{"role": "user", "content": "Say: ok"}],
             type=ProviderType.CHAT,
-            thinking_mode=ThinkingLevel.LOW,
+            thinking_mode=ThinkingLevel.NONE,
             cache_prefix=False,
-            max_tokens=1,
+            max_tokens=256,
         )
-        client.send(dto)
+        with CallWatch(client):
+            client.send(dto)
         latency_ms = int((time.time() - start) * 1000)
         return ProviderTestOutcome(success=True, model=model, latency_ms=latency_ms, message="Connected successfully")
     except Exception as e:
         return ProviderTestOutcome(success=False, error=map_api_error(str(e), platform, model))
 
 def test_codex_provider(model: str, start: float) -> ProviderTestOutcome:
-    # codex_cli is subscription-billed on a scarce free tier — never run inference
-    # to test it. A binary + login presence check is sufficient and costs 0 tokens.
     import os
     import subprocess
     import time

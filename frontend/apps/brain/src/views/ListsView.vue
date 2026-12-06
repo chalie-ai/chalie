@@ -8,7 +8,7 @@ import { useConfirm } from '../composables/useConfirm';
 import { useBrainResource } from '../composables/useBrainResource';
 import BrainModal from '../ui/BrainModal.vue';
 import { ChevronDown, ChevronRight, List as ListIcon, Plus, X } from '@lucide/vue';
-import { HttpError } from '@chalie/shared';
+import { HttpError, LoadingSkeleton } from '@chalie/shared';
 
 const { show: showToast } = useToast();
 const { run } = useBrainAction();
@@ -31,12 +31,11 @@ const showRename = ref(false);
 const renameName = ref('');
 const renameId = ref<string | number | null>(null);
 
-function counts(list: List): { done: number; total: number; pct: number } {
+function counts(list: List): { done: number; total: number } {
   const items = list.items ?? [];
   const done = list.items ? items.filter((i) => i.checked).length : (list.checked_count ?? 0);
   const total = list.items ? items.length : (list.item_count ?? 0);
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-  return { done, total, pct };
+  return { done, total };
 }
 
 // Reuses the same `list` reference from listsData so toggle/fetchListDetail mutations still apply.
@@ -53,7 +52,7 @@ async function fetchListDetail(list: List): Promise<void> {
 function toggle(list: List): void {
   const id = String(list.id);
   expanded[id] = !expanded[id];
-  if (expanded[id]) fetchListDetail(list);
+  if (expanded[id]) void fetchListDetail(list);
 }
 
 async function toggleItem(list: List, item: ListItem, checked: boolean): Promise<void> {
@@ -68,7 +67,7 @@ function onAddKey(e: KeyboardEvent, list: List): void {
   const input = e.target as HTMLInputElement;
   const value = input.value.trim();
   if (value) {
-    addItem(list, value);
+    void addItem(list, value);
     input.value = '';
   }
 }
@@ -139,11 +138,11 @@ async function deleteList(list: List): Promise<void> {
         newListName = '';
       "
     >
-      <Plus :size="14" /> New List
+      <Plus :size="16" /> New List
     </button>
   </div>
 
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else-if="listsData.length === 0" class="empty-state">
     <div class="empty-icon">
@@ -155,22 +154,23 @@ async function deleteList(list: List): Promise<void> {
 
   <template v-else>
     <div v-for="{ list, c } in decoratedLists" :key="list.id" class="list-card">
-      <div class="list-card-header" @click="toggle(list)">
-        <div class="list-card-title">
+      <div class="list-card-header">
+        <button
+          type="button"
+          class="list-card-title"
+          :aria-expanded="!!expanded[String(list.id)]"
+          @click="toggle(list)"
+        >
           <span class="list-chev">
-            <component :is="expanded[String(list.id)] ? ChevronDown : ChevronRight" :size="14" />
+            <component :is="expanded[String(list.id)] ? ChevronDown : ChevronRight" :size="16" />
           </span>
           <span>{{ list.name }}</span>
           <span class="list-count">{{ c.done }}/{{ c.total }}</span>
-        </div>
+        </button>
         <div class="list-card-actions">
-          <button class="btn btn-sm btn-secondary" @click.stop="openRename(list)">Rename</button>
-          <button class="btn btn-sm btn-danger" @click.stop="deleteList(list)">Delete</button>
+          <button class="btn btn-sm" @click="openRename(list)">Rename</button>
+          <button class="btn btn-sm btn-danger" @click="deleteList(list)">Delete</button>
         </div>
-      </div>
-
-      <div v-if="c.total > 0" class="progress-bar">
-        <div class="progress-fill" :style="{ '--fill': c.pct + '%' }"></div>
       </div>
 
       <div v-if="expanded[String(list.id)]" class="list-items">
@@ -216,7 +216,7 @@ async function deleteList(list: List): Promise<void> {
         />
       </div>
       <div class="form-actions">
-        <button type="button" class="btn btn-secondary" @click="showNew = false">Cancel</button>
+        <button type="button" class="btn" @click="showNew = false">Cancel</button>
         <button type="submit" class="btn btn-primary">Create</button>
       </div>
     </form>
@@ -235,7 +235,7 @@ async function deleteList(list: List): Promise<void> {
         <input id="renameInput" v-model="renameName" type="text" maxlength="200" required />
       </div>
       <div class="form-actions">
-        <button type="button" class="btn btn-secondary" @click="showRename = false">Cancel</button>
+        <button type="button" class="btn" @click="showRename = false">Cancel</button>
         <button type="submit" class="btn btn-primary">Rename</button>
       </div>
     </form>

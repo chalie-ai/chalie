@@ -13,23 +13,24 @@ QA answers one question with evidence: **does the shipped thing work for a real 
 
 | Tier | Nature | Question it answers |
 |---|---|---|
-| **Feature tests** | In-repo, deterministic, real stack, zero mocks | Does this mechanism work end-to-end? |
+| **Bug-reproduction tests** | In-repo, deterministic, real stack, little or no mocking, one per reported bug | Does the reported bug stay fixed? |
 | **Scenario observation** | Automated product runs mimicking real users; pass/fail | Does the product behave when a human uses it naturally? |
 | **Benchmarks** | Scored quality runs | How *well* does it perform, trending over time? |
 
-Each tier answers a question the others cannot. A feature test asserting quality, a scenario asserting string formats, a benchmark used as a gate — all category errors. Keep the walls.
+Each tier answers a question the others cannot. A bug-reproduction test asserting quality, a scenario asserting string formats, a benchmark used as a gate — all category errors. Keep the walls.
 
 **The harness wraps the product — never the other way around.** Test infrastructure adapts to the product; production code is never modified to accommodate a test (no skip-flags, no test-only endpoints, no backdoors). An endpoint no real consumer uses cannot exist: it's dead weight plus attack surface, built to flatter a suite.
 
-## Feature Testing
+## Bug-Reproduction Testing
 
-- **Real hot path, zero mocks.** Regressions live *between* components; mocks amputate exactly those seams. Mock only what you genuinely cannot run. Test count and coverage percentages are not quality metrics — path reality is.
+- **No test until a bug is reported.** Verify your own work with temporary tests or checks on the real path, and delete them before you commit.
+- **Real hot path, little or no mocking.** Regressions live *between* components; mocks amputate exactly those seams. Test count and coverage percentages are not quality metrics — path reality is.
 - **Assert downstream effects,** not return values: the row written, the message emitted, the file produced, the state visible to the next component.
-- **Reproduce bugs as tests before fixing.** The failing test is the proof your fix fixes.
-- **Both sides of every threshold.** The branch your test data never triggers is where the production 500 is waiting. Test data must be shaped to cross the boundary, not just approach it.
+- **Reproduce a reported bug as one test before fixing.** It replays the exact reported steps, stays narrow to the broken thing, and carries one comment: `Bug reported on <YYYY-MM-DD>: <one-line summary of the bug>`. The failing test is the proof your fix fixes. When the bug lives in a third party (a model choosing the wrong tool, a provider's reply), write no test: no mocked provider, no real model call. Raise it with the owner.
+- **Both sides of every threshold,** when verifying. The branch your data never triggers is where the production 500 is waiting. Shape the data to cross the boundary, not just approach it.
 - **Build test state from production sources** — the real schema file, the real seeders. Hand-copied DDL and fixtures rot silently and then test a database that no longer exists.
 - **Portability.** No hardcoded local paths, no environment assumptions. A test that only passes on its author's machine is a rumor.
-- **Proportionality.** Major work earns feature tests; trivial mechanical changes don't. A 97-line test for a one-line relocation is bloat. Deleted dead code needs a grep, not a suite run.
+- **Proportionality.** A 97-line test for a one-line relocation is bloat, and no test at all is the default. Deleted dead code needs a grep, not a suite run.
 - **Delete bad tests.** Gatekeeper tests (asserting a constant contains a substring), brittle tests (break on every touch, no behavior change), tests of generated artifacts the user never receives — all negative value. Deleting them is QA work.
 
 ## Scenario Observation

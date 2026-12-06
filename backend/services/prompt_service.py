@@ -1,53 +1,32 @@
-"""PromptService — assembles the system/user/definition prompts for one turn
-(§4.2 D8). System-prompt bodies live on each ProcessorConfig's ``system_prompt``
-property; this service wraps them with runtime data on the two dynamic channels.
-
-Channel dispatch (public methods take zero params — §2.4) is keyed off
-:meth:`_channel` — ``self.mp.config.prompt_channel or self.mp.config.channel`` —
-so a config whose ``channel`` is dynamic (EAMP's ``external-agent:{name}``) or
-that reuses another channel's assembly (Discovery ⇒ ``user``) routes on its
-declarative ``prompt_channel`` override. Every per-channel prompt body that used
-to live on a frozen config side-car (its ``get_system_prompt`` /
-``get_user_prompt`` / ``get_user_definition`` / ``get_image``) is relocated here
-in Phase E — the configs are now pure declarative data. Each builder's docstring
-names the config it was ported from.
-
-Memory boundary (§3.11): every structured user-context read goes through a
-sibling service — never a raw ``data_graph`` read here.
-
-Cross-turn / cross-channel reads (skill-building's trigger-turn tool trail,
-thread-gist's opener rows) are the trigger turn's identity — a DIFFERENT
-(channel, turn_id) than the one in flight — carried on ``self.mp._trigger_channel``
-/ ``self.mp._trigger_turn_id`` (§4.3, added by F1). A service reads its own
-models, so those go straight through ``ToolCall`` / ``Transcript`` classmethods.
-
-``self.mp.turn_handover`` is read by :meth:`_handover` to gate the post-compaction
-continuity banner; the banner carries the first-person hand-over summary produced
-by :class:`~services.turn_handover_service.TurnHandoverService` immediately before
-the compactor erases the act trail.
-"""
-
 from __future__ import annotations
 
 import base64
 import logging
 from typing import TYPE_CHECKING, cast
 
-from abilities.recall import Recall
+from abilities._delegate import replies_late, reply_follow_up
+from abilities.code_agent import CodeAgentAbility
+from abilities.find_tools import FindToolsAbility
+from abilities.message_parent import chat_turn, first_turn, later_turn
+from abilities.pim import PimAbility
+from abilities.plan import PlanAbility, plans
+from abilities.subtask import SubtaskAbility, speaker
+from abilities.web_browse import WebBrowseAbility
+from abilities.web_search import WebSearchAbility
 from configs.channels.external_agent import EAMPConfig
-from configs.channels.memory_step import PROMPT_CHANNEL as MEMORY_STEP_PROMPT_CHANNEL
 from configs.channels.user import UserConfig
-from configs.enums.channels import Channel
+from configs.enums.channels import Channel, delegate_type
 from exceptions import UnroutedPromptChannel
-from models.tool_call import ToolCall
+from models.agent import Agent
+from models.memory import MemoryRow
 from models.transcript import Transcript
 from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
-from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
 from services.markup import PROMPT_TAGS
 from services.personality.personality_service import personality_service
+from services.locale_service import get_timezone_abbreviation, read_locale_fields
 from services.time_formatter_service import TimeFormatterService
-from services.world_state import world_state
+from services.turn_compaction_service import TurnCompactionService
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -63,7 +42,6 @@ logger = logging.getLogger(__name__)
 
 _CHANNEL_USER = Channel.USER
 _CHANNEL_SCHEDULE = Channel.SCHEDULE
-_CHANNEL_SKILLS_BUILDING = Channel.SKILLS_BUILDING
 _CHANNEL_THREAD_GIST = Channel.DELEGATE_THREAD_GIST
 _CHANNEL_VISION = Channel.DELEGATE_VISION
 _CHANNEL_WEB_BROWSE = Channel.DELEGATE_WEB_BROWSE
@@ -73,32 +51,62 @@ _CHANNEL_CODE_AGENT = Channel.DELEGATE_CODE_AGENT
 _CHANNEL_EXTERNAL_AGENT = "external_agent"
 _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
+_CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
-_CHANNEL_MEMORY_STEP = MEMORY_STEP_PROMPT_CHANNEL
 
 _USER_DEFINITION_FALLBACK = (
     "The user is a real human. Treat this conversation as peer-to-peer dialogue."
 )
 _CONTENT_FIELD_PLACEHOLDER = "{{provider_content_field_name}}"
-_MISSING_TS_PLACEHOLDER = "????-??-?? ??:??"
+_MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
 
-_HANDOVER_FRAME = (
-    "You hit your context limit mid-task and are continuing the same task — "
-    "this is not a new conversation. Below is the hand-over you produced. "
-    "Trust it: do not re-verify or repeat completed work; continue from the "
-    "pending list.\n\n{handover}"
+_STAMP_FORMAT = "%a %Y-%m-%d %H:%M"
+
+_TURN_COMPACTION_FRAME = (
+    "## Work so far\n"
+    "{summary}\n\n"
+    "Work so far holds the results of the steps you already performed on the "
+    "current task. Continue working to complete the task; don't redo finished work."
 )
 
-#: The tag list the model is given, rendered from the sanitiser's own authority
-#: (``markup.PROMPT_TAGS``) so widening or narrowing the contract rewrites this
-#: instruction in the same edit. Built separately rather than inlined into an
-#: f-string: the literal below carries ``{{provider_content_field_name}}``, which
-#: an f-string would collapse to single braces before ``_substitute_content_field``
-#: ever sees it.
+_MEMORY_POINTER_HEADER = (
+    "Memories whose keywords appear in this message "
+    "(memory_read opens one, memory_search finds more):"
+)
+
+_PLAN_FIRST = (
+    "\n\nWhen the user asks you to perform a multi-step process always use the "
+    f"`{PlanAbility.NAME}` tool first and make a plan on how you'll be tackling the work."
+)
+_LOAD_WITH_PLAN = (
+    f" Load all the tools you may need via `{FindToolsAbility.NAME}` in the same step "
+    f"when you submit the `{PlanAbility.NAME}`."
+)
+_KEEP_PLAN_CURRENT = (
+    " The plan keeps the user informed about your progress so make sure to keep "
+    "each plan item updated to its current state whenever a plan item is "
+    "completed, in progress or cancelled. Update the plan in the same step as "
+    "the work it reports on, never in a step of its own."
+)
+
+_KEEPING_THE_CHAT_MOVING = (
+    "\n\n## Keeping the chat moving\n\n"
+    "Answer straight away when you already know the answer or can get it with "
+    "one or two tool calls. Anything longer — research, browsing, coding, any "
+    "job of several steps — goes to a subagent: "
+    f"`{CodeAgentAbility.NAME}` for coding, `{WebBrowseAbility.NAME}` for working a website, "
+    f"`{WebSearchAbility.NAME}` for research on the web, `{PimAbility.NAME}` for email, "
+    f"calendar and contacts, `{SubtaskAbility.NAME}` for anything else. Load it with "
+    f"`{FindToolsAbility.NAME}` when it is not among your tools yet, then start it, tell the "
+    "user in a sentence or two what you started and that you will come back to "
+    "them when it is done, and end your turn there. Never wait for a subagent and "
+    "never guess its result. Its answer arrives later as a message labelled "
+    '"Reply from <tool> #N": pass that result on to the user straight away — '
+    "that is a quick answer, not new work to hand off."
+)
+
 _TAG_LIST = ", ".join(f"<{tag}>" for tag in PROMPT_TAGS)
 
-#: The single source of the HTML output contract, shared by every channel whose
-#: output is rendered to a human, and gated by ``ProcessorConfig.RENDERS_HTML``.
 _RESPONSE_FORMAT = (
     """
 
@@ -116,37 +124,50 @@ Avoid using table structures to represent data. If you do need to use tables, ou
 ────────────────────────────────"""
 )
 
+_PLAIN_TEXT_REPLY = "\n\nReply with plain text, no markdown, formatting of any kind."
 
 
 class PromptService:
-    """Builds the three prompt pieces (system / user / definition) plus the
-    vision image payload for the turn's channel, and the shared history/trail
-    fragments they compose from."""
+    """Builds the turn's system/user/definition prompts and vision image payload,
+    and the shared history/trail fragments they compose from."""
 
     def __init__(self, mp: MessageProcessor) -> None:
         self.mp = mp
 
-    # ── public dispatch (channel-keyed, zero-param) ─────────────────────────
-
     def system_prompt(self) -> str:
-        """The turn's system instruction block: the per-channel body, plus the
-        shared response-format contract on any channel that renders to a human
-        (``RENDERS_HTML``) — the one place all
-        system-prompt assembly and placeholder substitution lands."""
         base = self._system_prompt_body()
+        if plans(self.mp.config):
+            loads = FindToolsAbility.NAME in self.mp.config.always_available
+            base += _PLAN_FIRST + (_LOAD_WITH_PLAN if loads else "") + _KEEP_PLAN_CURRENT
+        if replies_late(self.mp.config.type()):
+            base += _KEEPING_THE_CHAT_MOVING
         if self.mp.config.RENDERS_HTML:
-            base += _RESPONSE_FORMAT
+            subagent = delegate_type(self.mp.config.channel) is not None
+            base += _PLAIN_TEXT_REPLY if subagent else _RESPONSE_FORMAT
+        if locale := self.locale_line():
+            base += f"\n\n{locale}"
         return self._substitute_content_field(base)
 
-    def _system_prompt_body(self) -> str:
-        """The per-channel system block.
+    @staticmethod
+    def locale_line() -> str:
+        fields = read_locale_fields()
+        clauses: list[str] = []
+        if fields.get("location_name"):
+            clauses.append(f"User is currently in {fields['location_name']}.")
+        if abbreviation := get_timezone_abbreviation():
+            clauses.append(f"The timezone is {abbreviation}.")
+        language, currency = fields.get("language"), fields.get("currency")
+        if language and currency:
+            clauses.append(f"They prefer {language} and use the currency {currency}.")
+        elif language:
+            clauses.append(f"They prefer {language}.")
+        elif currency:
+            clauses.append(f"They use the currency {currency}.")
+        if not clauses:
+            return ""
+        return " ".join(clauses) + " Use this information to better tailor your response."
 
-        Static channels carry their prompt as the ``system_prompt`` property on
-        their ProcessorConfig (pure declarative data). The two dynamic channels
-        — ``UserConfig`` (and its ``DiscoveryConfig`` subclass) and
-        ``EAMPConfig`` — wrap that base literal with runtime data (voice line,
-        provider content-field, resolved names) here. Branching is on the config
-        class, never the channel string, so subclass routing is automatic."""
+    def _system_prompt_body(self) -> str:
         config = self.mp.config
         if isinstance(config, UserConfig):
             return self._user_system_prompt()
@@ -155,20 +176,9 @@ class PromptService:
         return config.system_prompt
 
     def user_definition(self) -> str:
-        """``UserConfig.get_user_definition``: the newest ``user_synthesis``
-        version via :class:`UserSynthesisRow`, or the peer-to-peer fallback."""
         return UserSynthesisRow.latest_content() or _USER_DEFINITION_FALLBACK
 
     def user_prompt(self) -> str:
-        """The turn's user-message body, ported from each config's
-        ``get_user_prompt``.
-
-        A channel with no arm below raises :class:`UnroutedPromptChannel` rather
-        than returning an empty body. The sole caller is ``_build_messages`` on
-        the drive thread, so the raise stamps the turn CRASHED naming the
-        unrouted channel — the wiring error — instead of sending a contentless
-        message and letting the provider decide whether to answer nonsense or
-        reject it (Case V)."""
         channel = self._channel()
         if channel == _CHANNEL_USER:
             return self._user_prompt()
@@ -176,10 +186,8 @@ class PromptService:
             return self._schedule_prompt()
         if channel == _CHANNEL_MEMORY_HYGIENE:
             return self._memory_hygiene_prompt()
-        if channel == _CHANNEL_MEMORY_STEP:
-            return self._memory_step_prompt()
-        if channel == _CHANNEL_SKILLS_BUILDING:
-            return self._skill_suggestion_prompt()
+        if channel == _CHANNEL_MEMORY_CONVERSION:
+            return self._memory_conversion_prompt()
         if channel == _CHANNEL_THREAD_GIST:
             return self._thread_gist_prompt()
         if channel == _CHANNEL_WEB_BROWSE:
@@ -192,8 +200,6 @@ class PromptService:
             return self._code_agent_prompt()
         if channel == _CHANNEL_EXTERNAL_AGENT:
             return self._external_agent_prompt()
-        # vision, compaction and user_synthesis pass the raw input straight
-        # through.
         if channel in (
             _CHANNEL_VISION,
             _CHANNEL_COMPACTION,
@@ -202,11 +208,18 @@ class PromptService:
             return self.mp.raw_input
         raise UnroutedPromptChannel(channel)
 
+    def memory_pointers(self) -> str:
+        matches = MemoryRow.matches(self.mp.raw_input)
+        if not matches:
+            return ""
+        lines = [
+            f"#{match.id} ({match.happened_on}) {match.line} — "
+            f"{', '.join(match.matched)}"
+            for match in matches
+        ]
+        return f"\n\n{_MEMORY_POINTER_HEADER}\n" + "\n".join(lines)
+
     def image(self) -> dict[str, str] | None:
-        """``VisionConfig.get_image``: the vision turn's attached image as a
-        base64 payload, read from ``self.mp.metadata`` (keys ``image_path`` /
-        ``mime_type``). ``None`` when no image is attached — every non-vision
-        channel and a vision turn without a path."""
         meta = self.mp.metadata or {}
         path = meta.get("image_path")
         if not path:
@@ -215,76 +228,24 @@ class PromptService:
             data = base64.b64encode(fh.read()).decode()
         return {"data": data, "mime_type": cast("str", meta.get("mime_type")) or "image/png"}
 
-    # ── shared assembly fragments ────────────────────────────────────────────
-
     def previous_messages(self, drop_oldest: int = 0) -> str:
-        """The ``## Previous Messages`` block body (no header): this turn's
-        history view (``self.mp.transcript_service.read()``), each row formatted
-        ``[local-ts] Role: content``. ``drop_oldest`` lets a caller (e.g. the
-        history compactor, shrinking its own input) drop the N oldest rows — a
-        genuine external count, not mp-reachable."""
         rows = self.mp.transcript_service.read()[drop_oldest:]
         if not rows:
             return ""
         lines: list[str] = []
         for row in rows:
             fields = row.to_dict()
-            ts = self._format_ts(cast("str | None", fields.get("created_at")))
             raw_role = cast("str", fields.get("role") or "unknown")
-            role_label = "Assistant" if raw_role == "assistant" else raw_role
             content = cast("str", fields.get("content") or "").replace("\n", " ").strip()
+            ts = self._format_ts(cast("str | None", fields.get("created_at")))
+            role_label = speaker(row) or ("Assistant" if raw_role == "assistant" else raw_role)
             lines.append(f"[{ts}] {role_label}: {content}")
         return "\n".join(lines)
 
     def act_trail(self) -> str:
-        """The current exchange's tool-call trail, rendered ``[tool] params →
-        result`` one call per line. Scoped to this MP recursion instance
-        (``by_exchange``), so a reply or async re-entry sharing the turn sees
-        only its own calls — a prior exchange's raw trail lives on in the DB but
-        leaves context once that exchange synthesises (its synthesis carries
-        forward via Previous Messages). A mid-exchange compaction resets the
-        visible trail: only calls after the most recent ``chat_history_compactor``
-        marker render, mirroring the pre-rewrite ``_render_act_trail``.
-
-        The turn-0 auto-seed recall (``"_auto": true`` in its params) renders as
-        a ``[background_memory]`` context block instead of a tool-call row — a
-        seed presented as a call teaches the model that every turn opens with a
-        memory invocation. Same envelope body, relabeled wrapper; the
-        ``tool_calls`` row is untouched (episodic dedup and telemetry read it
-        there).
-
-        Interim-prose interleave: before the first surviving call anchored to
-        each assistant row of the current exchange, ``act_trail`` emits a line
-        ``[interim_response] <row content with newlines flattened to spaces>``.
-        Calls anchored directly to the input row (``transcript_id == mp.uid``)
-        render without an interim prefix; an assistant row anchoring no calls
-        (the final synthesis) never triggers an interim line; assistant rows
-        from a prior exchange never surface — ``exchange_assistant_rows``
-        floors at ``mp.uid`` so only this exchange's steps are in the lookup.
-        A chat-history compaction anchors to one assistant row and becomes the
-        interim cutoff: that row's interim prose AND its ordinary calls are
-        dropped (``call.id <= last_compaction``), while rows written after the
-        compactor marker still render with their interim prose.
-
-        Thinking-trace interleave: before the first surviving call (or interim
-        prose) anchored to each transcript id of the current exchange,
-        ``act_trail`` emits that anchor's stored thinking traces (in row order),
-        each wrapped ``[thinking]{trace}[end_thinking]``. Generation order was
-        think → prose → tools, so the trail reads that way. Traces anchored to
-        a row with no surviving call (an empty-completion steer at the exchange
-        input row, or a trace-only exchange) are emitted before the call trail —
-        chronologically they precede every call-bearing anchor — so no step's
-        trace is dropped and the prompt-level guard still renders a trace-only
-        trail."""
-        calls = self.mp.tool_call_service.by_exchange()
-        last_compaction = max(
-            (cast("int", call.id) for call in calls if call.tool_name == "chat_history_compactor"),
-            default=0,
-        )
-        cutoff = max(
-            (call.transcript_id for call in calls if call.tool_name == "chat_history_compactor"),
-            default=0,
-        )
+        fold = TurnCompactionService.fold(self.mp)
+        calls = fold.every
+        cutoff = fold.cutoff
         interim_rows = self.mp.transcript_service.exchange_assistant_rows()
         interim: dict[int, str] = {}
         for row in interim_rows:
@@ -302,47 +263,45 @@ class PromptService:
             if not trace or not trace.strip():
                 continue
             thinking.setdefault(tid, []).append(trace)
+        joins = self.mp.consumed_joins
         emitted: set[int] = set()
         parts: list[str] = []
-        # Traces anchored to rows that never got a call (an empty-completion
-        # steer at the exchange input row) precede every call-bearing anchor
-        # chronologically — emit them first so no step's trace is dropped.
-        called_tids = {call.transcript_id for call in calls}
-        for tid in sorted(t for t in thinking if t not in called_tids):
-            for trace in thinking[tid]:
-                parts.append(f"[thinking]{trace}[end_thinking]")
-            emitted.add(tid)
-        for call in calls:
-            if call.tool_name == "chat_history_compactor" or cast("int", call.id) <= last_compaction:
-                continue
-            result = call.result
-            tid = call.transcript_id
+
+        def lead_in(tid: int) -> None:
             if tid not in emitted and tid > cutoff:
-                if tid in thinking:
-                    for trace in thinking[tid]:
-                        parts.append(f"[thinking]{trace}[end_thinking]")
+                parts.extend(f"[thinking]{trace}[end_thinking]" for trace in thinking.get(tid, ()))
                 if tid in interim:
                     parts.append(f"[interim_response] {interim[tid]}")
                 emitted.add(tid)
-            if call.tool_name == Recall.NAME and '"_auto": true' in call.params:
-                body = result.split("\n", 1)[1] if "\n" in result else result
-                parts.append(
-                    f"[background_memory]\n{body}".replace("[end:recall]", "[end:background_memory]")
-                )
-                continue
+
+        def joined_after(tid: int) -> None:
+            lead_in(tid)
+            parts.extend(self.joined_line(row) for row in joins[tid])
+
+        called_tids = {call.transcript_id for call in calls}
+        for tid in sorted(t for t in thinking if t not in called_tids and t not in joins):
+            for trace in thinking[tid]:
+                parts.append(f"[thinking]{trace}[end_thinking]")
+            emitted.add(tid)
+        pending = sorted(joins, reverse=True)
+        for call in fold.carried:
+            result = self.mp.tool_call_service.shown(call)
+            tid = call.transcript_id
+            while pending and pending[-1] < tid:
+                joined_after(pending.pop())
+            lead_in(tid)
             parts.append(f"[{call.tool_name}] {call.params} → {result}")
+        while pending:
+            joined_after(pending.pop())
         return "\n".join(parts)
 
-    # ── dispatch + safe-fragment helpers ─────────────────────────────────────
+    def joined_line(self, row: Transcript) -> str:
+        return f"[{self._format_ts(row.created_at)}] {speaker(row) or 'user'}: {row.content}"
 
     def _channel(self) -> str:
-        """The dispatch key: the config's ``prompt_channel`` override, or its
-        ``channel`` when unset (§2.5 — the one declarative routing field)."""
         return self.mp.config.prompt_channel or self.mp.config.channel
 
     def _prev(self) -> str:
-        """:meth:`previous_messages`, guarded — a history-render hiccup must
-        never crash the turn (the pre-rewrite builders each wrapped this)."""
         try:
             return self.previous_messages()
         except Exception as exc:  # noqa: BLE001 — a history-render hiccup must not crash the turn
@@ -350,37 +309,26 @@ class PromptService:
             return ""
 
     def _trail(self) -> str:
-        """:meth:`act_trail`, guarded — the exception-safety the delegate
-        channels' ``render_trail`` wrapper used to provide."""
         try:
             return self.act_trail()
         except Exception as exc:  # noqa: BLE001 — a trail-render hiccup must not crash the turn
             logger.warning("[PromptService] act_trail failed: %s", exc, exc_info=True)
             return ""
 
-    def _handover(self) -> str:
-        """The post-compaction continuity banner, or ``""`` when there is no
-        hand-over stored on this turn."""
-        if not self.mp.turn_handover:
+    def _turn_compaction(self) -> str:
+        if not self.mp.turn_compaction:
             return ""
-        return _HANDOVER_FRAME.format(handover=self.mp.turn_handover)
+        return _TURN_COMPACTION_FRAME.format(summary=self.mp.turn_compaction)
 
-    def _world(self) -> str:
-        """``world_state.render()``, guarded — the turn's telemetry block, whose
-        ``local_time`` line is the ONLY date anchor any channel receives. Off-spine
-        telemetry, so a render hiccup must never crash the turn."""
-        try:
-            return world_state.render()
-        except Exception as exc:  # noqa: BLE001 — off-spine telemetry render must not crash the turn
-            logger.debug("[PromptService] world_state.render failed: %s", exc)
-            return ""
-
-    # ── UserConfig (channel="user") ──────────────────────────────────────────
+    def _task(self) -> str:
+        mp = self.mp
+        if mp.agent is not None and isinstance(mp.metadata.get("agent"), Agent):
+            return first_turn(mp.agent, mp.raw_input)
+        if mp.previous_turn_id is not None:
+            return later_turn(mp.channel, mp.previous_turn_id, mp.raw_input)
+        return chat_turn(cast("int | None", mp.metadata.get("tool_call_id")), mp.raw_input)
 
     def _user_system_prompt(self) -> str:
-        """``UserConfig``: the voice line (cache-warm prefix) over the config's
-        ``system_prompt`` base literal. Runs for ``UserConfig`` and its
-        ``DiscoveryConfig`` subclass."""
         try:
             voice_line = f"When responding; {personality_service.get_voice()}"
             prompt = f"{voice_line}\n\n{self.mp.config.system_prompt}"
@@ -390,18 +338,11 @@ class PromptService:
             return ""
 
     def _user_prompt(self) -> str:
-        """``UserConfig.get_user_prompt``: user_def, World State, Previous
-        Messages, blank, (post-compaction banner), input line, act trail —
-        same section order as the pre-rewrite assembly."""
         parts: list[str] = []
 
         user_def = self.user_definition()
         if user_def:
             parts.append(user_def)
-
-        rendered_ws = self._world()
-        if rendered_ws:
-            parts.append(rendered_ws)
 
         prev = self._prev()
         if prev:
@@ -409,11 +350,19 @@ class PromptService:
 
         parts.append("")
 
-        handover = self._handover()
-        if handover:
-            parts.append(handover)
+        work = self._turn_compaction()
+        if work:
+            parts.append(work)
 
-        parts.append(f"user: {self.mp.raw_input}")
+        anchor = self.mp.transcript_service.anchor_row()
+        response_id = cast("int | None", self.mp.metadata.get("response_id"))
+        label, follow_up = (
+            (speaker(anchor), reply_follow_up(anchor, response_id))
+            if anchor is not None else (None, "")
+        )
+        parts.append(f"[{self._input_stamp(anchor)}] {label or 'user'}: {self._task()}{follow_up}")
+        if self.mp.waiting_reminder:
+            parts.append(self.mp.waiting_reminder)
 
         trail = self._trail()
         if trail:
@@ -422,10 +371,6 @@ class PromptService:
         return "\n".join(parts)
 
     def _substitute_content_field(self, body: str) -> str:
-        """``substitute_provider_content_field``: replace the
-        ``{{provider_content_field_name}}`` placeholder with the selected
-        provider's content-field label. Best-effort — placeholder absent or
-        resolution failure leaves ``body`` unchanged."""
         if _CONTENT_FIELD_PLACEHOLDER not in body:
             return body
         try:
@@ -434,176 +379,86 @@ class PromptService:
             label = None
         return body.replace(_CONTENT_FIELD_PLACEHOLDER, label) if label else body
 
-    # ── ScheduledConfig (channel="schedule") ─────────────────────────────────
-
     def _schedule_prompt(self) -> str:
-        """``ScheduledConfig.get_user_prompt``: previous messages, the scheduled
-        task, then this turn's act trail — joined by blank lines."""
         parts: list[str] = []
         prev = self._prev()
         if prev:
             parts.append(f"## Previous Messages\n{prev}")
-        handover = self._handover()
-        if handover:
-            parts.append(handover)
-        parts.append(f"Scheduled task:\n{self.mp.raw_input}")
+        work = self._turn_compaction()
+        if work:
+            parts.append(work)
+        anchor = self.mp.transcript_service.anchor_row()
+        label = speaker(anchor) if anchor is not None else None
+        parts.append(f"[{self._input_stamp(anchor)}] {label or 'Scheduled task'}:\n{self._task()}")
         trail = self._trail()
         if trail:
             parts.append(trail)
         return "\n\n".join(parts)
 
-    # ── MemoryHygieneConfig (channel="memory_hygiene") ─────────────────────
-
     def _memory_hygiene_prompt(self) -> str:
-        """``MemoryHygieneConfig.get_user_prompt``: previous messages, the day-window
-        listing, then this turn's act trail — joined by blank lines."""
         parts: list[str] = []
         prev = self._prev()
         if prev:
             parts.append(f"## Previous Messages\n{prev}")
-        handover = self._handover()
-        if handover:
-            parts.append(handover)
+        work = self._turn_compaction()
+        if work:
+            parts.append(work)
         parts.append(self.mp.raw_input)
         trail = self._trail()
         if trail:
             parts.append(trail)
         return "\n\n".join(parts)
 
-    # ── MemoryStepConfig (prompt_channel="memory_step") ──────────────────────
-
-    def _memory_step_prompt(self) -> str:
-        """``MemoryStepConfig``: the transcript window the step records, then
-        this turn's act trail — joined by blank lines.
-
-        There is no input line. The step's instruction lives entirely in its
-        system prompt, so the body is the conversation it is being asked to
-        look at: the newest ``history_limit`` rows above the compaction
-        watermark, under the same ``## Previous Messages`` heading every other
-        channel uses. When a checkpoint exists, ``CompactionService.checkpoint``
-        wraps this body with the prose covering everything below the
-        watermark."""
-        parts: list[str] = []
-        prev = self._prev()
-        if prev:
-            parts.append(f"## Previous Messages\n{prev}")
-        trail = self._trail()
-        if trail:
-            parts.append(trail)
-        return "\n\n".join(parts)
-
-    # ── SkillSuggestionConfig (channel="skills_building") ────────────────────
-
-    def _skill_suggestion_prompt(self) -> str:
-        """``SkillSuggestionConfig.get_user_prompt``: the trigger turn's original
-        request and its FULL tool-call trail — every ``ToolCall.by_turn`` row
-        rendered ``[tool] params → result`` with NO compaction filtering (this
-        channel judges the raw workflow, unlike :meth:`act_trail`)."""
-        trigger_channel = self.mp._trigger_channel
-        trigger_turn_id = self.mp._trigger_turn_id
-        rows: list[ToolCall] = []
-        if trigger_channel is not None and trigger_turn_id is not None:
-            rows = ToolCall.by_turn(trigger_channel, trigger_turn_id)
-        parts = [
-            f"## Original User Request\n{self.mp.raw_input or ''}",
-            f"\n## Completed ACT Loop Trail ({len(rows)} iterations)",
-        ]
-        parts.extend(
-            f"[{row.tool_name}] {row.params or '{}'} → {row.result or ''}" for row in rows
-        )
-        return "\n".join(parts)
-
-    # ── ThreadGistConfig (channel="delegate:thread_gist") ────────────────────
+    def _memory_conversion_prompt(self) -> str:
+        return self.mp.raw_input
 
     def _thread_gist_prompt(self) -> str:
-        """``ThreadGistConfig.get_user_prompt``: the trigger thread's opener and
-        the first row beyond its settle0, non-assistant only, each rendered
-        ``[local-ts] content``. Empty when no trigger turn or no rows."""
         trigger_channel = self.mp._trigger_channel
         trigger_turn_id = self.mp._trigger_turn_id
         if trigger_channel is None or trigger_turn_id is None:
             return ""
-        rows = [
-            r for r in Transcript.by_turn(trigger_channel, trigger_turn_id)
-            if r.get("role") != "assistant"
-        ]
-        if not rows:
+        rows = Transcript.by_turn(trigger_channel, trigger_turn_id)
+        opening = next((r for r in rows if r.get("role") != "assistant"), None)
+        if opening is None:
             return ""
         settle = Transcript.settle0(trigger_channel, trigger_turn_id)
-        beyond = next(
-            (r for r in rows if settle is not None and cast("int", r.get("id")) > settle),
-            None,
-        )
-        picked = [rows[0]] + ([beyond] if beyond is not None and beyond is not rows[0] else [])
-        lines = ["# User Message Prompt", "## User Messages"]
-        for r in picked:
-            ts = format_date(cast("str | None", r.get("created_at")), CHAT_TIMESTAMP_FMT, for_ui=True) or ""
-            content = cast("str", r.get("content") or "").replace("\n", " ").strip()
-            lines.append(f"[{ts}] {content}")
+        reply = next((r for r in rows if settle is not None and r.get("id") == settle), None)
+        lines = ["# User Message Prompt", "## Opening Message"]
+        ts = self._format_ts(cast("str | None", opening.get("created_at")))
+        content = cast("str", opening.get("content") or "").replace("\n", " ").strip()
+        lines.append(f"[{ts}] {content}")
+        if reply is not None:
+            reply_content = cast("str", reply.get("content") or "").replace("\n", " ").strip()
+            if reply_content:
+                ts = self._format_ts(cast("str | None", reply.get("created_at")))
+                lines.append("## First Reply")
+                lines.append(f"[{ts}] {reply_content}")
         return "\n".join(lines)
 
-    # ── WebBrowseConfig (channel="delegate:web_browse") ──────────────────────
+    def _delegate_prompt(self, heading: str) -> str:
+        parts: list[str] = []
+        prev = self._prev()
+        if prev:
+            parts.append(f"## Previous Messages\n{prev}")
+        parts.append(f"[{self._input_stamp()}] {heading}:\n{self._task()}")
+        trail = self._trail()
+        if trail:
+            parts.append(trail)
+        return "\n\n".join(parts)
 
     def _web_browse_prompt(self) -> str:
-        """``WebBrowseConfig.get_user_prompt``: the browsing goal then this
-        turn's act trail."""
-        parts = [f"Browsing goal:\n{self.mp.raw_input}"]
-        trail = self._trail()
-        if trail:
-            parts.append(trail)
-        return "\n\n".join(parts)
-
-    # ── WebSearchConfig (channel="delegate:web_search") ──────────────────────
+        return self._delegate_prompt("Browsing goal")
 
     def _web_search_prompt(self) -> str:
-        """``WebSearchConfig.get_user_prompt``: the research query then this
-        turn's act trail."""
-        parts = [f"Research query:\n{self.mp.raw_input}"]
-        trail = self._trail()
-        if trail:
-            parts.append(trail)
-        return "\n\n".join(parts)
-
-    # ── PimConfig (channel="delegate:pim") ───────────────────────────────────
+        return self._delegate_prompt("Research query")
 
     def _pim_prompt(self) -> str:
-        """``PimConfig.get_user_prompt``: the personal-information instruction
-        then this turn's act trail."""
-        parts = [f"Instruction:\n{self.mp.raw_input}"]
-        trail = self._trail()
-        if trail:
-            parts.append(trail)
-        return "\n\n".join(parts)
-
-    # ── CodeAgentConfig (channel="delegate:code_agent") ──────────────────────
+        return self._delegate_prompt("Instruction")
 
     def _code_agent_prompt(self) -> str:
-        """``CodeAgentConfig.get_user_prompt``: World State, the coding task,
-        then this turn's act trail.
-
-        ``suppress_history=True`` makes this string the delegate's ENTIRE input,
-        so World State rides along deliberately: it carries the only date anchor
-        any channel receives, and a coding agent that cannot date its own work
-        writes wrong dates into the files it creates. Kept as its own builder
-        rather than remapped onto the user channel through ``prompt_channel`` —
-        a task is a hand-off, not a user utterance, and that assembly would also
-        inject the user-identity synthesis and a post-compaction banner naming a
-        tool this channel does not pin."""
-        parts: list[str] = []
-        rendered_ws = self._world()
-        if rendered_ws:
-            parts.append(rendered_ws)
-        parts.append(f"Task:\n{self.mp.raw_input}")
-        trail = self._trail()
-        if trail:
-            parts.append(trail)
-        return "\n\n".join(parts)
-
-    # ── EAMPConfig (channel="external-agent:{name}", prompt_channel="external_agent") ──
+        return self._delegate_prompt("Task")
 
     def _external_agent_definition(self) -> str:
-        """``EAMPConfig.get_user_definition``: the static agent identity string
-        from the config's captured ``_agent_name`` / ``_project``."""
         config = cast("_ExternalAgentConfig", self.mp.config)
         return (
             f"The user is {config._agent_name}, an external agent. "
@@ -611,16 +466,9 @@ class PromptService:
         )
 
     def _external_agent_system_prompt(self) -> str:
-        """``EAMPConfig.get_system_prompt``: the external-agent producer body
-        with the user's first name resolved from the latest user synthesis and
-        the agent/project placeholders filled — prefixed with the agent identity
-        definition. Any failure yields ``""`` (the pre-rewrite try/except
-        contract)."""
         config = cast("_ExternalAgentConfig", self.mp.config)
         try:
             body = config.system_prompt
-            # Bullet-form synthesis opens with punctuation — only a clean
-            # leading word can be read as the user's name.
             tokens = UserSynthesisRow.latest_content().split()
             user_name = tokens[0] if tokens and tokens[0].isalpha() else "the user"
             body = (
@@ -635,30 +483,33 @@ class PromptService:
             return ""
 
     def _external_agent_prompt(self) -> str:
-        """``EAMPConfig.get_user_prompt``: previous messages, a blank line, the
-        input line, then this turn's act trail — joined by single newlines (the
-        input line comes BEFORE the trail, the pre-rewrite ordering)."""
         parts: list[str] = []
         prev = self._prev()
         if prev:
             parts.append(f"## Previous Messages\n{prev}")
         parts.append("")
-        parts.append(f"user: {self.mp.raw_input}")
+        parts.append(f"[{self._input_stamp()}] user: {self._task()}")
         trail = self._trail()
         if trail:
             parts.append(trail)
         return "\n".join(parts)
 
-    # ── formatting helpers ───────────────────────────────────────────────────
+    def _input_stamp(self, anchor: Transcript | None = None) -> str:
+        row = anchor if anchor is not None else self.mp.transcript_service.anchor_row()
+        if row is not None:
+            return self._format_ts(row.created_at)
+        execution = self.mp.execution
+        if execution is not None:
+            return self._format_ts(execution.started_at)
+        logger.warning("[PromptService] no input row and no execution to stamp the input line from")
+        return _MISSING_TS_PLACEHOLDER
 
     def _format_ts(self, raw: str | None) -> str:
-        """``_format_ts``: one transcript row's ``created_at`` in the user's local
-        timezone, or the placeholder on a missing/unparseable value."""
         if raw is None or not raw.strip():
-            logger.warning("[PromptService] missing created_at on transcript row")
+            logger.warning("[PromptService] missing or blank timestamp")
             return _MISSING_TS_PLACEHOLDER
-        formatted = TimeFormatterService.local(raw)
+        formatted = TimeFormatterService.local(raw, _STAMP_FORMAT)
         if formatted is None:
-            logger.warning("[PromptService] unparseable created_at=%r", raw)
+            logger.warning("[PromptService] unparseable timestamp=%r", raw)
             return _MISSING_TS_PLACEHOLDER
         return formatted

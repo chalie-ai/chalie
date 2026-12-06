@@ -6,56 +6,115 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""Shared infrastructure for delegate tools (subagent-as-tools).
-
-A delegate tool is a standalone Ability that builds its OWN
-``ProcessorConfig`` subclass inside ``run()`` and calls
-``MessageProcessor.process(...).result()`` — there is no MessageProcessor
-subclass, no SUBAGENT_TYPES registry, and no make_subagent_config() factory.
-
-The framework provides one base class — :class:`DelegateAbility` — that every
-delegate tool inherits. It adds no behaviour of its own; it exists so delegate
-tools share a declared identity (and so the registry can treat them uniformly).
-The ``delegate_result`` / ``render_trail`` helpers below stay module-level
-functions each delegate calls to shape its return value.
-
-Per-tool ``run()`` bodies are intentionally NOT templated — each delegate
-builds a different ``*Config``, takes different query params, and applies
-different post-processing (e.g. ``web_browse`` attaches screenshots, ``vision``
-returns ``ok`` directly without going through ``delegate_result``).
-"""
-
 from __future__ import annotations
 
 import logging
-from abc import ABC
-from typing import TYPE_CHECKING, cast
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, ClassVar, cast
 
-from abilities._ability import Ability, B
+from abilities._ability import FOLLOW_UP_BLOCK, Ability, B
 from abilities._result import ToolResult
+from configs.enums.config_type import ConfigTypeEnum
+from exceptions import ThreadArchived
+from models.agent import Agent
+from models.tool_call import ToolCall
+from models.transcript import Transcript
+from models.turn_execution import TurnExecution
+from services.agent_service import CRASHED_TEXT, AgentService
 
 if TYPE_CHECKING:
-    from typing import Protocol
-
-    class _ActTrailRenderer(Protocol):
-        def _render_act_trail(self) -> str | None: ...
-
+    from controllers.message_processor import MessageProcessor
+    from services.processor_config import ProcessorConfig
 
 logger = logging.getLogger(__name__)
 
+USER_STOPPED_TEXT = (
+    "The user stopped this subagent before it finished. Do not retry it or "
+    "delegate the same task again; answer with what you already have, or tell "
+    "the user it was stopped."
+)
+
+
+def replies_late(kind: "ConfigTypeEnum | str | None") -> bool:
+    return kind == ConfigTypeEnum.USER
+
+
+def reply_label(name: str, n: int) -> str:
+    return f"Reply from {name} #{n}"
+
 
 class DelegateAbility(Ability[B], ABC):
-    """Base class for delegate tools — a declared shared identity, nothing more.
-    Abstract (lists ``ABC`` directly, like the other base mix-ins) so it is never
-    registered as a tool in its own right; concrete delegates fill in the
-    getters. Per-tool ``run()`` bodies are left to the subclass — each builds a
-    different ``*Config`` and query params — so the base is generic over the
-    subclass's bag (``DelegateAbility[ItsBag]``)."""
+    """Base class for the delegate tools that run their child turn through
+    :meth:`spawn`."""
+
+    FOLLOW_UP_TOOLS: ClassVar[tuple[str, ...]] = ()
+
+    @classmethod
+    @abstractmethod
+    def child_config(cls, caller: "ProcessorConfig") -> "ProcessorConfig | None":
+        pass
+
+    def spawn(self, config: "ProcessorConfig", instructions: str) -> "MessageProcessor":
+        from controllers.message_processor import MessageProcessor  # noqa: PLC0415
+
+        mp = self.mp
+        if mp is None:
+            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
+
+        child = MessageProcessor.process(
+            config,
+            raw_input=instructions,
+            metadata={
+                "origin": mp.origin,
+                "tool_call_id": self.tool_call_id,
+                "agent": Agent(
+                    type=self.NAME, prompt=instructions,
+                    spawned_by_channel=mp.channel, spawned_in_turn=mp.turn_id,
+                    context_id=mp.uid,
+                ),
+                "provider_id": mp.provider_id,
+                "thinking_level": mp.thinking_override or "auto",
+            },
+        )
+        mp.tool_call_service.reemit(self.tool_call_id)
+        return child
+
+    def delegate(self, instructions: str, *, hint: str) -> ToolResult:
+        mp = self.mp
+        if mp is None:
+            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
+        config = self.child_config(mp.config)
+        if config is None:
+            raise RuntimeError(f"{self.NAME}.run() reached delegate() for a caller that may not start one")
+        child = self.spawn(config, instructions)
+        if replies_late(mp.config.type()):
+            return self.started(child)
+        return self.wait_for(child, hint=hint)
+
+    def wait_for(self, child: "MessageProcessor", *, hint: str) -> ToolResult:
+        answer = child.result()
+        if child.execution is not None and child.execution.state == TurnExecution.CANCELLED:
+            return ToolResult.err(USER_STOPPED_TEXT, code="delegate-stopped")
+        return delegate_result(answer, hint=hint)
+
+    def started(self, child: "MessageProcessor") -> ToolResult:
+        if child.agent is None:
+            raise RuntimeError(f"{self.NAME}'s child turn {child.turn_id} opened without its agent row")
+        n = child.agent.agent_id
+        return ToolResult.ok(
+            f"Subagent {self.NAME} #{n} has been spawned. It will reply to you once it's done as "
+            f"\"{reply_label(self.NAME, n)}\". Acknowledge to the user that the agent has been "
+            "spawned and you'll be invoked automatically once it replies."
+        )
+
+    def follow_up(self, tr: ToolResult, action: "str | None") -> str:
+        """Invoked by DispatchService._execute on tool dispatch."""
+        if self.mp is not None and replies_late(self.mp.config.type()):
+            return ""
+        return super().follow_up(tr, action)
 
 
 def delegate_result(result: str, *, hint: str) -> ToolResult:
-    """An empty body is NOT success — mapped to ``code=delegate-no-answer`` so a
-    weak outer model self-corrects instead of trusting the silence."""
     if not result.strip():
         return ToolResult.err(
             "The delegate finished without producing an answer "
@@ -66,11 +125,106 @@ def delegate_result(result: str, *, hint: str) -> ToolResult:
     return ToolResult.ok(result)
 
 
-def render_trail(mp: object) -> str:
-    """Render the current act-trail for a delegate's user prompt, or '' on miss."""
+def replying_tools(tool_name: str) -> tuple[str, ...]:
+    from abilities._registry import AbilityRegistry  # noqa: PLC0415
+
+    from abilities.message_parent import MessageParentAbility  # noqa: PLC0415
+    from abilities.message_subagent import MessageSubagentAbility  # noqa: PLC0415
+    from abilities.message_thread import MessageThreadAbility  # noqa: PLC0415
+
+    if tool_name == MessageParentAbility.NAME:
+        return (MessageSubagentAbility.NAME,)
+    if tool_name == MessageThreadAbility.NAME:
+        return (MessageThreadAbility.NAME,)
+    if not AbilityRegistry.is_watchable_delegate(tool_name):
+        return ()
+    ability = cast("DelegateAbility", AbilityRegistry.get(tool_name))
+    return (ability.NAME, *ability.FOLLOW_UP_TOOLS)
+
+
+def agent_config(agent: Agent) -> "ProcessorConfig":
+    from abilities._registry import AbilityRegistry  # noqa: PLC0415
+    from configs.channels import UserConfig  # noqa: PLC0415
+
+    delegate = AbilityRegistry.get(agent.type)
+    if not isinstance(delegate, DelegateAbility):
+        raise RuntimeError(f"subagent #{agent.agent_id}: {agent.type} is not a delegate")
+    config = delegate.child_config(UserConfig())
+    if config is None:
+        raise RuntimeError(f"subagent #{agent.agent_id}: {agent.type} runs no turn for the chat")
+    return config.on_channel(agent.channel)
+
+
+def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
+    """Invoked by MessageProcessor's end-of-turn hook and run.py's boot sweep."""
+    from abilities.message_parent import ended_on_message_parent, holds  # noqa: PLC0415
+    from configs.channels import UserConfig  # noqa: PLC0415
+    from controllers.message_processor import MessageProcessor  # noqa: PLC0415
+    from services.turn_execution_service import STOP_REASON_PARENT_STOPPED  # noqa: PLC0415
+
+    agent = AgentService.of_channel(channel)
+    if agent is None or not holds(agent):
+        return
+    rows = Transcript.by_turn(channel, turn_id)
+    if rows and rows[0]["role"] == "memory":
+        return
+
+    name = agent.type
+    execution = TurnExecution.latest(channel, turn_id)
+    if execution is None or execution.ended_at is None:
+        raise RuntimeError(f"{name} #{agent.agent_id} turn {turn_id} ended without a closed turn execution")
+    response_id: int | None = None
+    if execution.state == TurnExecution.COMPLETED:
+        if ended_on_message_parent(channel, turn_id):
+            logger.info("[DELEGATE] %s #%d turn %d: ended on a message to its caller, no reply",
+                        name, agent.agent_id, turn_id)
+            return
+        if answer.strip():
+            text = answer
+            response_id = Transcript.last_answer_id(channel, turn_id)
+            if response_id is None:
+                raise RuntimeError(f"{name} #{agent.agent_id} turn {turn_id} answered without a settled row")
+        else:
+            text = f"This {name} finished without an answer."
+    elif execution.state == TurnExecution.CANCELLED:
+        if execution.stop_reason == STOP_REASON_PARENT_STOPPED:
+            logger.info("[DELEGATE] %s #%d turn %d: stopped by its caller, no reply", name, agent.agent_id, turn_id)
+            return
+        text = USER_STOPPED_TEXT
+    elif execution.state == TurnExecution.CRASHED:
+        text = CRASHED_TEXT
+    else:
+        raise RuntimeError(f"{name} #{agent.agent_id} turn {turn_id} ended in unexpected state {execution.state!r}")
+
+    call_id = AgentService.spawn_call_id(agent)
+    if call_id is None:
+        raise RuntimeError(f"{name} #{agent.agent_id}: the call that spawned it no longer exists")
     try:
-        trail = cast("_ActTrailRenderer", mp)._render_act_trail()
-        return trail or ""
-    except Exception:
-        logger.warning("[DELEGATE] act-trail render failed", exc_info=True)
+        opened = MessageProcessor.deliver(
+            UserConfig(), text, role=agent.channel, thread_id=agent.spawned_in_turn,
+            tool_call_id=call_id, response_id=response_id,
+        )
+    except ThreadArchived:
+        logger.info("[DELEGATE] %s #%d turn %d: thread %d is archived, reply dropped",
+                    name, agent.agent_id, turn_id, agent.spawned_in_turn)
+        return
+    logger.info(
+        "[DELEGATE] %s #%d turn %d: reply sent to %s (%s)", name, agent.agent_id, turn_id,
+        agent.spawned_by_channel, f"turn {opened.turn_id}" if opened is not None else "queued",
+    )
+
+
+def reply_follow_up(row: Transcript, response_id: int | None) -> str:
+    from abilities._registry import AbilityRegistry  # noqa: PLC0415
+
+    if response_id is None:
         return ""
+    link = row.tool_call_id
+    call = ToolCall.get(int(link)) if link is not None and link.isdecimal() else None
+    if call is None or not AbilityRegistry.is_watchable_delegate(call.tool_name):
+        raise RuntimeError(f"transcript row {row.id} carries answer row {response_id} but no delegate call")
+    answer = Transcript.get(response_id)
+    if answer is None:
+        raise RuntimeError(f"transcript row {row.id} carries answer row {response_id}, which does not exist")
+    follow_up = AbilityRegistry.get(call.tool_name).follow_up(ToolResult.ok(answer.content), None)
+    return f"\n{FOLLOW_UP_BLOCK.format(text=follow_up)}" if follow_up else ""

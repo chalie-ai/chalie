@@ -5,7 +5,7 @@
  * success body stays a raw binary stream.
  *
  *   POST /api/snapshot/export → streams a single .zip clone of the instance
- *                               (databases, documents, skills, secrets).
+ *                               (databases, documents, secrets).
  *                               Body { password } → AES-256 zip when set.
  *   POST /api/snapshot/import → multipart { file, password? }; stages a FULL
  *                               wipe-and-replace restore and restarts the

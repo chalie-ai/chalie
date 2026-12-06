@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { cognition, type MemoryResponse } from '../../api/cognition';
 import { capitalize, formatDate } from '../../utils/format';
-import { useAsyncResource } from '@chalie/shared';
+import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 
 type MemorySource = 'graph' | 'map';
@@ -35,22 +35,22 @@ const hasMore = computed(() => data.value.has_more ?? false);
 function selectSource(s: MemorySource): void {
   source.value = s;
   offset.value = 0;
-  reload();
+  void reload();
 }
 
 function submitSearch(): void {
   offset.value = 0;
-  reload();
+  void reload();
 }
 
 function loadMore(): void {
   offset.value += 50;
-  reload();
+  void reload();
 }
 </script>
 
 <template>
-  <template v-if="loading"><div class="loading">Loading…</div></template>
+  <template v-if="loading"><LoadingSkeleton class="loading" :rows="4" /></template>
   <template v-else-if="loadFailed"><EmptyState message="Failed to load data." /></template>
   <template v-else>
     <div class="records-controls">
@@ -95,7 +95,7 @@ function loadMore(): void {
         </tbody>
       </table>
       <div v-if="hasMore" class="records-footer">
-        <button class="btn btn-secondary" @click="loadMore">Load more</button>
+        <button class="btn" @click="loadMore">Load more</button>
       </div>
     </template>
   </template>

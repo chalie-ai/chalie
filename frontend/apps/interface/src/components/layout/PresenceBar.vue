@@ -1,32 +1,34 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Brain, CalendarClock, Clock, Moon, Search, Sun } from '@lucide/vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { Bot, Brain, CalendarClock, Globe, Moon, Search, Sun } from '@lucide/vue';
 import { useSessionStore } from '../../stores/session';
-import { useTasksStore } from '../../stores/tasks';
-import { ConfigType, platform, useTheme } from '@chalie/shared';
+import { useBrowserStore } from '../../stores/browser';
+import { useAgentsStore } from '../../stores/agents';
+import { ChalieMark, ConfigType, webPlatformAdapter, useTheme } from '@chalie/shared';
 import { emit } from '../../composables/useEventBus';
-import { useDockBusy } from '../../composables/useDockBusy';
-import { useThreadActivity } from '../../utils/threadActivity';
-import { hasDoneScheduled } from '../../utils/turnDom';
+import { hasDoneScheduled, isAnyTurnWorking } from '../../utils/turnDom';
 
-// D16 — scheduler-dock activity cue: aqua icon when any scheduled turn is
+// Scheduler-dock activity cue: pink icon when any scheduled turn is
 // "done" (settled unseen). Mirrors SchedulerDock.vue's bumpActivity pattern.
 const hasSchedulerActivity = ref(hasDoneScheduled());
+// The mark's dot pulses while any thread has work in flight.
+const isSending = ref(isAnyTurnWorking(ConfigType.USER));
 
+// A turn's working state changes on a WS frame ('turn-state-changed') and on
+// a render that stamps it from the fetched block ('turn-upserted').
 function onTurnStateChanged(): void {
   hasSchedulerActivity.value = hasDoneScheduled();
+  isSending.value = isAnyTurnWorking(ConfigType.USER);
 }
 const session = useSessionStore();
 
-// D3: replaces the retired `session.isSending` store getter — the logo
-// breathes while the main spine (no stable turn_id) has anything working.
-const isSending = useDockBusy(() => null, () => ConfigType.USER);
+const browser = useBrowserStore();
+const agents = useAgentsStore();
 
-const tasks = useTasksStore();
-
-/** DOM-derived (no store) — see `utils/threadActivity.ts`. */
-const threadActivity = useThreadActivity();
-const totalCount = computed(() => threadActivity.value.length);
+function toggleBrowser(): void {
+  if (browser.open) browser.closePanel();
+  else browser.openPanel();
+}
 
 const { toggle, theme } = useTheme();
 
@@ -37,25 +39,33 @@ function handleThemeToggle(): void {
 
 /** Settings button → open the Brain admin dashboard via the platform adapter. */
 function handleSettings(): void {
-  platform.openBrain();
+  webPlatformAdapter.openBrain();
 }
 
 onMounted(() => {
   document.addEventListener('turn-state-changed', onTurnStateChanged);
+  document.addEventListener('turn-upserted', onTurnStateChanged);
 });
 onBeforeUnmount(() => {
   document.removeEventListener('turn-state-changed', onTurnStateChanged);
+  document.removeEventListener('turn-upserted', onTurnStateChanged);
 });
 </script>
 
 <template>
   <header class="presence-bar">
-    <img
-      class="presence-logo"
-      :class="{ 'presence-logo--active': isSending }"
-      src="/icons/icon.png"
-      alt="Chalie"
-    />
+    <!-- The mark is the way back to the full list: it closes the open thread,
+         and the sidebar store takes the overlay down with it (its watcher on
+         `session.threadOpen`), so nothing here calls the sidebar store. -->
+    <button
+      type="button"
+      class="presence-bar__home"
+      aria-label="All threads"
+      title="Show all threads"
+      @click="session.closeThreadPanel()"
+    >
+      <ChalieMark :size="28" :working="isSending" />
+    </button>
     <div class="presence-bar__right">
       <button
         id="searchBtn"
@@ -64,7 +74,7 @@ onBeforeUnmount(() => {
         title="Search threads (⌘K)"
         @click="session.openSearch()"
       >
-        <Search :size="18" aria-hidden="true" />
+        <Search :size="16" aria-hidden="true" />
       </button>
       <button
         id="schedulerDockBtn"
@@ -74,20 +84,31 @@ onBeforeUnmount(() => {
         title="Schedules"
         @click="session.openSchedulerDock()"
       >
-        <CalendarClock :size="18" aria-hidden="true" />
+        <CalendarClock :size="16" aria-hidden="true" />
       </button>
       <button
+        v-if="agents.active.length > 0"
         id="taskDrawerBtn"
-        class="btn-icon task-drawer-trigger"
-        :class="{ 'has-activity': totalCount > 0 }"
+        class="btn-icon has-activity"
         aria-label="Activity"
         title="Activity"
-        @click="tasks.open()"
+        @click="agents.open()"
       >
-        <Clock :size="18" aria-hidden="true" />
+        <Bot :size="16" aria-hidden="true" />
+      </button>
+      <button
+        id="browserBtn"
+        class="btn-icon"
+        :class="{ 'has-activity': browser.waiting }"
+        :aria-expanded="browser.open"
+        :aria-label="browser.waiting ? 'Browser, a tab is waiting for you' : 'Browser'"
+        title="Browser"
+        @click="toggleBrowser"
+      >
+        <Globe :size="16" aria-hidden="true" />
       </button>
       <button id="settingsBtn" class="btn-icon" aria-label="Settings" @click="handleSettings">
-        <Brain :size="18" />
+        <Brain :size="16" />
       </button>
       <button
         id="themeBtn"
@@ -96,50 +117,38 @@ onBeforeUnmount(() => {
         title="Toggle light / dark"
         @click="handleThemeToggle"
       >
-        <Moon v-if="theme === 'dark'" :size="18" aria-hidden="true" />
-        <Sun v-else :size="18" aria-hidden="true" />
+        <Moon v-if="theme === 'dark'" :size="16" aria-hidden="true" />
+        <Sun v-else :size="16" aria-hidden="true" />
       </button>
     </div>
   </header>
 </template>
 
 <style scoped lang="scss">
-.task-drawer-trigger {
-  position: relative;
+// The mark as a control: a bare button, so the logo keeps its 28px and the bar
+// keeps its line. The focus ring is the one every other button in this header
+// takes from the shared base stylesheet (afterhours.css `:focus-visible`),
+// restated here so the mark shows it too.
+.presence-bar__home {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
 }
 
-// Chalie logo — the bar's left mark. Static at rest; a slow, slight opacity
-// breathe (0.7 → 1) while a turn is in flight, in sync with the in-feed
-// "thinking…" anchor. The gradient mark reads on both theme scrims (Rule 7).
-.presence-logo {
-  height: 30px;
-  width: auto;
-  display: block;
-  user-select: none;
-  -webkit-user-drag: none;
+.presence-bar__home:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
 }
 
-.presence-logo--active {
-  animation: presence-logo-breathe 2.5s ease-in-out infinite;
-}
-
-@keyframes presence-logo-breathe {
-  0%,
-  100% {
-    opacity: 0.7;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-// D16 — aqua cue on the scheduler dock button when any scheduled turn is
-// "done" (settled unseen). The CalendarClock SVG inherits this via
-// currentColor, so setting it on the button cascades to the icon.
+// Pink cue on a dock button: the scheduler's when any scheduled turn is
+// "done" (settled unseen), the Activity button's while it shows (an agent is
+// running or waiting), the browser's while a tab waits for the user. The
+// icon SVG inherits this via currentColor, so setting it on the button
+// cascades to the icon.
 .has-activity {
-  color: var(--cyan);
+  color: var(--pink-text);
 }
 </style>

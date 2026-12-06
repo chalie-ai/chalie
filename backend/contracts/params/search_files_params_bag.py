@@ -19,12 +19,10 @@ from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 
-_ACTIONS = ("glob", "grep", "content")
+_ACTIONS = ("glob", "grep")
 
 # The grep context window: lines shown above AND below each matched line.
-# Owned here because the bag enforces the clamp; the ability imports the
-# default for its glob path (where no context is rendered but the gather/cache
-# key still carries a width).
+# Owned here: the bag supplies the default and enforces the clamp.
 DEFAULT_CONTEXT_LINES = 5
 MAX_CONTEXT_LINES = 20
 
@@ -47,8 +45,6 @@ class SearchFilesParamsBag(ParamBag):
                 return SearchFilesGlobParams.from_params(params)
             case "grep":
                 return SearchFilesGrepParams.from_params(params)
-            case "content":
-                return SearchFilesContentParams.from_params(params)
             case unknown:
                 return ToolResult.err(
                     f"Unknown search_files action: {unknown!r}.",
@@ -83,7 +79,7 @@ class SearchFilesParamsBag(ParamBag):
 @dataclass(frozen=True, slots=True)
 class SearchFilesGlobParams(SearchFilesParamsBag):
     """``query`` is required and non-blank (``empty-query`` otherwise);
-    ``directory`` defaults to the filesystem root; ``page`` is 1-based —
+    ``directory`` defaults to the home directory (~); ``page`` is 1-based —
     a non-numeric value is ``invalid-param``, an out-of-range one clamps."""
 
     query: str
@@ -92,7 +88,7 @@ class SearchFilesGlobParams(SearchFilesParamsBag):
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        directory = cls.str_default(params, Keys.directory, default="/")
+        directory = cls.str_default(params, Keys.directory, default="~")
         if isinstance(directory, ToolResult):
             return directory
         page = cls.clamp_int(params, Keys.page, default=1, lo=1, hi=_MAX_PAGE)
@@ -117,7 +113,7 @@ class SearchFilesGrepParams(SearchFilesParamsBag):
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        directory = cls.str_default(params, Keys.directory, default="/")
+        directory = cls.str_default(params, Keys.directory, default="~")
         if isinstance(directory, ToolResult):
             return directory
         page = cls.clamp_int(params, Keys.page, default=1, lo=1, hi=_MAX_PAGE)
@@ -141,24 +137,3 @@ class SearchFilesGrepParams(SearchFilesParamsBag):
             page=page,
             context_lines=context_lines,
         )
-
-
-@dataclass(frozen=True, slots=True)
-class SearchFilesContentParams(SearchFilesParamsBag):
-    """``query`` is required and non-blank (``empty-query`` otherwise);
-    ``page`` is 1-based — a non-numeric value is ``invalid-param``, an
-    out-of-range one clamps. No ``directory`` or ``context_lines`` — the
-    content index is global."""
-
-    query: str
-    page: int
-
-    @classmethod
-    def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        page = cls.clamp_int(params, Keys.page, default=1, lo=1, hi=_MAX_PAGE)
-        if isinstance(page, ToolResult):
-            return page
-        query = cls._query(params)
-        if isinstance(query, ToolResult):
-            return query
-        return cls(query=query, page=page)

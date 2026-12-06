@@ -11,9 +11,10 @@ fires each independently as its cron matches.
 """
 
 from cron.base import IdleGatedJob, ScheduledJob, ScheduledJobProtocol
+from cron.jobs.auto_archive import AutoArchiveJob
 from cron.jobs.capability_sync import CapabilitySyncJob
-from cron.jobs.discovery import DiscoveryJob
 from cron.jobs.garbage_collection import GarbageCollectionJob
+from cron.jobs.memory_conversion import MemoryConversionJob
 from cron.jobs.memory_hygiene import MemoryHygieneJob
 from cron.jobs.scheduled_items import ScheduledItemsDispatcherJob
 
@@ -26,9 +27,10 @@ from cron.jobs.scheduled_items import ScheduledItemsDispatcherJob
 JOBS: tuple[ScheduledJob, ...] = (
     ScheduledItemsDispatcherJob(),
     CapabilitySyncJob(),
-    DiscoveryJob(),
     GarbageCollectionJob(),
     MemoryHygieneJob(),
+    MemoryConversionJob(),
+    AutoArchiveJob(),
 )
 
 __all__ = [

@@ -6,87 +6,73 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""MessageProcessor — the single MP-spine orchestrator (§1.1).
-
-The one class that drives an LLM turn end-to-end. Every rule the spine is built
-on lands here:
-
-* **Rule 1** — this is the *sole* orchestrator; nothing else sequences a turn.
-* **Rule 2** — the constructor only wires instances and flags (Critical 2 / I2:
-  zero DB, zero WS, zero side-effects at construction — the ctor is inert).
-* **Rules 3–4** — every LLM-tracking coordinating service is constructed with
-  ``self`` and only ever reaches another service through ``self.mp.<service>``;
-  this controller is the hub, the services are spokes, and no spoke talks to
-  another spoke directly.
-* **Rules 5–9** — every DB-stored, LLM-touching object is a model reached through
-  a service (SQL only in Model/Query), every external effect (WS emit) fires from
-  those services, and this controller never emits WS itself. The terminal-state
-  frame and (on a crash) the user-facing crash toast are both broadcast by
-  :meth:`TurnExecutionService.finish`, not from here.
-
-**The process/begin/_step contract (Dylan's ruling, §4.3):**
-
-``process()`` (the single public entrypoint, Critical 1) constructs the inert
-instance, calls ``begin()``, then returns the instance. ``begin()`` runs the
-synchronous side-effects — atomic per-channel turn-id allocation + input row +
-execution-row open, all inside one single-writer ``BEGIN IMMEDIATE`` transaction
-(§6.8) — then fires a daemon thread running ``_drive`` and returns immediately
-(it does **not** join). Because the execution row is opened synchronously before
-the thread spawns, ``mp.execution`` is populated the moment ``process()``
-returns: a POST handler reads the WORKING execution handle instantly and live
-output then streams over WS, while fire-and-forget callers (scheduler) read the
-allocated id off ``mp.metadata``.
-
-The thinking override is resolved per-turn in ``_setup`` (after ``begin()`` has
-allocated ``turn_id`` and written the input row) by reading the transcript's
-``thinking_level`` column for the current (channel, turn_id); ``medium``/``high``
-becomes the override, ``auto``/NULL leaves it unset so the deliberation gate
-decides normally.
-
-``_step()`` is the **recursive** step loop: send → (compact-and-continue on
-over-cap) → store any prose → dispatch tool calls → recurse; it bottoms out when
-the model returns a turn with no tool calls. The first ``_step()`` is isolated onto
-the daemon thread by ``begin()``; every recursive call is synchronous within that
-thread. Synchronous text-consumers (delegate abilities, mcp_server, the
-user-synthesis generator) call ``process()`` then ``result()`` to join the
-thread and read the final text.
-"""
 
 from __future__ import annotations
 
 import json
 import logging
 import re
+import time
 from collections import Counter
-from threading import Thread
-from typing import TYPE_CHECKING, Protocol, cast
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import Future
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from functools import partial
+from threading import Thread, get_ident
+from typing import TYPE_CHECKING, Literal, cast, overload
 
-from configs.channels.user import UserConfig
-from configs.enums.channels import Channel
+from abilities._delegate import agent_config, replies_late, reply_to_caller, replying_tools
+from abilities.thread_compaction import ThreadCompaction
+from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds, waiting_reminder
+from abilities.message_subagent import awaits_reply
+from abilities.plan import PlanAbility, plans
+from configs.channels import config_for
+from configs.enums.channels import Channel, delegate_type
+from configs.enums.config_type import ConfigTypeEnum
+from configs.enums.param_key import Keys
+from configs.enums.plan_task_status import PlanTaskStatus
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
 from exceptions import (
+    AgentStopped,
+    CompactionFailed,
     ContextLimit,
     EmptyCompletionLoop,
     ProviderResponseError,
     ProviderRetriesExhaustedError,
+    ProviderTimeoutError,
     RunAwayLoop,
+    StepCapExceeded,
+    ThreadArchived,
+    VaultLockedError,
 )
+from models.agent import Agent
+from models.plan_task import PlanTask
 from models.provider_request import ProviderRequest
+from models.message_queue import MessageQueue
+from models.tool_call import ToolCall
+from models.thread import Thread as ThreadRow
 from models.turn_execution import TurnExecution
+from models.turn_signal import TurnSignal
 from models.transcript import Transcript
 from models.transcript_thinking import TranscriptThinking
+from services.agent_service import AgentService
 from services.compaction_service import CompactionService
 from services.database import Database
 from services.dispatch_service import DispatchService
 from services.gist_service import GistService
 from services.llm_log_service import LlmLogService
+from services.message_queue_service import MessageQueueService
 from services.prompt_service import PromptService
+from services.provider_cache_service import ProviderCacheService
 from services.provider_service import ProviderService
 from services.tool_call_service import ToolCallService
 from services.transcript_service import TranscriptService
+from services.turn_compaction_service import TurnCompactionService
 from services.turn_execution_service import TurnExecutionService
 from services.websocket import Websocket
+from tools.browser.session import close_session
 
 if TYPE_CHECKING:
     from contracts.json_serializable import JsonSerializable
@@ -95,23 +81,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Provider resend budget — three attempts before a turn surfaces as failed.
-_MAX_PROVIDER_ATTEMPTS = 3
-#: Real tool-calls a ``user`` turn must make before a proactive-skill scan fires.
-_PROACTIVE_SUGGESTION_MIN_CALLS = 4
+_PROVIDER_RETRY_WAITS_S: tuple[float, ...] = (
+    1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0,
+)
 
-#: Runaway-loop thresholds. A turn has no iteration cap, so a model stuck
-#: re-emitting the same tool call or the same prose would loop until the context
-#: caps out. The same (tool, params) invoked this many times, or the same
-#: non-empty response text emitted this many times, within one turn_execution
-#: trips a loud ``RunAwayLoop`` (a CRASHED turn).
+_RETRY_STOP_POLL_S = 1.0
+
 _RUNAWAY_TOOL_CALL_LIMIT = 5
 _RUNAWAY_TEXT_LIMIT = 3
 
-#: Empty-completion steers granted before the turn trips ``EmptyCompletionLoop``
-#: (a CRASHED turn): a completion with no tool calls and no text, on a turn with
-#: no tool activity at all, is steered into a retry — the steer text enters the
-#: next request body, since without it the re-send would be byte-identical.
 _EMPTY_COMPLETION_STEER_LIMIT = 2
 _EMPTY_COMPLETION_STEER = (
     "Your previous reply was empty — no message and no tool calls. An empty "
@@ -119,11 +97,66 @@ _EMPTY_COMPLETION_STEER = (
     "tools you need, or write your reply."
 )
 
-#: Consecutive ``ContextLimit`` hits a single turn may recover from before the
-#: error is allowed out. Compaction is the only lever, so a hit that survives it
-#: will survive the next one too — recursing past this is an infinite loop, not
-#: persistence.
+_PLAN_NUDGE = (
+    "Your session was interrupted, continue where you left off. "
+    "If there is nothing left to do mark every open task in your plan as done or cancelled"
+)
+_CLOSED_TASK = (PlanTaskStatus.DONE, PlanTaskStatus.CANCELLED)
+
 _CONTEXT_LIMIT_RECOVERY_LIMIT = 3
+
+_STEP_COMPACTION_AT = 0.9
+
+_GROWTH_MARGIN_STEPS = 2
+
+_PREEMPTIVE_COMPACTION_AT = 0.85
+
+_ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
+
+
+def _without_echoed_calls(text: str, tool_calls: list[dict[str, object]]) -> str:
+    names = {call["name"] for call in tool_calls}
+    lines = (text or "").splitlines()
+    kept = [line for line in lines if not ((match := _ECHOED_CALL.match(line.strip())) and match[1] in names)]
+    return text if len(kept) == len(lines) else "\n".join(kept).strip()
+
+
+def _queued_config(channel: str) -> ProcessorConfig:
+    agent = AgentService.of_channel(channel)
+    if agent is not None:
+        return agent_config(agent)
+    for config_type in ConfigTypeEnum:
+        try:
+            config = config_for(config_type)
+        except ValueError:
+            continue
+        if config.channel == channel:
+            return config
+    raise ValueError(f"no config opens the turn of a message queued on {channel}")
+
+
+def _working(channel: str, agent: Agent | None) -> bool:
+    return TurnExecution.open_on(channel) is not None or (agent is not None and agent.status == Agent.RUNNING)
+
+
+def _lane_busy(channel: str, thread_id: int, type_: str | None, agent: Agent | None, role: str) -> bool:
+    if agent is not None:
+        return _working(channel, agent)
+    if type_ is None:
+        return TurnExecution.open_for_role(channel, role) is not None
+    return TurnExecution.lane_open(channel, type_, thread_id) is not None
+
+
+@dataclass
+class _Waiter:
+    """A caller blocked on a queued message: the config its turn runs on, and
+    the future the turn that opens it completes."""
+
+    config: ProcessorConfig
+    future: Future[MessageProcessor] = field(default_factory=Future)
+
+
+_waiters: dict[int, _Waiter] = {}
 
 
 class _TurnCancelled(Exception):
@@ -131,18 +164,10 @@ class _TurnCancelled(Exception):
     ``_drive`` to stamp the execution CANCELLED (never leaves this module)."""
 
 
-class _ExternalAgentConfig(Protocol):
-    """The external-agent config surface ``_disclose_to_human`` reads — declared
-    structurally so the loop-in-human branch stays typed without importing the
-    concrete config (Rule 4: the controller depends on shape, not identity)."""
-
-    _agent_name: str
-    _project: str
-    _loop_in_human: bool
-
-
 class MessageProcessor:
     """Drives one LLM turn (§1.1). Constructed inert; run via :meth:`process`."""
+
+    turn_compacted_call_id: int | None = None
 
     def __init__(
         self,
@@ -151,11 +176,6 @@ class MessageProcessor:
         raw_input: str = "",
         metadata: dict[str, object] | None = None,
     ) -> None:
-        """Wire instances and flags only — no DB, no WS, no side-effects (I2).
-
-        ``turn_id`` is the caller's request: ``-1`` opens a fresh MAIN turn;
-        a real id (``>= 0``) forks a reply into that existing turn. The
-        allocated id is resolved later, synchronously, inside :meth:`begin`."""
         self.config = config
         self.raw_input = raw_input
         self.metadata: dict[str, object] = metadata if metadata is not None else {}
@@ -163,51 +183,44 @@ class MessageProcessor:
         self.turn_id: int = turn_id
         self._forked: bool = turn_id != -1
 
-        # Per-turn state, populated synchronously in begin() / on the drive thread.
         self.uid: int | None = None
         self.current_transcript_id: int | None = None
         self.execution: TurnExecution | None = None
+        self.agent: Agent | None = None
+        self.previous_turn_id: int | None = None
         self.active_tools: list[str] = []
         self.thinking_level: str = "low"
         self.thinking_override: str | None = None
-        self.turn_handover: str = ""
+        self.provider_id: int | None = None
+        self.turn_compaction: str = ""
+        self.turn_compacted_call_id = None
         self.seeding_turn_zero: bool = False
         self._placed_attachments: list[str] = []
         self._trigger_channel: str | None = cast("str | None", self.metadata.get("trigger_channel"))
         self._trigger_turn_id: int | None = cast("int | None", self.metadata.get("trigger_turn_id"))
         self._thread: Thread | None = None
         self._result_text: str = ""
-        # Stashes the caught exception (if any) so callers can isinstance-check
-        # the crash's exception class — the stop_reason string loses that. None
-        # on clean turns.
         self.crash_exception: Exception | None = None
 
-        # Runaway-loop guard tallies — scoped to this turn_execution (this
-        # instance persists across the whole recursive _step chain). Keyed by
-        # identical tool call ``(name, canonical-params)`` and by identical
-        # (stripped, non-empty) response text. ``_invocation_key`` is the shared
-        # key constructor; ``repeat_call_count`` is the read path used by
-        # DispatchService to steer from the second identical call;
-        # ``_guard_runaway`` is the only writer.
         self._tool_invocations: Counter[tuple[str, str]] = Counter()
         self._text_emissions: Counter[str] = Counter()
+        self._model_steps: int = 0
 
-        # Empty-completion guard — scoped to this turn_execution like the tallies
-        # above: counts completions with no tool calls and no text on a turn with
-        # no tool activity at all; the flag arms a one-shot steer for the next
-        # _build_messages.
         self._empty_completions: int = 0
-        self._empty_completion_steer: bool = False
-        # Reset by every send that gets through, so it counts consecutive
-        # failures to fit rather than a turn's lifetime total — a long turn may
-        # legitimately outgrow the window more than once as tools add output.
+        self._system: str = ""
+        self._conversation: list[dict[str, object]] = []
+        self._idle_since_nudge: bool = False
         self._context_limit_hits: int = 0
+        self._context_occupied: int | None = None
 
-        # Infrastructure handles.
+        self._consumed_through: int = 0
+        self.consumed_joins: dict[int, list[Transcript]] = {}
+        self.waiting_reminder: str = ""
+        self.memory_pointers: str = ""
+        self._held: tuple[int, list[Callable[[], None]]] | None = None
+
         self.db = Database()
 
-        # Coordinating services (Rule 3: each holds this mp; Rule 4: they reach
-        # one another only through self.mp.<service>).
         self.transcript_service = TranscriptService(self)
         self.tool_call_service = ToolCallService(self)
         self.turn_execution_service = TurnExecutionService(self)
@@ -218,37 +231,57 @@ class MessageProcessor:
         self.prompt_service = PromptService(self)
         self.gist_service = GistService(self)
 
-    # ── websocket ────────────────────────────────────────────────────────────────
 
     def push_websocket(self, instance: "JsonSerializable | None") -> None:
-        """Emit ``instance`` to the frontend, gated by this turn's config — the one
-        pre-flight every spine service shares, so no emit site re-inlines it. A
-        turn broadcasts only when its config opts in (``BROADCASTS_STATE`` — the
-        ``user`` and ``scheduled`` types) AND carries an addressable routing type;
-        an internal channel (``type_value() is None``) never reaches the wire. Past
-        the gate this is a thin pass to ``Websocket.broadcast`` (itself a no-op on
-        ``None`` and when nobody is listening)."""
-        if not self.config.BROADCASTS_STATE or self.config.type_value() is None:
-            return
-        Websocket.broadcast(instance)
+        self._send(partial(self.broadcast_as, instance, self.channel, self.config))
 
-    # ── entrypoint ─────────────────────────────────────────────────────────────
+    def announce(self, instance: "JsonSerializable") -> None:
+        self._send(partial(Websocket.broadcast, instance))
+
+    def _send(self, emit: "Callable[[], None]") -> None:
+        held = self._held
+        if held is not None and held[0] == get_ident():
+            held[1].append(emit)
+            return
+        emit()
+
+    @staticmethod
+    def broadcast_as(
+        instance: "JsonSerializable | None", channel: str, config: "ProcessorConfig | None",
+    ) -> None:
+        if delegate_type(channel) is not None:
+            Websocket.broadcast(instance, channel=channel)
+        elif config is not None and config.BROADCASTS_STATE and config.type_value() is not None:
+            Websocket.broadcast(instance)
+
+    @contextmanager
+    def _atomic(self) -> Iterator[None]:
+        sends: list[Callable[[], None]] = []
+        self._held = (get_ident(), sends)
+        try:
+            with self.db.transaction():
+                yield
+        finally:
+            self._held = None
+        for emit in sends:
+            emit()
+
+
+    @property
+    def fork_view(self) -> bool:
+        return self._forked or self.channel == Channel.USER
+
+    @property
+    def history_turn_id(self) -> int:
+        return self.turn_id if self._trigger_turn_id is None else self._trigger_turn_id
 
     @property
     def origin(self) -> dict[str, object] | None:
-        """The interactive turn a policy prompt raised by this turn belongs to,
-        or ``None`` when nobody could answer one.
-
-        A turn has a surface iff its config streams live state
-        (``BROADCASTS_STATE``) and it owns a real turn id — exactly the turns
-        the interface can render and reply to. A nested delegate inherits its
-        caller's origin through ``metadata["origin"]``, so the prompt lands where
-        the user is rather than on the delegate's own hidden turn."""
         inherited = self.metadata.get("origin")
         if inherited is not None:
             return cast("dict[str, object]", inherited)
         if self.config.BROADCASTS_STATE and self.turn_id != -1:
-            return {"type": self.config.type_value(), "turn_id": self.turn_id, "forked": self._forked}
+            return {"type": self.config.type_value(), "turn_id": self.turn_id}
         return None
 
     @classmethod
@@ -259,127 +292,261 @@ class MessageProcessor:
         metadata: dict[str, object] | None = None,
         turn_id: int = -1,
     ) -> MessageProcessor:
-        """The single public entrypoint (Critical 1): construct inert, resolve
-        the thinking override per-turn in ``_setup`` (read from the transcript
-        row written by ``begin``), kick off ``begin()`` (which spawns the drive
-        thread), and return the live instance."""
         mp = cls(config, turn_id=turn_id, raw_input=raw_input, metadata=metadata)
         mp.begin()
         return mp
 
+    @overload
+    @classmethod
+    def deliver(
+        cls,
+        config: ProcessorConfig,
+        text: str,
+        *,
+        role: str,
+        thread_id: int = 0,
+        files: list[str] | None = None,
+        tool_call_id: int | None = None,
+        origin: dict[str, object] | None = None,
+        response_id: int | None = None,
+        wait: Literal[True],
+    ) -> MessageProcessor: ...
+
+    @overload
+    @classmethod
+    def deliver(
+        cls,
+        config: ProcessorConfig,
+        text: str,
+        *,
+        role: str,
+        thread_id: int = 0,
+        files: list[str] | None = None,
+        tool_call_id: int | None = None,
+        origin: dict[str, object] | None = None,
+        response_id: int | None = None,
+        wait: Literal[False] = False,
+    ) -> MessageProcessor | None: ...
+
+    @classmethod
+    def deliver(
+        cls,
+        config: ProcessorConfig,
+        text: str,
+        *,
+        role: str,
+        thread_id: int = 0,
+        files: list[str] | None = None,
+        tool_call_id: int | None = None,
+        origin: dict[str, object] | None = None,
+        response_id: int | None = None,
+        wait: bool = False,
+    ) -> MessageProcessor | None:
+        from services.vault_service import get_vault_service
+
+        mp = cls(
+            config, turn_id=thread_id if thread_id > 0 else -1, raw_input=text,
+            metadata={"tool_call_id": tool_call_id, "origin": origin, "response_id": response_id},
+        )
+        waiter: _Waiter | None = None
+        queued = idle = False
+        with mp._atomic():
+            sealed = not get_vault_service().is_unlocked()
+            agent = AgentService.of_channel(mp.channel)
+            if agent is not None and agent.status in (Agent.CANCELLED, Agent.FAILED):
+                raise AgentStopped(agent)
+            if thread_id > 0:
+                thread = ThreadRow.of(mp.channel, thread_id)
+                if thread is not None and thread.archived:
+                    raise ThreadArchived(mp.channel, thread_id)
+            busy = _lane_busy(mp.channel, thread_id, config.type_value(), agent, role)
+            if busy or sealed or MessageQueue.oldest(mp.channel, thread_id) is not None:
+                queued, idle = True, not busy
+                if MessageQueueService.enqueue(
+                    mp.channel, role, thread_id, text, files=files,
+                    tool_call_id=tool_call_id, origin=origin, response_id=response_id,
+                ):
+                    mp.push_websocket(TurnSignal.message_queue(mp, thread_id))
+                if wait:
+                    row = MessageQueue.waiting(mp.channel, role, thread_id)
+                    assert row is not None
+                    waiter = _waiters.setdefault(cast("int", row.id), _Waiter(config))
+            else:
+                mp._open_turn()
+                mp._link_files(files or [])
+                mp._resume(agent)
+                mp.turn_execution_service.open()
+        if queued:
+            if idle:
+                cls._drain_lane(mp.channel, thread_id)
+            return waiter.future.result() if waiter is not None else None
+        mp._start()
+        return mp
+
+    @classmethod
+    def drain(cls, channel: str) -> MessageProcessor | None:
+        mp: MessageProcessor | None = None
+        for lane in MessageQueue.lanes(channel):
+            opened = cls._drain_lane(channel, lane)
+            if opened is not None:
+                mp = opened
+        return mp
+
+    @classmethod
+    def _drain_lane(cls, channel: str, lane: int) -> MessageProcessor | None:
+        from services.vault_service import get_vault_service
+
+        if not get_vault_service().is_unlocked():
+            return None
+        peeked: MessageQueue | None = None
+        try:
+            peeked = MessageQueue.oldest(channel, lane)
+            if peeked is None:
+                return None
+            waiter = _waiters.get(cast("int", peeked.id))
+            config = waiter.config if waiter is not None else _queued_config(channel)
+            mp = cls(config, turn_id=lane if lane > 0 else -1)
+            with mp._atomic():
+                agent = AgentService.of_channel(channel)
+                if agent is not None and agent.status in (Agent.CANCELLED, Agent.FAILED):
+                    MessageQueue.filter("channel", channel).delete()
+                    return None
+                if lane > 0 and (thread := ThreadRow.of(channel, lane)) is not None and thread.archived:
+                    MessageQueue.filter("channel", channel).filter("thread_id", lane).delete()
+                    dropped = _waiters.pop(cast("int", peeked.id), None)
+                    if dropped is not None:
+                        dropped.future.set_exception(ThreadArchived(channel, lane))
+                    return None
+                queued = MessageQueue.oldest(channel, lane)
+                if queued is None or queued.id != peeked.id:
+                    return None
+                if _lane_busy(channel, lane, mp.config.type_value(), agent, queued.role):
+                    return None
+                queued.delete()
+                mp.push_websocket(TurnSignal.message_queue(mp, lane))
+                mp.raw_input = queued.message
+                mp.metadata["tool_call_id"] = queued.tool_call_id
+                mp.metadata["origin"] = None if queued.origin is None else json.loads(queued.origin)
+                mp.metadata["response_id"] = queued.response_id
+                mp._open_turn()
+                mp._link_files(cast("list[str]", json.loads(queued.files)) if queued.files else [])
+                mp._resume(agent)
+                mp.turn_execution_service.open()
+        except Exception as exc:  # noqa: BLE001 — the message waits; log, never raise
+            logger.exception("[MessageProcessor] %s: opening the turn of its oldest queued message failed", channel)
+            failed = _waiters.pop(cast("int", peeked.id), None) if peeked is not None else None
+            if failed is not None:
+                failed.future.set_exception(exc)
+            return None
+        mp._start()
+        waiter = _waiters.pop(cast("int", peeked.id), None)
+        if waiter is not None:
+            waiter.future.set_result(mp)
+        return mp
+
     def begin(self) -> None:
-        """Synchronous turn setup, then hand off to the drive thread. The
-        turn-id allocation, fork guard and input row land in one single-writer
-        transaction (§6.8). Attachments land *after* that transaction commits
-        and *before* the execution row opens: after, because copying a file of
-        arbitrary size inside ``BEGIN IMMEDIATE`` would hold SQLite's write
-        lock for the length of the copy; before, because the ``working`` frame
-        ``open()`` emits is the cue clients refetch on — a turn announced
-        before its ``transcript_files`` rows exist renders without its
-        attachments and nothing signals them again (turn-zero seeding is WS-
-        silent). Then the execution row opens so ``mp.execution`` is set before
-        the thread starts. ``begin()`` never joins — it returns the instant the
-        daemon is running."""
+        from services.vault_service import get_vault_service
+
+        if not get_vault_service().is_unlocked():
+            raise VaultLockedError(
+                "Vault is locked — a turn may not open while the vault is sealed"
+            )
         with self.db.transaction():
-            self.turn_id = self.transcript_service.allocate_turn()
-            if self.config.external_turn_id:
-                # turn_id came from a key space the caller owns (schedule id). Its first
-                # use opens a MAIN turn; a repeat appends as FORK. Derive forked-ness from
-                # existence, never reject — a fresh external key is legitimately new.
-                self._forked = self.transcript_service.turn_exists()
-            elif self._forked and not self.transcript_service.turn_exists():
-                raise ValueError("Invalid turn_id specified")
-            self.uid = self._open_input_row()
-            self.current_transcript_id = self.uid
-        self._land_attachments()
+            self._open_turn()
         self.turn_execution_service.open()
+        self._start()
+
+    def _open_turn(self) -> None:
+        agent = self.metadata.get("agent")
+        if isinstance(agent, Agent):
+            agent.turn_id = 1
+            self.agent = agent.insert()
+            self.config = self.config.on_channel(self.agent.channel)
+            self.channel = self.config.channel
+        self.turn_id = self.transcript_service.allocate_turn()
+        if self.agent is not None and self.turn_id != self.agent.turn_id:
+            raise RuntimeError(
+                f"subagent {self.agent.agent_id}: its own channel {self.channel} "
+                f"already holds turns; its first opened as turn {self.turn_id}"
+            )
+        if self.config.external_turn_id:
+            self._forked = self.transcript_service.turn_exists()
+        elif self._forked and not self.transcript_service.turn_exists():
+            raise ValueError("Invalid turn_id specified")
+        self.uid = self._open_input_row()
+        level = self.metadata.get("thinking_level")
+        if isinstance(level, str) and self._provider_type() is ProviderType.CHAT:
+            ThreadRow.set_settings(self.channel, self.turn_id, cast("int | None", self.metadata.get("provider_id")), level)
+        self.current_transcript_id = self.uid
+        if self.uid is not None:
+            self._consumed_through = self.uid
+
+    def _resume(self, agent: Agent | None) -> None:
+        if agent is None:
+            return
+        self.previous_turn_id = agent.turn_id
+        if not Agent.resume(agent.agent_id, self.turn_id):
+            current = Agent.by_id(agent.agent_id)
+            status = current.status if current is not None else "gone"
+            raise RuntimeError(f"subagent #{agent.agent_id} is {status}: no turn of its can open")
+        self.agent = Agent.by_id(agent.agent_id)
+
+    def _start(self) -> None:
         self.metadata["turn_id"] = self.turn_id
         self._thread = Thread(target=self._drive, daemon=True, name=f"turn-{self.turn_id}")
         self._thread.start()
 
     def _open_input_row(self) -> int | None:
-        """Write this turn's anchoring input row and return its id — unless the
-        config skips it (channels whose input is not a transcript utterance)."""
         if self.config.skip_input_row:
             return None
-        raw_level = self.metadata.get("thinking_level")
         return self.transcript_service.append_input(
-            self.raw_input, thinking_level=raw_level if isinstance(raw_level, str) else None,
+            self.raw_input,
+            tool_call_id=cast("int | None", self.metadata.get("tool_call_id")),
         )
 
+    def _link_files(self, files: list[str]) -> None:
+        import os
+
+        from models.transcript_file import TranscriptFile
+        from services.file_mapper_service import FileMapperService
+
+        for rel in files:
+            self._placed_attachments.append(os.path.join(FileMapperService.get_documents_path(), rel))
+            if self.uid is not None:
+                TranscriptFile(transcript_id=self.uid, path=rel).link()
+
     def result(self) -> str:
-        """Join the drive thread and return the turn's final text — the
-        synchronous read for text-consuming callers (delegate abilities, the
-        user-synthesis generator). Fire-and-forget callers simply ignore it."""
         if self._thread is not None:
             self._thread.join()
         return self._result_text
 
-    # ── the drive thread ───────────────────────────────────────────────────────
 
     def _drive(self) -> None:
-        """The daemon-thread body: run setup + the recursive step loop, then
-        stamp the terminal execution state. This is the ONLY place a turn's
-        terminal state is written — COMPLETED on a clean return, CANCELLED on a
-        mid-turn stop, CRASHED (with the reason) on any other exception. The WS
-        lifecycle frame for that terminal state — and, for CRASHED, the
-        user-facing crash toast — both fire inside ``finish`` (Rule 7)."""
+        answer = ""
         try:
             self._setup()
-            self._result_text = self._step()
-            self.turn_execution_service.finish(TurnExecution.COMPLETED)
+            response = self._step()
+            while not self._settle(response):
+                response = self._step()
         except _TurnCancelled:
             self.turn_execution_service.finish(TurnExecution.CANCELLED)
         except Exception as exc:  # noqa: BLE001 — the drive thread is the last line of defence
             logger.exception("[MessageProcessor] turn %s crashed", self.turn_id)
             self.crash_exception = exc
             self.turn_execution_service.finish(TurnExecution.CRASHED, str(exc))
+        else:
+            answer = response.text or ""
+            self._post_turn()
+        self._close_browser_tab()
+        self._report_to_caller(answer)
+        self.drain(self.channel)
 
-    def _step(self) -> str:
-        """One provider step, recursing until the model stops calling tools.
-
-        Send → on ``ContextLimit``, compact and continue (re-enter with the
-        transcript reviewer armed; a payload that will not shrink is let out
-        after ``_CONTEXT_LIMIT_RECOVERY_LIMIT`` attempts rather than spun on)
-        → store any prose the model emitted → if it made no tool
-        calls the turn is done (end); otherwise dispatch the calls and recurse.
-        A cancel observed at the top of any step aborts the whole turn. Every
-        provider client is a single blocking, non-streaming call (§ llm_clients/*)
-        with no mid-flight abort hook, so a cancel requested while that call is
-        in flight can only be observed once it returns — the checkpoint right
-        after it, BEFORE the response is stored, is what makes that observation
-        count: without it a cancel that lands mid-generation is silently
-        ignored and the full response is persisted and rendered as if the turn
-        had completed normally."""
-        if self.turn_execution_service.should_stop():
-            raise _TurnCancelled()
-        try:
-            response = self._send_with_retry(self._build_request())
-        except ContextLimit as limit:
-            # Compaction is the only lever here, so a hit that survives it is
-            # not a retry — it is a request that cannot be made to fit (one
-            # oversized turn, a window smaller than the prompt itself). Let it
-            # out rather than recursing forever on an unshrinkable payload.
-            self._context_limit_hits += 1
-            if self._context_limit_hits > _CONTEXT_LIMIT_RECOVERY_LIMIT:
-                raise
-            limit.recover()
-            return self._step()
-        self._context_limit_hits = 0
-        if self.turn_execution_service.should_stop():
-            raise _TurnCancelled()
+    def _step(self) -> "ProviderResponse":
+        response = self._send_fitting()
+        self._record_context_size(response)
         tool_calls = response.tool_calls
         if not tool_calls:
             if not (response.text or "").strip() and not self._tool_invocations:
-                # The model did NOTHING this turn: no text, no tool calls now,
-                # and no tool activity on any earlier step (the tally is
-                # populated by every tool-bearing step). Settling would store
-                # an empty assistant row and render silence as an answered
-                # turn. A turn that DID run tools may still finish silently —
-                # background channels end that way by design.
-                # A thinking-only response still carries evidence: persist its
-                # trace (before the loop guard can raise) so the steered retry
-                # re-reads it via the act trail instead of re-deriving blind.
                 self._capture_thinking_trace(response)
                 self._empty_completions += 1
                 if self._empty_completions > _EMPTY_COMPLETION_STEER_LIMIT:
@@ -392,57 +559,267 @@ class MessageProcessor:
                     "[MessageProcessor] turn %s: empty completion %s/%s — steering a retry",
                     self.turn_id, self._empty_completions, _EMPTY_COMPLETION_STEER_LIMIT,
                 )
-                self._empty_completion_steer = True
+                trace = response.thinking_block
+                self._append(
+                    f"[thinking]{trace}[end_thinking]\n\n{_EMPTY_COMPLETION_STEER}"
+                    if trace and trace.strip() else _EMPTY_COMPLETION_STEER
+                )
                 return self._step()
-            formatted = self._store(response.text)
-            self._capture_thinking_trace(response)
-            self._end(response.text)
-            return formatted
+            self._append_reply(response, response.text or "")
+            return response
+        response.text = _without_echoed_calls(response.text, tool_calls)
+        self._model_steps += 1
+        max_steps = self.config.max_steps
+        if max_steps is not None and self._model_steps > max_steps:
+            raise StepCapExceeded(f"turn {self.turn_id} exceeded max_steps={max_steps}")
         self._guard_runaway(response.text, tool_calls)
-        if response.text:
-            self._store(response.text)
+        self._store(response.text, settled=False)
         self._capture_thinking_trace(response)
+        self._append_reply(response, response.text)
         self._dispatch_tools(tool_calls)
+        if self._closes_plan(response.text, tool_calls):
+            return response
+        if any(call["name"] != PlanAbility.NAME for call in tool_calls):
+            self._idle_since_nudge = False
+        self._track_growth(response)
         return self._step()
 
-    # ── provider send ──────────────────────────────────────────────────────────
+    def _closes_plan(self, text: str, tool_calls: list[dict[str, object]]) -> bool:
+        if not (text or "").strip() or self.uid is None:
+            return False
+        if any(
+            call["name"] != PlanAbility.NAME
+            or cast("dict[str, object]", call["input"]).get(Keys.action) not in ("update", "advance")
+            for call in tool_calls
+        ):
+            return False
+        tasks = PlanTask.for_transcript(self.uid)
+        return bool(tasks) and all(task.status in _CLOSED_TASK for task in tasks)
+
+    def _owes_nudge(self) -> bool:
+        if not plans(self.config) or self._idle_since_nudge or self.uid is None:
+            return False
+        if all(task.status in _CLOSED_TASK for task in PlanTask.for_transcript(self.uid)):
+            return False
+        if awaits_reply(self.channel, self.turn_id):
+            return False
+        return not ended_on_message_parent(self.channel, self.turn_id)
+
+    def _blocks_waiting(self) -> bool:
+        lane = self.turn_id if self.config.type_value() is not None else 0
+        return MessageQueue.oldest(self.channel, lane) is not None
+
+    def _record_context_size(self, response: "ProviderResponse") -> None:
+        if self.config.suppress_history:
+            return
+        occupied = response.context_tokens
+        if occupied is None:
+            return
+        window = self.provider_service.context_limit(self._provider_type())
+        if not window:
+            return
+        context_size = min(1.0, occupied / window)
+        if not ThreadRow.set_context_size(self.channel, self.turn_id, context_size):
+            logger.warning(
+                "[MessageProcessor] turn %s: no thread row on channel %s — context "
+                "size %s stored nowhere", self.turn_id, self.channel,
+                round(context_size, 4),
+            )
+        self.push_websocket(TurnSignal.context_size(self, context_size))
+
+    def _track_growth(self, response: "ProviderResponse") -> None:
+        if self.config.suppress_history:
+            return
+        occupied = response.context_tokens
+        if occupied is None:
+            return
+        window = self.provider_service.context_limit(self._provider_type())
+        if not window:
+            return
+        previous = self._context_occupied
+        self._context_occupied = occupied
+        compact_at = round(_STEP_COMPACTION_AT * window)
+        if occupied >= compact_at:
+            logger.info(
+                "[MessageProcessor] turn %s: context at %s of the %s-token window (%s%%), at or "
+                "over the %s%% compaction point — compacting before the next step",
+                self.turn_id, occupied, window, round(occupied * 100 / window),
+                round(_STEP_COMPACTION_AT * 100),
+            )
+            self._context_occupied = None
+            self._recover_context(ContextLimit(
+                f"Context at {occupied} of the {window}-token window, at or over "
+                f"{_STEP_COMPACTION_AT:.0%} of it",
+                self, window=window, measured=occupied,
+            ))
+            self._rebuild_after_compaction()
+            return
+        if previous is None:
+            return
+        growth = occupied - previous
+        room = window - occupied
+        if growth <= 0 or room > _GROWTH_MARGIN_STEPS * growth:
+            return
+        logger.info(
+            "[MessageProcessor] turn %s: context at %s of the %s-token window (%s%%) and "
+            "growing %s a step — compacting before the next step",
+            self.turn_id, occupied, window, round(occupied * 100 / window), growth,
+        )
+        self._context_occupied = None
+        self._recover_context(ContextLimit(
+            f"Context at {occupied} of the {window}-token window, growing {growth} tokens a step",
+            self, window=window, measured=occupied,
+        ))
+        self._rebuild_after_compaction()
+
+    def _recover_context(self, limit: ContextLimit) -> None:
+        if self.config.suppress_history:
+            logger.warning(
+                "[ContextLimit] %s tokens against a %s window on a suppressed-history "
+                "channel (%s) — nothing to compact, letting it out",
+                limit.measured or "?", limit.window or "?", self.channel,
+            )
+            raise limit
+        logger.warning(
+            "[ContextLimit] %s tokens against a %s window — compacting turn %s",
+            limit.measured or "?", limit.window or "?", self.turn_id,
+        )
+        if TurnCompactionService.foldable_calls(self):
+            TurnCompactionService.capture(self)
+            return
+        self._compact_thread()
+
+    def _compact_thread(self) -> None:
+        rendered = self.dispatch_service.dispatch(
+            ThreadCompaction.NAME, {"act_summary": "Compacting conversation"},
+        )
+        head = rendered.splitlines()[0] if rendered else ""
+        if head.startswith(f"[{ThreadCompaction.NAME}(status=error"):
+            raise CompactionFailed(
+                f"thread compaction failed on turn {self.turn_id} channel={self.channel}: "
+                f"{rendered.strip()}"
+            )
+
+    def _rebuild_after_compaction(self) -> None:
+        self._conversation = []
+        self._read_plan_back()
+
+    def _send_fitting(self) -> "ProviderResponse":
+        while True:
+            if self.turn_execution_service.should_stop():
+                raise _TurnCancelled()
+            try:
+                response = self._send_with_retry(self._build_request())
+            except ContextLimit as limit:
+                self._context_limit_hits += 1
+                if self._context_limit_hits > _CONTEXT_LIMIT_RECOVERY_LIMIT:
+                    raise
+                self._recover_context(limit)
+                self._context_occupied = None
+                self._rebuild_after_compaction()
+                continue
+            self._context_limit_hits = 0
+            if self.turn_execution_service.should_stop():
+                raise _TurnCancelled()
+            return response
+
+    def _settle(self, response: "ProviderResponse") -> bool:
+        with self._atomic():
+            if self.turn_execution_service.should_stop():
+                raise _TurnCancelled()
+            nudge = self._owes_nudge() and not self._blocks_waiting()
+            if not response.tool_calls:
+                formatted = self._store(response.text, settled=not nudge)
+                self._capture_thinking_trace(response)
+            else:
+                formatted = self._format(response.text or "")
+                if not nudge and not self.config.skip_transcript:
+                    self.transcript_service.settle(cast("int", self.current_transcript_id))
+            if nudge:
+                self.transcript_service.append_input(_PLAN_NUDGE, joined=True)
+                self._idle_since_nudge = True
+            else:
+                closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)
+                if closed is None and self.execution is not None:
+                    raise RuntimeError("the turn's execution could not be closed")
+        if nudge:
+            self._consume_joined()
+            return False
+        self._result_text = formatted
+        return True
+
+    def _consume_joined(self) -> None:
+        rows = Transcript.joined_since(self.channel, self.turn_id, self._consumed_through)
+        if not rows:
+            return
+        anchor = self.current_transcript_id
+        if anchor is None:
+            raise RuntimeError(f"turn {self.turn_id}: joined messages arrived with no row to file them under")
+        self.consumed_joins.setdefault(anchor, []).extend(rows)
+        self._consumed_through = cast("int", rows[-1].id)
+        for row in rows:
+            self._append(self.prompt_service.joined_line(row))
+
+    def _offer_replying_tools(self, rows: Sequence[Transcript]) -> None:
+        if not replies_late(self.config.type()):
+            return
+        for row in rows:
+            link = row.tool_call_id
+            if link is None or not link.isdecimal():
+                continue
+            call = ToolCall.get(int(link))
+            if call is None:
+                continue
+            for name in replying_tools(call.tool_name):
+                if name not in self.active_tools:
+                    self.active_tools.append(name)
+
 
     def _send_with_retry(self, request: ProviderRequest) -> ProviderResponse:
-        """Send with the turn's resend budget. ``ContextLimit`` is re-raised
-        untouched — resending an oversized request unchanged just fails again,
-        so the step loop compacts and continues instead; every other
-        provider failure is retried up to ``_MAX_PROVIDER_ATTEMPTS``, emitting a
-        user-facing retry notice between attempts, and a cancel observed
-        mid-retry aborts the turn. Exhausting the budget raises a clean,
-        surfaceable ``ProviderRetriesExhaustedError``."""
         last_exc: Exception | None = None
-        for attempt in range(1, _MAX_PROVIDER_ATTEMPTS + 1):
+        attempts = 1 + len(_PROVIDER_RETRY_WAITS_S)
+        for attempt in range(1, attempts + 1):
             try:
                 return self.provider_service.send(request)
-            except ContextLimit:
+            except (ContextLimit, ProviderTimeoutError):
                 raise
             except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
                 last_exc = exc
-                if self.turn_execution_service.should_stop():
+                if self.provider_service.aborted.is_set() or self.turn_execution_service.should_stop():
                     raise _TurnCancelled() from exc
                 logger.warning(
                     "[MessageProcessor] provider attempt %s/%s failed: %s",
-                    attempt, _MAX_PROVIDER_ATTEMPTS, exc,
+                    attempt, attempts, exc,
                 )
-                if attempt < _MAX_PROVIDER_ATTEMPTS:
-                    self.provider_service.emit_retry(
-                        attempt + 1, _MAX_PROVIDER_ATTEMPTS,
-                        "The AI provider had a problem — retrying…",
-                    )
+                if attempt == attempts:
+                    break
+                wait = _PROVIDER_RETRY_WAITS_S[attempt - 1]
+                logger.info(
+                    "[MessageProcessor] resend %s/%s held for %ss", attempt + 1, attempts, wait,
+                )
+                self.provider_service.emit_retry(
+                    attempt + 1, attempts,
+                    "The AI provider had a problem — retrying…",
+                )
+                if self._hold_resend_pause(wait):
+                    raise _TurnCancelled() from exc
         provider = last_exc.provider if isinstance(last_exc, ProviderResponseError) else ""
         raise ProviderRetriesExhaustedError(
             "The AI provider failed to respond after several attempts. Please try again in a moment.",
             provider=provider,
         ) from last_exc
 
+    def _hold_resend_pause(self, seconds: float) -> bool:
+        deadline = time.monotonic() + seconds
+        while True:
+            if self.turn_execution_service.should_stop():
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(remaining, _RETRY_STOP_POLL_S))
+
     def _build_request(self) -> ProviderRequest:
-        """Assemble this step's provider-neutral request off the prompt and tool
-        services (§4)."""
         from abilities._registry import AbilityRegistry  # noqa: PLC0415
         tools = AbilityRegistry.build_tools(self)
         thinking_str = self.provider_service.resolve_thinking_mode()
@@ -450,8 +827,10 @@ class MessageProcessor:
             level = ThinkingLevel(thinking_str or "low")
         except ValueError:
             level = ThinkingLevel.LOW
+        if not self._conversation:
+            self._system = self.prompt_service.system_prompt()
         return ProviderRequest(
-            system=self.prompt_service.system_prompt(),
+            system=self._system,
             messages=self._build_messages(),
             type=self._provider_type(),
             tools=tools or None,
@@ -460,8 +839,6 @@ class MessageProcessor:
         )
 
     def _provider_type(self) -> ProviderType:
-        """Route to the vision/delegate/chat provider lane by config (precedence
-        vision > delegate > chat)."""
         if self.config.uses_vision_provider:
             return ProviderType.VISION
         if self.config.uses_delegate_provider:
@@ -469,41 +846,42 @@ class MessageProcessor:
         return ProviderType.CHAT
 
     def _build_messages(self) -> list[dict[str, object]]:
-        """The single user message for this step: the assembled user prompt
-        (history + tool-result re-feed live inside ``prompt_service``) wrapped by
-        the compaction checkpoint, plus this turn's image when one is attached."""
-        body = self.compaction_service.checkpoint(self.prompt_service.user_prompt())
-        if self._empty_completion_steer:
-            self._empty_completion_steer = False
-            body += "\n\n" + _EMPTY_COMPLETION_STEER
-        message: dict[str, object] = {"role": "user", "content": body}
-        image = self.prompt_service.image()
-        if image is not None:
-            message["image"] = image
-        return [message]
+        if not self._conversation:
+            message: dict[str, object] = {
+                "role": "user",
+                "content": (
+                    self.compaction_service.checkpoint(self.prompt_service.user_prompt())
+                    + self.memory_pointers
+                ),
+            }
+            image = self.prompt_service.image()
+            if image is not None:
+                message["image"] = image
+            self._conversation.append(message)
+        return list(self._conversation)
 
-    # ── transcript writes ──────────────────────────────────────────────────────
+    def _append_reply(self, response: "ProviderResponse", text: str) -> None:
+        if not text.strip() and not response.tool_calls:
+            return
+        message: dict[str, object] = {"role": "assistant", "content": text}
+        if response.tool_calls:
+            message["tool_calls"] = response.tool_calls
+        if response.native is not None:
+            message["native"] = {"provider": response.provider, "message": response.native}
+        self._conversation.append(message)
 
-    def _store(self, text: str) -> str:
-        """Format the model's prose for its channel and, unless the config skips
-        the transcript, append it as this turn's assistant row (which pokes open
-        surfaces itself). Returns the formatted text."""
+    def _append(self, content: str) -> None:
+        self._conversation.append({"role": "user", "content": content})
+
+
+    def _store(self, text: str, *, settled: bool) -> str:
         formatted = self._format(text or "")
         if self.config.skip_transcript:
             return formatted
-        self.current_transcript_id = self.transcript_service.append_assistant(formatted)
+        self.current_transcript_id = self.transcript_service.append_assistant(formatted, settled=settled)
         return formatted
 
     def _capture_thinking_trace(self, response: "ProviderResponse") -> None:
-        """Persist one ``transcript_thinking`` row when the provider returned a
-        non-empty ``thinking_block``. Skips entirely when ``skip_transcript`` is
-        set (same gate as ``_store`` — those channels have no transcript anchor).
-        The trace is captured after the cancel checkpoint and after any prose
-        storage for this response, so the anchor is fresh:
-        ``current_transcript_id if set else uid`` — exactly the rule
-        ``ToolCallService._transcript_id`` uses. A settled response anchors to
-        its own stored row; a tool-calls-only response (no prose) anchors to the
-        prior anchor, same as its tool calls."""
         if self.config.skip_transcript:
             return
         trace = response.thinking_block
@@ -521,10 +899,6 @@ class MessageProcessor:
         TranscriptThinking.insert(transcript_id, trace, duration_ms, tokens)
 
     def _format(self, text: str) -> str:
-        """Render markdown to HTML for surface-broadcasting channels; pass raw
-        text through for background/silent channels (``RENDERS_HTML`` False).
-        HTML branch is sanitized at the persist-time boundary so both the live
-        WS send and the GET/refresh read paths inherit it."""
         if self.config.RENDERS_HTML:
             from services.markup import markdown_to_html, sanitize  # noqa: PLC0415
             return sanitize(markdown_to_html(text))
@@ -532,45 +906,12 @@ class MessageProcessor:
 
     @staticmethod
     def _invocation_key(name: str, canonical: dict[str, object]) -> tuple[str, str]:
-        """The guard's per-tool tally key: ``(name, canonical-params-json)``.
-
-        Keyed on the CANONICAL (sanitised + key-healed) params dispatch will
-        actually execute, not the raw provider args: a model cycling synonym
-        keys (city/loc/place/region → location) would otherwise mint a fresh
-        key each step while running byte-identical calls, evading the tally.
-        ``canonical`` must therefore be the output of
-        ``DispatchService.canonical_params`` — this is the sole key constructor,
-        shared by the writer (``_guard_runaway``) and the reader
-        (``DispatchService._repeat_call_steer`` via ``repeat_call_count``)."""
         return (name, json.dumps(canonical, sort_keys=True, default=str))
 
     def repeat_call_count(self, tool_name: str, canonical_params: dict[str, object]) -> int:
-        """How many times this tool has been invoked with these exact canonical
-        params this turn.
-
-        Read by :meth:`~services.dispatch_service.DispatchService._repeat_call_steer`
-        to steer the model from the second identical call. The count was tallied
-        by :meth:`_guard_runaway` BEFORE dispatch, so a call that has not yet
-        dispatched has not yet been counted. Dispatches bypassing ``_step``
-        (compactor, document upload) have zero
-        tally and never steer here."""
         return self._tool_invocations[self._invocation_key(tool_name, canonical_params)]
 
     def _guard_runaway(self, text: str, tool_calls: list[dict[str, object]]) -> None:
-        """Trip a loud ``RunAwayLoop`` when this turn's step chain is repeating
-        itself instead of converging — the hard backstop for the uncapped loop.
-
-        Called on every tool-bearing (recursing) step BEFORE the calls are stored
-        or dispatched, and NEVER on the terminal (no-tool) step, so a clean final
-        answer that echoes earlier prose is not mistaken for a loop. Two
-        independent tallies, both scoped to this turn_execution (this instance
-        persists across the whole recursive ``_step`` chain, including inline
-        post-compaction continuations): the same ``(tool, canonical params)``
-        invoked ``_RUNAWAY_TOOL_CALL_LIMIT`` times, or the same non-empty response
-        text emitted ``_RUNAWAY_TEXT_LIMIT`` times. The tool tally keys on the
-        canonical params ``DispatchService`` will execute (sanitised + key-healed),
-        so cycling synonym keys that heal to one identical call cannot evade it.
-        ``_drive`` catches the raise and stamps the turn CRASHED (Rule 7)."""
         stripped = (text or "").strip()
         if stripped:
             self._text_emissions[stripped] += 1
@@ -593,61 +934,44 @@ class MessageProcessor:
                 )
 
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
-        """Run each tool call in order, checking for a cancel before every one so
-        a stop lands between tools rather than mid-turn."""
         for call in tool_calls:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
-            self.dispatch_service.dispatch(
-                cast("str", call["name"]), cast("dict[str, object]", call["input"]),
-            )
+            name = cast("str", call["name"])
+            self._conversation.append({
+                "role": "tool",
+                "tool_call_id": call["id"],
+                "name": name,
+                "content": self.dispatch_service.dispatch_model_call(name, cast("dict[str, object]", call["input"])),
+            })
 
-    # ── turn end ───────────────────────────────────────────────────────────────
 
-    def _end(self, response_text: str) -> str:
-        """The terminal (no-tool) step: run the channel's post-turn work and the
-        episodic check, then return the raw response text. A cancel observed here
-        still aborts before any post-turn side-effect."""
-        if self.turn_execution_service.should_stop():
-            raise _TurnCancelled()
-        self._post_turn(response_text)
-        return response_text
-
-    def _post_turn(self, response_text: str) -> None:
-        """Dispatch this config's post-turn handler (§4.2), keyed on its stable
-        transcript ``role``. The proactive-suggestion handler additionally
-        requires the genuine ``user`` channel: DiscoveryConfig and
-        ScheduledConfig also carry ``role='user'`` but write to their own
-        channels, and neither takes the proactive-suggestion path (discovery is
-        a silent loop — ``RENDERS_HTML`` is False, so a suggestion would have
-        nowhere to surface; scheduled self-surfaces in its own thread and the
-        scheduler dock, with no user-channel relay, §13.9). Every handler is
-        isolated — a failure is logged, never propagated, so post-turn work can
-        never fail an otherwise-complete turn. After the role dispatch, every
-        settle is offered to the memory-step service, which owns the scope/role
-        gates — a separate isolated block so a role-handler failure cannot
-        starve the memory step."""
+    def _post_turn(self) -> None:
         role = self.config.role
         try:
-            if role == "user" and self.channel == Channel.USER:
-                self._voice_presynthesis()
-                self._proactive_suggestion()
-            elif role == "external_agent":
-                self._disclose_to_human(response_text)
+            if role == "user":
+                self._maybe_fire_gist()
+                if self.channel == Channel.USER:
+                    self._voice_presynthesis()
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
+
+    def _close_browser_tab(self) -> None:
+        if self.uid is None:
+            return
         try:
-            from services.memory_step_service import MemoryStepService  # noqa: PLC0415
-            MemoryStepService.instance().on_settle(self)
-        except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
-            logger.warning("[post_turn] memory step trigger failed (isolated): %s", exc)
+            close_session(self.uid)
+        except Exception:  # noqa: BLE001 — the turn is already terminal; log, never raise
+            logger.exception("[MessageProcessor] %s turn %s: closing its browser tab failed", self.channel, self.turn_id)
+
+    def _report_to_caller(self, answer: str) -> None:
+        try:
+            reply_to_caller(self.channel, self.turn_id, answer)
+        except Exception:  # noqa: BLE001 — the turn is already terminal; log, never raise
+            logger.exception("[MessageProcessor] %s turn %s: reply to its caller failed", self.channel, self.turn_id)
 
     def _voice_presynthesis(self) -> None:
-        """Kick background speech pre-synthesis for this turn's settled row on a
-        fire-and-forget daemon thread — the pipeline owns every gate and terminal
-        state, and running it inline would delay the turn-complete frame the
-        frontend waits on (``finish(COMPLETED)`` stamps after post-turn work)."""
-        settle_id = Transcript.settle0(self.channel, self.turn_id)
+        settle_id = self.current_transcript_id
         if settle_id is None:
             return
         from services.voice_transcript_service import VoiceTranscriptService  # noqa: PLC0415
@@ -656,60 +980,54 @@ class MessageProcessor:
             args=(settle_id,), daemon=True,
         ).start()
 
-    def _proactive_suggestion(self) -> None:
-        """After a ``user`` turn that made enough real tool calls, hand the act
-        trail to the skill-suggestion pass. Compaction calls do not count toward
-        the threshold."""
-        count = sum(1 for c in self.tool_call_service.by_turn() if c.tool_name != "chat_history_compactor")
-        if count < _PROACTIVE_SUGGESTION_MIN_CALLS:
-            return
-        rendered = self.prompt_service.act_trail()
-        act_trail = rendered.split("\n") if rendered else []
-        from services.skill_suggestion_message_processor import maybe_suggest_skill  # noqa: PLC0415
-        maybe_suggest_skill(act_trail, self.raw_input, self.channel, self.turn_id)
-
-    def _disclose_to_human(self, response_text: str) -> None:
-        """When an external-agent config opts into looping in the human, open a
-        fresh hidden ``user`` turn narrating the exchange. A no-op for agents
-        that do not."""
-        config = cast("_ExternalAgentConfig", self.config)
-        if not config._loop_in_human:
-            return
-        disclosure_input = (
-            f"An external agent called '{config._agent_name}' just contacted you "
-            f"about '{config._project}'. "
-            f"Here's what they said:\n\n\"{self.raw_input}\"\n\n"
-            f"You replied:\n\n\"{response_text}\"\n\n"
-            "Let the user know about this exchange in your own words."
-        )
-        MessageProcessor.process(
-            UserConfig({"hidden_input": True}),
-            raw_input=disclosure_input,
-            metadata={"hidden_input": True},
-        )
-
-    # ── setup (on the drive thread, before the first send) ─────────────────────
-
     def _setup(self) -> None:
-        """Pre-loop setup: seed the always-available tools, gate thinking on the
-        ``user`` channel, seed the turn-zero flashback + any attachments, and
-        ingest the reply's parent gist on a fork."""
+        self.waiting_reminder = waiting_reminder(
+            self.channel,
+            self.history_turn_id,
+            cast("int | None", self.metadata.get("tool_call_id")),
+        )
+        self.memory_pointers = (
+            self.prompt_service.memory_pointers() if self.config.memory_seed else ""
+        )
         self.active_tools = list(self.config.always_available or [])
-        # Resolve thinking override from the transcript row written by begin()
-        # (the current turn's input row). medium/high becomes the override,
-        # auto/NULL leaves it unset so the deliberation gate decides normally.
-        level = Transcript.latest_thinking_level(self.channel, self.turn_id)
-        self.thinking_override = level if level in ("medium", "high") else None
+        if holds(self.agent):
+            self.active_tools.append(MessageParentAbility.NAME)
+        anchor = self.transcript_service.anchor_row()
+        if anchor is not None:
+            self._offer_replying_tools([anchor])
+        self._read_thread_settings()
+        self._preemptive_compaction()
         if self.channel == Channel.USER:
             self._run_thinking_gate()
         self._seed_turn_zero()
-        self._maybe_fire_gist()
+
+    def _preemptive_compaction(self) -> None:
+        if self.config.suppress_history:
+            return
+        thread = ThreadRow.of(self.channel, self.turn_id)
+        if thread is None or thread.context_size is None:
+            return
+        if thread.context_size <= _PREEMPTIVE_COMPACTION_AT:
+            return
+        logger.info(
+            "[MessageProcessor] turn %s: thread sits at %s of its window from the last "
+            "kept response — compacting before the first send",
+            self.turn_id, round(thread.context_size, 4),
+        )
+        self._compact_thread()
+
+    def _read_thread_settings(self) -> None:
+        thread = ThreadRow.of(self.channel, self.turn_id)
+        if thread is None:
+            self.provider_id = cast("int | None", self.metadata.get("provider_id"))
+            return
+        self.provider_id = cast("int | None", ProviderCacheService.chat_provider(thread.provider_id).get("id"))
+        if self.provider_id is not None and self.provider_id != thread.provider_id:
+            ThreadRow.set_settings(self.channel, self.turn_id, self.provider_id, thread.thinking_level)
+        level = thread.thinking_level
+        self.thinking_override = level if level in ("medium", "high") else None
 
     def _run_thinking_gate(self) -> None:
-        """Pick this turn's thinking level: an explicit override wins outright;
-        otherwise classify the input, fold it into the deliberation EMA to pick a
-        bucket, and persist the raw score. Any classifier failure falls back to
-        ``low`` — thinking selection can never fail a turn."""
         if self.thinking_override:
             self.thinking_level = self.thinking_override
             return
@@ -728,22 +1046,8 @@ class MessageProcessor:
             self.thinking_level = "low"
 
     def _seed_turn_zero(self) -> None:
-        """Fire the turn-0 memory recall (when the config opts in) and upload any
-        attachments in parallel before the first send. The recall dispatches like a
-        normal tool call — ``_auto`` marks it the framework seed (``caller='seed'``
-        in ``handle_recall``); the recorded row grounds the model's first request
-        and is turn-scoped, so it drops at the next turn. ``PromptService.act_trail``
-        renders it as a ``[background_memory]`` block, not a tool-call row.
-
-        ``seeding_turn_zero`` is raised for the duration: seed dispatches are
-        recorded on the trail but never surface a live pill (§6.10 — the WS
-        silence lives in ``ToolCallService._emit``)."""
         self.seeding_turn_zero = True
         try:
-            if self.config.memory_seed:
-                self.dispatch_service.dispatch(
-                    "recall", {"query": self.raw_input, "_auto": True}
-                )
             attachments = list(self._placed_attachments)
             if attachments:
                 from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
@@ -752,68 +1056,39 @@ class MessageProcessor:
         finally:
             self.seeding_turn_zero = False
 
-    def _land_attachments(self) -> None:
-        """For each pending attachment: copy into uploads/, write the
-        transcript_files link row, and remove the tmp staging file.
+    def _read_plan_back(self) -> None:
+        if not plans(self.config) or self.uid is None or PlanTask.next_position(self.uid) == 1:
+            return
+        self.seeding_turn_zero = True
+        try:
+            self.dispatch_service.dispatch(PlanAbility.NAME, {Keys.action: "read"})
+        finally:
+            self.seeding_turn_zero = False
 
-        Runs synchronously inside ``begin`` — after its write transaction has
-        committed (a file copy must never hold ``BEGIN IMMEDIATE``'s write
-        lock) and before ``turn_execution_service.open()`` emits ``working``,
-        so a client refetching on that cue already sees the linked rows. Each
-        ``link()`` commits on its own; the connection autocommits outside a
-        transaction. Extraction and the MIME dispatch stay on the drive thread
-        via ``_seed_upload_attachment`` — a per-image vision call would
-        otherwise block the request for seconds.
-
-        Sandbox-checked: only real paths inside ``TMP_PATH_PREFIX`` that
-        exist on disk are accepted; everything else is refused with a warn.
-        Links are skipped for ``skip_input_row`` configs (uid is None).
-        """
+    @classmethod
+    def place_uploads(cls, paths: list[str]) -> list[str]:
         import os
 
         from services.tmp_storage import TMP_PATH_PREFIX
         from services.file_mapper_service import FileMapperService
         from services.file_parser_service import FileParserService
-        from models.transcript_file import TranscriptFile
 
-        raw_paths = cast("list[str]", self.metadata.get("attachments") or [])
-        for path in raw_paths:
+        placed: list[str] = []
+        for path in paths:
             real = os.path.realpath(path)
             if not real.startswith(TMP_PATH_PREFIX) or not os.path.isfile(real):
                 logger.warning("[MessageProcessor] refusing attachment outside tmp sandbox: %s", path)
                 continue
             basename = re.sub(r"^chalie_([0-9a-f]{8}_)?", "", os.path.basename(real)) or os.path.basename(real)
             saved_path = FileParserService().place(real, name=basename, subdir="uploads")
-            # Copy succeeded (FileParserService.place copies the file, never moves it).
-            # Remove the tmp staging file.
             try:
                 os.unlink(real)
             except OSError:
                 logger.warning("[MessageProcessor] staged attachment not cleaned up: %s", real)
-            self._placed_attachments.append(saved_path)
-            if self.uid is not None:
-                relpath = os.path.relpath(saved_path, FileMapperService.get_documents_path())
-                TranscriptFile(transcript_id=self.uid, path=relpath).link()
+            placed.append(os.path.relpath(saved_path, FileMapperService.get_documents_path()))
+        return placed
 
     def _seed_upload_attachment(self, saved_path: str) -> None:
-        """Index the previously-placed attachment and dispatch by MIME.
-
-        The file is assumed to already live in the documents store and the
-        transcript_files link row is already written (performed synchronously
-        in ``_land_attachments`` before the execution row opens). This method
-        only extracts content and dispatches ``vision`` (images) or ``read``
-        (anything else) on the SAVED absolute path.
-
-        Indexing is a derived search artifact, so no failure of it may take the
-        turn down with it — the dispatch below still runs and surfaces the file
-        loudly on the act trail. The catch is deliberately not narrowed to the
-        ``ValueError`` extraction raises: ``index`` also opens and writes the
-        file-index database, so it can raise ``sqlite3`` errors (a failing disk
-        surfaced as ``OperationalError: disk I/O error``), and a narrower catch
-        let those escape the pool, escape ``_seed_turn_zero`` and kill the whole
-        turn — attaching an image was enough to lose everything the user typed
-        with it. Logged with its traceback, never silent.
-        """
         import mimetypes
 
         from services.file_parser_service import FileParserService
@@ -832,21 +1107,9 @@ class MessageProcessor:
             self.dispatch_service.dispatch("read", {"source": saved_path})
 
     def _maybe_fire_gist(self) -> None:
-        """Ingest this thread's gist when it has none stored yet, so the reply
-        prompt carries the thread's condensed context.
-
-        Two threads qualify. A fork, whose parent turn is the thread being
-        replied into. And a schedule fire, which is always a MAIN turn — its
-        ``turn_id`` IS the schedule's id (§13.1), so the gist generated here is
-        the label the scheduler surfaces; without this the schedule channel
-        would never produce one. Other MAIN turns skip this. The ``bulk_get``
-        emptiness check keeps it once-only per thread on both paths; any ingest
-        hiccup is swallowed (best-effort context)."""
-        if not self._forked and self.channel != Channel.SCHEDULE:
-            return
         try:
             if not self.gist_service.bulk_get(self.channel, [self.turn_id]):
                 from services.thread_gist_message_processor import maybe_ingest_gist  # noqa: PLC0415
                 maybe_ingest_gist(self.channel, self.turn_id, self.config.type_value())
-        except Exception as exc:  # noqa: BLE001 — gist ingest is best-effort context
-            logger.debug("[MessageProcessor] gist ingest skipped for turn %s: %s", self.turn_id, exc)
+        except Exception as exc:  # noqa: BLE001 — labeling is best-effort; never fail the turn
+            logger.warning("[MessageProcessor] gist ingest skipped for turn %s: %s", self.turn_id, exc)

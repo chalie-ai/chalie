@@ -19,22 +19,19 @@ from flask import request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
-from configs.enums.channels import Channel
-from models.compaction import Compaction
+from abilities.thread_compaction import ThreadCompaction
 from models.memory_graph import MemoryGraphRow
 from models.memory_map import MemoryMapRow
 from models.tool_call import ToolCall
 from services.file_mapper_service import FileMapperService
 from services.llm_log_service import LlmLogService, VALID_WINDOWS
-from services.locale_service import format_date
 from services.time_utils import utc_now
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH  # Written exclusively by utils/logger.py in the same process
-from .auth import require_session
+from .auth import require_auth, require_session
 from .dto import Error, expects, register_dto, responds
 from .dto.boundary import error
 from .dto.health import ClientTelemetry, Health
 from .dto.network import NetworkState, NetworkUpdate, NetworkUpdateResult
-from .dto.observability_compaction import CompactionRecord, CompactionView
 from .dto.observability_errors import ErrorsList, LogError
 from .dto.observability_records import RecordsPage
 from .dto.observability_tools import ToolUsage, ToolUsageList
@@ -60,7 +57,7 @@ _RECORDS_LIMIT = 250
 _VALID_SOURCES = {"graph", "map"}
 # Infra tool names the usage view hides — compaction/thinking families are
 # housekeeping calls, not user-facing tool usage.
-_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", "chat_history_compactor", "thinking")
+_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", ThreadCompaction.NAME, "thinking")
 
 _LOG_TAIL_BYTES = 256 * 1024   # 256 KB tail read — never loads the full file
 _ERROR_LEVELS = frozenset({"ERROR", "CRITICAL"})
@@ -78,8 +75,6 @@ _SYSTEM_DTOS = (
     RecordsPage,
     ToolUsage,
     ToolUsageList,
-    CompactionRecord,
-    CompactionView,
     WriteQueueStats,
     LogError,
     ErrorsList,
@@ -105,18 +100,16 @@ def _health() -> Health:
 
 
 def _absorb_heartbeat_signals(data: dict[str, object]) -> None:
-    """Absorb the heartbeat into WorldState as Signals (heartbeat / device /
-    local_time). The old telemetry mirror is gone: nothing reads the
-    world-state ``"telemetry"`` key — WorldState renders telemetry straight
-    from ``TelemetryService``."""
+    """Absorb the heartbeat into WorldState as Signals (heartbeat / device).
+    Nothing renders from WorldState into the prompt: the heartbeat's locale
+    fields reach the model as the system prompt's locale line and its device
+    groups through the ``user_device`` tool, both read straight from
+    ``TelemetryService``."""
     from services.world_state import world_state, Signal
     world_state.absorb(Signal(source=_SIGNAL_SOURCE_HEALTH, kind="heartbeat", payload=data))
     device_class = data.get("device_class") or cast(dict[str, object], data.get("device") or {}).get("class")
     if device_class:
         world_state.absorb(Signal(source=_SIGNAL_SOURCE_HEALTH, kind="device", payload={"device_class": device_class}))
-    local_time = data.get("local_time")
-    if local_time:
-        world_state.absorb(Signal(source=_SIGNAL_SOURCE_HEALTH, kind="local_time", payload={"local_time": local_time}))
 
 
 def _persist_heartbeat(data: dict[str, object]) -> None:
@@ -140,12 +133,14 @@ class HealthResource(Resource):
         """Health check endpoint (no auth required)."""
         return _health().model_dump(mode="json"), 200
 
+    @require_auth
     @health_ns.expect(_H["ClientTelemetry"])
     @health_ns.response(200, "OK", model=_H["Health"])
+    @health_ns.response(401, "Authentication required", model=_H["Error"])
     @responds(Health, code=200)
     @expects(ClientTelemetry)
     def post(self, dto: ClientTelemetry) -> Health:
-        """Health check endpoint (no auth required). POST saves client context (best-effort)."""
+        """Health check endpoint (requires a session). POST saves client context (best-effort)."""
         data = dto.model_dump(mode="json")
         try:
             if data:
@@ -376,46 +371,22 @@ class ObservabilityWorldStateResource(Resource):
     @system_ns.response(500, "Failed to retrieve world state", model=_S["Error"])
     @responds(code=200)
     def get(self) -> ResponseReturnValue:
-        """World state as seen by the ACT loop — rendered block + raw inputs (raw passthrough)."""
+        """World-state inputs — the raw telemetry snapshot — plus ``rendered``,
+        the locale line exactly as it closes the model's system prompt (empty
+        before the first heartbeat)."""
         try:
-            from services.world_state import world_state
+            from services.prompt_service import PromptService
             from services.telemetry_service import TelemetryService
 
             return {
-                "rendered": world_state.render(),
                 "inputs": {
                     "telemetry": TelemetryService.read().as_dict(),
                 },
+                "rendered": PromptService.locale_line(),
             }
         except Exception:
             logger.exception("[REST API] observability/world-state error")
             return error("Failed to retrieve world state", 500)
-
-
-@system_ns.route("/observability/compaction")
-class ObservabilityCompactionResource(Resource):
-    @require_session
-    @system_ns.response(200, "Compaction view", model=_S["CompactionView"])
-    @system_ns.response(500, "Failed to retrieve compaction summary", model=_S["Error"])
-    @responds(CompactionView, code=200)
-    def get(self) -> CompactionView | ResponseReturnValue:
-        """Continuity-compaction synthesis for the chat ('user') channel (read-only)."""
-        try:
-            # MAIN-spine checkpoint (for_turn_id NULL): the watermark is a turn_id.
-            # The DTO field keeps its name so the existing Brain view needs no change.
-            record = Compaction.latest_main(Channel.USER.value)
-            if record is None:
-                return CompactionView(compaction=None)
-            return CompactionView(
-                compaction=CompactionRecord(
-                    summary=record.content,
-                    compacted_up_to_id=record.compacted_up_to,
-                    compacted_at=format_date(record.created_at, for_ui=True) or "",
-                ),
-            )
-        except Exception:
-            logger.exception("[REST API] observability/compaction error")
-            return error("Failed to retrieve compaction summary", 500)
 
 
 @system_ns.route("/observability/write-queue")

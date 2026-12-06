@@ -1,6 +1,6 @@
 """Regression guard for ``MachineStateRow.newest_active_by_key`` — the hardened
-machine-state cursor read the background jobs use for their
-``memory_hygiene:turn_id`` and ``discovery:turn_id`` watermarks.
+machine-state cursor read memory hygiene uses for its ``memory_hygiene:turn_id``
+watermark.
 
 Unlike ``active_by_key`` (the store lookup: ``active``-only, unordered), this
 read adds ``deleted_at IS NULL`` and a deterministic ``ORDER BY id DESC`` so a
@@ -45,11 +45,11 @@ def test_newest_active_row_wins(db: sqlite3.Connection) -> None:
 def test_deleted_and_inactive_rows_excluded(db: sqlite3.Connection) -> None:
     """A soft-deleted row (``deleted_at`` set) and an inactive row are both
     outside the live predicate, so a key holding only those reads as None."""
-    _seed(db, "discovery:turn_id", "5", deleted=True)
-    _seed(db, "discovery:turn_id", "9", active=0)
+    _seed(db, "memory_hygiene:turn_id", "5", deleted=True)
+    _seed(db, "memory_hygiene:turn_id", "9", active=0)
     db.commit()
 
-    assert MachineStateRow.newest_active_by_key("discovery:turn_id") is None
+    assert MachineStateRow.newest_active_by_key("memory_hygiene:turn_id") is None
 
 
 def test_missing_key_returns_none(db: sqlite3.Connection) -> None:
