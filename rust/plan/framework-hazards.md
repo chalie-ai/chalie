@@ -23,4 +23,12 @@ LOAD-WITH: framework-fit.md, gap-register.md, spike-0a.md, database.md
 - **No `INSERT OR IGNORE` equivalent.** `emails_sent`'s idempotence in v1 is `INSERT OR IGNORE` on UNIQUE `key` (`email_sent.py:43`); in v2 it becomes a catchable constraint violation or a check-then-insert race.
 - **`db::query!` interpolation needs an in-scope name or field path** — a bare `{id}` that was never bound is a compile error (8 of the 26).
 - **Key sources, once measured:** every integer key in tranche 3 is `KeySource::Database`; the only `#[key]` in it is `agents.agent_id`. `episodes.id`, `lists.id`, `list_items.id` are String keys.
+## Filed as issues — `dylangrech92/chalie-issues`, all tagged `v2.0.0` (7 Dec 00:20)
+These are the markers any future Rust test must hang off (decision 34 amended):
+- **#16** (`priority: low`) — no `as_str()` on `#[derive(Enum)]`, `binding.rs:86-131`, 4 models affected.
+- **#17** (`priority: medium`) — `db::Json` cannot decode `''`; 5 of 9 candidate JSON fields stayed `String` because of it.
+- **#18** (`priority: medium`) — no `create!` insert-select (`user_synthesis.version` atomicity), no `INSERT OR IGNORE` (`emails_sent` idempotence), composite/collated UNIQUE unnameable from `#[model]`.
+- **#19** (`priority: low`) — `refresh_database()` dies on a file-backed DB carrying fts5/vec0 shadow objects, so test isolation and shipped storage diverge.
+
+## Tooling note (not filed — our own error)
 - **`rustfmt --edition 2021` is the wrong command in this crate** — `Cargo.toml:20` is `edition = "2024"`, and under 2021 rustfmt reorders `use laravel::Enum;` against the approved idiom in `src/models/policy.rs`. Use `cargo fmt`, which reads the manifest.
