@@ -9,6 +9,7 @@ from abilities.memory_read import MemoryRead
 from abilities.memory_search import MemorySearch
 from abilities.memory_write import MemoryWrite
 from abilities.message_thread import MessageThreadAbility
+from abilities.question import QuestionAbility
 from abilities.thread_compaction import ThreadCompaction
 from configs.enums.policy_channel import PolicyChannel
 from models.policy import Policy
@@ -27,7 +28,7 @@ INTERNAL = frozenset({
     "delete_graph", "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
-    "news", "pim", "plan", "read", "recall",
+    "news", "pim", "plan", QuestionAbility.NAME, "read", "recall",
     "review_tool_calls", "review_transcript", "save_graph", "save_map",
     "save_synthesis", "search", "stop_subagent", "subtask", "web_browse",
     "web_fetch", "web_search",
