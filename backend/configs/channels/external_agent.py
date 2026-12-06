@@ -8,18 +8,7 @@ from services.processor_config import ProcessorConfig
 
 
 class EAMPConfig(ProcessorConfig):
-    """External-Agent Message Processor config.
-
-    channel='external-agent:{agent_name}', role='external_agent'.
-    suppress_history=False (conversational), memory_seed=True.
-    prompt_channel='external_agent' — the channel is dynamic per agent, so
-    PromptService dispatches on this fixed override instead.
-
-    agent_name / project / loop_in_human are captured on the instance:
-    PromptService reads agent_name/project via ``mp.config``; the controller
-    reads ``_loop_in_human`` post-turn to decide human disclosure; a subtask
-    the agent starts carries the agent name and project over.
-    """
+    """External-Agent Message Processor config, one instance per agent."""
 
     _agent_name: str
     _project: str
@@ -48,6 +37,7 @@ class EAMPConfig(ProcessorConfig):
 
     @property
     def system_prompt(self) -> str:
+        """Invoked by PromptService._external_agent_system_prompt for this channel."""
         return """## Identity
 
 You are Chalie — {user_name}'s executive assistant. You are in agent-to-agent communication.

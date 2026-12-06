@@ -6,24 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""Subtask configs — a background turn that runs with its caller's settings.
-
-A subtask is an ordinary turn on its own ``delegate:subtask:{agent_id}``
-channel, one turn per subtask. It thinks as the turn that started it: the same
-system prompt, tools, permissions and provider, because each config here IS its
-caller's config with only the routing and the background posture changed, and
-``question`` dropped.
-The one part of the chat's system prompt a
-subtask is not given is its section on handing work to subagents: a subtask
-waits for its own subagents' answers. They must stay subclasses: the prompt
-builder picks the user persona by ``isinstance(config, UserConfig)`` and the
-outside agent's by ``isinstance(config, EAMPConfig)``, so a copy or a fresh
-class would lose it.
-
-Every subtask has a channel of its own: it reads none of the caller's history
-and none of another subtask's work, only its own turns.
-"""
-
 from __future__ import annotations
 
 from abilities.question import QuestionAbility
@@ -34,14 +16,6 @@ from configs.enums.channels import Channel
 
 
 def _as_subtask(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
-    """Re-route *config* onto the subtask channel, keeping the caller's prompt
-    assembly: the prompt key is read before the channel changes, exactly as
-    the prompt builder reads it (``prompt_channel``, else ``channel``). Writes
-    go to the subtask's own channel (the spawning turn rebinds the bare
-    kind channel set here), the history is that channel's, and the turn id is
-    always allocated here (a scheduled caller owns its
-    schedule's ids; a subtask never does). It drops ``question``: only the
-    user's own chat asks the user."""
     object.__setattr__(config, "prompt_channel", config.prompt_channel or config.channel)
     object.__setattr__(config, "channel", Channel.DELEGATE_SUBTASK.value)
     object.__setattr__(config, "external_turn_id", False)
@@ -51,15 +25,7 @@ def _as_subtask(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
 
 
 class UserSubtaskConfig(UserConfig):
-    """A subtask started from the user's conversation: the user turn's settings
-    on the subtask channel.
-
-    Re-declared, not inherited, because each is a user-facing
-    trait the subtask must not carry: it has no live-state surface of its own
-    (a watched delegate streams by channel instead), it pairs no rich-media
-    cards (its reply goes to its caller, whose ordinals a card would collide
-    with), and its spend is background — the user did not start it. It has no
-    routing type, like every delegate, so nothing addresses it as a spine."""
+    """A subtask started from the user's conversation."""
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
@@ -74,9 +40,7 @@ class UserSubtaskConfig(UserConfig):
 
 
 class ScheduledSubtaskConfig(ScheduledConfig):
-    """A subtask started from a scheduled task: the schedule turn's settings on
-    the subtask channel. Same re-declarations as :class:`UserSubtaskConfig`
-    (``ScheduledConfig`` already bills as background and plans)."""
+    """A subtask started from a scheduled task."""
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
@@ -91,11 +55,7 @@ class ScheduledSubtaskConfig(ScheduledConfig):
 
 
 class ExternalAgentSubtaskConfig(EAMPConfig):
-    """A subtask started by an outside agent: that agent's turn settings — its
-    prompt, which names the agent and the project, and the ``external_agent``
-    permissions — on the subtask channel. It never loops the human in: the
-    outside agent's own turn does that once, for the exchange its answer
-    belongs to."""
+    """A subtask started by an outside agent."""
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False

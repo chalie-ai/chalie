@@ -15,11 +15,7 @@ from services.processor_config import ProcessorConfig
 
 
 class UserConfig(ProcessorConfig):
-    """The user-chat channel. Attachment paths are copied into the documents
-    store and linked to the turn synchronously inside ``MessageProcessor.begin``
-    (before the ``working`` frame is emitted); then on turn zero each is
-    indexed and dispatched as ``vision`` (images) or ``read`` (everything
-    else) on the drive thread."""
+    """The user-chat channel."""
 
     RENDERS_HTML: ClassVar[bool] = True
     RENDERS_CARDS: ClassVar[bool] = True
@@ -44,9 +40,7 @@ class UserConfig(ProcessorConfig):
 
     @property
     def system_prompt(self) -> str:
-        """The prompt body the chat shares with its subclass (a user
-        subtask). The section only the chat is given — handing longer work
-        to its subagents — is added by ``PromptService.system_prompt``."""
+        """Invoked by PromptService._user_system_prompt for this channel."""
         return (
             f"""## Identity
 

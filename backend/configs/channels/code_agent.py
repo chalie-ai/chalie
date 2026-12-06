@@ -6,19 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""CodeAgentConfig — delegate channel for the ``code_agent`` tool.
-
-Mirrors WebSearchConfig/PimConfig's transcript wiring: a real per-turn row on
-the subagent's own ``delegate:code_agent:{agent_id}`` channel so the delegate can render its own
-act-trail across ACT iterations (``skip_transcript=False`` /
-``skip_input_row=False``). Unlike those two, this channel does NOT set
-``uses_delegate_provider`` — it stays on the default ``False`` and therefore
-runs on the model and thinking level of the thread that started it, not the
-Delegate Provider slot, and keeps them when it is messaged again. Coding work benefits from the same model quality the user's
-own conversation gets, and there is no separate "delegate-grade" model tier
-worth carving out for it. Paired with ``CodeAgentAbility`` (abilities/code_agent.py).
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
@@ -43,11 +30,6 @@ from services.processor_config import ProcessorConfig
 if TYPE_CHECKING:
     from configs.enums.policy_channel import PolicyChannel
 
-# The nine tools pinned in every LLM call for this channel. Eight are shared
-# main-loop tools (read, search_files, write_file, make_dir, delete,
-# set_permissions, move, edit_file) that the code_agent delegate reuses from the
-# main loop's toolset; one remains delegate-exclusive (run_script) —
-# DISCOVERABLE=False and reachable ONLY through this always_available list.
 _PINNED_TOOLS: tuple[str, ...] = (
     ReadAbility.NAME,
     SearchFilesAbility.NAME,
@@ -62,8 +44,7 @@ _PINNED_TOOLS: tuple[str, ...] = (
 
 
 class CodeAgentConfig(ProcessorConfig):
-    """``policy_channel`` is supplied by the caller (inherited from whoever
-    invoked the tool) rather than hardcoded."""
+    """Delegate channel config for the ``code_agent`` tool."""
 
     RENDERS_HTML: ClassVar[bool] = True
 
@@ -75,17 +56,16 @@ class CodeAgentConfig(ProcessorConfig):
             always_available=[
                 *_PINNED_TOOLS, Recall.NAME, WebSearchAbility.NAME, ProgrammingDocsSearchAbility.NAME, PlanAbility.NAME,
             ],
-            skip_transcript=False,  # write a delegate-channel transcript row so
-            skip_input_row=False,   # _setup assigns the uid the act-trail needs
+            skip_transcript=False,
+            skip_input_row=False,
             suppress_history=False,
             memory_seed=True,
         )
-        # The spawning turn rebinds ``channel`` to the subagent's own; the
-        # prompt is chosen by the kind's bare channel.
         object.__setattr__(self, "prompt_channel", Channel.DELEGATE_CODE_AGENT.value)
 
     @property
     def system_prompt(self) -> str:
+        """Invoked by PromptService._system_prompt_body for this channel."""
         workspace = FileMapperService.get_code_agent_workspace_path()
         return f"""You are Chalie's coding agent. You receive one coding task; tools: {ReadAbility.NAME}, {SearchFilesAbility.NAME}, {WriteFileAbility.NAME} (full-content writes, and the only way to create a file — pass an empty contents for a 0-byte file; you must read an existing file before overwriting it), {MakeDirAbility.NAME} (create a directory, parents included), {DeleteAbility.NAME} (remove a file, or a folder and everything in it), {SetPermissionsAbility.NAME} (chmod via path/permission_code), {MoveAbility.NAME} (rename/relocate via current_path/new_path), {EditFileAbility.NAME} (replace ONE occurrence of a literal string in a single file — the search text must be unique in the file; include surrounding context to disambiguate), {RunScriptAbility.NAME} (executes a .ts file with Deno, full permissions). {Recall.NAME} for context, {WebSearchAbility.NAME}, {ProgrammingDocsSearchAbility.NAME} for research.
 
