@@ -444,6 +444,17 @@ class MessageProcessor:
             waiter.future.set_result(mp)
         return mp
 
+    @classmethod
+    def compact_idle(cls, channel: str, turn_id: int) -> None:
+        mp = cls(_queued_config(channel), turn_id=turn_id)
+        before = ThreadRow.of(channel, turn_id)
+        mp._read_thread_settings()
+        mp._compact_thread()
+        if before is not None and before.context_size is not None and ThreadRow.clear_context_size(
+            channel, turn_id, before.context_size,
+        ):
+            mp.push_websocket(TurnSignal.updated(mp))
+
     def begin(self) -> None:
         from services.vault_service import get_vault_service
 
