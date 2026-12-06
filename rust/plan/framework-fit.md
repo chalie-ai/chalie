@@ -5,7 +5,8 @@ SOURCE: §3 210-253 only. What this file used to carry elsewhere: §9 489-503 �
 RELATED (now): framework-docs.md, framework-hazards.md, gap-register.md
 
 ## Rule one, and its measured reach
-- Rule one: use the Laravel way where one exists. It applies to about **10%** of this scope (§12.12).
+- Rule one, **as corrected by Dylan 6 Dec**: a **preference order** — **framework first, third-party crate second, Chalie-written code third**. Verbatim: "I never said only framework native stuff ... if the framework doesn't have a specific library, we need to import it and a library doesn't exist then we have to build it. It's not that hard: framework first preference, library second preference, and build code is the third preference." **Nothing in this plan may reject a crate on the grounds that it is not framework-native.** Decision 22's `rmcp` was therefore never an "exception to rule 1" → decisions-15-28.md #22.
+- The measured reach of the *framework* tier is about **10%** of this scope (§12.12) — so the crate tier is where most of the remaining non-portable surface lands, and "no native substitute" is a reason to pick a crate, not a reason to hand-roll.
 - Of **10,725 lines** in the provider + local-AI scope (local AI 2,708 + provider layer 8,017 incl. the vault), the framework has a native surface for **~1,000-1,200**.
 - Expectation for those layers: **line count will not be dramatically lower** — loses the threads, far more testable, does not lose the code. The deletions that are real are §2.4's (mypy, ORM, home-grown queue) → python-surface.md.
 
