@@ -1,6 +1,6 @@
 //! `list_items` — one entry inside a `lists` row
 //! (`2026_12_02_000500_create_product_tables.rs:66`).
-//! v1: `backend/models/list_item.py` (194 lines, 11 raw-SQL statements).
+//! v1: `backend/models/list_item.py` (194 lines, 10 raw-SQL statements).
 //!
 //! TEXT PRIMARY KEY, SUPPLIED BY THE CALLER: v1 generates it as
 //! `secrets.token_hex(4)` inside `ListItem::save` (`list_item.py:41-56`), so a `String`

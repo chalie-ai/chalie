@@ -1,6 +1,6 @@
 //! `emails_sent` — the outgoing Message-ID ledger
 //! (`2026_12_02_000500_create_product_tables.rs:84`).
-//! v1: `backend/models/email_sent.py` (59 lines, 3 raw-SQL statements).
+//! v1: `backend/models/email_sent.py` (59 lines, 2 raw-SQL statements).
 //!
 //! THE COLUMN NAMES ARE THE WRONG WAY ROUND and are carried as they are: `key` holds the
 //! RFC 5322 Message-ID and `value` holds the time it was sent

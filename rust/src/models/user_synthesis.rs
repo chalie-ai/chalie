@@ -1,6 +1,6 @@
 //! `user_synthesis` — one immutable version of the user's running profile
 //! (`2026_12_02_000400_create_memory_tables.rs:79`).
-//! v1: `backend/models/user_synthesis.py` (54 lines, 2 raw-SQL statements).
+//! v1: `backend/models/user_synthesis.py` (54 lines, 1 raw-SQL statement).
 //!
 //! `version` IS NOT NULL WITH NO DEFAULT, AND v1 COMPUTES IT IN SQL
 //! ----------------------------------------------------------------

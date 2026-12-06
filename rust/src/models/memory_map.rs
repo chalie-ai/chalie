@@ -1,6 +1,6 @@
 //! `memory_map` — one map row, episodic lineage searched by situational cues
 //! (`2026_12_02_000400_create_memory_tables.rs:153`).
-//! v1: `backend/models/memory_map.py` (216 lines, 7 raw-SQL statements).
+//! v1: `backend/models/memory_map.py` (216 lines, 5 raw-SQL statements).
 //!
 //! `cues` IS NOT JSON, AND THE DEFAULT IS WHY
 //! ------------------------------------------

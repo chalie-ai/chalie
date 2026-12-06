@@ -1,5 +1,5 @@
 //! `lists` — a named checklist container (`2026_12_02_000500_create_product_tables.rs:44`).
-//! v1: `backend/models/list.py` (151 lines, 8 raw-SQL statements).
+//! v1: `backend/models/list.py` (151 lines, 7 raw-SQL statements).
 //!
 //! TEXT PRIMARY KEY, SUPPLIED BY THE CALLER: `secrets.token_hex(4)` in
 //! `List::save` (`list.py:47-60`) — `KeySource::Input`

@@ -1,6 +1,6 @@
 //! `data_graph_edges` — a typed edge between two `data_graph` facts
 //! (`2026_12_02_000400_create_memory_tables.rs:175`).
-//! v1: `backend/models/data_graph.py` (258 lines, 4 raw-SQL statements) — the edge half
+//! v1: `backend/models/data_graph.py` (258 lines, 3 raw-SQL statements) — the edge half
 //! of that file; v1 has no separate edge class.
 //!
 //! `edge_type` is `TEXT NOT NULL DEFAULT 'related'` with NO CHECK, so it stays a

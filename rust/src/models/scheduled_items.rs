@@ -1,5 +1,5 @@
 //! `scheduled_items` — one cron schedule (`2026_12_02_000500_create_product_tables.rs:23`).
-//! v1: `backend/models/scheduled_item.py` (185 lines, 6 raw-SQL statements).
+//! v1: `backend/models/scheduled_item.py` (185 lines, 3 raw-SQL statements).
 //!
 //! THE ID IS ALSO A THREAD ID, AND AUTOINCREMENT IS WHAT MAKES THAT SAFE
 //! ---------------------------------------------------------------------

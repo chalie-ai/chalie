@@ -1,5 +1,5 @@
 //! `policy_blocked_log` — one denied action (`2026_12_02_000200_create_configuration_tables.rs:119`).
-//! v1: `backend/models/policy_blocked_log.py` (80 lines, 4 raw-SQL statements).
+//! v1: `backend/models/policy_blocked_log.py` (80 lines, 1 raw-SQL statement).
 //!
 //! `params_json` IS NOT TYPED JSON, AND NOTHING WRITES IT
 //! ------------------------------------------------------
