@@ -42,6 +42,7 @@ from exceptions import (
     EmptyCompletionLoop,
     ProviderResponseError,
     ProviderRetriesExhaustedError,
+    ProviderTimeoutError,
     RunAwayLoop,
     StepCapExceeded,
     ThreadArchived,
@@ -791,7 +792,7 @@ class MessageProcessor:
         for attempt in range(1, attempts + 1):
             try:
                 return self.provider_service.send(request)
-            except ContextLimit:
+            except (ContextLimit, ProviderTimeoutError):
                 raise
             except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
                 last_exc = exc

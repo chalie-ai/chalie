@@ -61,6 +61,10 @@ class ProviderResponseError(ProviderError):
         self.provider = provider
 
 
+class ProviderTimeoutError(ProviderResponseError):
+    """The provider call passed its hard wall-clock deadline; the turn fails instead of resending."""
+
+
 class RateLimitError(ProviderResponseError):
     """HTTP 429 — rate limit. A typed provider error; not retried at this layer."""
 

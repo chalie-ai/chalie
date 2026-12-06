@@ -75,24 +75,6 @@ def ocrable_png_bytes(word: str = "INVOICE") -> bytes:
     return _ocrable_bytes(word, "PNG")
 
 
-def force_vision_provider(db: sqlite3.Connection, host: str = "http://127.0.0.1:1") -> int:
-    from services.provider_db_service import ProviderDbService
-
-    svc = ProviderDbService()
-    provider = cast("dict[str, object]", svc.create_provider({
-        "name": "probe-vision",
-        "platform": "ollama",
-        "model": "llava",
-        "host": host,
-        "api_key": "",
-    }))
-    pid = cast(int, provider["id"])
-    db.execute("UPDATE providers SET supports_vision = 1 WHERE id = ?", (pid,))
-    db.commit()
-    svc.set_vision_provider(pid)
-    return pid
-
-
 SCRIPTED_LABEL = ProviderResponse(text="Scripted label", model="scripted-label", tool_calls=None)
 
 _LABEL_HEAD = ThreadGistConfig().system_prompt.splitlines()[0]

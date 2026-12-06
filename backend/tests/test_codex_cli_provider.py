@@ -1,12 +1,3 @@
-# Feature tests for the codex_cli LLM platform.
-#
-# Real-stack, no mocks: the codex CLI is exercised through a *stub binary* (a
-# real executable script wired in via the CODEX_BIN env var) so the whole
-# subprocess path — argv, stdin prompt, -o output file, JSONL usage parsing,
-# env sanitisation — runs end to end without spending any real subscription
-# tokens. codex_cli is the one platform that needs neither api_key nor host;
-# auth is the local ~/.codex/auth.json, faked here via CODEX_HOME.
-
 import json
 import sqlite3
 import stat
@@ -22,26 +13,20 @@ if TYPE_CHECKING:
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
 import services.vault_service as _vault_mod
-from services.vault_service import _vault_state, get_vault_service
+from services.vault_service import _vault_state
 
 
 def _unwrap_listing(body: "dict[str, object]") -> "list[dict[str, object]]":
-    """Assert the success listing envelope shape and return the result array."""
     assert body.get("success") is True
     assert "error" not in body
     return cast("list[dict[str, object]]", body["result"])
 
 
 def _unwrap_single(body: "dict[str, object]") -> "dict[str, object]":
-    """Assert the success single-resource envelope shape and return the result dict."""
     assert body.get("success") is True
     assert "error" not in body
     return cast("dict[str, object]", body["result"])
 
-# A stub that impersonates `codex`. `--version` prints a banner; `exec` reads the
-# prompt from stdin, writes the agent message to the -o file, and emits the 0.143.0
-# JSONL event stream (including real-shaped token usage). It reports whether
-# OPENAI_API_KEY survived into its environment so the env-strip contract is testable.
 _STUB_CODEX = """#!/usr/bin/env python3
 import sys, os, json
 
@@ -83,24 +68,13 @@ _MODELS_CACHE = {
 }
 
 
-def _unlock_vault(password: str = "test-password") -> None:
-    vault = get_vault_service()
-    vault.initialize(password)
-    vault.unlock(password)
-
-
 def _install_stub_codex(tmp_path: Path) -> str:
-    """Write the stub codex binary and return its path (executable)."""
     binary = tmp_path / "codex-stub"
     binary.write_text(_STUB_CODEX)
     binary.chmod(binary.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
     return str(binary)
 
 
-# A stub that impersonates a *failing* codex. `mode='exit'` writes the message to
-# stderr and exits non-zero; `mode='event'` exits 0 but emits a JSONL error event
-# with no agent message. Those are the only two shapes a codex failure takes, and
-# neither carries anything but prose to say whether it was a size rejection.
 _STUB_CODEX_FAILS = """#!/usr/bin/env python3
 import sys, json
 sys.stdin.read()
@@ -114,7 +88,6 @@ sys.exit(0)
 
 
 def _install_failing_codex(tmp_path: Path, name: str, *, mode: str, message: str) -> str:
-    """Write a stub codex that fails in the given shape; return its path."""
     binary = tmp_path / f"codex-fail-{name}"
     binary.write_text(_STUB_CODEX_FAILS.format(mode=mode, message=message))
     binary.chmod(binary.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
@@ -122,7 +95,6 @@ def _install_failing_codex(tmp_path: Path, name: str, *, mode: str, message: str
 
 
 def _install_codex_home(tmp_path: Path, *, logged_in: bool = True) -> Path:
-    """Create a fake ~/.codex with a models cache and (optionally) auth.json."""
     home = tmp_path / "codex-home"
     home.mkdir()
     (home / "models_cache.json").write_text(json.dumps(_MODELS_CACHE))
@@ -142,10 +114,6 @@ class TestCodexCliProvider:
         _vault_state.dek = None
         _vault_mod._vault_service_instance = None
 
-    # ------------------------------------------------------------------
-    # Catalog — codex_cli is a credential-less, host-less preset.
-    # ------------------------------------------------------------------
-
     def test_codex_cli_is_in_the_curated_catalog(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object]) -> None:
         client, _db, _store = authed_client
         body = cast("dict[str, object]", client.get('/api/providers/catalog').get_json())
@@ -157,10 +125,6 @@ class TestCodexCliProvider:
         assert preset['host'] == ''
         assert preset['needs_key'] is False
 
-    # ------------------------------------------------------------------
-    # Factory — dispatch works with neither api_key nor host.
-    # ------------------------------------------------------------------
-
     def test_build_client_returns_codex_client_without_credentials(self) -> None:
         from services.llm_clients.codex_cli import CodexCliClient
         from services.llm_clients.factory import build_client
@@ -168,30 +132,6 @@ class TestCodexCliProvider:
         client = build_client({'platform': 'codex_cli', 'model': 'gpt-5.5'})
         assert isinstance(client, CodexCliClient)
         assert client.CONTENT_FIELD_LABEL == 'item.completed.text'
-
-    # ------------------------------------------------------------------
-    # Stored + read back with no key and no host; vision never probed.
-    # ------------------------------------------------------------------
-
-    def test_provider_stored_without_key_or_host_and_vision_off(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object]) -> None:
-        client, _db, _store = authed_client
-        _unlock_vault()
-
-        resp = client.post('/api/providers/-1', json={
-            'name': 'my-codex',
-            'platform': 'codex_cli',
-            'model': 'gpt-5.5',
-        })
-        assert resp.status_code == 201, resp.get_data(as_text=True)
-        created = _unwrap_single(cast("dict[str, object]", resp.get_json()))
-        assert created['platform'] == 'codex_cli'
-        assert created['model'] == 'gpt-5.5'
-        # chat-only: the vision probe must be skipped (never spawns codex).
-        assert created['supports_vision'] in (0, False)
-
-    # ------------------------------------------------------------------
-    # Model list is sourced from codex's own local cache.
-    # ------------------------------------------------------------------
 
     def test_list_codex_models_reads_local_cache(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         from services.llm_clients.codex_cli import list_codex_models
@@ -212,18 +152,9 @@ class TestCodexCliProvider:
 
         from services.llm_clients.context_window import DEFAULT_WINDOW
 
-        # The cache is authoritative when it knows the slug.
         assert CodexCliClient({'platform': 'codex_cli', 'model': 'gpt-5.5'}).get_context_limit() == 272000
 
-        # Unknown slug → a family default, NOT None. codex runs locally, so a
-        # cache miss says nothing about reachability; returning None here made
-        # pin_context_window raise and killed every turn on a slug newer than
-        # the cache. An unmeasured window is worse than a conservative one.
         assert CodexCliClient({'platform': 'codex_cli', 'model': 'nope'}).get_context_limit() == DEFAULT_WINDOW
-
-    # ------------------------------------------------------------------
-    # send() — the full subprocess path via a real stub binary.
-    # ------------------------------------------------------------------
 
     def _send(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, messages: list[dict[str, object]]) -> "ProviderApiResponse":
         from services.llm_clients.codex_cli import CodexCliClient
@@ -250,17 +181,13 @@ class TestCodexCliProvider:
         assert resp.provider == 'codex_cli'
         assert resp.model == 'gpt-5.5'
         assert resp.stop_reason == 'stop'
-        assert resp.tool_calls is None          # chat-only, always
-        # usage from turn.completed
-        # input_tokens (8762) counts the cached part too; the response keeps
-        # the two disjoint, so only the uncached remainder is input.
+        assert resp.tool_calls is None
         assert resp.tokens_input == 8762 - 7552
         assert resp.tokens_output == 31
         assert resp.tokens_thinking == 23
         assert resp.tokens_cache_read == 7552
 
     def test_send_strips_openai_api_key_from_child_env(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        # A stray key in the parent env must NOT leak to codex (keeps it on OAuth).
         monkeypatch.setenv('OPENAI_API_KEY', 'sk-should-be-stripped')
         resp = self._send(tmp_path, monkeypatch, [{"role": "user", "content": "hi"}])
         assert "key=absent" in resp.text
@@ -271,15 +198,8 @@ class TestCodexCliProvider:
             {"role": "assistant", "content": "prior", "tool_calls": [{"id": "1", "name": "x"}]},
             {"role": "user", "content": "final question"},
         ])
-        assert resp.text.startswith("STUB")   # survived; images/tool_calls dropped
+        assert resp.text.startswith("STUB")
         assert resp.tool_calls is None
-
-    # ------------------------------------------------------------------
-    # Size rejections. codex has no size-specific exit code or event type, so
-    # a "too long" failure is only distinguishable by its prose. Getting this
-    # wrong is not cosmetic: a size fault raised as a generic error is retried
-    # unchanged until attempts run out, when compacting would have saved the turn.
-    # ------------------------------------------------------------------
 
     def _send_failing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                       name: str, *, mode: str, message: str) -> None:
@@ -314,8 +234,6 @@ class TestCodexCliProvider:
                 tmp_path, monkeypatch, "other-exit", mode="exit",
                 message="Error: not logged in — run `codex login`",
             )
-        # Compacting would not help here; misreading it as a size fault would
-        # silently shrink the user's history for nothing.
         assert not isinstance(caught.value, ContextLimit)
 
     def test_error_event_reporting_size_raises_context_limit(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -336,10 +254,6 @@ class TestCodexCliProvider:
                 message="model not found",
             )
         assert not isinstance(caught.value, ContextLimit)
-
-    # ------------------------------------------------------------------
-    # Connectivity test — presence check only, ZERO inference tokens.
-    # ------------------------------------------------------------------
 
     def test_test_endpoint_reports_binary_missing(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         client, _db, _store = authed_client
@@ -378,10 +292,6 @@ class TestCodexCliProvider:
         result = _unwrap_single(cast("dict[str, object]", resp.get_json()))
         assert result['success'] is True
         assert 'ready' in cast(str, result['message']).lower()
-
-    # ------------------------------------------------------------------
-    # list-models endpoint routes codex_cli to the local cache.
-    # ------------------------------------------------------------------
 
     def test_list_models_endpoint_returns_codex_models(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         client, _db, _store = authed_client

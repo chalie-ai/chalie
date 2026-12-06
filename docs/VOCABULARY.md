@@ -100,6 +100,7 @@ Domain-specific terminology used throughout the Chalie system.
 | `MessageProcessor` | The single flat orchestrator for every LLM turn (one per turn, per channel). | lifecycle signals: `working`, `done`, `tool_called` |
 | `ExecutionTracker` | Per-turn object the `MessageProcessor` builds after turn resolution; owns the `turn_execution` row, is the sole emitter of lifecycle WS frames, and answers `should_stop()`. | `ExecutionTracker(config, turn_id)` |
 | `should_stop` | Cooperative-stop predicate checked at each turn checkpoint; True once a cancel has been requested. Replaces the old in-memory cancel `Event`. | `if self.should_stop(): raise _TurnCancelled` |
+| `CallWatch` | The one watcher around every provider call: it aborts the call when its turn is stopped, or once the call has run 30 minutes (`CALL_DEADLINE_S`), and a call cut by the deadline raises `ProviderTimeoutError`, which ends the turn at once instead of being resent. The window probe and the fallback attempts inside one send share its 30 minutes. | `with CallWatch(client, stop=...): client.send(request)` |
 | `ProcessorConfig` | Frozen dataclass parameterising one channel's `MessageProcessor`. | `UserConfig`, `ScheduledConfig`, `EAMPConfig` |
 | `policy_channel` | Enum picking which policy rows apply. | `CHAT`, `SUBCONSCIOUS`, `EXTERNAL_AGENT` |
 | `memory_seed` | Flag that ends the turn's first message with its `memory pointers`. | `UserConfig.memory_seed=True` |
