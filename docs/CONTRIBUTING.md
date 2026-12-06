@@ -48,7 +48,7 @@ Three markers, three jobs (`backend/pytest.ini`): `unit` (deterministic, no exte
 cd backend && pytest -m unit -q    # must pass before any merge — no exceptions
 ```
 
-Write feature tests, not mock theater: drive the real entry point on the real stack and assert what a user would feel (MANIFESTO P11). A bug fix includes the test that reproduces the bug. A test that breaks without behavior changing asserts implementation — delete it.
+Tests exist only to reproduce a reported bug (MANIFESTO P11). A fix ships with exactly one test that replays the reported steps through the real entry point, with little or no mocking, narrow to the broken thing. It carries one comment, directly above it or as its first line: `Bug reported on <YYYY-MM-DD>: <one-line summary of the bug>`. Where the bug is a third party's behavior (a model choosing the wrong tool, a provider's reply), write no test and no mocked stand-in — raise it with the owner. Checks you write to verify your own work are temporary: delete them before you commit. A test that breaks without behavior changing asserts implementation — delete it.
 
 ## Code conventions
 
@@ -57,7 +57,7 @@ Write feature tests, not mock theater: drive the real entry point on the real st
 - Repo paths resolve through `FileMapperService` — no `Path(__file__)` outside it; runtime `os.path.join(root, …)` is fine, and `sys.path.insert` bootstraps are exempt.
 - Schema changes ship with a migration in `backend/migrations/` in the same commit. A migration module exposes `needed(conn)` (self-contained precondition — False on databases already in target shape) and `apply(db_path)`, and registers in `migrations/runner.py`'s `_STEPS`; the runner records each outcome once in the `schema_migrations` ledger at boot.
 - No single-use variables — inline `call_func(y)`, not `x = y; call_func(x)`.
-- Match the surrounding code's style and comment density; comments explain *why*, never *what*.
+- No code comments or docstrings. Three exceptions: a one-line `Invoked by <where>` note on code that a framework, orchestrator, or magic method calls; one class doc of at most two lines; and tool directives (`noqa`, `type: ignore`, `eslint-disable`). A docstring a framework reads at runtime (a Swagger summary, CLI help, a tool description) is data: pass it as an explicit argument such as `@ns.doc(description=...)`, never just delete it. A file you touch is left comment-free.
 - New REST endpoints subclass `api.endpoint.Endpoint` (CRUD groups, `backend/api/endpoints/`) or `api.action.Action` (verb operations, `backend/api/actions/<slug>/<verb>.py`) — the base owns routing, auth, and response envelopes; handlers never build them. A controller declares no path of its own: mount it in `backend/api/routes.py`, the single table every URL comes from — a class under either directory that the table forgets makes that module refuse to import, naming it, rather than 404-ing at runtime. Legacy module-level Namespaces are being migrated onto this contract.
 - A feature that introduces a new concept adds its term to [VOCABULARY.md](VOCABULARY.md).
 
