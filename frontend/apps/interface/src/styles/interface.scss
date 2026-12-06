@@ -1,10 +1,3 @@
-// Structural/layout styles for the app shell (skeleton, fixed bars, ambient
-// layers, loading overlay, keyframes). Component visual detail lives
-// in each SFC's scoped styles. Depends on @chalie/shared/styles/main.scss (tokens).
-
-// Project fills: a project's colour is the background of its label and its
-// feed group header; text on it stays --text. Text contrast is 6.4:1 or more
-// on every fill in both themes.
 :root,
 [data-theme="dark"] {
   --project-red: #7A2430;
@@ -29,51 +22,31 @@
 }
 
 :root {
-  // Layout — the input box and its trays (attachment preview, controls) all
-  // share this width so they line up as one stacked unit above the dock.
   --dock-width:  min(80%, 1200px);
 
-  // The thread list docked beside an open thread — and the distance the thread
-  // panel starts after it, so the reading column centres in what is left.
-  // One place for the width, because the two must agree: the column is this
-  // wide and the panel starts after it (ThreadPanel.vue reads the same token).
-  // The store keeps only the breakpoint at which the column becomes an overlay.
   --thread-sidebar-width: 280px;
 }
 
-// The open thread reads on the golden ratio at base 16px: a line is 16×φ ≈ 26px,
-// and the column that square wants is (16×φ)² ≈ 670px. Every step of the spacing
-// scale comes off the same line: 6 · 10 · 16 · 26 · 42. They are scoped here, to
-// the one surface that reads them (the thread panel and the delegate transcript
-// it hosts). Every rule that reads them names the app's own value as the
-// fallback, so the thread list keeps its rhythm off one set of markup rules.
 .thread-panel {
-  --read-measure: min(670px, 80%); // never wider than the panel's own gutters
-  --read-fs:      16px;            // the prose itself
-  --read-lh:      1.618;           // its line
-  --read-gap:     26px;            // one line between blocks: 16 × φ
-  --read-gap-sm:  10px;            // a quarter-line in: 26 ÷ φ
-  --read-gap-xs:  6px;             // the tight step: 10 ÷ φ
-  --read-gap-lg:  42px;            // a new speaker: 26 × φ
-  --read-code-fs: 13px;            // inline and block code, mono stays code-only
-  --read-h1-fs:   26px;            // a heading is one line of the measure tall
-  --read-h1-lh:   1.272;           // and set tight, so it reads as one block
-  --read-cell-x:  16px;            // a table cell's width padding: the base step
+  --read-measure: min(670px, 80%);
+  --read-fs:      16px;
+  --read-lh:      1.618;
+  --read-gap:     26px;
+  --read-gap-sm:  10px;
+  --read-gap-xs:  6px;
+  --read-gap-lg:  42px;
+  --read-code-fs: 13px;
+  --read-h1-fs:   26px;
+  --read-h1-lh:   1.272;
+  --read-cell-x:  16px;
 
-  // Re-scoped for this surface alone (never globally), so the thread's message
-  // box and its trays line up with the prose column they answer, and the echo
-  // and waiting rows mounted in the panel take the same measure.
   --dock-width: var(--read-measure);
 }
 
-// Base additions (body bg/color/font come from the shared afterhours.css foundation).
 html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
-  // Classic (non-overlay) scrollbars steal viewport width when the page grows
-  // past the fold — e.g. expanding a footer trace body — reflowing every row.
-  // Reserving the gutter keeps content width constant either way.
   scrollbar-gutter: stable;
 }
 
@@ -83,13 +56,9 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-// Pan and flick stay; pinch and double-tap zoom do not, because the page fits the viewport.
 * {
   touch-action: pan-x pan-y;
 }
-
-// Voice-button visibility is driven by a reactive flag on the input dock, not a
-// `body.voice-loading` class, so the legacy body-class CSS rule is not ported.
 
 .presence-bar {
   position: fixed;
@@ -114,36 +83,18 @@ body {
 .conversation-spine {
   position: relative;
   z-index: 10;
-  // Exposed so full-bleed children (thread rows/cards) can cancel it with a
-  // negative margin that tracks the responsive padding below.
   --spine-pad-x: var(--space-lg);
   width: 100%;
   max-width: 100%;
-  // Bottom pad tracks the fixed footer dock's LIVE height (published as
-  // --dock-height by InputDock's ResizeObserver) plus a gap, so the composer —
-  // including its attachment strip and queued-message chips — never overlaps the
-  // last message / act-trail. The 80px fallback covers the first paint before
-  // the observer fires. Top pad clears the fixed 56px presence bar.
   padding: calc(56px + var(--space-xl)) var(--spine-pad-x) calc(var(--dock-height, 80px) + var(--space-xl));
   display: flex;
   flex-direction: column;
   min-height: 100vh;
 }
 
-// ── The thread list as the thread sidebar ────────────────────────────────────
-// While a thread is open, the one home list docks at the left of the panel on a
-// wide screen, and slides in over the page below the breakpoint (App.vue shows
-// it and the scrim; stores/threadSidebar.ts says which). Both cases take the
-// list out of the page's flow: it is a fixed column that scrolls itself, no
-// longer the window. It stays OUT of `.thread-panel`, whose golden-ratio reading
-// tokens belong to the prose alone — the rows keep the list's own rhythm.
-// Above the panel (120), below a subagent's pop-out (140) and the drawers
-// (199/200). Each rule names `.conversation-spine` too, so the spine's own
-// full-width rule in the phone media query below cannot win back the width.
-
 .conversation-spine.thread-list--docked {
   position: fixed;
-  top: 0;
+  top: 56px;
   bottom: 0;
   left: 0;
   z-index: 130;
@@ -152,13 +103,9 @@ body {
   overflow-y: auto;
   overscroll-behavior: contain;
   border-right: 1px solid var(--line);
-  // No fixed composer above it (the thread's dock sits in the panel), and the
-  // column is narrow: the gutters come in from the page's own.
-  padding: calc(56px + var(--space-lg)) var(--space-md) var(--space-xl);
+  padding: var(--space-lg) var(--space-md) var(--space-xl);
 }
 
-// Below the breakpoint the same list is an overlay: wider than the dock, a
-// scrim behind it (App.vue), and it arrives from off the left edge.
 .conversation-spine.thread-list--overlay {
   position: fixed;
   top: 0;
@@ -194,16 +141,12 @@ body {
   cursor: pointer;
 }
 
-// A row has 280px to live in, not the page: the title still ellipsises, but it
-// gets the width back the group header's padding would otherwise take twice.
 .thread-list--docked .thread-row,
 .thread-list--overlay .thread-row {
   padding: 3pt 6px 3pt 10px;
   column-gap: 10px;
 }
 
-// Groups a user message with the assistant rows/act groups it produced; inner
-// forms keep their own align-self, the tighter gap signals they belong together.
 .turn {
   display: flex;
   flex-direction: column;
@@ -217,14 +160,9 @@ body {
   right: 0;
   z-index: 100;
   padding: var(--space-md) var(--space-lg);
-  // Surface band for the fixed chrome — same treatment as .presence-bar
-  // (token-driven, so it flips with the theme).
   background: var(--surface);
 }
 
-// Inline variant — the same composer rendered in-flow at the foot of the thread
-// panel instead of pinned to the viewport footer. Identical look to the main
-// dock; only un-pinned so it sits at the bottom of the panel's flex column.
 .input-dock--inline {
   position: static;
   z-index: auto;
@@ -238,8 +176,6 @@ body {
   gap: 0;
 }
 
-// Closable error toast that floats just above the compose box. Themed for both
-// dark and light via tokens; the red tint sits on the card, never on the icon.
 .dock-error {
   max-width: var(--dock-width);
   margin: 0 auto var(--space-sm);
@@ -247,7 +183,7 @@ body {
   align-items: center;
   gap: var(--space-sm);
   padding: var(--space-md) var(--space-lg);
-  color: var(--deny-text); // cascades to the icon (currentColor), text, and close
+  color: var(--deny-text);
   background: var(--surface-2);
 }
 
@@ -277,14 +213,6 @@ body {
 
 .input-dock__inner {
   flex: 1;
-  // This row is itself a flex ITEM of __outer, and its `overflow` is visible —
-  // so its automatic minimum size resolves to min-content, which the textarea's
-  // `field-sizing: content` grows to fit whatever is typed. One long unbroken
-  // token (a pasted URL) then inflates the row past the viewport and carries the
-  // send button off-screen, where `body { overflow-x: hidden }` clips it beyond
-  // reach. `min-width: 0` lets the row shrink and hand the overflow to the
-  // textarea, which scrolls it. The textarea needs no such override — its own
-  // `overflow-y: auto` already zeroes its automatic minimum size.
   min-width: 0;
   display: flex;
   align-items: center;
@@ -314,8 +242,6 @@ body {
 .loading-overlay {
   position: fixed;
   inset: 0;
-  // Must sit above every shell layer (bars at 100); until the
-  // ready-gate is wired we layer the overlay on top so the dock can't poke through.
   z-index: 1100;
   background: var(--bg);
   display: flex;
@@ -352,9 +278,6 @@ body {
 
 .loading-overlay__skip:hover { color: var(--text); }
 
-// Thread activity marker (blinker) on a scheduler dock row. Working (pink)
-// pulses while the reply streams; done is a steady standing marker until the
-// user opens the thread.
 .thread-activity-dot {
   flex-shrink: 0;
   width: 8px;
@@ -371,8 +294,6 @@ body {
   }
 }
 
-// A side drawer's list row in the scheduler dock: a bold one-line label (with
-// its activity dot), and a muted line under it.
 .drawer-empty {
   font-size: var(--fs-body);
   color: var(--muted);
@@ -421,14 +342,11 @@ body {
   text-overflow: ellipsis;
 }
 
-// Base layer (the thread list or the open thread, and its dock) recedes behind
-// the browser panel. The top bar and the panel itself stay crisp.
 .weave-dimmed {
   opacity: 0.5;
   pointer-events: none;
 }
 
-// Action buttons (send / attach / voice)
 .btn-action {
   width: var(--control-h);
   height: var(--control-h);
@@ -440,7 +358,6 @@ body {
   flex-shrink: 0;
 }
 
-// One press response, shared by every button in this file.
 .btn-action:active,
 .voice-rec-btn:active,
 .btn-icon:active,
@@ -528,7 +445,6 @@ body {
   animation: spin 0.7s linear infinite;
 }
 
-// Shared icon button — navbar, drawer close, update prompt, etc.
 .btn-icon {
   background: none;
   color: var(--muted);
@@ -542,14 +458,9 @@ body {
 .btn-icon:hover  { color: var(--text); }
 .btn-icon--small { padding: var(--space-xs); }
 
-// Status line — model and thinking level menu (left), context ring (right)
 .dock-controls {
-  // Anchors the model menu at phone width, where it spans the whole line.
   position: relative;
   max-width: var(--dock-width);
-  // Centre at the dock width like .input-dock__outer. The 2px inset matches
-  // .input-dock__inner's padding so the menu trigger lines up with the attach
-  // button and the ring with the send button (border-box).
   margin: var(--space-sm) auto 0;
   padding: 0 2px;
   display: flex;
@@ -580,7 +491,6 @@ body {
   color: var(--muted);
 }
 
-// Disabled on a channel with no thread yet, which has nothing to change.
 .model-select__trigger:hover:not(:disabled) {
   background: var(--cell);
   color: var(--text);
@@ -636,7 +546,6 @@ body {
 .model-select__item:hover  { background: var(--surface-2); }
 .model-select__item.active { color: var(--pink-text); font-weight: 600; }
 
-// The back row names the model whose levels are listed below it.
 .model-select__item--back {
   justify-content: flex-start;
   color: var(--muted);
@@ -649,8 +558,6 @@ body {
   white-space: nowrap;
 }
 
-// How full the thread's context window is. The percentage shows on hover,
-// keyboard focus, or a tap (which toggles it, for touch screens).
 .context-ring {
   position: relative;
   margin-left: auto;
@@ -663,8 +570,6 @@ body {
   gap: 6px;
 }
 
-// A button may not contain the meter, nor the meter a button (assistive tech
-// reads neither one's insides), so the toggle sits over the meter instead.
 .context-ring__toggle {
   position: absolute;
   inset: 0;
@@ -691,8 +596,6 @@ body {
   stroke-width: 5;
 }
 
-// The fill's colour says how near the wall the thread is: green up to half
-// the window, yellow to 65%, red beyond.
 .context-ring--low .context-ring__fill {
   stroke: var(--allow-text);
 }
@@ -717,7 +620,6 @@ body {
   display: inline;
 }
 
-// Its own rule: a browser without :has() drops only this one, not hover and tap.
 .context-ring:has(.context-ring__toggle:focus-visible) .context-ring__label {
   display: inline;
 }
@@ -731,27 +633,16 @@ body {
     padding-right: var(--spine-pad-x);
   }
 
-  // Input box (and its trays, via --dock-width) span 90% of the viewport,
-  // centred by their auto margins. Dock horizontal padding is dropped so the
-  // box is exactly 90vw, not 90vw minus the padding.
   :root { --dock-width: 90vw; }
   .input-dock { padding: var(--space-sm) 0; }
 
-  // The thread's reading column keeps that same gutter on a phone: it is the
-  // viewport's 90vw until 670px fits.
   .thread-panel { --read-measure: min(670px, 90vw); }
 
-  // The model menu spans the status line instead of hanging off the trigger.
   .model-select { position: static; }
   .model-select__menu { right: 0; max-width: none; }
 
   .presence-bar { padding: 0 var(--space-md); }
 
-  // A focused field set under 16px makes iOS Safari zoom the whole page in and
-  // leave it there. `!important` because the shared activity rows carry their own
-  // 12px field type on two classes (.activity__code .activity__code-input, in
-  // packages/shared/src/ui/AskCodeEntry.vue), which no app-side selector of
-  // comparable shape could outweigh.
   input,
   textarea,
   select {
@@ -759,8 +650,6 @@ body {
   }
 }
 
-// Transient toast (showToast): undo confirmations + provider-retry notices.
-// Theme vars resolve per data-theme, so one rule covers dark and light.
 .chalie-toast {
   position: fixed;
   left: 50%;
