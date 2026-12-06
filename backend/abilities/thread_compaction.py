@@ -114,7 +114,6 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
 
         prior_row = mp.compaction_service.get()
         prior = (prior_row.content or "").strip() if prior_row is not None else ""
-        rows = mp.transcript_service.read()
 
         dropped = 0
         combined, _ = self._fit_compaction_input(mp, prior, dropped)
@@ -162,6 +161,7 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
                 channel, mp.turn_id, rows_compacted, dropped,
             )
 
+        rows = mp.transcript_service.read()
         mp.compaction_service.write(max(cast(int, r.id) for r in rows), summary)
         return ToolResult.ok("Thread compacted.", rows_compacted=rows_compacted)
 

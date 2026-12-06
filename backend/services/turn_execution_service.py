@@ -44,8 +44,8 @@ class TurnExecutionService:
     def __init__(self, mp: "MessageProcessor") -> None:
         self.mp = mp
 
-    def open(self) -> TurnExecution | None:
-        if self.mp.agent is not None:
+    def open(self, *, broadcast: bool = True) -> TurnExecution | None:
+        if broadcast and self.mp.agent is not None:
             self.mp.announce(AgentService.frame(self.mp.agent))
         try:
             execution = TurnExecution(
@@ -63,7 +63,8 @@ class TurnExecutionService:
             logger.warning("[TurnExecutionService] open failed for turn_id=%s: %s", self.mp.turn_id, exc)
             return None
         self.mp.execution = execution
-        self.mp.push_websocket(execution)
+        if broadcast:
+            self.mp.push_websocket(execution)
         return execution
 
     def should_stop(self) -> bool:

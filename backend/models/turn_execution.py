@@ -13,6 +13,7 @@ from typing import ClassVar
 
 from configs.enums.channels import delegate_type
 from models.model import Model
+from models.query import Query
 from models.transcript import Transcript
 
 
@@ -45,13 +46,12 @@ class TurnExecution(Model):
     input_id: int | None
 
     @classmethod
+    def _turn_rows(cls, channel: str, turn_id: int) -> Query[TurnExecution]:
+        return cls.filter("channel", channel).filter("turn_id", turn_id).filter("input_id", None, "IS NOT")
+
+    @classmethod
     def open_turn(cls, channel: str, turn_id: int) -> "TurnExecution | None":
-        return (
-            cls.filter("channel", channel)
-            .filter("turn_id", turn_id)
-            .filter("ended_at", None, "IS")
-            .first()
-        )
+        return cls._turn_rows(channel, turn_id).filter("ended_at", None, "IS").first()
 
     @classmethod
     def open_on(cls, channel: str) -> "TurnExecution | None":
@@ -91,10 +91,4 @@ class TurnExecution(Model):
 
     @classmethod
     def latest(cls, channel: str, turn_id: int) -> "TurnExecution | None":
-        return (
-            cls.filter("channel", channel)
-            .filter("turn_id", turn_id)
-            .order_by("id DESC")
-            .limit(1)
-            .first()
-        )
+        return cls._turn_rows(channel, turn_id).order_by("id DESC").limit(1).first()

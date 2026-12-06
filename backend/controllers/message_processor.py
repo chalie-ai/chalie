@@ -441,15 +441,30 @@ class MessageProcessor:
         return mp
 
     @classmethod
-    def compact_idle(cls, channel: str, turn_id: int) -> None:
+    def compact_idle(cls, channel: str, turn_id: int) -> bool:
         mp = cls(_queued_config(channel), turn_id=turn_id)
-        before = ThreadRow.of(channel, turn_id)
-        mp._read_thread_settings()
-        mp._compact_thread()
-        if before is not None and before.context_size is not None and ThreadRow.clear_context_size(
-            channel, turn_id, before.context_size,
-        ):
-            mp.push_websocket(TurnSignal.updated(mp))
+        with mp._atomic():
+            agent = AgentService.of_channel(channel)
+            if _lane_busy(channel, turn_id, mp.config.type_value(), agent, mp.config.role) or (
+                MessageQueue.oldest(channel, turn_id) is not None
+            ):
+                return False
+            hold = mp.turn_execution_service.open(broadcast=False)
+            if hold is None:
+                return False
+        try:
+            before = ThreadRow.of(channel, turn_id)
+            mp._read_thread_settings()
+            mp._compact_thread()
+            if before is not None and before.context_size is not None:
+                ThreadRow.clear_context_size(channel, turn_id, before.context_size)
+        finally:
+            try:
+                hold.delete()
+            finally:
+                mp.push_websocket(TurnSignal.updated(mp))
+                cls._drain_lane(channel, turn_id)
+        return True
 
     def begin(self) -> None:
         from services.vault_service import get_vault_service
