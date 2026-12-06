@@ -1,18 +1,3 @@
-"""
-List Service — Deterministic, id-addressed list management.
-
-Stores named lists (shopping, to-do, chores, etc.) with per-item state.
-Existing lists are addressed by ``id`` (8-char hex); ``name`` is used only
-on ``create_list`` and ``rename_list``. Provides perfect, deterministic
-recall — unlike probabilistic memory layers (gists, episodes, concepts).
-
-All ``lists``/``list_items``/``lists_vec`` SQL lives on
-:class:`~models.list.List` and :class:`~models.list_item.ListItem`; this
-service only orchestrates the write-queue submission and
-``Database.transaction()`` grouping around them, and shapes their rows into
-the plain dicts the abilities/API boundary expects.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -27,35 +12,17 @@ from services.write_queue_service import get_write_queue
 logger = logging.getLogger(__name__)
 
 
-def embed_list(list_id: str, name: str) -> None:
-    """Generate an embedding for the list name and store it in lists_vec. Non-fatal."""
-    try:
-        from services.embedding_service import EmbeddingService
-        from services.embedding_utils import pack_embedding
-        embedding = EmbeddingService().generate_embedding(name)
-        packed = pack_embedding(embedding)
-        if packed is None:
-            return
-        with Database.transaction():
-            List.set_embedding(list_id, packed)
-    except Exception as e:
-        logging.warning(f"[LISTS] Embedding failed (non-fatal): {e}")
-
-
 class ListService:
     """Deterministic, id-addressed list management."""
 
     def __init__(self) -> None:
         self._write_queue = get_write_queue()
 
-    # List operations
-
     def create_list(
         self,
         name: str,
         list_type: str = 'checklist',
     ) -> str:
-        """Create a new list; returns its id."""
         existing = self._find_by_name(name)
         if existing:
             raise ValueError(f"A list named '{name}' already exists.")
@@ -68,8 +35,6 @@ class ListService:
                     return cast(str, lst.id)
 
             list_id = cast(str, self._write_queue.submit_sync(_insert_list))
-
-            embed_list(list_id, name)
             logger.info("[LISTS] Created list '%s' (id=%s)", safe(name), list_id)
             return list_id
 
@@ -80,7 +45,6 @@ class ListService:
             raise
 
     def delete_list(self, list_id: str) -> bool:
-        """Soft-delete a list; returns True on success."""
         list_row = self._get_list_row(list_id)
         if not list_row:
             return False
@@ -100,7 +64,6 @@ class ListService:
             return False
 
     def clear_list(self, list_id: str) -> int:
-        """Soft-delete all items in a list; returns count, or -1 if not found."""
         list_row = self._get_list_row(list_id)
         if not list_row:
             return -1
@@ -121,7 +84,6 @@ class ListService:
             return -1
 
     def rename_list(self, list_id: str, new_name: str) -> bool:
-        """Rename a list; returns True on success."""
         list_row = self._get_list_row(list_id)
         if not list_row:
             return False
@@ -139,7 +101,6 @@ class ListService:
 
             updated = cast(int, self._write_queue.submit_sync(_rename)) > 0
             if updated:
-                embed_list(list_id, new_name)
                 logger.info(f"[LISTS] Renamed list '{old_name}' -> '{new_name}'")
             return updated
 
@@ -154,8 +115,6 @@ class ListService:
         name: str | None = None,
         list_type: str | None = None,
     ) -> dict[str, object] | None:
-        """Partial update of a list by id. Returns the updated list (with items),
-        ``None`` if the list is missing, or raises ``ValueError`` on name collision."""
         list_row = self._get_list_row(list_id)
         if not list_row:
             return None
@@ -179,8 +138,6 @@ class ListService:
                     List.update_fields(_id, _fields)
 
             self._write_queue.submit_sync(_update)
-            if name is not None and name != list_row.name:
-                embed_list(list_id, name)
             logger.info("[LISTS] Updated list '%s' (id=%s)", safe(name or list_row.name), list_id)
             return self.get_list(list_id)
         except Exception:
@@ -188,7 +145,6 @@ class ListService:
             return None
 
     def get_list(self, list_id: str) -> dict[str, object] | None:
-        """Get a list with its active items and derived counts; None if not found."""
         lst = self._get_list_row(list_id)
         if lst is None:
             return None
@@ -210,7 +166,6 @@ class ListService:
             return None
 
     def get_all_lists(self) -> list[dict[str, object]]:
-        """Get all active lists with summary counts (item_count, checked_count)."""
         try:
             rows = List.with_counts()
             return [
@@ -230,15 +185,12 @@ class ListService:
             logger.exception(f"[LISTS] get_all_lists failed: {e}")
             return []
 
-    # Item operations (batch)
-
     def add_items(
         self,
         list_id: str,
         items: list[str],
         dedupe: bool = True,
     ) -> int:
-        """Add items to a list; returns count added."""
         list_row = self._get_list_row(list_id)
         if not list_row:
             logger.warning("[LISTS] List '%s' not found", safe(list_id))
@@ -291,7 +243,6 @@ class ListService:
             return 0
 
     def remove_items(self, list_id: str, items: list[str]) -> int:
-        """Soft-remove items by content (case-insensitive). Returns count removed."""
         list_row = self._get_list_row(list_id)
         if not list_row or not items:
             return 0
@@ -316,11 +267,9 @@ class ListService:
             return 0
 
     def check_items(self, list_id: str, items: list[str]) -> int:
-        """Check off items by content (case-insensitive). Returns count checked."""
         return self._set_checked(list_id, items, checked=True)
 
     def uncheck_items(self, list_id: str, items: list[str]) -> int:
-        """Uncheck items by content (case-insensitive). Returns count unchecked."""
         return self._set_checked(list_id, items, checked=False)
 
     def _set_checked(self, list_id: str, items: list[str], checked: bool) -> int:
@@ -346,10 +295,7 @@ class ListService:
             logger.exception(f"[LISTS] _set_checked failed: {e}")
             return 0
 
-    # Item operations (id-addressed) — REST CRUD surface
-
     def get_items(self, list_id: str) -> list[dict[str, object]] | None:
-        """Active items for a list ordered by position; None if the list is missing."""
         if self._get_list_row(list_id) is None:
             return None
         try:
@@ -359,7 +305,6 @@ class ListService:
             return None
 
     def add_item(self, list_id: str, content: str) -> dict[str, object] | None:
-        """Insert one item at the end of the list; return the new item row, or None if the list is missing."""
         list_row = self._get_list_row(list_id)
         if not list_row:
             return None
@@ -388,7 +333,6 @@ class ListService:
         checked: bool | None = None,
         position: int | None = None,
     ) -> dict[str, object] | None:
-        """Partial update of an item by id; return the updated row, or None if not found."""
         if self._get_item_row(list_id, item_id) is None:
             return None
 
@@ -419,7 +363,6 @@ class ListService:
             return None
 
     def delete_item(self, list_id: str, item_id: str) -> bool:
-        """Soft-remove one item by id; True on success, False if not found."""
         if self._get_item_row(list_id, item_id) is None:
             return False
         try:
@@ -435,10 +378,7 @@ class ListService:
             logger.exception("[LISTS] delete_item failed")
             return False
 
-    # Internal helpers
-
     def _active_items(self, list_id: str) -> list[dict[str, object]]:
-        """Active items for a list ordered by position (raw DB column values)."""
         items = ListItem.active(list_id).get()
         return [
             {
@@ -449,7 +389,6 @@ class ListService:
         ]
 
     def _get_item_row(self, list_id: str, item_id: str) -> dict[str, object] | None:
-        """Fetch one active item by id; None if missing."""
         item = ListItem.by_id_in_list(item_id, list_id)
         if item is None:
             return None
@@ -459,7 +398,6 @@ class ListService:
         }
 
     def _get_list_row(self, list_id: str) -> List | None:
-        """Resolve an active list by exact ID. Returns the model instance, or None."""
         if not list_id:
             return None
         try:
@@ -469,7 +407,6 @@ class ListService:
             return None
 
     def _find_by_name(self, name: str) -> List | None:
-        """Resolve an active list by case-insensitive name. Used only for create/rename collision checks."""
         if not name:
             return None
         try:

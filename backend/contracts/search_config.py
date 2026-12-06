@@ -4,15 +4,6 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class VecLane:
-    """One vector sidecar: the table holding the packed embeddings and the
-    base-table column whose text the embedding is generated from."""
-
-    table: str
-    source: str
-
-
-@dataclass(frozen=True)
 class SearchConfig:
     """The declared search-index footprint of a searchable model: the base table
     its sidecars index, plus the columns each posting is built from."""
@@ -20,7 +11,6 @@ class SearchConfig:
     base_table: str
     fts_table: str
     fts_columns: tuple[str, ...]
-    vec_lanes: tuple[VecLane, ...]
     text_columns: tuple[str, ...]
     kind_column: str | None = None
     indexed_column: str = "indexed_at"
@@ -31,10 +21,6 @@ DATA_GRAPH_SEARCH = SearchConfig(
     base_table="data_graph",
     fts_table="data_graph_fts",
     fts_columns=("key", "value", "kind"),
-    vec_lanes=(
-        VecLane("data_graph_key_vec", "key"),
-        VecLane("data_graph_value_vec", "value"),
-    ),
     text_columns=("key", "value"),
     kind_column="kind",
     heal_where="deleted_at IS NULL AND active = 1",

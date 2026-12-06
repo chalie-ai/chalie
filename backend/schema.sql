@@ -1,42 +1,4 @@
 
-CREATE TABLE IF NOT EXISTS episodes (
-    id TEXT PRIMARY KEY,
-    gist TEXT NOT NULL,
-    salience INTEGER NOT NULL CHECK (salience BETWEEN 1 AND 10),
-    channel TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now')),
-    last_accessed_at TEXT,
-    access_count INTEGER DEFAULT 0,
-    deleted_at TEXT,
-    transcript_ids TEXT DEFAULT '[]',
-    transcript_id_start INTEGER,
-    transcript_id_end INTEGER,
-    consolidated_from TEXT DEFAULT '[]',
-    consolidated_into TEXT,
-    retrieval_weight REAL DEFAULT 1.0,
-    location_lat  REAL,
-    location_lon  REAL,
-    location_name TEXT,
-    level INTEGER DEFAULT 0,
-    last_relevant_at TEXT,
-    tombstoned_at TEXT,
-    facts_extracted_at TEXT,
-    indexed_at        TEXT DEFAULT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_episodes_channel ON episodes(channel) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_episodes_composite ON episodes(channel, retrieval_weight DESC, created_at DESC) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_episodes_transcript_range ON episodes(transcript_id_start, transcript_id_end);
-CREATE INDEX IF NOT EXISTS idx_episodes_retrieval_weight ON episodes(retrieval_weight DESC);
-CREATE INDEX IF NOT EXISTS idx_episodes_consolidated_into ON episodes(consolidated_into) WHERE consolidated_into IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_episodes_apex ON episodes(retrieval_weight DESC, created_at DESC) WHERE deleted_at IS NULL AND consolidated_into IS NULL;
-
-CREATE VIRTUAL TABLE IF NOT EXISTS episodes_fts USING fts5(
-    gist, content='episodes', content_rowid='rowid'
-);
-
-
 CREATE TABLE IF NOT EXISTS auth_sessions (
     token TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -201,9 +163,7 @@ CREATE TABLE IF NOT EXISTS database_lineage (
     failed_tables TEXT NOT NULL DEFAULT ''
 );
 
-CREATE VIRTUAL TABLE IF NOT EXISTS episodes_vec USING vec0(embedding float[768]);
 CREATE VIRTUAL TABLE IF NOT EXISTS scheduled_items_vec USING vec0(embedding float[768]);
-CREATE VIRTUAL TABLE IF NOT EXISTS lists_vec USING vec0(embedding float[768]);
 
 CREATE TABLE IF NOT EXISTS wrapper_tokens (
     id TEXT PRIMARY KEY,
@@ -444,9 +404,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS data_graph_fts USING fts5(
     content='data_graph', content_rowid='rowid',
     tokenize='porter unicode61'
 );
-
-CREATE VIRTUAL TABLE IF NOT EXISTS data_graph_key_vec   USING vec0(embedding float[768]);
-CREATE VIRTUAL TABLE IF NOT EXISTS data_graph_value_vec USING vec0(embedding float[768]);
 
 CREATE TABLE IF NOT EXISTS data_graph_edges (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
