@@ -78,7 +78,7 @@ watch(
 );
 
 watch(
-  () => [session.panelThreadId, session.panelType] as const,
+  () => [session.panelThreadId, session.panelType, session.newThreadProject] as const,
   () => {
     if (sidebar.overlay) sidebar.closeOverlay();
   },

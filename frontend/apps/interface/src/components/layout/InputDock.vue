@@ -1,25 +1,15 @@
 <script lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
-// Shared across every mounted dock. The footer dock and an open thread's reply
-// dock both render at once, so the focus-routed handlers (voice transcript,
-// interrupt-restore) and the pending-attachment strip act on the dock the user
-// is composing in — otherwise one voice transcript would paste into both.
 const activeDockKey = ref<string>('main');
 </script>
 
 <script setup lang="ts">
-/**
- * InputDock — compose / send / stop, plus the full peripheral controls.
- *
- * WS single-owner rule: send/stop go through the session store; this component
- * never touches the WebSocket directly.
- */
 import { storeToRefs } from 'pinia';
 import { ConfigType, webPlatformAdapter } from '@chalie/shared';
 import { readDomContext } from '../../utils/domContext';
 import { on } from '../../composables/useEventBus';
-import { useSessionStore } from '../../stores/session';
+import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { useVoiceStore } from '../../stores/voice';
 import { useAttachmentsStore } from '../../stores/attachments';
 import { useContextSizeStore } from '../../stores/contextSize';
@@ -40,19 +30,13 @@ import DockError from './DockError.vue';
 import VoicePlayerDialog from '../voice/VoicePlayerDialog.vue';
 import { Plus, Mic, Send, ChevronDown, ChevronLeft, ChevronRight } from '@lucide/vue';
 
-/**
- * `turnId` is the only thing that distinguishes a thread reply from a main-dock
- * send: set, it appends to that thread; null (the dock default), the chat API
- * scaffolds a new thread. The footer dock is fixed; the thread panel's reply
- * dock sets `turnId` and renders in-flow at the foot of the panel.
- */
 const props = withDefaults(defineProps<{ dockId: string; turnId?: number | null; type?: string }>(), {
   turnId: null,
   type: ConfigType.USER,
 });
 
-// Stable id for this dock so focus routing can tell the footer ('main') from a
-// thread reply apart. Becomes the active dock on any interaction (focus/pointer).
+const startsThread = props.turnId == null || props.turnId === NEW_THREAD_ID;
+
 const dockKey = props.turnId == null ? 'main' : `t${props.turnId}`;
 const isActiveDock = computed(() => activeDockKey.value === dockKey);
 function markActive(): void {
@@ -64,8 +48,6 @@ const voiceStore = useVoiceStore();
 const attachments = useAttachmentsStore();
 const contextSizes = useContextSizeStore();
 const { available: voiceAvailable, recorderState } = storeToRefs(voiceStore);
-// The ring's % label shows on hover and keyboard focus; a phone has neither,
-// so a tap toggles it.
 const percentShown = ref(false);
 
 const THINKING_ITEMS = [
@@ -77,20 +59,14 @@ const THINKING_ITEMS = [
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const sendBtnRef = ref<HTMLButtonElement | null>(null);
 const text = ref('');
-// Quote blocks waiting to go out at the head of the next message.
 const blocks = ref<QuoteBlock[]>([]);
 
-// Restore draft: persisted on every change so a reload/close/navigate recovers it.
-// Keyed per thread so a reply draft never bleeds into the main composer. The
-// draft is stored as the message it would send, quote blocks and all.
 const DRAFT_KEY = props.turnId == null ? 'chalie:draft' : `chalie:draft:t${props.turnId}`;
 const stored = lsGet(DRAFT_KEY);
 if (stored) loadMessage(stored);
 const draft = computed(() => encodeQuoteBlocks(blocks.value, text.value));
 watch(draft, (v) => lsSet(DRAFT_KEY, v));
 
-/** Put a whole message back in the composer: its quote blocks as blocks, the
- *  rest as text. */
 function loadMessage(message: string): void {
   const parsed = parseQuoteBlocks(message);
   blocks.value = parsed.blocks;
@@ -103,18 +79,11 @@ const footerRef = ref<HTMLElement | null>(null);
 
 type Level = (typeof THINKING_ITEMS)[number]['level'];
 
-// What the dock's next message runs on: its thread's model and level. The
-// main dock's thread is the channel's latest, which a new thread copies; on a
-// channel with no thread yet it shows the default and has nothing to change
-// until the first message makes one.
 const level = ref<Level>('auto');
 const providerId = ref<number | null>(null);
 const hasThread = ref(false);
 const canPick = computed(() => props.turnId != null || hasThread.value);
-// Every configured model; null until the list has been read.
 const models = ref<Provider[] | null>(null);
-// A model is shown by the model it runs; where two providers run the same one,
-// each adds its provider's name so the two can be told apart.
 const sharedModels = computed(() => {
   const seen = new Set<string>();
   const shared = new Set<string>();
@@ -127,16 +96,8 @@ const triggerLabel = computed(() => {
   const picked = models.value?.find((m) => m.id === providerId.value);
   return picked ? `${modelName(picked)} · ${levelLabel(level.value)}` : levelLabel(level.value);
 });
-// The ring reads one thing: its own thread's `context_size` — the share of its
-// context window the thread's last kept response filled, pushed by the
-// `context_size` frame and carried by every thread payload fetched. The backend
-// already measured it against that thread's window, so nothing here rescales it.
-// No reading = no ring; and the thread-list dock (turnId null, where a message
-// starts a NEW thread) has no thread to read, so it shows none either.
 const contextSize = computed(() => contextSizes.sizeFor(props.type, props.turnId));
 const percentUsed = computed(() => (contextSize.value == null ? null : Math.round(contextSize.value * 100)));
-// How near the wall the thread is, read off the percentage the ring shows:
-// green up to half the window, yellow to 65%, red beyond.
 const ringLevel = computed(() => {
   const used = percentUsed.value ?? 0;
   if (used <= 50) return 'low';
@@ -144,16 +105,12 @@ const ringLevel = computed(() => {
   return 'high';
 });
 
-// The menu drills in: it lists the models, and choosing one lists that
-// model's levels (`menuModel`), with a row back to the models at the top.
 const menuOpen = ref(false);
 const menuModel = ref<Provider | null>(null);
 const selectWrapRef = ref<HTMLDivElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLDivElement | null>(null);
 
-/** True when there is something to send: non-empty text, ≥1 quote block OR ≥1
- *  attachment. Mirrors the handleSend guard — both gate on getFiles(). */
 const canSend = computed(
   () =>
     text.value.trim().length > 0 || blocks.value.length > 0 || attachments.getFiles().length > 0,
@@ -164,41 +121,22 @@ async function handleSend(): Promise<void> {
   const files = attachments.getFiles();
   const quoted = blocks.value;
 
-  // Guard here too so we don't clear needlessly. Same gate as canSend.
   if (!trimmed && quoted.length === 0 && files.length === 0) return;
 
-  // Read the dock's DOM contract at click time — the ref can go null if the
-  // dock unmounts across an await, and the send must target the same lane.
   const { turnId, type } = readDomContext(footerRef.value);
 
-  // Clear the composer before awaiting so the UI feels instant.
   text.value = '';
   blocks.value = [];
   await nextTick();
 
   await session.sendMessage(encodeQuoteBlocks(quoted, trimmed), files, turnId, type);
-  // A main-dock send may start the channel's first thread, which the menu
-  // then has to change.
   if (props.turnId == null) void loadSettings();
 
-  // sendMessage takes ownership of `files` in BOTH branches — a direct dispatch
-  // uploads them; a busy send with files queues the whole {text, files}
-  // (queue.ts stores and replays them on drain). Either way the strip must
-  // clear: leaving files pending after a queued send re-attaches them to the
-  // user's NEXT message, a duplicate upload.
   attachments.clear();
 
   textareaRef.value?.focus();
 }
 
-// Enter-to-send is a desktop-only affordance. On a device with a real keyboard
-// (fine pointer + hover) Enter sends and Shift+Enter inserts a newline; on touch
-// (mobile/tablet) Enter always inserts a newline and only the button sends. The
-// keystroke routes through THIS dock's own send button — a real click on the
-// element it was captured from — so it lands in the exact lane (main vs thread)
-// it fired in and inherits the button's disabled/guard state for free. IME
-// composition is never interrupted. Cancelling an in-flight turn stays the
-// act-trail's stop/undo button, not the dock.
 function onTextareaKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
   const desktop = globalThis.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
@@ -211,15 +149,12 @@ function openFilePicker(): void {
   fileInputRef.value?.click();
 }
 
-/** addFiles dispatches on type, so one input covers images and documents alike. */
 function onFileInputChange(e: Event): void {
   const input = e.target as HTMLInputElement;
   if (input.files?.length) void attachments.addFiles(input.files);
-  input.value = ''; // allow re-selecting the same file
+  input.value = '';
 }
 
-/** Read what the dock's next message runs on: its thread's settings, -1
- *  naming the main dock's thread. */
 async function loadSettings(): Promise<void> {
   try {
     const r = await system.threadSettings(props.type, props.turnId ?? -1);
@@ -243,7 +178,6 @@ function asLevel(v: string): Level {
   return v === 'medium' || v === 'high' ? v : 'auto';
 }
 
-/** Move focus into the menu once it renders: onto the checked row, else the first. */
 function focusMenuRow(): void {
   void nextTick(() => {
     const rows = menuRef.value?.querySelectorAll<HTMLElement>('[role^="menuitem"]');
@@ -273,8 +207,6 @@ function backToModels(): void {
   focusMenuRow();
 }
 
-/** Arrow keys move between rows, wrapping; Escape backs out of a model's
- *  levels, then closes. Enter picks through the row's own click. */
 function onMenuKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation();
@@ -291,8 +223,6 @@ function onMenuKeydown(e: KeyboardEvent): void {
   rows[(at + step + rows.length) % rows.length]?.focus();
 }
 
-/** Save the pick to the dock's thread at once, -1 naming the main dock's
- *  thread; a failed save keeps the old settings. */
 async function selectLevel(next: Level): Promise<void> {
   const model = menuModel.value;
   closeMenu();
@@ -309,17 +239,11 @@ async function selectLevel(next: Level): Promise<void> {
   level.value = asLevel(saved.thinking_level);
 }
 
-/** Where a click landed is read from its path, fixed when it was dispatched:
- *  choosing a model or going back re-renders the menu before the click reaches
- *  the document, so the row clicked has already left the page. */
 function onDocumentClick(e: MouseEvent): void {
   const wrap = selectWrapRef.value;
   if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
 }
 
-// Raw File objects are structurally non-persistable, so the only loss the
-// draft-restoration above doesn't cover is a discard of pending attachments.
-// Warn on beforeunload so an accidental reload/close/navigate confirms first.
 function onBeforeUnload(e: BeforeUnloadEvent): void {
   if (attachments.getFiles().length > 0) {
     e.preventDefault();
@@ -327,17 +251,12 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
   }
 }
 
-/** A turn was stopped/undone — restore its draft into the dock that owns its
- *  scope. Matched by turn_id, not `isActiveDock`: the stop control lives in
- *  the turn's activity line, never in an InputDock footer, so `activeDockKey`
- *  never points at the right dock. */
 function onTurnInterrupted(e: Event): void {
   const detail = (e as CustomEvent<{ text: string; turnId: number | null }>).detail;
   if (detail.turnId !== props.turnId) return;
   loadMessage(detail.text ?? '');
   nextTick(() => {
     textareaRef.value?.focus();
-    // Move cursor to end.
     const el = textareaRef.value;
     if (el) {
       el.selectionStart = el.selectionEnd = el.value.length;
@@ -345,7 +264,6 @@ function onTurnInterrupted(e: Event): void {
   });
 }
 
-/** A quote was made in a reply on this dock's surface — add it as a block. */
 function onQuoteBlock(e: Event): void {
   const detail = (e as CustomEvent<QuoteBlockEventDetail>).detail;
   if (detail.dockId !== props.dockId) return;
@@ -367,24 +285,15 @@ function focusAtEnd(): void {
   });
 }
 
-// The footer dock is fixed to the viewport, so .conversation-spine can't see
-// its height to reserve space beneath the last message. The attachment strip
-// and queued-message chips grow the dock UPWARD, and a static reserve would let
-// that growth overlap the act-trail (the queued-messages defect). Publish the
-// dock's live height as --dock-height on :root so the list's bottom padding
-// tracks it. Footer dock only — the inline thread reply dock is in-flow (static)
-// and needs no reserve.
 let _dockResizeObserver: ResizeObserver | null = null;
 
 let _unsubVoiceTranscript: (() => void) | null = null;
 
-/** Paste the voice transcript into the compose textarea for review — does NOT auto-send. */
 function onVoiceTranscript({ text: transcript }: { text: string }): void {
   if (!isActiveDock.value) return;
   text.value = transcript;
   nextTick(() => {
     textareaRef.value?.focus();
-    // Move cursor to end.
     const el = textareaRef.value;
     if (el) {
       el.selectionStart = el.selectionEnd = el.value.length;
@@ -399,7 +308,6 @@ onMounted(() => {
   document.addEventListener('click', onDocumentClick);
   globalThis.addEventListener('beforeunload', onBeforeUnload);
 
-  // Reserve the list's bottom space against this dock's LIVE height (footer only).
   if (props.turnId == null && footerRef.value) {
     _dockResizeObserver = new ResizeObserver((entries) => {
       const box = entries[0]?.borderBoxSize?.[0];
@@ -424,18 +332,15 @@ onBeforeUnmount(() => {
     _dockResizeObserver = null;
     document.documentElement.style.removeProperty('--dock-height');
   }
-  // Hand focus routing back to the footer when an inline dock collapses.
   if (activeDockKey.value === dockKey) activeDockKey.value = 'main';
-  // The recorder is a shared singleton — only the permanent footer dock tears it
-  // down, so collapsing a thread mid-recording can't kill it under the footer.
   if (props.turnId == null) voiceStore.destroyRecorder();
 });
 </script>
 
 <template>
   <footer
-    ref="footerRef"
     :id="dockId"
+    ref="footerRef"
     class="input-dock"
     :class="{ 'input-dock--inline': turnId != null }"
     :data-turn-id="turnId"
@@ -445,22 +350,12 @@ onBeforeUnmount(() => {
   >
     <DockError />
 
-    <!-- Pending asks no live line on screen shows; active dock only, like the attach strip. -->
     <OffScreenAsks v-if="isActiveDock" />
 
-    <!-- Attachments are a shared store; render the pending strip only in the
-         active dock so the footer and an open thread don't show duplicates. -->
     <ImageAttachStrip v-if="isActiveDock" />
 
-    <!-- Quote blocks made from replies, waiting to go out with the next message. -->
     <QuoteComposer :blocks="blocks" @remove="removeBlock" />
 
-    <!-- The TTS player. Every dock mounts one, and it opens only for a play
-         started in its own lane: the speak event carries the row's
-         `data-dock-scope` (none in the main feed, the thread id in a thread
-         panel), this instance answers only to its own turnId. It sits above the
-         compose row and is inset like .input-dock__inner, so it lines up with
-         the mic and send buttons. -->
     <VoicePlayerDialog :dock-scope="turnId" />
 
     <div class="input-dock__outer">
@@ -492,8 +387,8 @@ onBeforeUnmount(() => {
           ref="textareaRef"
           v-model="text"
           class="input-dock__textarea"
-          :aria-label="turnId != null ? 'Reply in thread' : 'Start a new thread'"
-          :placeholder="turnId != null ? 'Reply in this thread…' : 'Send a message to start a new thread'"
+          :aria-label="startsThread ? 'Start a new thread' : 'Reply in thread'"
+          :placeholder="startsThread ? 'Send a message to start a new thread' : 'Reply in this thread…'"
           rows="1"
           @keydown="onTextareaKeydown"
         ></textarea>
@@ -512,8 +407,6 @@ onBeforeUnmount(() => {
 
     <div class="dock-controls">
       <div ref="selectWrapRef" class="model-select">
-        <!-- With no model configured there is nothing to pick: the trigger
-             opens the Brain, whose first page adds one. -->
         <button
           v-if="models?.length === 0"
           id="modelTrigger"
@@ -620,9 +513,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- No accept attr: any file may be attached, the same as dropping one.
-         No capture attr: lets mobile show the standard OS picker (library +
-         take-photo), WhatsApp-style. -->
     <input
       id="attachFileInput"
       ref="fileInputRef"

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ConfigType } from '@chalie/shared';
-import { ChevronRight } from '@lucide/vue';
+import { ChevronRight, Plus } from '@lucide/vue';
 import { conversation as convoApi } from '../../api/conversation';
 import type { ConversationTurnBlock } from '../../api/conversation';
 import { useProjectsStore } from '../../stores/projects';
+import { useSessionStore } from '../../stores/session';
 import { lsGet, lsSet } from '../../utils/storage';
 import {
   clearSurfaceContainer,
@@ -30,6 +31,7 @@ const PAGE_SIZE = 10;
 const FOLDED_KEY = 'chalie:folded-groups';
 
 const projects = useProjectsStore();
+const session = useSessionStore();
 
 const groupKey = String(props.projectId ?? 'none');
 const surfaceId = `${THREAD_LIST_SURFACE_ID}:${groupKey}`;
@@ -145,17 +147,28 @@ onBeforeUnmount(() => {
 
 <template>
   <section v-show="hasRows" class="thread-group">
-    <button
-      type="button"
-      class="thread-group__head"
-      :aria-expanded="open"
-      :aria-controls="bodyId"
-      :style="{ background: colour ? `var(--project-${colour})` : 'var(--surface-2)' }"
-      @click="toggle"
-    >
-      <ChevronRight class="thread-group__chevron" :size="14" aria-hidden="true" />
-      <span class="thread-group__title">{{ title }}</span>
-    </button>
+    <div class="thread-group__bar" :style="{ background: colour ? `var(--project-${colour})` : 'var(--surface-2)' }">
+      <button
+        type="button"
+        class="thread-group__head"
+        :aria-expanded="open"
+        :aria-controls="bodyId"
+        @click="toggle"
+      >
+        <ChevronRight class="thread-group__chevron" :size="14" aria-hidden="true" />
+        <span class="thread-group__title">{{ title }}</span>
+      </button>
+      <button
+        v-if="!archived"
+        type="button"
+        class="thread-group__new"
+        :aria-label="`New thread in ${title}`"
+        :title="`New thread in ${title}`"
+        @click="session.openNewThread(projectId)"
+      >
+        <Plus :size="14" aria-hidden="true" />
+      </button>
+    </div>
     <div v-show="open" :id="bodyId" class="thread-group__body">
       <button
         v-if="hasMore"
@@ -178,16 +191,34 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 
+.thread-group__bar {
+  display: flex;
+  align-items: stretch;
+  border-radius: var(--radius);
+}
+
 .thread-group__head {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: var(--space-sm);
-  width: 100%;
   padding: 3pt var(--space-sm);
   border-radius: var(--radius);
   color: var(--text);
   font: 600 8pt / 1.618 var(--font-ui);
   text-align: left;
+  background: transparent;
+}
+
+.thread-group__new {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: transparent;
 }
 
 .thread-group__chevron {
