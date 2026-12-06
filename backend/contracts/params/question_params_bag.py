@@ -1,5 +1,3 @@
-"""QuestionParamsBag — the typed input contract of the ``question`` ability."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,14 +7,13 @@ from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from services.ask_user import QuestionAnswer
+from services.markup import extract_plaintext
 
 
 @dataclass(frozen=True, slots=True)
 class QuestionParamsBag(ParamBag):
     """``question`` — the question, required. ``answers`` — 2 to 4 answers, each a
-    label (required, unique) and an optional description, required.
-    ``multi_select`` — whether more than one answer may be picked (default: False).
-    Labels and descriptions are stripped; an absent description is ``""``."""
+    label (required, unique) and an optional description. ``multi_select`` — default False."""
 
     question: str
     answers: tuple[QuestionAnswer, ...]
@@ -27,6 +24,9 @@ class QuestionParamsBag(ParamBag):
         question = cls.require_str(params, Keys.question)
         if isinstance(question, ToolResult):
             return question
+        question = extract_plaintext(question)
+        if not question:
+            return cls._missing(params, Keys.question)
         answers = cls._answers(params)
         if isinstance(answers, ToolResult):
             return answers
@@ -49,13 +49,13 @@ class QuestionParamsBag(ParamBag):
         answers: list[QuestionAnswer] = []
         for i, item in enumerate(raw):
             label = item.get(Keys.label) if isinstance(item, dict) else None
-            if not isinstance(label, str) or not label.strip():
+            label = extract_plaintext(label) if isinstance(label, str) else ""
+            if not label:
                 return ToolResult.err(
                     f"'answers' item at index {i} needs a 'label'.",
                     code="invalid-param",
                     hint="give each answer a non-empty 'label' string.",
                 )
-            label = label.strip()
             description = item.get(Keys.description)
             if description is not None and not isinstance(description, str):
                 return ToolResult.err(
@@ -69,5 +69,5 @@ class QuestionParamsBag(ParamBag):
                     code="invalid-param",
                     hint="give each answer a different label.",
                 )
-            answers.append(QuestionAnswer(label=label, description=(description or "").strip()))
+            answers.append(QuestionAnswer(label=label, description=extract_plaintext(description or "")))
         return tuple(answers)

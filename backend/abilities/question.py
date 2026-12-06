@@ -6,14 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""QuestionAbility — ask the user one question and wait for their answer.
-
-The question goes through :class:`AskUser` as a ``question`` ask, so every
-screen the user has open shows it and the first answer wins. The run waits
-with no time limit; a stopped run closes the ask, and so does a dismissal.
-Neither the question nor the answer is ever logged.
-"""
-
 from __future__ import annotations
 
 import threading
@@ -29,19 +21,19 @@ from services.ask_user import AskReply, AskUser, Origin, QuestionAsk, QuestionRe
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
 
-_PARK_POLL = 0.25  # seconds between stop checks while the question waits
+_PARK_POLL = 0.25
 
 
 class QuestionAbility(Ability[QuestionParamsBag]):
     NAME: ClassVar[str] = "question"
     PARAMS: ClassVar[type[ParamBag] | None] = QuestionParamsBag
-    DISCOVERABLE: ClassVar[bool] = False  # the user's own chat only; pinned on UserConfig
+    DISCOVERABLE: ClassVar[bool] = False
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.question, Keys.answers)}
 
     _PARAMETERS: ClassVar[dict[str, object]] = {
         "type": "object",
         "properties": {
-            Keys.question: {"type": "string", "description": "The question, as the user will read it."},
+            Keys.question: {"type": "string", "description": "The question, as the user will read it. Plain text, no HTML or formatting."},
             Keys.answers: {
                 "type": "array",
                 "minItems": 2,
@@ -50,8 +42,8 @@ class QuestionAbility(Ability[QuestionParamsBag]):
                 "items": {
                     "type": "object",
                     "properties": {
-                        Keys.label: {"type": "string", "description": "The answer, in a few words. It comes back as-is when picked."},
-                        Keys.description: {"type": "string", "description": "Optional one line that explains the answer."},
+                        Keys.label: {"type": "string", "description": "The answer, in a few words. It comes back as-is when picked. Plain text, no HTML or formatting."},
+                        Keys.description: {"type": "string", "description": "Optional one line that explains the answer. Plain text, no HTML or formatting."},
                     },
                     "required": [Keys.label],
                 },
@@ -107,8 +99,6 @@ class QuestionAbility(Ability[QuestionParamsBag]):
                 if mp.turn_execution_service.should_stop():
                     AskUser.cancel(ask_id)
         finally:
-            # An exception out of the wait still closes the ask; once it is
-            # answered or cancelled this is a no-op.
             AskUser.cancel(ask_id)
         return self._result(outcome["reply"], params.multi_select)
 

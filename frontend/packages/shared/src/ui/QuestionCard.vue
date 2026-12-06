@@ -1,12 +1,3 @@
-<!-- Every open question on one card, a page each: the question as its title,
-     one numbered row per answer with its description under it, and a last row
-     for the user's own words. A click, a number key or Enter on a single-select
-     question's answer sends it; a multi-select question's answers pick and
-     unpick, and one button sends them all. Skip, Esc and the close button
-     close the question unanswered. Answering or skipping a page shows the next.
-     What is picked or typed lives in the store, so a question whose answer
-     fails to send comes back as the user left it. A question no live line on
-     screen shows also says where it came from, with Open. -->
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import { ChevronLeft, ChevronRight, Pencil, X } from '@lucide/vue';
@@ -15,7 +6,6 @@ import { originLabel, waitedSeconds } from '../utils/askLabels';
 
 const props = defineProps<{
   questions: QuestionAsk[];
-  /** The clock the "waiting for you" age is read against. */
   now: number;
 }>();
 
@@ -35,8 +25,6 @@ const typed = computed(() => (draft.value && 'other' in draft.value ? draft.valu
 const ready = computed(() => picked.value.length > 0 || typed.value.trim() !== '');
 const offLine = computed(() => current.value != null && (asks.shown[current.value.ask_id] ?? 0) <= 0);
 
-// The page stays on the question it shows while others come and go; when that
-// one leaves, the one now in its place shows.
 watch(
   () => props.questions.map((q) => q.ask_id),
   (ids) => {
@@ -46,7 +34,6 @@ watch(
 );
 watch(current, (q) => (shownId = q?.ask_id ?? null), { immediate: true });
 
-/** Close this page — answered or skipped — and keep the keyboard on the card's next page. */
 function leave(settle: (askId: string) => Promise<void>): void {
   const q = current.value;
   if (!q) return;
@@ -80,7 +67,6 @@ function skip(): void {
   leave((id) => asks.dismiss(id));
 }
 
-/** ↑/↓ walk the answers and the field. */
 function move(step: number): void {
   const stops = [...(rootRef.value?.querySelectorAll<HTMLElement>('.qcard__answer, .qcard__field') ?? [])];
   const at = stops.indexOf(document.activeElement as HTMLElement);
@@ -92,7 +78,6 @@ function onKeydown(e: KeyboardEvent): void {
   const q = current.value;
   if (!q || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape') {
-    // The card's own: a panel or page closing on Escape leaves it be.
     e.preventDefault();
     e.stopPropagation();
     skip();
@@ -189,7 +174,6 @@ function onKeydown(e: KeyboardEvent): void {
 </template>
 
 <style scoped>
-/* A dock's own type is the asks' muted 12px; the card is read as body text. */
 .qcard {
   width: 100%;
   font: 400 var(--fs-body) / 1.55 var(--font-ui);
@@ -200,12 +184,15 @@ function onKeydown(e: KeyboardEvent): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+  max-height: 61.8vh;
+  max-height: 61.8dvh;
   padding: var(--space-md);
   background: var(--surface-2);
 }
 
 .qcard__head {
   display: flex;
+  flex: none;
   align-items: flex-start;
   gap: var(--space-xs);
 }
@@ -213,7 +200,10 @@ function onKeydown(e: KeyboardEvent): void {
 .qcard__heading {
   flex: 1;
   min-width: 0;
+  max-height: 23.6vh;
+  max-height: 23.6dvh;
   padding-right: var(--space-sm);
+  overflow-y: auto;
 }
 
 .qcard__title {
@@ -236,8 +226,6 @@ function onKeydown(e: KeyboardEvent): void {
   color: var(--muted);
 }
 
-/* In the card's 12px meta line, Open stays an underlined word in that line's
-   type rather than the activity line's filled text button. */
 .qcard__meta .activity__stop {
   height: auto;
   margin: 0;
@@ -288,9 +276,10 @@ function onKeydown(e: KeyboardEvent): void {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
-/* Rows part by space and fill, never a rule. */
 .qcard__answer {
   display: flex;
   align-items: center;
@@ -348,6 +337,7 @@ function onKeydown(e: KeyboardEvent): void {
 
 .qcard__other {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 12px;
   padding: var(--space-sm);
@@ -372,10 +362,37 @@ function onKeydown(e: KeyboardEvent): void {
   text-align: center;
 }
 
-/* Keys mean nothing on a touch screen. */
 @media (hover: none) {
   .qcard__hint {
     display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .qcard {
+    font-size: 13px;
+    line-height: 1.618;
+  }
+
+  .qcard__panel {
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .qcard__title {
+    font-size: 16px;
+    line-height: 26px;
+  }
+
+  .qcard__answer {
+    gap: 10px;
+    min-height: 42px;
+    padding: 6px;
+  }
+
+  .qcard__other {
+    gap: 10px;
+    padding: 6px;
   }
 }
 </style>
