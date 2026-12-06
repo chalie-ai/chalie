@@ -223,6 +223,7 @@ class MessageProcessor:
         self._consumed_through: int = 0
         self.consumed_joins: dict[int, list[Transcript]] = {}
         self.waiting_reminder: str = ""
+        self.memory_pointers: str = ""
         self._held: tuple[int, list[Callable[[], None]]] | None = None
 
         self.db = Database()
@@ -546,7 +547,6 @@ class MessageProcessor:
         else:
             answer = response.text or ""
             self._post_turn(response.text)
-            self._offer_memory_step()
         self._close_browser_tab()
         self._report_to_caller(answer)
         self.drain(self.channel)
@@ -859,7 +859,10 @@ class MessageProcessor:
         if not self._conversation:
             message: dict[str, object] = {
                 "role": "user",
-                "content": self.compaction_service.checkpoint(self.prompt_service.user_prompt()),
+                "content": (
+                    self.compaction_service.checkpoint(self.prompt_service.user_prompt())
+                    + self.memory_pointers
+                ),
             }
             image = self.prompt_service.image()
             if image is not None:
@@ -965,13 +968,6 @@ class MessageProcessor:
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
 
-    def _offer_memory_step(self) -> None:
-        try:
-            from services.memory_step_service import MemoryStepService  # noqa: PLC0415
-            MemoryStepService.instance().on_settle(self)
-        except Exception as exc:  # noqa: BLE001 — the turn is already complete; log, never raise
-            logger.warning("[MessageProcessor] memory step trigger failed (isolated): %s", exc)
-
     def _close_browser_tab(self) -> None:
         if self.uid is None:
             return
@@ -1015,6 +1011,9 @@ class MessageProcessor:
             self.channel,
             self.history_turn_id,
             cast("int | None", self.metadata.get("tool_call_id")),
+        )
+        self.memory_pointers = (
+            self.prompt_service.memory_pointers() if self.config.memory_seed else ""
         )
         self.active_tools = list(self.config.always_available or [])
         if holds(self.agent):
@@ -1075,10 +1074,6 @@ class MessageProcessor:
     def _seed_turn_zero(self) -> None:
         self.seeding_turn_zero = True
         try:
-            if self.config.memory_seed:
-                self.dispatch_service.dispatch(
-                    "recall", {"query": self.raw_input, "_auto": True}
-                )
             attachments = list(self._placed_attachments)
             if attachments:
                 from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415

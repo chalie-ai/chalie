@@ -10,16 +10,15 @@ from abilities.find_tools import FindToolsAbility
 from abilities.message_parent import chat_turn, first_turn, later_turn
 from abilities.pim import PimAbility
 from abilities.plan import PlanAbility, plans
-from abilities.recall import Recall
 from abilities.subtask import SubtaskAbility, speaker
 from abilities.web_browse import WebBrowseAbility
 from abilities.web_search import WebSearchAbility
 from configs.channels.external_agent import EAMPConfig
-from configs.channels.memory_step import PROMPT_CHANNEL as MEMORY_STEP_PROMPT_CHANNEL
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
 from exceptions import UnroutedPromptChannel
 from models.agent import Agent
+from models.memory import MemoryRow
 from models.transcript import Transcript
 from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
@@ -27,7 +26,7 @@ from services.markup import PROMPT_TAGS
 from services.personality.personality_service import personality_service
 from services.locale_service import get_timezone_abbreviation, read_locale_fields
 from services.time_formatter_service import TimeFormatterService
-from services.turn_compaction_service import TurnCompactionService, seeded_call
+from services.turn_compaction_service import TurnCompactionService
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -54,7 +53,6 @@ _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
-_CHANNEL_MEMORY_STEP = MEMORY_STEP_PROMPT_CHANNEL
 
 _USER_DEFINITION_FALLBACK = (
     "The user is a real human. Treat this conversation as peer-to-peer dialogue."
@@ -69,6 +67,11 @@ _TURN_COMPACTION_FRAME = (
     "{summary}\n\n"
     "Work so far holds the results of the steps you already performed on the "
     "current task. Continue working to complete the task; don't redo finished work."
+)
+
+_MEMORY_POINTER_HEADER = (
+    "Memories whose keywords appear in this message "
+    "(memory_read opens one, memory_search finds more):"
 )
 
 _PLAN_FIRST = (
@@ -185,8 +188,6 @@ class PromptService:
             return self._memory_hygiene_prompt()
         if channel == _CHANNEL_MEMORY_CONVERSION:
             return self._memory_conversion_prompt()
-        if channel == _CHANNEL_MEMORY_STEP:
-            return self._memory_step_prompt()
         if channel == _CHANNEL_THREAD_GIST:
             return self._thread_gist_prompt()
         if channel == _CHANNEL_WEB_BROWSE:
@@ -206,6 +207,17 @@ class PromptService:
         ):
             return self.mp.raw_input
         raise UnroutedPromptChannel(channel)
+
+    def memory_pointers(self) -> str:
+        matches = MemoryRow.matches(self.mp.raw_input)
+        if not matches:
+            return ""
+        lines = [
+            f"#{match.id} ({match.happened_on}) {match.line} — "
+            f"{', '.join(match.matched)}"
+            for match in matches
+        ]
+        return f"\n\n{_MEMORY_POINTER_HEADER}\n" + "\n".join(lines)
 
     def image(self) -> dict[str, str] | None:
         meta = self.mp.metadata or {}
@@ -278,12 +290,6 @@ class PromptService:
             while pending and pending[-1] < tid:
                 joined_after(pending.pop())
             lead_in(tid)
-            if call.tool_name == Recall.NAME and seeded_call(call):
-                body = result.split("\n", 1)[1] if "\n" in result else result
-                parts.append(
-                    f"[background_memory]\n{body}".replace("[end:recall]", "[end:background_memory]")
-                )
-                continue
             parts.append(f"[{call.tool_name}] {call.params} → {result}")
         while pending:
             joined_after(pending.pop())
@@ -405,16 +411,6 @@ class PromptService:
 
     def _memory_conversion_prompt(self) -> str:
         return self.mp.raw_input
-
-    def _memory_step_prompt(self) -> str:
-        parts: list[str] = []
-        prev = self._prev()
-        if prev:
-            parts.append(f"## Previous Messages\n{prev}")
-        trail = self._trail()
-        if trail:
-            parts.append(trail)
-        return "\n\n".join(parts)
 
     def _thread_gist_prompt(self) -> str:
         trigger_channel = self.mp._trigger_channel

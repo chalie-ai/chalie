@@ -14,10 +14,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def seeded_call(call: "ToolCall") -> bool:
-    return '"_auto": true' in call.params
-
-
 class ExchangeFold(NamedTuple):
 
     every: "list[ToolCall]"
@@ -37,22 +33,22 @@ class TurnCompactionService:
             if call.tool_name == ThreadCompaction.NAME
         ]
         floor = max(markers + [mp.turn_compacted_call_id or 0])
-
-        def kept(call: "ToolCall") -> bool:
-            return cast("int", call.id) > floor or seeded_call(call)
-
+        carried = sorted(
+            (c for c in every if cast("int", c.id) > floor),
+            key=lambda c: cast("int", c.id),
+        )
         return ExchangeFold(
             every,
-            sorted((c for c in every if kept(c)), key=lambda c: cast("int", c.id)),
+            carried,
             max(
-                (c.transcript_id for c in every if not kept(c)),
+                (c.transcript_id for c in every if cast("int", c.id) <= floor),
                 default=0,
             ),
         )
 
     @staticmethod
     def foldable_calls(mp: "MessageProcessor") -> "list[ToolCall]":
-        return [call for call in TurnCompactionService.fold(mp).carried if not seeded_call(call)]
+        return list(TurnCompactionService.fold(mp).carried)
 
     @staticmethod
     def capture(mp: "MessageProcessor") -> str:

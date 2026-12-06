@@ -11,8 +11,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from abilities.browser import BrowserAbility
+from abilities.memory_read import MemoryRead
+from abilities.memory_search import MemorySearch
 from abilities.plan import PlanAbility
-from abilities.recall import Recall
 from abilities.read import ReadAbility
 from abilities.vision import VisionAbility
 from abilities.web_fetch import WebFetchAbility
@@ -42,7 +43,7 @@ class WebBrowseConfig(ProcessorConfig):
             channel=Channel.DELEGATE_WEB_BROWSE.value,
             role="web_browse",
             policy_channel=policy_channel,
-            always_available=[*_WEB_BROWSE_TOOLS, Recall.NAME, PlanAbility.NAME],
+            always_available=[*_WEB_BROWSE_TOOLS, MemorySearch.NAME, MemoryRead.NAME, PlanAbility.NAME],
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,

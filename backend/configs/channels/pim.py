@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, ClassVar
 from abilities.calendar import CalendarAbility
 from abilities.contacts import ContactsAbility
 from abilities.email import EmailAbility
+from abilities.memory_read import MemoryRead
+from abilities.memory_search import MemorySearch
 from abilities.plan import PlanAbility
-from abilities.recall import Recall
 
 from configs.enums.channels import Channel
 from services.processor_config import ProcessorConfig
@@ -36,7 +37,10 @@ class PimConfig(ProcessorConfig):
             channel=Channel.DELEGATE_PIM.value,
             role="pim",
             policy_channel=policy_channel,
-            always_available=[EmailAbility.NAME, CalendarAbility.NAME, ContactsAbility.NAME, Recall.NAME, PlanAbility.NAME],
+            always_available=[
+                EmailAbility.NAME, CalendarAbility.NAME, ContactsAbility.NAME,
+                MemorySearch.NAME, MemoryRead.NAME, PlanAbility.NAME,
+            ],
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,
@@ -50,7 +54,8 @@ class PimConfig(ProcessorConfig):
         return (
             "You are Chalie's Personal Information Manager. Execute the user's "
             "instruction using your tools: "
-            f"{EmailAbility.NAME}, {CalendarAbility.NAME}, {ContactsAbility.NAME}, {Recall.NAME}. Calendar "
+            f"{EmailAbility.NAME}, {CalendarAbility.NAME}, {ContactsAbility.NAME}, {MemorySearch.NAME}, "
+            f"{MemoryRead.NAME}. Calendar "
             "and email are always fetched live (never from a cache). Your final answer "
             "MUST list each tool you called and its result, and be terse. Explicitly "
             "state what succeeded and what failed — never blur a partial failure into a "

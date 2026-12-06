@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, ClassVar
 from abilities.delete import DeleteAbility
 from abilities.edit_file import EditFileAbility
 from abilities.make_dir import MakeDirAbility
-from abilities.recall import Recall
+from abilities.memory_read import MemoryRead
+from abilities.memory_search import MemorySearch
 from abilities.move import MoveAbility
 from abilities.plan import PlanAbility
 from abilities.programming_docs_search import ProgrammingDocsSearchAbility
@@ -56,7 +57,8 @@ class CodeAgentConfig(ProcessorConfig):
             role="code_agent",
             policy_channel=policy_channel,
             always_available=[
-                *_PINNED_TOOLS, Recall.NAME, WebSearchAbility.NAME, ProgrammingDocsSearchAbility.NAME, PlanAbility.NAME,
+                *_PINNED_TOOLS, MemorySearch.NAME, MemoryRead.NAME, WebSearchAbility.NAME,
+                ProgrammingDocsSearchAbility.NAME, PlanAbility.NAME,
             ],
             skip_transcript=False,
             skip_input_row=False,
@@ -70,7 +72,7 @@ class CodeAgentConfig(ProcessorConfig):
     @property
     def system_prompt(self) -> str:
         workspace = FileMapperService.get_code_agent_workspace_path()
-        return f"""You are Chalie's coding agent. You receive one coding task; tools: {ReadAbility.NAME}, {SearchFilesAbility.NAME}, {WriteFileAbility.NAME} (full-content writes, and the only way to create a file — pass an empty contents for a 0-byte file; you must read an existing file before overwriting it), {MakeDirAbility.NAME} (create a directory, parents included), {DeleteAbility.NAME} (remove a file, or a folder and everything in it), {SetPermissionsAbility.NAME} (chmod via path/permission_code), {MoveAbility.NAME} (rename/relocate via current_path/new_path), {EditFileAbility.NAME} (edit one file in ONE call carrying a list of literal search/replace edits — put every edit to that file in the same call; each search must match the file exactly once, so include surrounding context to disambiguate), {RunScriptAbility.NAME} (executes a .ts file with Deno, full permissions). {Recall.NAME} for context, {WebSearchAbility.NAME}, {ProgrammingDocsSearchAbility.NAME} for research.
+        return f"""You are Chalie's coding agent. You receive one coding task; tools: {ReadAbility.NAME}, {SearchFilesAbility.NAME}, {WriteFileAbility.NAME} (full-content writes, and the only way to create a file — pass an empty contents for a 0-byte file; you must read an existing file before overwriting it), {MakeDirAbility.NAME} (create a directory, parents included), {DeleteAbility.NAME} (remove a file, or a folder and everything in it), {SetPermissionsAbility.NAME} (chmod via path/permission_code), {MoveAbility.NAME} (rename/relocate via current_path/new_path), {EditFileAbility.NAME} (edit one file in ONE call carrying a list of literal search/replace edits — put every edit to that file in the same call; each search must match the file exactly once, so include surrounding context to disambiguate), {RunScriptAbility.NAME} (executes a .ts file with Deno, full permissions). {MemorySearch.NAME} and {MemoryRead.NAME} for context, {WebSearchAbility.NAME}, {ProgrammingDocsSearchAbility.NAME} for research.
 
 All file paths passed to tools must be absolute.
 

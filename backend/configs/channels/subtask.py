@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from abilities.memory_write import MemoryWrite
 from abilities.question import QuestionAbility
 from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
@@ -19,8 +20,9 @@ def _as_subtask(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
     object.__setattr__(config, "prompt_channel", config.prompt_channel or config.channel)
     object.__setattr__(config, "channel", Channel.DELEGATE_SUBTASK.value)
     object.__setattr__(config, "external_turn_id", False)
+    excluded = (QuestionAbility.NAME, MemoryWrite.NAME)
     object.__setattr__(
-        config, "always_available", [name for name in config.always_available if name != QuestionAbility.NAME],
+        config, "always_available", [name for name in config.always_available if name not in excluded],
     )
 
 

@@ -191,8 +191,6 @@ class DispatchService:
 
 
     def _refuse_unknown(self, ability: "Ability", params: dict[str, object]) -> "ToolResult | None":
-        if self.mp.seeding_turn_zero:
-            return None
         properties = ability.get_parameters().get("properties")
         if not isinstance(properties, dict):
             if isinstance(ability, _MCPAbility):

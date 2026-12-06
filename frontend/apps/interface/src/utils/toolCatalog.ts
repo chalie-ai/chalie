@@ -1,14 +1,3 @@
-/**
- * toolCatalog — what each kind of tool call is called in a step's summary:
- * its icon, its phrase for one and for {n}, and the argument naming what it
- * acts on, so calls on the same value count once. A kind is a tool, or a tool
- * and its `action` argument. `plan` is hidden — the plan card shows it — and
- * so is `find_tools`, which only loads tools and means nothing to the person.
- * Every tool that starts a subagent counts in one group, as agents spawned —
- * spawning while the step runs — whichever tool it is; its own row keeps its
- * subagent type's icon. A kind also names the
- * view its row opens to; a kind without one opens to its arguments.
- */
 import {
   ArrowDownUp, ArrowLeft, BookmarkPlus, BookOpen, BookOpenText, Blocks, Bot, Brain, BrainCog,
   Calendar, CalendarClock, CalendarCog, CalendarPlus, CalendarSearch, CalendarX, Camera, CircleStop, CloudSun,
@@ -22,25 +11,18 @@ import type { LucideIcon } from '@lucide/vue';
 import type { StepCall } from './turnSteps';
 import { subagentKind } from './delegateChannel';
 
-/** How an opened row shows its call (see toolDetail). */
 export type CallView = 'command' | 'edit' | 'write' | 'read' | 'browser' | 'browse' | 'delegate' | 'email';
 
 export interface CallKind {
-  /** The tool, or `tool.action`. */
   key: string;
-  /** The group a call counts in, when kinds share one phrase; else its key. */
   group?: string;
   icon: LucideIcon;
-  /** The lower-case phrase for one, then for `{n}`. */
   one: string;
   many: string;
-  /** The same phrases while the step runs, where they read differently. */
   running?: Pick<CallKind, 'one' | 'many'>;
-  /** The argument naming what the call acts on; calls on one value count once. */
   target?: string;
   hidden?: boolean;
   view?: CallView;
-  /** The arguments a `browser` view shows. */
   fields?: string[];
 }
 
@@ -48,15 +30,12 @@ const kind = (key: string, icon: LucideIcon, one: string, many: string, target?:
   key, icon, one, many, target,
 });
 
-/** A kind that counts its calls: "checked memory 3 times". */
 const times = (key: string, icon: LucideIcon, phrase: string): CallKind => kind(key, icon, phrase, `${phrase} {n} times`);
 
 const viewed = (view: CallView, kinds: CallKind[]): CallKind[] => kinds.map((k) => ({ ...k, view }));
 
 const showing = (k: CallKind, ...fields: string[]): CallKind => ({ ...k, fields });
 
-/** A tool that starts a subagent: each call is one more agent spawned, or
- *  spawning while the step runs, under its subagent type's icon. */
 const agent = (key: string, view: CallView): CallKind => ({
   ...kind(key, subagentKind(key.replace(/\..*/, '')).icon, 'spawned 1 agent', 'spawned {n} agents'), group: 'agent', view,
   running: { one: 'spawning 1 agent', many: 'spawning {n} agents' },
@@ -83,6 +62,9 @@ const KINDS: CallKind[] = [
   times('programming_docs_search', BookOpenText, 'searched programming docs'),
   times('chalie_docs', BookOpen, "looked up Chalie's docs"),
   times('recall', Brain, 'checked memory'),
+  times('memory_search', Brain, 'searched memory'),
+  kind('memory_read', BookOpen, 'read 1 memory', 'read {n} memories', 'id'),
+  kind('memory_write', BookmarkPlus, 'saved 1 memory', 'saved {n} memories'),
   times('review_tool_calls', History, 'reviewed earlier tool calls'),
   times('review_transcript', MessagesSquare, 'reviewed the conversation'),
   { ...times('find_tools', PackageSearch, 'looked for tools'), hidden: true },
@@ -190,8 +172,6 @@ const CATALOG = new Map(KINDS.map((k) => [k.key, k]));
 
 const MCP = kind('_mcp', Plug, 'used 1 MCP tool', 'used {n} MCP tools');
 
-/** A tool the catalog does not know: any MCP proxy (`_mcp_<server>_<tool>`)
- *  as one kind, else the tool by its name. */
 function unlistedKind(tool: string): CallKind {
   return tool.startsWith('_mcp_') ? MCP : kind(tool, Wrench, `used ${tool}`, `used ${tool} {n} times`);
 }

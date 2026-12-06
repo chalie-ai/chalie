@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from typing import ClassVar, NamedTuple
 
@@ -36,6 +37,15 @@ class MemoryHit(NamedTuple):
     happened_on: str
     line: str
     keywords: list[str]
+
+
+class MemoryMatch(NamedTuple):
+    """One pointer for a message: id, date, line and the keywords the message said."""
+
+    id: int
+    happened_on: str
+    line: str
+    matched: list[str]
 
 
 class MemoryRow(Model):
@@ -197,3 +207,73 @@ class MemoryRow(Model):
             MemoryHit(hit[0], hit[1], hit[2], keywords_by_id.get(hit[0], []))
             for hit in hits
         ]
+
+    @classmethod
+    def matches(
+        cls, text: str, per_keyword: int = 3, total: int = 24
+    ) -> list[MemoryMatch]:
+        haystack = " ".join(text.split()).lower()
+        if not haystack or per_keyword <= 0 or total <= 0:
+            return []
+        conn = cls._bound_connection()
+
+        vocabulary = [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT DISTINCT keyword FROM memory_keywords"
+            ).fetchall()
+        ]
+        matched = [
+            keyword
+            for keyword in vocabulary
+            if keyword in haystack
+            and re.search(r"(?<!\w)" + re.escape(keyword) + r"(?!\w)", haystack)
+        ]
+        if not matched:
+            return []
+
+        candidates: list[tuple[int, str, str]] = [
+            (int(row[0]), str(row[1]), str(row[2]))
+            for row in conn.execute(
+                "SELECT m.id, m.happened_on, m.line FROM "
+                "(SELECT memory_id, "
+                " SUM(keyword IN (SELECT value FROM json_each(?))) AS matched,"
+                " COUNT(*) AS total FROM memory_keywords "
+                " WHERE memory_id IN (SELECT memory_id FROM memory_keywords"
+                "  WHERE keyword IN (SELECT value FROM json_each(?)))"
+                " GROUP BY memory_id) hits "
+                "JOIN memories m ON m.id = hits.memory_id "
+                "ORDER BY hits.matched DESC, "
+                " CAST(hits.matched AS REAL) / hits.total DESC, "
+                " m.happened_on DESC, m.id DESC",
+                (json.dumps(matched), json.dumps(matched)),
+            ).fetchall()
+        ]
+        if not candidates:
+            return []
+
+        matched_by_id: dict[int, list[str]] = {}
+        for row in conn.execute(
+            "SELECT memory_id, keyword FROM memory_keywords "
+            "WHERE memory_id IN (SELECT value FROM json_each(?)) "
+            " AND keyword IN (SELECT value FROM json_each(?)) "
+            "ORDER BY keyword",
+            (
+                json.dumps([candidate[0] for candidate in candidates]),
+                json.dumps(matched),
+            ),
+        ).fetchall():
+            matched_by_id.setdefault(int(row[0]), []).append(str(row[1]))
+
+        places: dict[str, int] = {}
+        pointers: list[MemoryMatch] = []
+        for candidate in candidates:
+            said = matched_by_id.get(candidate[0], [])
+            if not any(places.get(keyword, 0) < per_keyword for keyword in said):
+                continue
+            for keyword in said:
+                places[keyword] = places.get(keyword, 0) + 1
+            pointers.append(MemoryMatch(candidate[0], candidate[1], candidate[2], said))
+            if len(pointers) >= total:
+                break
+        return pointers

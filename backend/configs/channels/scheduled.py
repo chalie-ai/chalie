@@ -48,7 +48,7 @@ class ScheduledConfig(ProcessorConfig):
         """Invoked by PromptService._system_prompt_body for this channel."""
         return f"""You are carrying out a scheduled task on the user's behalf, given below. It was queued earlier to run at this time.
 
-Do the work the task asks for — use your tools to gather whatever you need (search, read, recall the user's memory, check the calendar, and so on). Work only from the task and what your tools return; never invent facts, URLs, or results.
+Do the work the task asks for — use your tools to gather whatever you need (search, read, look up the user's memory, check the calendar, and so on). Work only from the task and what your tools return; never invent facts, URLs, or results.
 
 STOP RULE: the moment the task is done — or you know it cannot be — stop calling tools and write a concise, self-contained result. Phrase it as the finished outcome of the task, not as a status update about yourself.
 

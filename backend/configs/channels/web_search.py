@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
-from abilities.recall import Recall
+from abilities.memory_read import MemoryRead
+from abilities.memory_search import MemorySearch
 from abilities.news import NewsAbility
 from abilities.plan import PlanAbility
 from abilities.read import ReadAbility
@@ -45,7 +46,7 @@ class WebSearchConfig(ProcessorConfig):
             channel=Channel.DELEGATE_WEB_SEARCH.value,
             role="web_search",
             policy_channel=policy_channel,
-            always_available=[*tools, Recall.NAME, PlanAbility.NAME],
+            always_available=[*tools, MemorySearch.NAME, MemoryRead.NAME, PlanAbility.NAME],
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,
