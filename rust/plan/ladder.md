@@ -14,9 +14,10 @@ SOURCE: §8 (465-488), §12.7 (719-727), §12.21 (1080-1085), §16.5 (1452-1462)
 | 6 | Broadcasting + Reverb replacing `/ws`; browser hand-off as a raw WS route | the chat renders live tool frames from Reverb → desktop.md |
 | 7 | HTTP client + provider layer — **Anthropic / OpenAI / Gemini / Ollama**. ~~Strata~~ removed: `strata.py` raises `ImportError` on import, is untracked, and is new since base (decision 15). Recommend its own pass behind a `ProviderClient` trait, per decision 16 | a turn completes end to end → python-surface.md §12.16 |
 | 8 | Memory, search and vectors on SQLite — **port, not retire**. Four live vector lanes and two live FTS tables after decision 20 deleted the dead three | recall works → memory-search.md |
-| 9 | Snapshot export/restore — a near-straight port, since the single-file database survives | Time-Machine round-trips |
+| ~~9~~ | **DELETED by decision 26** (Dylan 5 Dec: "we dont create the backup, users deal with that"; amended 6 Dec — no restore product, no pinned per-release artifact, no pre-DDL safe-keep). Nothing left in this scope | n/a → decisions-15-28.md #26 #27 |
 | 10 | Move out of `rust/`, cut over, bump `VERSION` to **2.0.0** | Chalie runs on Rust |
 | 11-13 | **Not created yet.** Three scopes have no row at all: the desktop/Tauri sidecar story (decision 7), the five message transports and the HA inbound socket (decision 11), the local AI stack (voice in/out, vision, embeddings on onnxruntime) | created once those decisions are answered |
+| **14** *(catch-up)* | **Merge `origin/rc-1.4.0` forward from `cf9fa264` to its tip** — re-measured 6 Dec 22:10: **29 commits, 368 files, +8,393 / −41,607**, `VERSION` 1.4.1 → **1.4.3**. Base pin was recorded for exactly this (decision 33). Dominant conflict zone: the memory store rewrite (`f64cc67b`, `696d157a`, `4eb98d51`, `bba8cdac`) which deletes the fact/episode stores pass 8 mirrors | every Rust pass reflects live v1 behaviour, not 1.4.1's → upstream-drift.md |
 
 ## Amendments to the ladder (§12, 3 Dec)
 - Pass 0 is two spikes; both are **verified absences** in the 65-page docs corpus, not guesses → spike-0a.md, desktop.md.
