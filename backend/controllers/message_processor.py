@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from threading import Thread, get_ident
-from typing import TYPE_CHECKING, Literal, Protocol, cast, overload
+from typing import TYPE_CHECKING, Literal, cast, overload
 
 from abilities._delegate import agent_config, replies_late, reply_to_caller, replying_tools
 from abilities.thread_compaction import ThreadCompaction
@@ -28,7 +28,6 @@ from abilities.message_parent import MessageParentAbility, ended_on_message_pare
 from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
 from configs.channels import config_for
-from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
 from configs.enums.param_key import Keys
@@ -163,13 +162,6 @@ _waiters: dict[int, _Waiter] = {}
 class _TurnCancelled(Exception):
     """Raised internally when a cancel request is observed mid-turn; caught by
     ``_drive`` to stamp the execution CANCELLED (never leaves this module)."""
-
-
-class _ExternalAgentConfig(Protocol):
-
-    _agent_name: str
-    _project: str
-    _loop_in_human: bool
 
 
 class MessageProcessor:
@@ -373,7 +365,6 @@ class MessageProcessor:
                 if MessageQueueService.enqueue(
                     mp.channel, role, thread_id, text, files=files,
                     tool_call_id=tool_call_id, origin=origin, response_id=response_id,
-                    hidden=config.skip_input_row,
                 ):
                     mp.push_websocket(TurnSignal.message_queue(mp, thread_id))
                 if wait:
@@ -414,8 +405,6 @@ class MessageProcessor:
                 return None
             waiter = _waiters.get(cast("int", peeked.id))
             config = waiter.config if waiter is not None else _queued_config(channel)
-            if peeked.hidden:
-                config = config.with_hidden_input()
             mp = cls(config, turn_id=lane if lane > 0 else -1)
             with mp._atomic():
                 agent = AgentService.of_channel(channel)
@@ -547,7 +536,7 @@ class MessageProcessor:
             self.turn_execution_service.finish(TurnExecution.CRASHED, str(exc))
         else:
             answer = response.text or ""
-            self._post_turn(response.text)
+            self._post_turn()
         self._close_browser_tab()
         self._report_to_caller(answer)
         self.drain(self.channel)
@@ -957,15 +946,13 @@ class MessageProcessor:
             })
 
 
-    def _post_turn(self, response_text: str) -> None:
+    def _post_turn(self) -> None:
         role = self.config.role
         try:
             if role == "user":
                 self._maybe_fire_gist()
                 if self.channel == Channel.USER:
                     self._voice_presynthesis()
-            elif role == "external_agent":
-                self._disclose_to_human(response_text)
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
 
@@ -992,20 +979,6 @@ class MessageProcessor:
             target=VoiceTranscriptService.instance().synthesize_settled,
             args=(settle_id,), daemon=True,
         ).start()
-
-    def _disclose_to_human(self, response_text: str) -> None:
-        config = cast("_ExternalAgentConfig", self.config)
-        if not config._loop_in_human:
-            return
-        disclosure_input = (
-            f"An external agent called '{config._agent_name}' just contacted you "
-            f"about '{config._project}'. "
-            f"Here's what they said:\n\n\"{self.raw_input}\"\n\n"
-            f"You replied:\n\n\"{response_text}\"\n\n"
-            "Let the user know about this exchange in your own words."
-        )
-        MessageProcessor.deliver(UserConfig({"hidden_input": True}), disclosure_input, role=self.config.role)
-
 
     def _setup(self) -> None:
         self.waiting_reminder = waiting_reminder(

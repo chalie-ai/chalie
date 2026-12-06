@@ -12,14 +12,8 @@ class EAMPConfig(ProcessorConfig):
 
     _agent_name: str
     _project: str
-    _loop_in_human: bool
 
-    def __init__(
-        self,
-        agent_name: str,
-        project: str,
-        loop_in_human: bool,
-    ) -> None:
+    def __init__(self, agent_name: str, project: str) -> None:
         super().__init__(
             channel=Channel.for_external_agent(agent_name),
             role="external_agent",
@@ -32,7 +26,6 @@ class EAMPConfig(ProcessorConfig):
         )
         object.__setattr__(self, "_agent_name", agent_name)
         object.__setattr__(self, "_project", project)
-        object.__setattr__(self, "_loop_in_human", loop_in_human)
         object.__setattr__(self, "prompt_channel", "external_agent")
 
     @property

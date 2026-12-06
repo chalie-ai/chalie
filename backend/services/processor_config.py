@@ -58,11 +58,6 @@ class ProcessorConfig(ABC):
         config_type = self.type()
         return config_type.value if config_type is not None else None
 
-    def with_hidden_input(self) -> "ProcessorConfig":
-        clone = copy.copy(self)
-        object.__setattr__(clone, "skip_input_row", True)
-        return clone
-
     def on_channel(self, channel: str) -> "ProcessorConfig":
         clone = copy.copy(self)
         object.__setattr__(clone, "channel", channel)

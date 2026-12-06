@@ -1,16 +1,3 @@
-"""``GET /api/threads/queue`` — every message waiting on the channel's lanes.
-
-A lane (channel + thread) with a turn working — or a message already
-waiting — keeps new messages in the ``message_queue`` table until it frees
-up, one row per (channel, role, thread_id). The surface reads this on boot
-and on every ``message_queue`` websocket signal (the
-:class:`~models.turn_signal.TurnSignal` frame that names only the lane whose
-waiting message changed), so it can show each waiting message at the bottom
-of its lane on any device — a refetch fully determines what waits, so the
-signal itself carries no payload. A hidden row — a message whose turn opens
-with no input row — is never listed.
-"""
-
 from __future__ import annotations
 
 import json
@@ -37,27 +24,10 @@ class ThreadsQueue(Action):
     response_dto = {"get": DocumentedResponse(ThreadQueue, not_found=False)}
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        """Every message waiting on the channel's lanes, oldest first.
-
-        The read has no single subject — it covers the whole channel — so the
-        captured id is the base's unused ``-1`` sentinel (as in
-        :class:`ThreadsBatch`). The surface reads this on boot and on every
-        ``message_queue`` websocket signal, so it can show each waiting
-        message at the bottom of its lane on any device.
-
-        Args:
-            id: Unused — the queue is addressed by the channel query scope.
-
-        Returns:
-            ThreadQueue carrying one QueuedMessage per waiting row, oldest
-            first (by ``time`` then ``id``). Hidden rows are never listed.
-        """
         scope = ThreadScope.from_query()
         rows = MessageQueue.on_channel(scope.channel)
         messages: list[QueuedMessage] = []
         for row in rows:
-            if row.hidden:
-                continue
             files = json.loads(row.files) if row.files else []
             origin = reply_from(str(row.tool_call_id) if row.tool_call_id is not None else None, row.channel)
             messages.append(QueuedMessage(

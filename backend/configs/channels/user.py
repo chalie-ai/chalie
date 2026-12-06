@@ -23,15 +23,14 @@ class UserConfig(ProcessorConfig):
     BROADCASTS_STATE = True
     USAGE_TYPE = "foreground"
 
-    def __init__(self, metadata: dict[str, object] | None = None) -> None:
-        _metadata = metadata or {}
+    def __init__(self) -> None:
         super().__init__(
             channel=Channel.USER.value,
             role="user",
             policy_channel=PolicyChannel.CHAT,
             always_available=[*DEFAULT_ALWAYS_AVAILABLE, PlanAbility.NAME, QuestionAbility.NAME],
             skip_transcript=False,
-            skip_input_row=bool(_metadata.get("hidden_input")),
+            skip_input_row=False,
             suppress_history=False,
             memory_seed=True,
         )

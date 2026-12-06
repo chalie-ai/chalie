@@ -64,5 +64,5 @@ class ExternalAgentSubtaskConfig(EAMPConfig):
     USAGE_TYPE = "background"
 
     def __init__(self, agent_name: str, project: str) -> None:
-        super().__init__(agent_name, project, loop_in_human=False)
+        super().__init__(agent_name, project)
         _as_subtask(self)
