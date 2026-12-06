@@ -44,6 +44,7 @@ SOURCE: §2.2 (120-137), §7 (395-464). §7.2 and §7.3 moved to api-translation
 ## Pass 1B acceptance (§7.7)
 1. `src/routes/api.rs` mounts all **51** controller groups (19 slugs); `route:list` matches the §2.2 **mapping** table — new REST paths, not today's literals.
 2. Every handler request type is a `Valid<T>` with an explicit authorisation declaration.
-3. Typed error enum reproduces the current envelope for 400/403/404/405/422.
-4. `#[laravel::test]` coverage per group — at minimum the same happy path each Python REST test covers.
+3. ~~Typed error enum reproduces the current envelope~~ — **void, decision 35 (6 Dec): RESTful now.** Plain resource bodies + real status codes; the `{success, result, pagination}` wrapper does not exist in v2. A typed error enum still ships, but it renders to a status code + problem body, and v1's `200 + success:false` failures become 4xx (201 + `Location` on create, 204 on delete, 404 on a missed lookup, 422 on validation). `page` / `limit` query names are kept for the client; totals move to response headers.
+4. ~~`#[laravel::test]` coverage per group~~ — **void, decision 34**: no Rust test exists without a bug reported in `dylangrech92/chalie-issues` and a `Bug reported on <date>` marker, so pass 1B ships with fmt + `clippy -D warnings` as its only automated gate.
+5. Accepted cost of item 3, priced rather than discovered later: the Vue client asserts the wrapper across **60 interface specs / 15,494 LOC + 6 brain / 388** (~16,000 lines). Those move in their own frontend pass; nothing in the SPA works against v2's routes until then → frontend-pass-1b.md.
 5. `broadcast::fake()` assertions wherever a turn frame is emitted.
