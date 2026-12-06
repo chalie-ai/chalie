@@ -1,10 +1,11 @@
 SOURCE: monolith §10 + §10.1 504-559, §12.8 728-744, §13 1248-1261, §14 1262-1275, §16 + §16.1-16.2 1414-1438, via decisions.md; EDITED: consequence column telegraphed to what it gates; statuses, dates, numbers and every open sub-question kept verbatim; row 28 new 5 Dec evening
 LOAD-WITH: none — self-contained. Full reasoning per row is in the chunk named in its consequence; status-change log is in state.md.
 
-# DECISIONS — 28 rows. Status as of 5 Dec 2026. Readable with nothing else loaded.
+# DECISIONS — 30 rows. Status as of 6 Dec 2026. Readable with nothing else loaded.
 
-Answer order (§10.1, by dependency not number): 6 · 18 · 8 · 7 · 19 · 17 · 10 · 9 · 4 · 11 · 16 · 14 · 15 · 12 · 13 · 21 · 22 · 23 · 24, then 20, 25, 26, 27, 28 raised later.
-No open decision blocks pass 1A or 1B as of 4 Dec; 21 gates no pass but is live on this machine now.
+Answer order (§10.1, by dependency not number): 6 · 18 · 8 · 7 · 19 · 17 · 10 · 9 · 4 · 11 · 16 · 14 · 15 · 12 · 13 · 21 · 22 · 23 · 24, then 20, 25, 26, 27, 28, 29, 30 raised later.
+Pass 1A, pass 1B and pass 2 are all unblocked as of 6 Dec: the two schema questions that gated the ORM are closed (29 surrogate key, 30 bookkeeping trio) and **21 is deferred by design** — still live on this machine, now by choice.
+**8 is still OPEN.** A line written here on 6 Dec morning claimed "8 is answered": that was **false**, no answer was ever received — the question turn crashed. Row 8 stands, and it is still the head of the desktop chain: it gates 7, the broadcast driver, and what "alive" means in §12.9 → corrections.md.
 
 | # | status | decision | consequence | blocked-by |
 |---|---|---|---|---|
@@ -23,4 +24,4 @@ No open decision blocks pass 1A or 1B as of 4 Dec; 21 gates no pass but is live 
 | 13 | **DEFERRED** 5 Dec "Later" → **v2.1** | Windows and Linux in v2, or stated as v2.1? | zero code paths + five Unix-only assumptions stay Unix-only; §12.13's real gate — one `CHALIE_HOME` variable + `src/config/filesystem.rs` replacing 39 path classmethods — deferred with them → config-identity.md | — |
 | 14 | **OPEN** | OCR in v2: RapidOCR PP-OCR (det → cls → rec) over raw `ort`, or a Python sidecar for OCR alone | a sidecar must be shipped, signed and notarised too; no maintained Rust equivalent, the geometry lives inside the Python library → channels-media.md | 12 deferred |
 
-Rows 15-28 (`strata.py`, the provider layer, `deployment_domain`, the upgrade model, single-user, the deleted FTS/vec companions, MCP, the policy seed, freshness, the seeder, backups, safe-keep scope, the agent files) → decisions-15-28.md
+Rows 15-30 (`strata.py`, the provider layer, `deployment_domain`, the upgrade model, single-user, the deleted FTS/vec companions, MCP, the policy seed, freshness, the seeder, backups, safe-keep scope, the agent files, the composite-key precedent, the dead bookkeeping trio) → decisions-15-28.md

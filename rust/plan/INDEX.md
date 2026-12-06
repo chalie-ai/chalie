@@ -1,19 +1,20 @@
 # INDEX — the porting plan, split into chunks
 LOAD-WHEN: always, first, by itself. RULE: open a chunk only when its LOAD-WHEN/RELATED line matches the task. The monolith `rust/PORTING_PLAN.md` (1,462 lines / 229,022 B) is **DELETED** as of 6 Dec — pass 1A closed and committed at `8532bd89`; recovery: `git show d7f8dd6a:rust/PORTING_PLAN.md` (sha256 `e6e14f3e…1ad628`, verified before deletion). One fact, one chunk; elsewhere a pointer. §-numbers are the stable key; a SOURCE line's line numbers cite the monolith as at 5 Dec. Framework docs, skills bundle and the nine audits → framework-docs.md §11.
 
-## CURRENT STATE — one screen (6 Dec morning)
+## CURRENT STATE — one screen (6 Dec midday)
 | field | value |
 |---|---|
 | Branch | `rc-2.0.0`, base `cf9fa264`; commit **and push** per task → state.md |
-| Pass 1A | code **landed**, gate **green**: fmt + `clippy --all-targets -- -D warnings` + **9 acceptance tests** → state.md |
+| Pass 1A | code **landed** `8532bd89`, gate **green**: fmt + `clippy --all-targets -- -D warnings` + **9 acceptance tests** → state.md |
 | Toolchain | rustc/cargo **1.99.1**, `channel = "1.99"` in `rust-toolchain.toml`; no `--ignore-rust-version` → spike-0a-build-facts.md |
 | vec0 | static-linked at `sqlite-vec =0.1.9` + `sqlite3_auto_extension`; no `.dylib`, no `load_extension` → spike-0a.md |
-| Schema | **38 tables** (`backend/schema.sql`'s 37 + `users`), **2 fts5 + 4 vec0**, **249** policy seed triples → memory-search.md, security-live-db.md |
+| Schema | **35 tables** — `backend/schema.sql`'s 37, **minus** the three bookkeeping tables decision 30 dropped, **plus** `users`; **2 fts5 + 4 vec0**; **249** policy seed triples. One deliberate divergence: `transcript_files` = surrogate `id` + `UNIQUE (transcript_id, path)`, decision 29 → migrations-1a.md, memory-search.md |
+| Upgrade model | decision 18 option **D**, amended 6 Dec: in-place **forward-only** migrations, one live file, **no pre-DDL safe-keep, no restore tooling**; 0.2.0 has no `down()` (`docs/migrations.md:95`) → decisions-15-28.md #18 #26, upgrade.md |
 | Upstream | **7 commits** past base, newest `2539f69e`; **154 files, +8,124 / −2,633**; `54800b0a` deleted the compaction code this plan describes → upstream-drift.md |
-| Live risk | decision 21: MCP on `*:8462`, no auth, unaddressed → security-mcp.md |
-| Decisions | 28 rows; answered 5 Dec **4, 17, 19, 20, 26**; 12 and 13 deferred past v2 → decisions.md, decisions-15-28.md |
-| Pass 2 models | tranche 1: **8 models** mounted, `clippy --all-targets -- -D warnings` clean; `cargo fmt --check` **fails** (import order in `models/policy.rs`); `tests/pass_2_models.rs` **does not exist** — the table-census test is owed |
-| Plan | **41 files** = 40 chunks + INDEX; 1,380 lines / 253,677 B. Monolith deleted. Mandatory load = INDEX alone (9,664 B), not 229,022 B; every CORE load set ≤ 25 KB with INDEX → corrections-figures.md |
+| Live risk | decision 21 **deferred by design** 6 Dec: MCP on `*:8462`, no auth, unchanged. v2 direction = an enable/disable switch, operator protects it; no token → security-mcp.md |
+| Decisions | **30 rows.** 5 Dec: 4, 17, 19, 20, 26 answered, 12 + 13 deferred past v2. 6 Dec: 21 deferred, 26 amended (**no safe-keep**), 27 moot, 29 + 30 answered. **8 still OPEN** — head of the desktop chain → decisions.md, decisions-15-28.md |
+| Pass 2 models | tranche 1 **committed `2b5de4b1`**: **8 models** + `tests/pass_2_models.rs` (796 lines). Gate green, measured by hand: fmt clean, `clippy -D warnings` clean, **18 tests** passed (9 pass 1A + 9 pass 2). **26 models to go** → state.md |
+| Plan | **41 files** = 40 chunks + INDEX. Monolith deleted. Mandatory load = INDEX alone, not 229,022 B; every CORE load set ≤ 25 KB with INDEX → corrections-figures.md |
 
 ## Chunks — file | bytes | what is in it | when to load it
 | file | B | what is in it | when to load it |
