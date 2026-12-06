@@ -150,7 +150,7 @@ class EditFileAbility(Ability[EditFileParamsBag]):
                 hint="point path at a single file.",
             )
 
-        refusal = read_guard(self.mp, target.resolve(), refuse_partial=False)
+        refusal = read_guard(self.mp, target.resolve())
         if refusal is not None:
             return refusal
 

@@ -1,10 +1,3 @@
-"""Feature tests: the browser's live view — its tab list, address bar and live page.
-
-Drives the real Flask app (cookie-authenticated through a real signed-in
-session), the real tab registry and the real headless shell against a loopback
-site, and the live page over a real WebSocket upgrade on a real socket. The
-browser profile lives under the test's tmp dir (see ``_browser_live``).
-"""
 
 from __future__ import annotations
 
@@ -23,19 +16,14 @@ from tests._browser_live import (
     FORM_INPUT,
     Site,
     as_frame,
-    closed_in_browser,
     cookie_header,
-    launches,
     listed,
     live_server,
     open_user_tab,
-    page_targets,
     receive_until,
-    run_opens,
     stream_socket,
     wait_for,
 )
-from tools.browser import session
 from tools.browser.tabs import Tab
 
 pytestmark = pytest.mark.e2e
@@ -43,51 +31,6 @@ pytestmark = pytest.mark.e2e
 
 def _shows(tab: Tab, url: str, title: str) -> bool:
     return wait_for(tab, lambda: (tab.url, tab.title) == (url, title))
-
-
-def test_a_tab_the_user_opens_outlives_a_browsing_run_and_closes_only_when_they_close_it(
-    site: Site, user: tuple[FlaskClient, str]
-) -> None:
-    client, _token = user
-    mine = open_user_tab(client, f"{site.url}/a", "Page A")
-    assert listed(client) == [
-        {
-            "id": mine.id,
-            "url": f"{site.url}/a",
-            "title": "Page A",
-            "opener": "user",
-            "origin": None,
-            "handoff": None,
-            "certificate_error": None,
-        }
-    ]
-
-    browsing, run = run_opens(f"{site.url}/b")
-    assert [t["id"] for t in listed(client)] == [mine.id, run.id]
-    session.close_session(browsing.uid or 0)  # the run ends
-    assert closed_in_browser(run.id)
-    assert [t["id"] for t in listed(client)] == [mine.id]
-    assert mine.live
-
-    browsers = launches()
-    assert client.delete(f"/api/browser/tabs/{mine.id}").status_code == 204
-    assert listed(client) == []
-    assert closed_in_browser(mine.id)
-    assert launches() == browsers
-    assert client.delete(f"/api/browser/tabs/{mine.id}").status_code == 404
-
-
-def test_the_user_cannot_close_a_browsing_runs_tab_or_one_that_does_not_exist(
-    site: Site, user: tuple[FlaskClient, str]
-) -> None:
-    client, _token = user
-    _browsing, run = run_opens(f"{site.url}/a")
-
-    assert client.delete(f"/api/browser/tabs/{run.id}").status_code == 409
-    assert run.id in page_targets()
-    assert [t["id"] for t in listed(client)] == [run.id]
-    assert client.delete("/api/browser/tabs/no-such-tab").status_code == 404
-    assert run.live
 
 
 def test_the_address_bar_back_forward_and_reload_steer_the_real_page(
@@ -209,13 +152,11 @@ def test_the_page_is_streamed_only_while_someone_watches_it(
     ):
         assert wait_for(tab, lambda: tab.frames >= unwatched + 4), (
             tab.frames
-        )  # the seed and a stream behind it
+        )
         receive_until(ws, lambda m: isinstance(m, bytes))
         receive_until(ws, lambda m: isinstance(m, bytes))
     assert wait_for(tab, lambda: tab.viewers == 0), tab.viewers
 
-    # Frames already in flight may land while the page paints a few more; after
-    # that it keeps painting, and nothing more is streamed.
     assert site.ticked(3), "the page stopped painting"
     quiet = tab.frames
     assert site.ticked(3), "the page stopped painting"

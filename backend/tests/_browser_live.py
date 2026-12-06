@@ -1,15 +1,3 @@
-"""Shared harness for the browser live-view feature tests.
-
-Everything here is real: a loopback site the headless shell browses, the real
-Flask app served over a real socket (the live-page stream needs a real HTTP
-upgrade), real cookie sessions and bearer tokens minted by the services that
-mint them, and the real socket registry. The one redirection is the data
-directory, pointed at the test's tmp dir so the browser profile a test signs in
-to is its own and never the install's.
-
-The top-level conftest loads the fixtures below through ``pytest_plugins``, before
-any test module imports this one, so its asserts are rewritten like a test's.
-"""
 
 from __future__ import annotations
 
@@ -40,21 +28,19 @@ from services.auth_session_service import create_session
 from services.file_mapper_service import FileMapperService
 from services.wrapper_auth_service import WrapperAuthService
 from tools.browser import pool, session, tabs
-from tools.browser.cdp import Browser, get_objects
 from tools.browser.tabs import Tab
 
-FORM_INPUT = (170, 40)  # centre of the form's text field, page CSS px
-FORM_BUTTON = (120, 125)  # centre of its submit button
+FORM_INPUT = (170, 40)
+FORM_BUTTON = (120, 125)
 FORM_BACKGROUND = (0, 128, 255)
 
-_CLOSE_WAIT = 10.0  # seconds a page or a socket gets to close before the test fails
-_TICK_WAIT = 15.0  # seconds the animated page gets to report the ticks a test waits on
+_CLOSE_WAIT = 10.0
+_TICK_WAIT = 15.0
 _PAINTS_PER_TICK = 10
 
 _PAGES = {
     "/a": "<title>Page A</title><p>first page</p>",
     "/b": "<title>Page B</title><p>second page</p>",
-    # Reloads itself exactly once, as a page that checks something and starts over does.
     "/once": '<title>Once</title><p>once</p><script>if (!sessionStorage.r) { sessionStorage.r = "1"; location.reload(); }</script>',
     "/form": """<title>Form</title>
 <style>
@@ -65,12 +51,9 @@ _PAGES = {
   <input name="q" style="top: 20px; width: 300px; height: 40px">
   <button style="top: 100px; width: 200px; height: 50px">Send</button>
 </form>""",
-    # A button where the form's is, that opens page B in a popup.
     "/opener": """<title>Opener</title>
 <button style="position: fixed; left: 20px; top: 100px; width: 200px; height: 50px; margin: 0"
         onclick="window.open('/b')">Open page B</button>""",
-    # Repaints on every animation frame, and tells the site each time it has painted
-    # a few more, so a test can see the page painting without looking at it.
     "/anim": f"""<title>Moving</title>
 <canvas id="c" width="1280" height="720"></canvas>
 <script>
@@ -88,21 +71,16 @@ _PAGES = {
 
 
 class Site(ThreadingHTTPServer):
-    """A loopback site that counts its visits and its animated page's ticks, and
-    remembers what its form was sent."""
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _SiteHandler)
         self.url = f"http://127.0.0.1:{self.server_address[1]}"
-        # Guards the counts; notified on every tick.
         self.changed = threading.Condition()
         self.visits = 0
         self.ticks = 0
         self.echoed: list[str] = []
 
     def ticked(self, count: int) -> bool:
-        """Whether the animated page reports *count* more ticks; False once it has
-        been quiet for ``_TICK_WAIT`` s."""
         with self.changed:
             goal = self.ticks + count
             return self.changed.wait_for(lambda: self.ticks >= goal, _TICK_WAIT)
@@ -146,7 +124,7 @@ class _SiteHandler(BaseHTTPRequestHandler):
         self.wfile.write((page or "<title>Missing</title>").encode())
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002 — the base class's name
-        pass  # the suite's output is not a request log
+        pass
 
 
 @contextmanager
@@ -165,31 +143,21 @@ def running_site() -> Iterator[Site]:
 
 
 def use_own_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the data directory at *tmp_path*, so a browser launched from here on keeps
-    its profile there and never in the install's data."""
     monkeypatch.setattr(FileMapperService, "_DATA_DIR", tmp_path / "data")
 
 
 def close_sessions() -> None:
-    """End every browsing run's page. The pool closes them in order, behind any job
-    already queued, so a pool call made after this one sees them closed."""
     for key in list(session._SESSIONS):
         session.close_session(key)
 
 
 def close_all() -> None:
-    """End every browsing run's page, then the browser behind them."""
     close_sessions()
     pool.get_pool().execute(pool._close)
 
 
 @contextmanager
 def isolated_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """Run the block on a browser whose profile lives under *tmp_path*; yields that profile.
-
-    Any browser already up was launched on another profile, so it is closed first and
-    the next operation launches on this one. On the way out every run's tab is closed
-    and the browser with it, so no page and no process outlives the test."""
     use_own_data_dir(tmp_path, monkeypatch)
     try:
         pool.get_pool().execute(pool._close)
@@ -200,7 +168,6 @@ def isolated_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterato
 
 @pytest.fixture
 def browser_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """The test's own browser profile; the browser and every page close with the test."""
     with isolated_browser(tmp_path, monkeypatch) as profile:
         yield profile
 
@@ -213,7 +180,6 @@ def site() -> Iterator[Site]:
 
 @pytest.fixture
 def app(db: sqlite3.Connection, browser_data: Path) -> Flask:
-    """The real app, on the test's database and the test's own browser."""
     from api import create_app  # noqa: PLC0415 — built per test, on the test's database
 
     built = create_app()
@@ -223,43 +189,15 @@ def app(db: sqlite3.Connection, browser_data: Path) -> Flask:
 
 @pytest.fixture
 def user(app: Flask) -> tuple[FlaskClient, str]:
-    """The signed-in user's client of the app, and their session cookie."""
     return signed_in(app)
 
 
 def launches() -> int:
-    """How many browsers the pool has started so far."""
     return cast(int, pool.get_pool().status()["browser_launches"])
-
-
-def page_targets() -> set[str]:
-    """The ids of every page the running browser has open, asked of the browser itself.
-
-    Runs behind any close already queued on the pool. Call it only while a browser is
-    up (check :func:`launches` is unchanged), or it launches one with no pages."""
-
-    def ids(browser: Browser) -> set[str]:
-        infos = get_objects(browser.send("Target.getTargets"), "targetInfos")
-        return {str(info["targetId"]) for info in infos if info.get("type") == "page"}
-
-    return cast("set[str]", pool.get_pool().execute(ids))
-
-
-def closed_in_browser(target_id: str) -> bool:
-    """Whether the browser itself drops the page *target_id* within ``_CLOSE_WAIT`` s.
-
-    The browser answers a close before the page is gone, so this re-asks it, paced by
-    each round trip, until the page is no longer listed."""
-    deadline = time.monotonic() + _CLOSE_WAIT
-    while time.monotonic() < deadline:
-        if target_id not in page_targets():
-            return True
-    return False
 
 
 @contextmanager
 def live_server(app: Flask) -> Iterator[str]:
-    """Serve *app* on a real loopback port; yields its ``host:port``."""
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, name="live-app", daemon=True)
     thread.start()
@@ -276,8 +214,6 @@ def cookie_header(token: str) -> dict[str, str]:
 
 
 def signed_in(app: Flask) -> tuple[FlaskClient, str]:
-    """A test client of *app* carrying a real signed-in session's cookie, and that
-    cookie's value."""
     token = create_session(Response())
     client = app.test_client()
     client.set_cookie(SESSION_COOKIE_NAME, token)
@@ -285,7 +221,6 @@ def signed_in(app: Flask) -> tuple[FlaskClient, str]:
 
 
 def listed(client: FlaskClient) -> list[dict[str, object]]:
-    """The tab list as the live view reads it."""
     response = client.get("/api/browser/tabs")
     assert response.status_code == 200, response.data
     body = cast("dict[str, dict[str, list[dict[str, object]]]]", response.get_json())
@@ -293,8 +228,6 @@ def listed(client: FlaskClient) -> list[dict[str, object]]:
 
 
 def open_user_tab(client: FlaskClient, url: str, title: str) -> Tab:
-    """Open a tab the way the live view's address bar does; the tab once its page
-    shows *title*."""
     response = client.post("/api/browser/tabs", json={"url": url})
     assert response.status_code == 201, response.data
     created = cast("dict[str, dict[str, dict[str, object]]]", response.get_json())
@@ -307,8 +240,6 @@ def open_user_tab(client: FlaskClient, url: str, title: str) -> Tab:
 def run_opens(
     url: str, origin: dict[str, object] | None = None
 ) -> tuple[MessageProcessor, Tab]:
-    """A browsing run, attached to the conversation *origin* names (or to none), opens
-    *url* with the real browser ability; the run, and its tab."""
     metadata: dict[str, object] = {} if origin is None else {"origin": origin}
     run = MessageProcessor(
         WebBrowseConfig(PolicyChannel.CHAT), raw_input="browse", metadata=metadata
@@ -322,13 +253,11 @@ def run_opens(
 
 
 def bearer_header() -> dict[str, str]:
-    """A real external-agent bearer token, as its ``Authorization`` header."""
     raw, _wrapper_id = WrapperAuthService().create_token(name="external agent")
     return {"Authorization": f"Bearer {raw}"}
 
 
 class StreamSocket(Protocol):
-    """The client side of a live-page socket, as these tests use it."""
 
     sock: socket.socket
 
@@ -343,7 +272,6 @@ class StreamSocket(Protocol):
 def stream_socket(
     host: str, tab_id: str, headers: dict[str, str]
 ) -> Iterator[StreamSocket]:
-    """A connected live-page socket for *tab_id*, closed on the way out whatever state it is in."""
     ws = cast(
         StreamSocket,
         Client.connect(f"ws://{host}/ws/browser/{tab_id}", headers=headers),
@@ -357,8 +285,6 @@ def stream_socket(
 
 
 def closing_code(ws: StreamSocket) -> tuple[list[str | bytes], int]:
-    """Every message *ws* receives until the server closes it, and the close code it
-    sent; fails the test if the server has not closed it within ``_CLOSE_WAIT`` s."""
     received: list[str | bytes] = []
     deadline = time.monotonic() + _CLOSE_WAIT
     while time.monotonic() < deadline:
@@ -374,7 +300,6 @@ def closing_code(ws: StreamSocket) -> tuple[list[str | bytes], int]:
 def receive_until(
     ws: StreamSocket, want: Callable[[str | bytes], bool], timeout: float = 15.0
 ) -> str | bytes:
-    """The first message *ws* receives that *want* accepts; fails the test if none comes in time."""
     skipped: list[str | bytes] = []
     deadline = time.monotonic() + timeout
     while (left := deadline - time.monotonic()) > 0:
@@ -389,7 +314,6 @@ def receive_until(
 
 
 def as_frame(message: str | bytes, kind: str) -> dict[str, object] | None:
-    """*message* as a frame of type *kind*, or ``None`` when it is anything else."""
     if isinstance(message, bytes):
         return None
     payload = cast("dict[str, object]", json.loads(message))
@@ -398,10 +322,6 @@ def as_frame(message: str | bytes, kind: str) -> dict[str, object] | None:
 
 @contextmanager
 def main_socket(host: str, token: str) -> Iterator[StreamSocket]:
-    """The signed-in user's main interface socket, once the server is broadcasting to it.
-
-    The server registers the socket just after the handshake; announcing a tab-list
-    change until one reaches it proves the registration without guessing a delay."""
     ws = cast(
         StreamSocket, Client.connect(f"ws://{host}/ws", headers=cookie_header(token))
     )
@@ -419,6 +339,5 @@ def main_socket(host: str, token: str) -> Iterator[StreamSocket]:
 
 
 def wait_for(tab: Tab, done: Callable[[], bool], timeout: float = 15.0) -> bool:
-    """Wait, on the tab's own change signal, until *done* holds; False on timeout."""
     with tab.changed:
         return tab.changed.wait_for(done, timeout)
