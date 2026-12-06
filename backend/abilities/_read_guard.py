@@ -28,7 +28,7 @@ _TARGET_KEYS = ("source", "path", "url")
 def read_guard(
     mp: "MessageProcessor | None", target: Path,
 ) -> ToolResult | None:
-    if mp is None:
+    if mp is None or (target.is_file() and target.stat().st_size == 0):
         return None
     if mp.turn_id < 0:
         logger.warning("read guard: processor has no allocated turn — guard bypassed")
