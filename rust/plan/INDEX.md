@@ -46,6 +46,8 @@ LOAD-WHEN: always, first, by itself. RULE: open a chunk only when its LOAD-WHEN/
 | config-identity.md | 5405 | five config layers, `CHALIE_HOME`, traps, absorb vs keep | `src/config/` |
 | identity.md | 6209 | identity at baseline, three surfaces to fix not inherit | auth/sessions |
 | python-surface.md | 4490 | backend size at `cf9fa264`, §2.1 database, §2.3 deps | sizing a pass |
+| v1-map-data.md | 3737 | 32 models/migrations/seeders files -> the v1 `.py` each mirrors | auditing a model, pass 14 catch-up |
+| v1-map-http.md | 5688 | 90 http/dto files -> the v1 `.py` each mirrors | auditing a controller, the frontend pass |
 | layers.md | 5676 | §2.4 the three layers to lose: mypy, ORM, threads | deleting them |
 | runtime.md | 3441 | §12.5 runtime ~52,000 lines, §12.16 loop 11,035 | the act loop |
 | turn-loop.md | 6244 | §12.16 turn loop 11,035 lines; the hand-over rows are superseded by upstream | the act loop |
