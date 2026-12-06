@@ -157,10 +157,27 @@ defineProps<{
   margin: var(--read-gap, var(--space-md)) 0;
 }
 
+// Nothing the reply embeds may be wider than the column it sits in. On a phone
+// that column is the viewport less its gutters, and the page itself refuses
+// horizontal scroll (interface.scss), so an oversized image or table is simply
+// cut off. An image gives to the column's width and keeps its shape.
+.chalie-markup img {
+  max-width: 100%;
+  height: auto;
+}
+
+// A table never outgrows the column either: its cells already wrap long words
+// (the markup's own break-word), and one with too many columns to fit scrolls
+// sideways inside the box useMarkup wraps it in, instead of pushing the page wider.
+.chalie-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: var(--read-gap, 0) 0;
+}
+
 .chalie-markup table {
   width: 100%;
   border-collapse: collapse;
-  margin: var(--read-gap, 0) 0;
 }
 
 // Cells sit a quarter-line down and the scale's base step across (10 × 16);

@@ -8,8 +8,9 @@
      same one instance, with its groups, its pages, its fold keys and its rows —
      sits docked at the left of the thread panel, or slides in from the left
      below the breakpoint (stores/threadSidebar.vue says which, App.vue shows
-     it). As a sidebar it scrolls itself instead of the page, and its heading is
-     the way home: closing the open thread leaves the list as the whole page. -->
+     it). As a sidebar it scrolls itself instead of the page, and it carries no
+     way home of its own: the logo in the nav closes the open thread, which
+     leaves the list as the whole page again. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
@@ -124,13 +125,6 @@ watch(
   },
 );
 
-/** The sidebar's heading: close the open thread. The list it was beside becomes
- *  the whole page again — which is where a new thread is started. */
-function goHome(): void {
-  sidebar.closeOverlay();
-  session.closeThreadPanel();
-}
-
 // A tab switch remounts every group (its key names the tab) onto the other
 // tab's first page.
 watch(
@@ -197,21 +191,6 @@ onBeforeUnmount(() => {
     tabindex="-1"
   >
     <div class="thread-list__head">
-      <!-- The heading stays the heading. As a sidebar it is also a control: it
-           closes the open thread and leaves the full list, which is where a new
-           thread is started. -->
-      <h2 class="thread-list__title">
-        <button
-          v-if="sidebar.showing"
-          type="button"
-          class="thread-list__home"
-          title="Close this thread and show all threads"
-          @click="goHome"
-        >
-          Threads
-        </button>
-        <template v-else>Threads</template>
-      </h2>
       <div class="thread-list__tabs" role="group" aria-label="Show">
         <button type="button" :aria-pressed="!session.listArchived" @click="session.showList(false)">Active</button>
         <button type="button" :aria-pressed="session.listArchived" @click="session.showList(true)">
@@ -251,34 +230,12 @@ onBeforeUnmount(() => {
   margin-inline: auto;
 }
 
-// In the narrow sidebar the Active/Archived switch drops under the heading
-// rather than running into it.
+// The Active/Archived switch heads the list, and is all its head holds — the
+// way home is the logo in the nav.
 .thread-list__head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
   margin-bottom: var(--space-md);
-}
-
-.thread-list__title {
-  margin: 0;
-  font: 600 20px/1.2 var(--font-ui);
-}
-
-// The heading as the way home — the heading's own type, since it stands inside
-// it, and the underline is what says it is a control.
-.thread-list__home {
-  padding: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.thread-list__home:hover {
-  text-decoration: underline;
 }
 
 .thread-list__tabs {

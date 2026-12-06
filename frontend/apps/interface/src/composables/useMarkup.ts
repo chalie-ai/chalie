@@ -86,9 +86,20 @@ function _wireImage(img: HTMLImageElement): void {
   img.loading = 'lazy';
 }
 
+// A table sits in its own sideways-scrolling box, so one with more columns than
+// the reply's width scrolls in place rather than pushing the page wider, while the
+// table itself keeps the column's full width.
+function _wrapTable(table: HTMLTableElement): void {
+  const box = document.createElement('div');
+  box.className = 'chalie-table';
+  table.replaceWith(box);
+  box.appendChild(table);
+}
+
 function _wireProgrammatic(root: Element): void {
   for (const img of root.querySelectorAll('img')) _wireImage(img as HTMLImageElement);
   for (const c of root.querySelectorAll('code')) c.classList.add('chalie-code');
+  for (const table of root.querySelectorAll('table')) _wrapTable(table as HTMLTableElement);
 }
 
 /** Process backend-sanitized markup into a safe HTML string for v-html. */

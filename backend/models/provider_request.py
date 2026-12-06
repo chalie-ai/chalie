@@ -52,9 +52,10 @@ class ProviderRequest(Serializable):
         """Return the output-token ceiling for this request.
 
         Uses the explicit ``max_tokens`` when set; otherwise reserves ``max(10% window, 8 000)`` for
-        the reply. The MessageProcessor holds a turn's answer under 90% of the
-        window (its ``safe_window``, handed to every send), so prompt plus reply
-        stays inside it.
+        the reply. The room is what the turn leaves itself to answer INTO: once a
+        kept answer reports 90% or more of the window the MessageProcessor compacts
+        before its next step, so the answer has to fit inside what the prompt did
+        not use.
 
         Raises when neither is available: a silent guess here is exactly the
         fiction ``providers.context_window`` exists to eliminate.

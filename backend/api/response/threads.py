@@ -203,6 +203,14 @@ class ThreadQueue(Response):
     messages: list[QueuedMessage]
 
 
+class ThreadQueueEdit(Response):
+    """Result of ``POST /api/threads/edit/<turn_id>`` — the lane whose waiting
+    message was replaced, and the text it now holds."""
+
+    turn_id: int
+    message: str
+
+
 class TurnStopResult(Response):
     """200 ack for ``DELETE /api/threads/<turn_id>`` (turn interrupt).
 

@@ -216,17 +216,17 @@ onBeforeUnmount(() => {
 }
 
 // The group's header is its fold control: the project's own fill, the theme's
-// text on top.
+// text on top. 7pt on a golden line (φ ≈ 1.618), 3pt above and below — a step
+// under its threads' 8pt titles.
 .thread-group__head {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   width: 100%;
-  height: 32px;
-  padding: 0 var(--space-sm);
+  padding: 3pt var(--space-sm);
   border-radius: var(--radius);
   color: var(--text);
-  font: 600 var(--fs-mono) / 1 var(--font-ui);
+  font: 600 7pt / 1.618 var(--font-ui);
   text-align: left;
 }
 

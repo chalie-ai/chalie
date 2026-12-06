@@ -1,13 +1,11 @@
 """Feature test: ``ContextLimit`` — the compact-then-continue recovery loop.
 
-One exception carries the two ways a turn runs out of window, because both mean
-the same thing and take the same ladder (``MessageProcessor._recover_context``):
-
-- **after the send**, when the provider served the request and reported an
-  occupancy over the safe window the sender asked for: ``ProviderService.send``
-  logs the call — its tokens were spent — and throws the answer away;
-- **mid-inference**, when the provider itself rejects the payload for length and
-  the thin client raises.
+The exception is raised by ONE event: **mid-inference**, when the provider
+itself rejects the payload for length and the thin client raises. An answer the
+provider actually served is kept whatever occupancy it reports — nothing here is
+thrown away for being full — and the turn's own between-step checks (the
+occupancy point and the growth check in ``MessageProcessor._track_growth``)
+compact *before* a send instead of discarding one after it.
 
 Either way the turn compacts its history and re-enters the step loop, so the
 retry is a *smaller* request rather than the same one sent twice.
@@ -63,9 +61,10 @@ _BUILD_CLIENT = "services.provider_service.build_client"
 # Deliberately below MAX_CONTEXT_WINDOW so an asserted window can only have come
 # from the source under test, never from a silently-substituted ceiling.
 _CLIENT_WINDOW = 120_000
-#: Well inside any safe window a turn can be handed (90% of _CLIENT_WINDOW is
-#: 108_000): a report this size is never what made a turn compact, so on the tests
-#: that use it the send itself is provably the only thing that could have fired.
+#: Far below the 90% occupancy point at which a turn compacts between its steps
+#: (90% of _CLIENT_WINDOW is 108_000): a report this size is never what made the
+#: turn compact, so on the tests that use it the refusal DURING the send is
+#: provably the only thing that could have fired.
 _UNDER_CAP = 1_000
 
 
@@ -77,13 +76,14 @@ class _ReportingProvider:
     ``send`` answers with a ``tokens_input`` drawn from ``reports`` — one entry
     per call, the last repeating. That number is the provider's own count of the
     request it just served, and it is the ONLY size signal anywhere in this path:
-    ``ProviderService`` writes it to the ledger and checks the answer against the
-    safe window it was handed. Nothing measures the outgoing payload, here or in
-    production.
+    ``ProviderService`` writes it to the ledger and hands the answer back with it;
+    the MessageProcessor is the layer that weighs it, between steps. Nothing
+    measures the outgoing payload, here or in production.
 
-    ``raise_on_send`` models the other half — a provider that accepts the request
+    ``raise_on_send`` is the refusal itself — a provider that accepts the request
     and only then rejects it for length, exactly as a real 413 /
-    ``context_length_exceeded`` arrives."""
+    ``context_length_exceeded`` arrives, and the ONLY way this exception is
+    raised on a send."""
 
     def __init__(
         self, reports: list[int], raise_on_send: int = 0, cached: int = 0,

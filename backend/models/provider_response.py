@@ -63,9 +63,9 @@ class ProviderResponse(Serializable):
         :meth:`LlmLogService._summarize` computes its cache-hit rate from
         (``tokens_input + tokens_cache_read``) and what its daily total sums, so
         this is the codebase's existing meaning of these columns, stated once
-        here for the two places that need occupancy rather than a breakdown:
-        the safe-window check on the answer in ``ProviderService.send`` and the
-        usage meter.
+        here for the two places that need occupancy rather than a breakdown: the
+        MessageProcessor's between-step context checks, which act on the answer it
+        just kept, and the usage meter.
 
         ``None`` when the provider reported no input count at all — absent is
         not zero, and a fabricated 0 would read as a real, empty context.

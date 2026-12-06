@@ -414,6 +414,25 @@ export const conversation = {
       .then((body) => body.result.messages);
   },
 
+  /**
+   * POST /api/threads/edit/<turn_id>?type= — replace the text of the message the
+   * person has waiting on that thread's lane. The waiting row is rewritten in
+   * place, so its documents stay attached and the turn the lane opens says the
+   * new text. A message the lane already took is a 409, blank text a 400.
+   */
+  editQueuedMessage(
+    turnId: number,
+    message: string,
+    type: string,
+  ): Promise<{ turn_id: number; message: string }> {
+    return api
+      .post<SingleEnvelope<{ turn_id: number; message: string }>>(
+        `/api/threads/edit/${turnId}?type=${encodeURIComponent(type)}`,
+        { message },
+      )
+      .then((body) => body.result);
+  },
+
   /** GET /api/tool-calls/<id> — one tool call with its result (a row's detail). */
   toolCall(id: number): Promise<ToolCallDetail> {
     return api.get<SingleEnvelope<ToolCallDetail>>(`/api/tool-calls/${id}`).then((body) => body.result);

@@ -15,8 +15,9 @@
  *
  * It stays out of the thread panel (the panel's reading measures belong to the
  * prose alone), its row for the thread being read is marked current, a row of it
- * opens that thread in place of the one open, and its "Threads" heading closes
- * the thread and leaves the whole list, which is where a new thread starts.
+ * opens that thread in place of the one open, and the way back to the whole list
+ * — which is where a new thread starts — is the logo in the nav, not a control of
+ * the list's own.
  *
  * Real throughout: ConversationFeed and the ThreadGroup/ThreadRow it renders,
  * ThreadPanel with the real turnDom surface registry, the real Pinia stores
@@ -33,20 +34,23 @@ import type { VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import ConversationFeed from './ConversationFeed.vue';
 import ThreadPanel from './ThreadPanel.vue';
+import PresenceBar from '../layout/PresenceBar.vue';
 import { SIDEBAR_BREAKPOINT_PX, useThreadSidebarStore } from '../../stores/threadSidebar';
 import { useSessionStore } from '../../stores/session';
 import type { ConversationTurnBlock } from '../../api/conversation';
 import type { Project } from '../../api/projects';
 
 /** App's shell for the sidebar and the two panels, verbatim in its classes and
- *  directives; its dock, drawers, overlay and heartbeat are left out. */
+ *  directives; its dock, drawers, overlay and heartbeat are left out. The header
+ *  is in because the nav's logo is the way back to the list. */
 const Shell = {
   name: 'AppShell',
-  components: { ConversationFeed, ThreadPanel },
+  components: { ConversationFeed, ThreadPanel, PresenceBar },
   setup() {
     return { sidebar: useThreadSidebarStore() };
   },
   template: `
+    <PresenceBar />
     <div class="app">
       <div
         v-if="sidebar.overlay"
@@ -65,6 +69,8 @@ const NARROW = SIDEBAR_BREAKPOINT_PX - 224; // 800
 
 const TOGGLE = 'button[aria-label="Threads sidebar"]';
 const FEED = '#conversationFeed';
+/** The way back to the full list: the Chalie mark in the nav. */
+const LOGO = '.presence-bar__home';
 
 /** The thread ids the list shows, top to bottom. */
 function rowIds(): number[] {
@@ -310,14 +316,14 @@ describe('the list beside an open thread', () => {
     expect(useThreadSidebarStore().docked).toBe(true);
   });
 
-  it('the "Threads" heading closes the thread and leaves the list as the whole page', async () => {
+  it('the logo in the nav closes the thread and leaves the list as the whole page', async () => {
     total = 4;
     await openShell();
     await openThread(3);
-    const heading = document.querySelector<HTMLElement>(`${FEED} .thread-list__home`);
-    if (!heading) throw new Error('the sidebar’s heading is not a control');
+    // The list carries no home control of its own: the way back is the mark.
+    expect(document.querySelector('.thread-list__home')).toBeNull();
 
-    heading.click();
+    click(LOGO);
     await flushPromises();
 
     const session = useSessionStore();
@@ -325,9 +331,9 @@ describe('the list beside an open thread', () => {
     expect(panel()).toBeNull();
     const list = document.querySelector(FEED);
     expect(list?.classList.contains('thread-list--docked')).toBe(false);
+    // No v-show hiding it either: the list is the page.
     expect(list?.getAttribute('style')).toBeNull();
-    // Back on the page, the heading is a heading again, not a control.
-    expect(document.querySelector(`${FEED} .thread-list__home`)).toBeNull();
+    expect(rowIds()).toEqual([1, 2, 3, 4]);
   });
 
   it('keeps the home list’s project groups, and reads a project’s threads as its own group does', async () => {
@@ -379,6 +385,33 @@ describe('the same list below the breakpoint', () => {
     expect(list?.closest('.thread-panel')).toBeNull();
     // The keyboard starts inside the list, not behind the scrim.
     expect(document.activeElement).toBe(list);
+  });
+
+  it('the logo in the nav closes the thread from the overlay, and the list becomes the page', async () => {
+    total = 4;
+    setViewport(NARROW);
+    await openShell();
+    await openThread(3);
+    click(TOGGLE);
+    await flushPromises();
+    expect(useThreadSidebarStore().overlay).toBe(true);
+
+    click(LOGO);
+    await flushPromises();
+
+    // Closing the thread takes the overlay with it — the store's own watcher does
+    // it, so the nav never reaches for the sidebar — and with no thread open the
+    // list is the page rather than a sidebar of any kind.
+    expect(useSessionStore().threadOpen).toBe(false);
+    const sidebar = useThreadSidebarStore();
+    expect(sidebar.overlay).toBe(false);
+    expect(sidebar.showing).toBe(false);
+    expect(scrim()).toBeNull();
+    expect(panel()).toBeNull();
+    const list = document.querySelector(FEED);
+    expect(list?.classList.contains('thread-list--overlay')).toBe(false);
+    expect(list?.getAttribute('style')).toBeNull();
+    expect(rowIds()).toEqual([1, 2, 3, 4]);
   });
 
   it('Escape closes the overlay and hands focus back to the toggle, leaving the thread open', async () => {

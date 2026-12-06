@@ -188,16 +188,13 @@ _CLOSED_TASK = (PlanTaskStatus.DONE, PlanTaskStatus.CANCELLED)
 #: persistence.
 _CONTEXT_LIMIT_RECOVERY_LIMIT = 3
 
-#: What part of the context window the answer to one of this turn's sends may
-#: occupy. The MessageProcessor decides it and hands it down with every send; the
-#: provider layer enforces the fraction it is given and holds no opinion of its own.
-#: A turn that carries history is held below the full window — its answer joins the
-#: next request, so a step at the edge leaves nothing for the step after it. A
-#: one-shot (a vision pass, a browse summary, a turn compaction, a thread
-#: compaction) has no
-#: next step to leave room for, and is sent against the whole window.
-_SAFE_WINDOW_TURN = 0.9
-_SAFE_WINDOW_ONE_SHOT = 1.0
+#: The occupancy a kept step's answer has to reach for the turn to compact before
+#: its NEXT send. An answer at or over this share of the window is kept, stored and
+#: spoken like any other — nothing is ever discarded for being full, and only a
+#: provider refusal raises ``ContextLimit`` out of a send. What the point decides is
+#: only whether the next request gets built out of the compacted history: a turn
+#: carrying an answer at the edge has nothing left to send into.
+_STEP_COMPACTION_AT = 0.9
 
 #: How the room left in the window is compared with the turn's step-to-step growth:
 #: compact once the room is no greater than this many steps' worth of growth. Two
@@ -210,8 +207,9 @@ _GROWTH_MARGIN_STEPS = 2
 #: before the model sees the exchange at all: the growth check (:data:
 #: ``_GROWTH_MARGIN_STEPS``) only ever fires once a send has landed, and the
 #: first send of a new exchange on a thread already at the edge is the one most
-#: likely to be refused. Below the safe window on purpose — the fold happens
-#: while there is still room to fold in.
+#: likely to be refused. Below the turn's compaction point (:data:
+#: ``_STEP_COMPACTION_AT``) on purpose — the fold happens while there is still
+#: room to fold in.
 _PREEMPTIVE_COMPACTION_AT = 0.85
 
 #: A response line written in the act trail's own call notation —
@@ -1017,8 +1015,10 @@ class MessageProcessor:
             return response
         if any(call["name"] != PlanAbility.NAME for call in tool_calls):
             self._idle_since_nudge = False
-        # The step is kept and its calls have run, so this is the last point
-        # before the next send: what the answer reported may say the turn has to
+        # The step is kept and its calls have run, and the line after this is the
+        # next send — every path that ENDS the turn returned above, so this is the
+        # one place a turn decides to compact before another step, and a final
+        # answer never reaches it. What the answer reported may say the turn has to
         # compact now, while there is still room to compact in.
         self._track_growth(response)
         return self._step()
@@ -1069,32 +1069,18 @@ class MessageProcessor:
         lane = self.turn_id if self.config.type_value() is not None else 0
         return MessageQueue.oldest(self.channel, lane) is not None
 
-    def _safe_window(self) -> float:
-        """The part of the window this turn's sends are held to, decided here and
-        handed down with each one.
-
-        A turn that carries history is held below the full window: its answer
-        becomes part of the next request, so a step that fills the window leaves
-        the next one nowhere to go. A one-shot — the ``suppress_history`` configs:
-        a vision pass, a browse summary, a turn compaction, a thread compaction —
-        has no next
-        step and no history to protect, so it may use the whole window. Nothing is
-        read from the database to work this out, and nothing about the request is
-        measured: it is a standing decision about the kind of turn this is.
-        """
-        return _SAFE_WINDOW_ONE_SHOT if self.config.suppress_history else _SAFE_WINDOW_TURN
-
     def _record_context_size(self, response: "ProviderResponse") -> None:
         """Keep what the answer this turn just took says of the thread's context,
         as the one number the thread stores and the surface renders: the answer's
         ``context_tokens`` over the window it was sent against, clamped to 1.0.
 
         Called from :meth:`_step` the moment a send returns, so it sees ONLY
-        answers the turn kept: one over the safe window is thrown away inside
-        :meth:`ProviderService.send` and never comes back from
+        answers the turn kept — and every answer that came back of a send is kept
+        now: the only one that never reaches here is a send the provider refused
+        for length, which comes back as ``ContextLimit`` from
         :meth:`_send_fitting`. It runs before the step writes a row and before
-        :meth:`_track_growth`, so the number pushed is the same reading the growth
-        check acts on, and the thread's row never lags the live turn.
+        :meth:`_track_growth`, so the number pushed is the same reading the
+        compaction checks act on, and the thread's row never lags the live turn.
 
         The window is the same pinned column :meth:`_track_growth` divides by —
         resolved on this turn's provider lane, never guessed at. A provider that
@@ -1128,28 +1114,41 @@ class MessageProcessor:
         self.push_websocket(TurnSignal.context_size(self, context_size))
 
     def _track_growth(self, response: "ProviderResponse") -> None:
-        """Watch how fast this turn's context is filling, and compact while there
-        is still room to compact in.
+        """The one place a turn decides to compact before its next step, holding
+        both of the turn's own context rules.
 
         Called once a step is complete — its answer kept, its rows written, its
         calls run — and before the recursion into the next step, so a compaction
-        here lands before the next send rather than after a refusal.
+        here lands before the next send rather than after a refusal. It is reached
+        ONLY from that recursion: a step that answered with no tool calls, or one
+        that closed its plan, returns before it. So another step is certain to
+        follow whenever this runs, and the answer that ENDS a turn never compacts
+        anything here.
 
         The reading is the engine's own for the request in hand: the answer's
         ``context_tokens`` over the window that answer was sent against. Nothing
         is measured, estimated or tokenized, nothing is read from the database by
         channel, and nothing outlives the turn.
 
-        The first kept answer of a turn has no growth. From the next, the growth
-        ``Z`` is what one step added since the last, and ``window - occupied`` is
-        the room left: room no greater than :data:`_GROWTH_MARGIN_STEPS` steps'
-        worth of growth means the next send or the one after it runs out, so the
-        history is compacted now — a turn growing 5% of the window a step compacts
-        at 90% used, one growing 15% at 70%. Tokens throughout, never fractions:
-        those two boundaries are exact and float noise must not decide them. A turn
-        that does not grow (the same cached prompt re-read with nothing added) is
-        never compacted by this — only the provider refusing it does that. A
-        one-shot turn has no history to compact and is not tracked.
+        Rule one — the occupancy point (:data:`_STEP_COMPACTION_AT`). A kept answer
+        at or over that share of the window leaves the next send nowhere to go, so
+        the history is compacted now. The answer itself is kept, stored and spoken
+        either way: this point is not a limit the answer has to pass, it is a cue
+        for what the NEXT request is built from. Nothing is discarded and nothing
+        is raised out of a send for a merely-full window — only a provider refusal
+        raises ``ContextLimit`` mid-send.
+
+        Rule two — the growth check. The first kept answer of a turn has no growth.
+        From the next, the growth ``Z`` is what one step added since the last, and
+        ``window - occupied`` is the room left: room no greater than
+        :data:`_GROWTH_MARGIN_STEPS` steps' worth of growth means the next send or
+        the one after it runs out, so the history is compacted now — a turn growing
+        5% of the window a step compacts at 90% used, one growing 15% at 70%. Tokens
+        throughout, never fractions: those two boundaries are exact and float noise
+        must not decide them. A turn that does not grow (the same cached prompt
+        re-read with nothing added) is never compacted by THIS rule — the occupancy
+        point, or the provider refusing the request, is what catches those. A
+        one-shot turn has no history to compact and is not tracked at all.
 
         The compaction is the turn's own ladder (:meth:`_recover_context`) — the
         same one a provider refusal goes through, so a turn folds the same thing
@@ -1172,6 +1171,24 @@ class MessageProcessor:
             return
         previous = self._context_occupied
         self._context_occupied = occupied
+        # Rounded to the token so the float fraction cannot decide an exact
+        # boundary: 0.9 of a 120,000-token window is 108,000, not 108,000.0000001.
+        compact_at = round(_STEP_COMPACTION_AT * window)
+        if occupied >= compact_at:
+            logger.info(
+                "[MessageProcessor] turn %s: context at %s of the %s-token window (%s%%), at or "
+                "over the %s%% compaction point — compacting before the next step",
+                self.turn_id, occupied, window, round(occupied * 100 / window),
+                round(_STEP_COMPACTION_AT * 100),
+            )
+            self._context_occupied = None
+            self._recover_context(ContextLimit(
+                f"Context at {occupied} of the {window}-token window, at or over "
+                f"{_STEP_COMPACTION_AT:.0%} of it",
+                self, window=window, measured=occupied,
+            ))
+            self._rebuild_after_compaction()
+            return
         if previous is None:
             return
         growth = occupied - previous
@@ -1259,9 +1276,9 @@ class MessageProcessor:
     def _send_fitting(self) -> "ProviderResponse":
         """Send this step's request, checking for a cancel before every attempt
         and again once the answer lands, before anything is stored. On
-        ``ContextLimit`` — the provider refusing the request for length, or the
-        answer coming back over the safe window this turn asked for, in which case
-        the provider layer has already discarded it — compact and send again;
+        ``ContextLimit`` — which is now only ever the provider refusing the request
+        for length: an answer that merely reports a nearly-full window is kept, not
+        turned into an exception — compact and send again;
         compaction is the only lever here, so a hit that survives it is not a
         retry — it is a request that cannot be made to fit (one oversized turn, a
         window smaller than the prompt itself) — and it is let out after
@@ -1372,13 +1389,11 @@ class MessageProcessor:
     def _send_with_retry(self, request: ProviderRequest) -> ProviderResponse:
         """Send with the turn's resend budget: one attempt, then one retry per
         entry of ``_PROVIDER_RETRY_WAITS_S``, each held for the wait that entry
-        names. Every attempt carries this turn's safe window
-        (:meth:`_safe_window`): the provider layer sends it, checks the answer the
-        engine came back with against it, and raises ``ContextLimit`` with that
-        answer discarded when it is over. ``ContextLimit`` is re-raised untouched
-        here either way — the provider refusing an oversized request or refusing an
-        answer it reported as too full — because resending it unchanged just fails
-        again, so the step loop compacts and continues instead; every other
+        names. ``ContextLimit`` reaches this layer only from the provider refusing
+        an oversized payload — never from an answer's reported occupancy, which is
+        nobody's reason to throw a served answer away — and it is re-raised
+        untouched here, because resending an unchanged request just fails again, so
+        the step loop compacts and continues instead; every other
         provider failure is retried, emitting the
         user-facing retry notice before each resend. A cancel or Stop observed in
         a failed call — or during a wait — ends the turn through
@@ -1387,10 +1402,9 @@ class MessageProcessor:
         ``ProviderRetriesExhaustedError``."""
         last_exc: Exception | None = None
         attempts = 1 + len(_PROVIDER_RETRY_WAITS_S)
-        safe_window = self._safe_window()
         for attempt in range(1, attempts + 1):
             try:
-                return self.provider_service.send(request, safe_window=safe_window)
+                return self.provider_service.send(request)
             except ContextLimit:
                 raise
             except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider

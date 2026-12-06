@@ -6,7 +6,7 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""MessageQueueService — the one write path into the ``message_queue`` table.
+"""MessageQueueService — the write doors of the ``message_queue`` table.
 
 Every message a person or an agent sends lands here while its lane
 (channel + thread) is busy, one row per (channel, role, thread_id).
@@ -18,6 +18,13 @@ a JSON list of documents-relative paths, ``None`` when the message carries
 none. No mp, no WS: the callers hold the transaction (``save`` never
 commits, so an enqueue inside one of their ``BEGIN IMMEDIATE`` blocks rolls
 back with it).
+
+:meth:`edit_user_message` is the one door a surface uses to rewrite a
+waiting message's text. Unlike enqueue it owns its transaction: the check
+that the lane still waits and the write of the new text are one unit, with
+the drain that takes the row competing with them, and the row is changed in
+place — a delete and reinsert would orphan the future a ``wait=True``
+caller holds on the row's id.
 """
 
 from __future__ import annotations
@@ -26,10 +33,11 @@ import json
 from typing import cast
 
 from models.message_queue import MessageQueue
+from services.database import Database
 
 
 class MessageQueueService:
-    """The queue's one write path: keep one waiting row per (channel, role, lane)."""
+    """The queue's write path: keep one waiting row per (channel, role, lane)."""
 
     @classmethod
     def enqueue(
@@ -91,3 +99,26 @@ class MessageQueueService:
             row.response_id = response_id
         row.save()
         return True
+
+    @classmethod
+    def edit_user_message(cls, channel: str, thread_id: int, text: str) -> str | None:
+        """Replace the text of the person's own waiting message on a lane.
+
+        ``thread_id`` is the lane the message waits on: ``0`` is the thread's
+        main lane, a thread id a reply into that thread. The row is changed in
+        place and nothing else about it — its id is what a ``wait=True``
+        caller's future is keyed by, and the documents it carries stay attached.
+        ``None`` when the lane holds nothing of the person's to edit: the drain
+        took the row and opened the turn with it, so that text is already the
+        assistant's to answer.
+
+        The read and the write are one ``BEGIN IMMEDIATE`` transaction — the
+        same helper the drain's ``_atomic`` wraps: whoever gets there first
+        wins, and the other one is told the message already started."""
+        with Database.transaction():
+            row = MessageQueue.waiting(channel, "user", thread_id)
+            if row is None:
+                return None
+            row.message = text
+            row.save()
+            return text

@@ -54,7 +54,18 @@ onBeforeUnmount(() => {
 
 <template>
   <header class="presence-bar">
-    <ChalieMark :size="28" :working="isSending" />
+    <!-- The mark is the way back to the full list: it closes the open thread,
+         and the sidebar store takes the overlay down with it (its watcher on
+         `session.threadOpen`), so nothing here calls the sidebar store. -->
+    <button
+      type="button"
+      class="presence-bar__home"
+      aria-label="All threads"
+      title="Show all threads"
+      @click="session.closeThreadPanel()"
+    >
+      <ChalieMark :size="28" :working="isSending" />
+    </button>
     <div class="presence-bar__right">
       <button
         id="searchBtn"
@@ -114,6 +125,24 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
+// The mark as a control: a bare button, so the logo keeps its 28px and the bar
+// keeps its line. The focus ring is the one every other button in this header
+// takes from the shared base stylesheet (afterhours.css `:focus-visible`),
+// restated here so the mark shows it too.
+.presence-bar__home {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.presence-bar__home:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
 // Pink cue on a dock button: the scheduler's when any scheduled turn is
 // "done" (settled unseen), the Activity button's while it shows (an agent is
 // running or waiting), the browser's while a tab waits for the user. The

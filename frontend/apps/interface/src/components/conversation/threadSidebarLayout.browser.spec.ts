@@ -17,9 +17,18 @@
  * wrappers — bundled by vite with the app's own config, the app's own
  * stylesheet, run in Chrome. The only fake is the backend, answered at the
  * network; every other host is refused. App.vue's shell for these three things
- * (its scrim, the list mounted always and hidden by v-show, its panel) is the
- * mount, because App's heartbeat and websocket connect have nothing to talk to
- * here; the directives in it are App's.
+ * (its scrim, the list mounted always and hidden by v-show, its two panels —
+ * the thread's and the subagent pop-out mounted over it) is the mount, because
+ * App's heartbeat and websocket connect have nothing to talk to here; the
+ * directives in it are App's.
+ *
+ * Three of the judgements are the marks themselves rather than the placement: the
+ * row of the list holding the thread that is open is marked by its fill alone
+ * and by no rule down its edge, the list beside an open thread is set in points —
+ * 8pt row titles on a golden line, 7pt group headers, 3pt of room in a row, and
+ * nothing but the tabs where its heading used to be — and a running subagent's
+ * pop-out head at a phone width holds its four controls on two lines rather than
+ * running off the screen. Revert either style and its test here goes red.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
@@ -28,11 +37,12 @@ import type { Rollup } from 'vite';
 import { chromium } from '@playwright/test';
 import type { Browser, Page, Route } from '@playwright/test';
 
-/** The two hooks the page's own module hangs off `window` (see PAGE_SCRIPT). */
+/** The hooks the page's own module hangs off `window` (see PAGE_SCRIPT). */
 declare global {
   interface Window {
     syncViewport: () => void;
     openThread: (turnId: number) => Promise<void>;
+    openDelegate: (ref: { channel: string; turn_id: number }, title: string) => Promise<void>;
   }
 }
 
@@ -40,7 +50,9 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ORIGIN = 'http://chalie.test';
 const ENTRY = 'virtual:thread-sidebar-page';
 
-/** The list, the open thread and the scrim, as App.vue mounts and shows them. */
+/** The list, the open thread, the subagent pop-out over it and the scrim, as
+ *  App.vue mounts and shows them: its two ThreadPanel instances, the pop-out
+ *  mounted after the thread's so it paints over it. */
 const PAGE_SCRIPT = `
 import '@chalie/shared/styles/main.scss';
 import '/src/styles/interface.scss';
@@ -61,6 +73,12 @@ const app = createApp({
       session.openThreadPanel(turnId, 'user');
       await new Promise((resolve) => setTimeout(resolve, 150));
     };
+    // The subagent pop-out, opened the way a call pill opens it: over whatever
+    // thread is already open, titled by the call that started the subagent.
+    window.openDelegate = async (ref, title) => {
+      session.openDelegatePanel(ref, title);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    };
     return { sidebar, session };
   },
   render() {
@@ -70,6 +88,7 @@ const app = createApp({
         : null,
       withDirectives(h(ConversationFeed), [[vShow, this.sidebar.visible]]),
       h(ThreadPanel),
+      h(ThreadPanel, { mode: 'delegate' }),
     ]);
   },
 });
@@ -85,10 +104,18 @@ const PROJECTS = [{ id: 7, name: 'Client work', colour: 'clay' }];
 const PROJECT_OF: Record<number, number> = { 41: 7, 42: 7 };
 const AT = '2026-11-01T10:00:00Z';
 
+/** Thread 40 is named long on purpose (94 characters): a subagent's pop-out
+ *  names the thread it was opened over, and a phone's head has to hold that
+ *  name without reaching off the screen. */
+const LONG_THREAD_NAME = 'Compare the renewal terms in the client letter against the two questions still open about fees';
+const GIST_OF: Record<number, string> = { 40: LONG_THREAD_NAME };
+const gistOf = (turnId: number): string =>
+  GIST_OF[turnId] ?? 'Draft the quarterly letter to the client, naming the two open questions';
+
 function block(turnId: number) {
   return {
     turn_id: turnId,
-    gist: 'Draft the quarterly letter to the client, naming the two open questions',
+    gist: gistOf(turnId),
     preview: `Question ${turnId}`,
     last_activity_at: AT,
     working: false,
@@ -110,10 +137,35 @@ function summary(turnId: number) {
     last_activity_at: AT,
     row_count: 2,
     preview: `Question ${turnId}`,
-    gist: 'Draft the quarterly letter to the client, naming the two open questions',
+    gist: gistOf(turnId),
     type: 'user',
     context_size: null,
     project_id: PROJECT_OF[turnId] ?? null,
+  };
+}
+
+/** The subagent the pop-out is opened on, addressed by its own channel rather
+ *  than a type, and the title of the call that started it — 85 characters, so
+ *  the head has to make room for the subagent's name as well as its parent's.
+ *  Its block comes back still `working`, which is what keeps its Stop showing. */
+const DELEGATE = { channel: 'delegate:web_search', turn_id: 12 };
+const DELEGATE_TITLE = 'Search every archived thread for the two open questions about the client renewal date';
+
+function delegateBlock() {
+  return {
+    turn_id: DELEGATE.turn_id,
+    gist: null,
+    preview: DELEGATE_TITLE,
+    last_activity_at: AT,
+    working: true,
+    duration_ms: 1000,
+    type: null,
+    channel: DELEGATE.channel,
+    context_size: null,
+    messages: [
+      { id: '121', role: 'user', content: DELEGATE_TITLE, timestamp: AT, created_at: AT, turn_id: DELEGATE.turn_id },
+      { id: '122', role: 'assistant', content: 'Two of them, both about the renewal date.', timestamp: AT, created_at: AT, turn_id: DELEGATE.turn_id },
+    ],
   };
 }
 
@@ -168,7 +220,8 @@ function json(route: Route, body: unknown, status = 200): Promise<void> {
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-/** The backend: the list and its group pages, one thread, the dock's models. */
+/** The backend: the list and its group pages, one thread, a subagent's
+ *  transcript, the dock's models. */
 function serve(route: Route): Promise<void> {
   const request = route.request();
   const url = new URL(request.url());
@@ -198,7 +251,14 @@ function serve(route: Route): Promise<void> {
     return json(route, { success: true, result: { blocks: ids.map(block) } });
   }
   const one = /^\/api\/threads\/(\d+)$/.exec(url.pathname);
-  if (one) return json(route, { success: true, result: block(Number(one[1])) });
+  if (one) {
+    // A delegate turn shares that path and is addressed by its channel instead
+    // of a type — a turn id is only unique per channel.
+    if (url.searchParams.get('channel') === DELEGATE.channel) {
+      return json(route, { success: true, result: delegateBlock() });
+    }
+    return json(route, { success: true, result: block(Number(one[1])) });
+  }
   const settings = /^\/api\/threads\/settings\/(-?\d+)$/.exec(url.pathname);
   if (settings) {
     return json(route, { success: true, result: { turn_id: Number(settings[1]), provider_id: 1, thinking_level: 'auto' } });
@@ -241,8 +301,18 @@ const FEED = '#conversationFeed';
 const PANEL = '.thread-panel:not(.thread-panel--delegate)';
 const TOGGLE = 'button[aria-label="Threads sidebar"]';
 
-async function openPage(width: number): Promise<void> {
-  await page.setViewportSize({ width, height: 900 });
+/** The subagent's pop-out over the thread, and the four controls of its head. */
+const POP_OUT = '.thread-panel--delegate';
+const BACK = `${POP_OUT} .thread-panel__back`;
+const CLOSE = `${POP_OUT} .thread-panel__close`;
+const TITLE = `${POP_OUT} .thread-panel__title`;
+const STOP = `${POP_OUT} .thread-panel__stop`;
+
+/** iPhone 14: the width a phone gives the page, and the height it scrolls in. */
+const PHONE = { width: 390, height: 844 };
+
+async function openPage(width: number, height = 900): Promise<void> {
+  await page.setViewportSize({ width, height });
   await page.goto(`${ORIGIN}/`);
   await page.waitForSelector('.thread-row');
   await page.evaluate(() => window.syncViewport());
@@ -252,6 +322,126 @@ async function openThread(turnId: number): Promise<void> {
   await page.evaluate(async (id) => await window.openThread(id), turnId);
   await page.waitForSelector(PANEL);
   await page.waitForTimeout(150);
+}
+
+/** How one row of the list is marked: the fill it wears, and any rule. */
+function rowMark(turnId: number) {
+  return page.evaluate((id) => {
+    const row = document.querySelector(`#conversationFeed .thread-row[data-turn-id="${id}"]`);
+    if (!row) return null;
+    const style = getComputedStyle(row);
+    return {
+      current: row.classList.contains('thread-row--current'),
+      boxShadow: style.boxShadow,
+      backgroundColor: style.backgroundColor,
+    };
+  }, turnId);
+}
+
+/** Where the pop-out's four head controls are painted, and the size its title
+ *  and its parent button read at. A row is its rect's vertical centre: controls
+ *  agree when their centres are within 2px of each other. */
+function popOutHead() {
+  return page.evaluate((sels) => {
+    const head = document.querySelector(sels.header);
+    if (!head) return null;
+    const at = (selector: string) => {
+      const el = document.querySelector(selector);
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        centre: (rect.top + rect.bottom) / 2,
+        label: el.getAttribute('aria-label') ?? el.textContent ?? '',
+      };
+    };
+    const size = (selector: string) => getComputedStyle(document.querySelector(selector)!).fontSize;
+    const back = at(sels.back);
+    const close = at(sels.close);
+    const title = at(sels.title);
+    const stop = at(sels.stop);
+    if (!back || !close || !title || !stop) return null;
+    return {
+      back,
+      close,
+      title,
+      stop,
+      titleFontSize: size(sels.title),
+      backFontSize: size(sels.back),
+    };
+  }, { header: `${POP_OUT} .thread-panel__header`, back: BACK, close: CLOSE, title: TITLE, stop: STOP });
+}
+
+/** One typographic point, in the CSS pixels the browser resolves it to: 1pt = 96/72px. */
+const POINT = 4 / 3;
+
+/** A computed length — `10.6667px` — as a number. */
+function length(value: string): number {
+  return Number.parseFloat(value);
+}
+
+/** How the list is painted where it shows as a sidebar; `scope` names the list in
+ *  the layout it is in (the docked column, or the overlay): every word its head
+ *  paints, the type one row's title and one group header read at, and the room
+ *  inside a row. */
+function listMarks(scope: string) {
+  return page.evaluate((root) => {
+    const list = document.querySelector(root);
+    if (!list) return null;
+    const head = list.querySelector('.thread-list__head');
+    const row = list.querySelector('.thread-row');
+    const title = row ? row.querySelector('.thread-row__title') : null;
+    const groupHead = list.querySelector('.thread-group__head');
+    if (!head || !row || !title || !groupHead) return null;
+
+    const painted = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    };
+
+    return {
+      // The heading the list used to carry, and the words its head paints now.
+      hasHeading: list.querySelector('.thread-list__title') !== null,
+      headWords: [head, ...Array.from(head.querySelectorAll('*'))].map((el) => (el.textContent ?? '').trim()),
+      titleFontSize: getComputedStyle(title).fontSize,
+      titleLineHeight: getComputedStyle(title).lineHeight,
+      rowPaddingTop: getComputedStyle(row).paddingTop,
+      rowPaddingBottom: getComputedStyle(row).paddingBottom,
+      groupFontSize: getComputedStyle(groupHead).fontSize,
+      groupPaddingTop: getComputedStyle(groupHead).paddingTop,
+      list: painted(list),
+    };
+  }, scope);
+}
+
+type ListMarks = NonNullable<Awaited<ReturnType<typeof listMarks>>>;
+
+/** The list's own marks, whether it is docked beside a thread or laid over one on
+ *  a phone: its head says nothing but the tabs, a row's title is
+ *  8pt on a golden line, the row gives that line 3pt above and below, and a
+ *  group's header sits one step under its rows at 7pt with the same 3pt. Revert
+ *  any one of these styles and this goes red — a unit spec cannot see any of it,
+ *  because only a browser resolves points to pixels. */
+function expectListMarks(marks: ListMarks): void {
+  // The list names itself by being a list: the "Threads" heading is gone, and
+  // nothing in its head has taken the word back.
+  expect(marks.hasHeading).toBe(false);
+  for (const words of marks.headWords) {
+    expect(words).not.toMatch(/threads/i);
+  }
+
+  // 8pt on a 1.618 line — 10.6667px and 17.26px once the browser resolves them.
+  expect(Math.abs(length(marks.titleFontSize) - 8 * POINT)).toBeLessThanOrEqual(0.01);
+  expect(Math.abs(length(marks.titleLineHeight) - 8 * POINT * 1.618)).toBeLessThanOrEqual(0.05);
+
+  // The row is its title's line and a breath: 3pt, 4px, above and below.
+  expect(Math.abs(length(marks.rowPaddingTop) - 3 * POINT)).toBeLessThanOrEqual(0.01);
+  expect(Math.abs(length(marks.rowPaddingBottom) - 3 * POINT)).toBeLessThanOrEqual(0.01);
+
+  // One step under its rows, and the same room: 7pt with 3pt above.
+  expect(Math.abs(length(marks.groupFontSize) - 7 * POINT)).toBeLessThanOrEqual(0.01);
+  expect(Math.abs(length(marks.groupPaddingTop) - 3 * POINT)).toBeLessThanOrEqual(0.01);
 }
 
 beforeAll(async () => {
@@ -408,5 +598,89 @@ describe('the thread list beside an open thread, painted', () => {
     expect((await box(PANEL))!.display).not.toBe('none');
     // Focus is back on the control that opened it.
     expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Threads sidebar');
+  });
+
+  it('marks the row of the open thread by its fill alone, with no rule down its edge', async () => {
+    await openPage(1440);
+    await openThread(41);
+
+    const current = await rowMark(41);
+    const other = await rowMark(40);
+    expect(current).not.toBeNull();
+    expect(other).not.toBeNull();
+
+    // The thread open in the panel beside the list is the row the list marks
+    // current, and the row beside it is not.
+    expect([current!.current, other!.current]).toEqual([true, false]);
+
+    // What marks it is the fill alone. A rule down the edge of the row — an
+    // inset shadow standing in for a border — is a second mark the list does not
+    // use: the row's own aria-current says it, and its fill shows it.
+    expect(current!.boxShadow).toBe('none');
+    // And the fill is what differs from the plain row beside it, so the row is
+    // marked by nothing else.
+    expect(current!.backgroundColor).not.toBe(other!.backgroundColor);
+  });
+
+  it('holds a running subagent\'s pop-out head to two lines at a phone width', async () => {
+    await openPage(PHONE.width, PHONE.height);
+
+    // The pop-out is an overlay: the thread it was opened over stays open under
+    // it and is the thread its back button names. Both of those names are longer
+    // than the phone is wide, which is what no longer fits on one line.
+    await openThread(40);
+    await page.evaluate(
+      async (args) => await window.openDelegate(args.ref, args.title),
+      { ref: DELEGATE, title: DELEGATE_TITLE },
+    );
+    // The subagent is still running, so its Stop is one of the head's controls.
+    await page.waitForSelector(STOP);
+    await page.waitForTimeout(150);
+
+    const head = await popOutHead();
+    expect(head).not.toBeNull();
+    expect(head!.back.label.length).toBeGreaterThanOrEqual(80);
+    expect(head!.title.label.length).toBeGreaterThanOrEqual(80);
+
+    // Line one: the thread that launched the subagent, and the close.
+    expect(Math.abs(head!.back.centre - head!.close.centre)).toBeLessThanOrEqual(2);
+    // Line two, below it: the subagent's own title and its Stop.
+    expect(Math.abs(head!.title.centre - head!.stop.centre)).toBeLessThanOrEqual(2);
+    expect(head!.title.centre - head!.back.centre).toBeGreaterThanOrEqual(8);
+
+    // Every one of them stays inside the phone's width — nothing is cut off.
+    for (const control of [head!.back, head!.close, head!.title, head!.stop]) {
+      expect(control.left).toBeGreaterThanOrEqual(0);
+      expect(control.right).toBeLessThanOrEqual(PHONE.width);
+    }
+
+    // Each line steps down the type scale to fit: the title reads at body, the
+    // parent button below that.
+    expect(head!.titleFontSize).toBe('15px');
+    expect(head!.backFontSize).toBe('12px');
+
+    // And the page as a whole never scrolls sideways to reach any of it.
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
+  });
+
+  it('sets the list in points beside an open thread, docked and as a phone overlay', async () => {
+    // Docked: the list is a 280px column, so its type has to carry an index read
+    // at a glance rather than prose.
+    await openPage(1440);
+    await openThread(41);
+
+    const docked = await listMarks(`${FEED}.thread-list--docked`);
+    expect(docked).not.toBeNull();
+    expectListMarks(docked!);
+
+    // The same list, the same marks, when a phone opens it over the thread.
+    await openPage(PHONE.width, PHONE.height);
+    await openThread(41);
+    await page.locator(TOGGLE).first().click();
+    await page.waitForTimeout(400); // the slide-in has landed before anything is measured
+
+    const overlay = await listMarks(`${FEED}.thread-list--overlay`);
+    expect(overlay).not.toBeNull();
+    expectListMarks(overlay!);
   });
 });

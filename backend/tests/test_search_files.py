@@ -74,13 +74,24 @@ def test_directory_not_found_returns_error() -> None:
     assert "not found" in str(tr.body).lower()
 
 
-def test_not_a_directory_returns_error(tmp_path: Path) -> None:
-    f = tmp_path / "file.txt"
-    f.write_text("x")
-    tr = _run("glob", "*.py", str(f))
-    assert tr.status == "error"
-    assert tr.code == "not-a-directory"
-    assert "Not a directory" in str(tr.body)
+def test_a_file_path_as_directory_is_searched_as_that_one_file(tmp_path: Path) -> None:
+    """``directory`` may name a FILE — grep reads its lines, glob matches its
+    name — exactly like ``grep -r PATTERN some/file`` / ``find some/file -name``.
+    """
+    f = tmp_path / "notes.txt"
+    f.write_text("NEEDLE here\nother line\n")
+
+    grepped = _grep_rows(_run("grep", "NEEDLE", str(f), context_lines=0))
+    assert [r["text"] for r in grepped] == ["NEEDLE here"]
+    assert cast(str, grepped[0]["file"]) == os.path.realpath(str(f))
+
+    globbed = _glob_files(_run("glob", "*.txt", str(f)))
+    assert globbed == [os.path.realpath(str(f))]
+
+    # a name that does not match is an empty success, never an error
+    miss = _run("glob", "*.py", str(f))
+    assert miss.status == "success"
+    assert miss.body == "No files found."
 
 
 def test_bag_directory_defaults_to_home() -> None:
@@ -133,12 +144,14 @@ def test_glob_recursive(tmp_path: Path) -> None:
     assert names == ["found.log", "top.log"]
 
 
-def test_glob_no_match_is_loud_no_results(tmp_path: Path) -> None:
+def test_glob_no_match_is_a_plain_no_files_found(tmp_path: Path) -> None:
+    """Zero hits is what ``find`` prints, not a fault: a plain success whose body
+    says "No files found." — never a ``code=no-results`` error."""
     tr = _run("glob", "*.nonexistent", str(tmp_path))
-    assert tr.status == "error"
-    assert tr.code == "no-results"
-    assert tr.body == "No results found."
-    assert "broaden" in str(tr.hint).lower()
+    assert tr.status == "success"
+    assert tr.code is None
+    assert tr.body == "No files found."
+    assert tr.meta["count"] == 0
 
 
 # ── pagination (50 files / 25 matched lines per page) ─────────────
@@ -216,6 +229,21 @@ def test_grep_skips_non_regular_files_without_hanging(tmp_path: Path) -> None:
     assert [r["text"] for r in rows] == ["hello world"]  # real file found, pipe skipped
 
 
+def test_grep_skips_a_binary_file_that_holds_the_pattern(tmp_path: Path) -> None:
+    """``grep -I``: a NUL byte in the first 8 KiB marks a file binary, and its
+    content is never searched line by line — so a multi-GB image with no
+    newlines can never arrive in memory as one enormous line."""
+    blob = tmp_path / "disk.img"
+    blob.write_bytes(b"NEEDLE\x00" + b"\xff" * 4096)
+    assert b"NEEDLE" in blob.read_bytes()  # the pattern IS in the bytes
+    (tmp_path / "notes.txt").write_text("NEEDLE in plain text\n")
+
+    tr = _run("grep", "NEEDLE", str(tmp_path), context_lines=0)
+    rows = _grep_rows(tr)
+    assert [os.path.basename(cast(str, r["file"])) for r in rows] == ["notes.txt"]
+    assert tr.meta["count"] == 1
+
+
 # ── grep content / context ────────────────────────────────────────
 
 
@@ -247,13 +275,14 @@ def test_grep_rows_span_multiple_files(tmp_path: Path) -> None:
     assert tr.meta["count"] == 2
 
 
-def test_grep_no_match_is_loud_no_results(tmp_path: Path) -> None:
+def test_grep_no_match_is_a_plain_no_matches_found(tmp_path: Path) -> None:
+    """Zero matched lines is what ``grep`` prints, not a fault."""
     (tmp_path / "a.py").write_text("nothing here\n")
     tr = _run("grep", "NONEXISTENT", str(tmp_path))
-    assert tr.status == "error"
-    assert tr.code == "no-results"
-    assert tr.body == "No results found."
-    assert "broaden" in str(tr.hint).lower()
+    assert tr.status == "success"
+    assert tr.code is None
+    assert tr.body == "No matches found."
+    assert tr.meta["count"] == 0
 
 
 def test_grep_context_lines_default_and_override(tmp_path: Path) -> None:
@@ -290,11 +319,17 @@ def test_grep_supports_regex(tmp_path: Path) -> None:
     assert all("context" not in r for r in rows)
 
 
-def test_grep_invalid_regex_returns_error(tmp_path: Path) -> None:
-    tr = _run("grep", "[invalid", str(tmp_path))
-    assert tr.status == "error"
-    assert tr.code == "invalid-regex"
-    assert "Invalid regex" in str(tr.body)
+def test_grep_invalid_regex_is_matched_as_literal_text(tmp_path: Path) -> None:
+    """``sqlite3.connect(`` is not a Python regex, but a plain grep would still
+    find that text — so it is escaped and matched literally, never refused."""
+    (tmp_path / "db.py").write_text("def open_db(path):\n    sqlite3.connect(path)\n")
+
+    tr = _run("grep", "sqlite3.connect(", str(tmp_path), context_lines=0)
+    rows = _grep_rows(tr)
+    assert [r["text"] for r in rows] == ["    sqlite3.connect(path)"]
+    assert rows[0]["line"] == 2
+    assert isinstance(tr.body, dict)
+    assert "literal" in str(tr.body["note"])
 
 
 # ── grep: stored documents (file index) ───────────────────────────
@@ -369,10 +404,9 @@ def test_grep_documents_outside_the_search_root_are_left_out(
     FileIndexService().upsert_content(str(stored), stored.read_text())
 
     tr = _run("grep", "red bicycle", str(elsewhere))
-    assert tr.status == "error"
-    assert tr.code == "no-results"
-    assert tr.body == "No results found."
-    assert "broaden" in str(tr.hint).lower()
+    assert tr.status == "success"
+    assert tr.body == "No matches found."  # empty under this root, live and stored
+    assert tr.meta["count"] == 0
 
 
 def test_grep_query_with_fts_operators_still_finds_a_stored_document(

@@ -56,6 +56,7 @@ from .actions.snapshot.export import SnapshotExportAction
 from .actions.snapshot.import_ import SnapshotImportAction
 from .actions.threads.archive import ThreadsArchive
 from .actions.threads.batch import ThreadsBatch
+from .actions.threads.edit import ThreadsEdit
 from .actions.threads.project import ThreadsProject
 from .actions.threads.queue import ThreadsQueue
 from .actions.threads.read import ThreadsRead
@@ -141,6 +142,7 @@ ROUTES: tuple[Endpoint, ...] = (
     ThreadsBatch("threads", "batch"),
     ThreadsSettings("threads", "settings"),
     ThreadsQueue("threads", "queue"),
+    ThreadsEdit("threads", "edit"),
 
     ToolCallsEndpoint("tool-calls"),
 

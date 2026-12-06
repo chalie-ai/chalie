@@ -2,36 +2,37 @@
 
 Resolves the per-turn provider selection, builds and holds the thin transport
 client, and sends one :class:`~models.provider_request.ProviderRequest`
-through the cap chokepoint, then logs the call. It is a send-and-check layer:
-it decides NOTHING about the turn — no withholding a request before it goes
-out, no exemptions of its own, no reading of what an earlier call cost. It
-sends, and it checks the answer the engine gave to the request in hand:
+through the cap chokepoint, then logs the call. It is a send-and-log layer: it
+decides NOTHING about the turn — no withholding a request before it goes out,
+no exemptions of its own, no reading of what an earlier call cost, and no
+second opinion on an answer the engine served. The request goes out, the answer
+comes back, and the answer is handed straight back. The ONE failure that leaves
+this layer is:
 
 * the provider refused the payload for length — the thin client raises
-  ``ContextLimit`` and this layer attaches the turn to it;
-* the call succeeded but came back reporting more of the window than the
-  MessageProcessor's ``safe_window`` allows — the response is thrown away and
-  the same ``ContextLimit`` is raised, because the turn must not keep building
-  on a context that has no room left in it.
+  ``ContextLimit`` and this layer attaches the turn to it.
 
-Either is the MessageProcessor's cue to compact-then-retry; any other provider
-failure bubbles straight up for the MP's own resend policy to catch (§6.4). The
-fraction a response is checked against arrives with the send as the MP's
-``safe_window``; it is never decided here.
+That is the MessageProcessor's cue to compact-then-retry; any other provider
+failure bubbles straight up for the MP's own resend policy to catch. An
+answer is never judged here for how full the window it reported: an answer
+landing between 90% and 100% of the window is an answer the turn KEEPS, and
+what to do about a nearly-full one is the MessageProcessor's decision before
+its next send — never a reason to throw a served answer away.
 
 Nothing here measures, estimates or tokenises the outgoing request, and nothing
 is read back out of ``llm_call_log``. The only size signal is the one the
 provider itself reported for the request it just served (see
-``ProviderResponse.context_tokens``), and a provider that reports no count is
-checked against nothing.
+``ProviderResponse.context_tokens``): this layer writes that number to the
+ledger and puts it in reach of the MessageProcessor, which is the layer that
+acts on it. A provider that reports no count reports no count, and nothing is
+inferred in its place.
 
 The one transient notice this layer DOES own is ``provider_retry`` — a toast
 raised while the MP's retry loop is still in flight, emitted through
 ``mp.push_websocket``, which is its only broadcast gate. Nothing about context
 is pushed from here: the fraction a thread has reached is reported by the
-MessageProcessor, from the response it kept — this layer is the one that may
-have just discarded an answer, so a reading taken here would not be the one the
-turn is standing on.
+MessageProcessor, from the response it kept — and every response that comes
+back of a send is one the turn keeps.
 
 Owns the thin ``llm_clients/*`` (constructed and held here; transport-only,
 no ``mp``) and the per-turn provider *selection* reads (main/vision/delegate
@@ -70,12 +71,6 @@ _LLM_SENTINEL_PATTERNS = (
 # cadence, not a deadline: the call itself runs as long as the provider takes.
 _STOP_POLL_S = 1.0
 
-#: What part of the window the answer to a send may occupy, for a sender that did not
-#: say otherwise. The MessageProcessor owns this number and passes it with every send;
-#: the service only enforces the fraction it is handed, and this is the fallback. A
-#: one-shot send is handed 1.0 instead: the whole window may be used.
-DEFAULT_SAFE_WINDOW = 0.9
-
 logger = logging.getLogger(__name__)
 
 
@@ -101,31 +96,29 @@ class ProviderService:
         # Set once a watcher aborts a call because the turn was stopped.
         self.aborted = threading.Event()
 
-    def send(
-        self, request: ProviderRequest, safe_window: float = DEFAULT_SAFE_WINDOW,
-    ) -> ProviderResponse:
-        """Call, log, then check the answer — the provider chokepoint.
+    def send(self, request: ProviderRequest) -> ProviderResponse:
+        """Call, log, hand back — the provider chokepoint.
 
         Nothing here is decided from a reading of some earlier call. The request
-        goes out, and what comes back is examined: a provider that refused for
-        length raises ``ContextLimit`` (the client knows the words; only this layer
-        knows whose turn it was), and a provider that answered with an occupancy
-        past ``safe_window`` of the window gets its answer thrown away and raises
-        the same exception. The tokens of both are spent, so both are logged.
+        goes out and its answer comes back, and the answer is returned as it
+        arrived. A provider that refused the payload for length raises
+        ``ContextLimit`` (the client knows the words; only this layer knows whose
+        turn it was) — and that refusal is the ONLY size failure this method
+        raises. An answer reporting a nearly-full window — 90%, 95%, anything
+        short of a refusal — is kept: its tokens are spent and its content is
+        real, so it is logged and handed to the MessageProcessor, which decides
+        what the next send is built from.
 
-        ``safe_window`` is the fraction of the window the sender asked to be held
-        under, on the answer to this request. The MessageProcessor owns it and
-        passes it with every send — :data:`DEFAULT_SAFE_WINDOW` is only what a
-        sender with no opinion gets. The occupancy is the engine's own number for
-        the request in hand, taken at face value; nothing here measures the request
-        to predict it. When the provider reports no occupancy there is nothing to
-        check, and the answer stands.
+        The occupancy an answer reports is the engine's own number for the
+        request in hand, taken at face value; nothing here measures the request
+        to predict it, and nothing here weighs the answer against any fraction.
+        When the provider reports no occupancy it reports none, and the answer
+        still stands.
 
         This layer pushes NOTHING about context: the fraction a turn has reached
         is the MessageProcessor's to know and to put on the wire
-        (``TurnSignal.context_size``), from the response it actually kept — this
-        layer has just thrown one away, and a frame for a discarded answer would
-        report a reading the turn does not have.
+        (``TurnSignal.context_size``), from the response it actually kept — and
+        every answer that comes back of a send is one the turn keeps.
 
         The call carries no timeout; a watcher ends it if the turn is stopped
         while it is in flight (:meth:`_abort_on_stop`). An unpinned row's window
@@ -154,29 +147,15 @@ class ProviderService:
             done.set()
         # Thin clients answer with the wire dataclass; the app runs on the
         # model. This chokepoint is the ONE conversion (field-for-field), and
-        # it is what puts ``context_tokens`` — the reading the check below and
-        # the ledger row are made from — in reach of everything downstream.
+        # it is what puts ``context_tokens`` — the reading the ledger row and the
+        # MessageProcessor's own context checks are made from — in reach of
+        # everything downstream.
         response = ProviderResponse(**asdict(api_reply))
         self.mp.llm_log_service.record(response, channel=self.mp.channel if request.type is ProviderType.CHAT else None)
-        occupied = response.context_tokens
-        # The tokens are spent either way, which is why the call is logged first.
-        # Whether the answer is worth keeping is the next question, and the engine's
-        # own count for the request in hand answers it: past the safe window the
-        # response goes out of reach — never handed to the MessageProcessor, which
-        # would otherwise store a step it then has to compact past — and the turn
-        # reacts through the same ContextLimit path a provider refusal takes.
-        if occupied is not None and occupied > safe_window * window:
-            logger.warning(
-                "[ProviderService] turn %s: the answer occupied %s tokens, over %.0f%% of the "
-                "%s-token window — the response is discarded and the turn compacts",
-                self.mp.turn_id, occupied, safe_window * 100, window,
-            )
-            raise ContextLimit(
-                f"Answer occupied {occupied} tokens, over {safe_window:.0%} of the {window}-token context window",
-                self.mp, window=window, measured=occupied,
-                provider=cast(str, config.get("platform") or ""),
-                model=cast(str, config.get("model") or ""),
-            )
+        # The answer the engine served is the answer the turn gets, at whatever
+        # occupancy it reported: a full window is not a refusal, and discarding a
+        # served answer would spend its tokens for nothing. Weighing it is the
+        # MessageProcessor's job, before the next send.
         return response
 
     def _abort_on_stop(self, client: ProviderClient, done: threading.Event) -> None:

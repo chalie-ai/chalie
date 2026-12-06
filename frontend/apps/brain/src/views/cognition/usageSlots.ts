@@ -44,6 +44,7 @@ const TABLE_HEADERS: Record<string, string> = {
 };
 
 export function fmtTokens(n: number): string {
+  if (n >= 1000000000) return `${(n / 1000000000).toFixed(1)}B`;
   if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
   return String(n);

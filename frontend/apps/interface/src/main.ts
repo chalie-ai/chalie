@@ -15,6 +15,13 @@ const app = createApp(App).use(createPinia());
 registerAppContext(app);
 registerReplyFailureReporter((message) => showToast(message));
 
+// iOS Safari ignores `user-scalable=no` and zooms on a pinch anyway, so its
+// WebKit gesture events are cancelled before the page sees them — `passive:
+// false` because a passive listener is never allowed to preventDefault.
+for (const gesture of ['gesturestart', 'gesturechange']) {
+  document.addEventListener(gesture, (event: Event) => event.preventDefault(), { passive: false });
+}
+
 /**
  * The sign-in gate: says whether the chat may load, and sends anyone who may
  * not use it on. A server that answers the check with an error counts as no

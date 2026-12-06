@@ -223,6 +223,12 @@ const listContacts = computed<Contact[]>(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  // A chip is a flex item, so it would rather push past the card than shrink
+  // under its own content: min-width: 0 hands the width back to the card and
+  // `anywhere` breaks a long e-mail or phone number inside the chip.
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 4px 10px;
   background: var(--surface-2);
   font-family: var(--font-ui);

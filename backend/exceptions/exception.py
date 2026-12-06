@@ -62,19 +62,21 @@ class ProviderError(ChalieException):
 class ContextLimit(ProviderError):
     """The turn has run out of the model's context window.
 
-    One exception for the two ways that fact surfaces, because they mean the
-    same thing and take the same recovery:
+    Raised by ONE event: the provider itself rejects the payload for length —
+    every client's native size signal (Anthropic/Ollama HTTP 413, OpenAI
+    ``context_length_exceeded``). Providers with no size-specific signal —
+    Gemini's catch-all 400, codex's non-zero exit, any openai_compatible host
+    not using OpenAI's code — are matched on their message prose instead, via
+    ``services.provider_api.is_token_limit_message``. No layer below the
+    processor turns an answer that merely REPORTS a nearly-full window into this
+    exception: an answer served at 90%, 95% or 99% of the window is kept, stored
+    and spoken, because its tokens are spent and its content is real.
 
-    - Post-flight, when the answer comes back with the context fuller than the
-      sender's safe window allows: ``ProviderService.send`` discards that answer
-      rather than handing it back, since its tokens are already spent and it
-      would only be carried into the next request.
-    - Mid-inference, when the provider itself rejects the payload for length —
-      every client's native size signal (Anthropic/Ollama HTTP 413, OpenAI
-      ``context_length_exceeded``). Providers with no size-specific signal —
-      Gemini's catch-all 400, codex's non-zero exit, any openai_compatible host
-      not using OpenAI's code — are matched on their message prose instead, via
-      ``services.provider_api.is_token_limit_message``.
+    The same exception is also what :class:`MessageProcessor` raises to ITSELF
+    when its own checks notice the wall before the provider does — the step's
+    occupancy point and the growth check in ``_track_growth`` — because the
+    recovery is identical, and neither of them discards anything: they only
+    change what the NEXT request is built from.
 
     Carries the :class:`MessageProcessor` whose turn hit the wall. Clients raise
     it without one — a client has no turn — and ``ProviderService.send``

@@ -92,7 +92,10 @@ function close(): void {
 }
 
 .image-preview-card__img {
-  width: min(640px, 90vw);
+  // The card's own width, not the viewport's: 90vw is measured from the window,
+  // so it outgrows a card that sits inside its own padding and spills past it.
+  width: 100%;
+  max-width: 640px;
   height: auto;
   max-height: 640px;
   object-fit: contain;

@@ -2,9 +2,10 @@
 
 ``MessageProcessor`` is the one place that knows which of a turn's answers it
 KEPT: :meth:`MessageProcessor._send_fitting` hands back a kept response only —
-an answer over the safe window is thrown away inside ``ProviderService.send``,
-which now pushes NOTHING about context — and the reading is that answer's own
-reported occupancy over the window the send was made against. So the processor
+every answer a send brought back is kept now, and only a provider refusal turns
+into ``ContextLimit`` there — and ``ProviderService.send`` pushes NOTHING about
+context. The reading is that answer's own reported occupancy over the window the
+send was made against. So the processor
 reports it, once per kept response (the only moments the reading moves), and
 stamps the same number on the thread's own row: that row, not the wire, is what
 every thread payload and the pre-emptive compaction read it from.
@@ -134,8 +135,8 @@ class _WireReplyProvider:
     does — NOT the ``ProviderResponse`` model the other doubles in this suite
     answer with. That model-shaped shortcut is the blind spot that let the
     ``ProviderService.send()`` seam ship without a runtime conversion: the
-    wire class has no ``context_tokens``, so the occupancy read in ``send()``
-    crashed every live turn while model-returning doubles kept the suite green. All
+    wire class has no ``context_tokens``, so an unconverted reply crashed every
+    live turn while model-returning doubles kept the suite green. All
     three prompt-side counters are set so the asserted occupancy can only be
     their disjoint sum. The call that names the thread once the turn ends carries
     no reading for the thread and is not counted."""

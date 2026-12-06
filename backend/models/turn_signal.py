@@ -6,8 +6,10 @@ or ToolCallService pokes a surface to refetch the turn's block), ``provider_retr
 turn state), ``context_size`` (MessageProcessor reports what the response it
 just kept occupied of the model's window — the context ring's live feed, the
 same number the thread's row stores) and ``message_queue`` (MessageProcessor
-tells a surface the waiting message of a lane changed — queued, merged, or
-taken off to open its turn — so it refetches ``GET /api/threads/queue``). Each
+tells a surface the waiting message of a lane changed — queued, merged, edited
+on the surface, or taken off to open its turn — so it refetches
+``GET /api/threads/queue``; an Action that edited one pushes the same frame
+through ``TurnSignal.queued``, since it has no turn and so no mp). Each
 is a fixed wire shape the frontend router (``utils/driftDispatcher.ts::
 _dispatchTurnSignal``) discriminates on ``status``: ``updated`` →
 ``{status, turn_id, type}``; ``provider_retry`` adds ``message`` / ``attempt``
@@ -49,6 +51,16 @@ class TurnSignal(WsMessage):
         gate of its own — callers emit through ``mp.push_websocket``:
         ``mp.push_websocket(TurnSignal.message_queue(mp, thread_id))``."""
         return cls(status="message_queue", type=mp.config.type_value(), thread_id=thread_id)
+
+    @classmethod
+    def queued(cls, type_: str, thread_id: int) -> Self:
+        """The same ``message_queue`` frame from the surface's side of the queue:
+        an Action that rewrote a waiting message (``POST
+        /api/threads/edit/<turn_id>``) pushes this so every open surface
+        refetches ``GET /api/threads/queue``. It has no turn to speak for, so it
+        names the channel type and the lane directly instead of borrowing them
+        from an mp."""
+        return cls(status="message_queue", type=type_, thread_id=thread_id)
 
     @classmethod
     def provider_retry(

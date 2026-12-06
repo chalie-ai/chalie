@@ -37,8 +37,8 @@ const title = computed(() => props.block.gist || quotePreview(props.block.previe
 
 /** The thread open in the panel beside the list: this row is where a person
  *  already is, so it is marked current — the list says which of its rows the
- *  reading column is showing. (Getting back to the whole list is the sidebar's
- *  own "Threads" heading.) */
+ *  reading column is showing. (Getting back to the whole list is the logo in
+ *  the nav.) */
 const isCurrent = computed(
   () => session.panelThreadId === props.block.turn_id && session.panelType === props.type,
 );
@@ -80,7 +80,9 @@ function open(): void {
   grid-template-columns: 12px 1fr;
   align-items: center;
   column-gap: 14px;
-  padding: 12px 8px 12px 16px;
+  // 3pt above and below the title's golden line (8pt × φ): the row is the
+  // title's line and a breath, nothing more.
+  padding: 3pt 8px 3pt 16px;
   background: var(--surface);
   border-radius: var(--radius-card);
   cursor: pointer;
@@ -94,12 +96,11 @@ function open(): void {
   outline: 1.5px solid var(--muted);
 }
 
-/* The row whose thread is open in the panel beside the list: a rule down its
-   left edge and the fill one step up, so the list names where the reader is.
+/* The row whose thread is open in the panel beside the list: the fill one
+   step up, so the list names where the reader is. A fill, never a rule.
    (The accessible mark is the row's own aria-current.) */
 .thread-row--current {
   background: var(--surface-2);
-  box-shadow: inset 2px 0 0 var(--text);
 }
 
 .thread-row--current .thread-row__title {
@@ -120,6 +121,9 @@ function open(): void {
 .thread-row__title {
   flex: 1;
   min-width: 0;
+  // 8pt on a golden line (φ ≈ 1.618): the list is an index, read at a glance.
+  font-size: 8pt;
+  line-height: 1.618;
   font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
@@ -217,7 +221,7 @@ function open(): void {
   .thread-row {
     grid-template-columns: 10px 1fr;
     column-gap: 10px;
-    padding: 10px 4px 10px 12px;
+    padding: 3pt 4px 3pt 12px;
   }
 }
 </style>

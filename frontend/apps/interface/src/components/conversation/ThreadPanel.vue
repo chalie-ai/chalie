@@ -747,6 +747,47 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
+// A phone has no room for the pop-out's head on one line. The thread that
+// launched the subagent and the close share the first line, the subagent's own
+// title and its Stop the second, each a step down the type scale.
+@media (max-width: 640px) {
+  .thread-panel--delegate .thread-panel__header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'back close'
+      'title stop';
+    align-items: center;
+    gap: var(--read-gap-xs, 6px) var(--read-gap-sm, 10px);
+    height: auto;
+    padding: var(--read-gap-sm, 10px) var(--space-md);
+  }
+
+  .thread-panel--delegate .thread-panel__back {
+    grid-area: back;
+    justify-self: start;
+    max-width: 100%;
+    margin-left: -6px;
+    padding: 4px 6px;
+    font-size: var(--fs-mono);
+  }
+
+  .thread-panel--delegate .thread-panel__close {
+    grid-area: close;
+  }
+
+  .thread-panel--delegate .thread-panel__title {
+    grid-area: title;
+    font-size: var(--fs-body);
+  }
+
+  .thread-panel--delegate .thread-panel__stop {
+    grid-area: stop;
+    padding: 4px 8px;
+    font-size: var(--fs-mono);
+  }
+}
+
 // Stop the subagent the pop-out shows — its ONLY stop, since its live line
 // carries none. As quiet as the back control until you reach for it.
 .thread-panel__stop {

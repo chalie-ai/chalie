@@ -48,6 +48,16 @@ class ThreadRenameChange(Request):
         return stripped
 
 
+class ThreadQueueEditChange(Request):
+    """Body for POST /api/threads/edit/<turn_id> — the new text of the message
+    that is waiting on that thread's lane.
+
+    The blank check is the handler's, not a field validator: a shape error is a
+    422, and an empty message is a refusal the front end can show (400)."""
+
+    message: str
+
+
 class ThreadProjectChange(Request):
     """Body for POST /api/threads/project/<turn_id> — the project the thread is
     filed under. ``null`` files it under none, which is how the front end's

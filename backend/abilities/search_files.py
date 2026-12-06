@@ -10,29 +10,33 @@ Returns a sealed :class:`abilities._result.ToolResult` (never a wire envelope):
 * ``grep`` success → ``{"matches": [{"file": <abs>, "line": <int>,
   "text": <line>, "context": <surrounding lines>}, …]}`` — one row per matched
   line.
-* grep success may also carry ``"documents"``: stored files under the directory
-  whose saved text (extracted document text, or an image's description) contains
-  every word of the query — from
+* grep success may also carry ``"documents"``: stored files at or under the
+  searched path whose saved text (extracted document text, or an image's
+  description) contains every word of the query — from
   :class:`services.file_index_service.FileIndexService`, on page 1 only, never
   repeating a file already in ``"matches"``.
 * Results are PAGINATED at 50 files (glob) / 25 matched lines (grep) per page,
   each page re-walking the tree. Pass ``page`` to walk the list; when more than
   one page exists the body carries a "use the `page` parameter … page N from M
   pages" note and ``meta page``/``page_count``.
-* ``/proc``, ``/sys``, ``/dev`` and every non-regular file are skipped during the
-  walk, so a read can never park forever on a special file.
-* A walk that hits the time budget or the result ceiling sets
-  ``meta truncated=true`` so the cut is never silent.
-* Zero hits → ``err(code="no-results")`` with the broaden suggestion as
-  ``hint`` — never a quiet zero-row success.
+* The walk covers the whole tree exactly like ``grep -r`` / ``find`` — there is
+  no wall-clock budget. ``/proc``, ``/sys``, ``/dev`` and every non-regular file
+  are still skipped so a read can never park forever on a special file, and
+  grep skips binary files the way ``grep -I`` does (a file whose first 8 KiB
+  hold a NUL byte is never opened line by line). Only the ``_MAX_RESULTS``
+  ceiling can cut a walk short, and when it does it sets ``meta truncated=true``.
+* A ``directory`` that is a FILE searches that one file: grep reads its lines,
+  glob reports it when its own name matches the pattern.
+* A grep pattern that is not a valid Python regex is matched as literal text,
+  and the result's ``note`` says so.
+* Zero hits is a SUCCESS, never an error: glob's body is "No files found." and
+  grep's is "No matches found." — the same thing ``find`` and ``grep`` print.
 * Bad inputs → ``err()`` with a stable kebab ``code`` (``unknown-action`` /
-  ``invalid-param`` / ``empty-query`` / ``directory-not-found`` /
-  ``not-a-directory`` / ``invalid-regex``).
+  ``invalid-param`` / ``empty-query`` / ``directory-not-found``).
 """
 
 import os
 import re
-import time
 from collections import deque
 from collections.abc import Generator, Sequence
 from fnmatch import fnmatch
@@ -58,11 +62,10 @@ _MATCHES_PER_PAGE = 25
 # match-dense tree (e.g. a 100MB file with a million matching lines) can never
 # bloat memory or the response size. A hit sets truncated=true.
 _MAX_RESULTS = 5000
-_BUDGET_RATIO = 0.8
-# Cooperative wall-clock budget (seconds) for a single walk. NOT a framework
-# execution timeout — it bounds the traversal so an enormous tree returns a
-# partial result with truncated=true instead of crawling indefinitely.
-_WALK_BUDGET_S = 30
+# ``grep -I`` equivalent: the byte window sniffed for a NUL to recognise a
+# binary file BEFORE any of it is read line by line. Without it a multi-GB disk
+# image with no newlines arrives as one enormous "line" in memory.
+_BINARY_SNIFF_BYTES = 8192
 # Cap on stored documents (attachments, screenshots, PDFs) folded into a grep
 # result — carried on page 1 only.
 _DOCUMENT_LIMIT = 50
@@ -70,7 +73,6 @@ _DOCUMENT_LIMIT = 50
 _SKIP_PREFIXES = ("/proc", "/sys", "/dev")
 
 _NARROW_HINT = "Narrow the directory or tighten the pattern for complete results."
-_BROADEN_HINT = "Broaden the pattern or widen the directory and try again."
 
 
 class SearchFilesAbility(Ability[SearchFilesParamsBag]):
@@ -130,27 +132,30 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
                 "description": (
                     "'glob' = find files by name or pattern (e.g. '*.py', "
                     "'**/test_*.yaml'). 'grep' = find text inside files: a "
-                    "literal string or a Python regex, matched line by line; "
-                    "it also lists stored documents (attachments, screenshots, "
-                    "PDFs) under the directory whose saved text contains every "
-                    "word of the query."
+                    "literal string or a Python regex, matched line by line "
+                    "(a pattern that is not a valid regex is matched as plain "
+                    "text, and binary files are skipped); it also lists stored "
+                    "documents (attachments, screenshots, PDFs) under the "
+                    "directory whose saved text contains every word of the "
+                    "query."
                 ),
             },
             Keys.query: {
                 "type": "string",
                 "description": (
                     "For 'glob': a filename or glob pattern (e.g. '*.md', "
-                    "'**/*.log', 'config.*'). For 'grep': the literal "
-                    "string or regex to search file contents for."
+                    "'**/*.log', 'config.*'). For 'grep': the string or regex "
+                    "to search file contents for."
                 ),
             },
             Keys.directory: {
                 "type": "string",
                 "description": (
-                    "Optional directory to search under. Defaults to your home "
+                    "Optional path to search under — a directory, or a single "
+                    "file to search just that file. Defaults to your home "
                     "directory (~). Pass a narrower path when you can for "
-                    "faster results; pass '/' to search the whole disk. Absolute "
-                    "path or ~-prefixed home-relative path."
+                    "faster results; pass '/' to search the whole disk. "
+                    "Absolute path or ~-prefixed home-relative path."
                 ),
             },
             Keys.page: {
@@ -195,32 +200,37 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
         root = self._resolve_directory(directory)
         if isinstance(root, ToolResult):
             return root
-        # re.error is the ONLY caught failure — a bad grep pattern is a user
-        # input fault. Every other failure bubbles to the dispatcher.
-        try:
-            results, truncated = _gather(action, query, root, context_lines)
-        except re.error as exc:
-            return ToolResult.err(
-                f"Invalid regex {query!r}: {str(exc)[:120]}",
-                code="invalid-regex",
-                hint="escape the special characters or pass a valid Python regex.",
-            )
+        # A search has almost nothing that can fail: an empty tree and a pattern
+        # that is not a valid Python regex both produce results-shaped output,
+        # the way a plain ``grep -r`` does.
+        literal = False
+        if action == "glob":
+            results, truncated = _do_glob(root, query)
+        else:
+            pattern, literal = _compile(query)
+            results, truncated = _do_grep(root, pattern, context_lines)
         # Grep only: fold in the stored documents (attachments, screenshots,
         # PDFs) whose SAVED text matches. search() quotes each word itself, so
         # the raw query goes in. Paths compare resolved, like the walk's own
-        # (it starts from the resolved root): only files under the search root
-        # count, and a file the live walk already surfaced is never repeated.
+        # (it starts from the resolved root): only the root itself (a file root)
+        # or files under it count, and a file the live walk already surfaced is
+        # never repeated.
         documents: list[str] = []
         if action == "grep":
             live_files = {cast(dict[str, object], row)["file"] for row in results}
-            prefix = os.path.join(str(root), "")
+            root_str = str(root)
             for path in FileIndexService().search(query, limit=_DOCUMENT_LIMIT):
                 real = os.path.realpath(path)
-                if real.startswith(prefix) and real not in live_files:
+                inside = real == root_str or real.startswith(root_str + os.sep)
+                if inside and real not in live_files:
                     documents.append(real)
-        return _paginate(action, results, page, truncated, documents)
+        return _paginate(action, results, page, truncated, documents, literal)
 
     def _resolve_directory(self, directory: str) -> "Path | ToolResult":
+        """The single path the walk starts from. A FILE is a legitimate root —
+        it is searched as that one file, like ``grep -r PATTERN some/file`` —
+        so only a genuinely missing path is an error.
+        """
         root_str = directory or "~"
         try:
             root = Path(os.path.expanduser(root_str)).resolve()
@@ -236,40 +246,36 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
                 code="directory-not-found",
                 hint="pass a directory that exists; an absolute path is safest.",
             )
-        if not root.is_dir():
-            return ToolResult.err(
-                f"Not a directory: {root}",
-                code="not-a-directory",
-                hint="pass a directory path, not a file path.",
-            )
         return root
 
 
-def _gather(action: str, query: str, root: Path, context_lines: int) -> tuple[list[object], bool]:
-    """Return ``(results, truncated)`` by walking the tree live — no cache, so
-    every page (and every call) reads the filesystem exactly as it is. The
-    walk is bounded by ``_WALK_BUDGET_S`` and capped at ``_MAX_RESULTS``.
+def _compile(query: str) -> "tuple[re.Pattern[str], bool]":
+    """The grep pattern for *query*: a Python regex when it is one, otherwise the
+    query escaped into LITERAL text — so ``sqlite3.connect(`` finds exactly that
+    text instead of being refused. Returns ``(pattern, matched_literally)``.
     """
-    deadline = time.monotonic() + _WALK_BUDGET_S * _BUDGET_RATIO
-    if action == "glob":
-        results, truncated = _do_glob(root, query, deadline)
-    else:
-        results, truncated = _do_grep(root, query, context_lines, deadline)
-    return results, truncated
+    try:
+        return re.compile(query), False
+    except re.error:
+        return re.compile(re.escape(query)), True
 
 
 def _paginate(
-    action: str, results: Sequence[object], page: int, truncated: bool, documents: list[str]
+    action: str,
+    results: Sequence[object],
+    page: int,
+    truncated: bool,
+    documents: list[str],
+    literal: bool = False,
 ) -> ToolResult:
     total = len(results)
-    # No results only when the live walk found nothing AND grep surfaced no
-    # stored documents — a document hit alone is a success.
+    # Nothing matched, and grep surfaced no stored documents either (a document
+    # hit alone is a success). An empty search is a NORMAL answer, not a fault:
+    # these are the words ``find`` and ``grep`` themselves print, and they come
+    # back as an ordinary success so the model reads the miss and moves on.
     if not total and not documents:
-        kind = "files matched" if action == "glob" else "matches found"
-        hint = f"No {kind}. {_BROADEN_HINT}"
-        if truncated:
-            hint = f"{hint} {_NARROW_HINT}"
-        return ToolResult.no_results(hint=hint, truncated=truncated)
+        empty = "No files found." if action == "glob" else "No matches found."
+        return ToolResult.ok(empty, count=0, page=1, page_count=1)
 
     per_page = _FILES_PER_PAGE if action == "glob" else _MATCHES_PER_PAGE
     page_count = max(1, (total + per_page - 1) // per_page)
@@ -281,6 +287,8 @@ def _paginate(
     body: dict[str, object] = {key: shown}
 
     notes: list[str] = []
+    if literal:
+        notes.append("The query is not a valid Python regex, so it was matched as literal text.")
     if page_count > 1:
         notes.append(
             "Result list is too large to fit in 1 response, use the `page` "
@@ -305,33 +313,40 @@ def _skip(path: str) -> bool:
     return any(path == p or path.startswith(p + os.sep) for p in _SKIP_PREFIXES)
 
 
-def _iter_files(root: Path, deadline: float) -> Generator[str, None, None]:
-    """Yield regular files under *root*, pruning ``/proc``/``/sys``/``/dev`` and
-    every non-regular entry (fifo, socket, device, broken symlink) so a later
-    read can never block forever on a special file.
+def _iter_files(root: Path) -> Generator[str, None, None]:
+    """Yield the regular files under *root* — the WHOLE tree, the way ``grep -r``
+    walks it — pruning ``/proc``/``/sys``/``/dev`` and every non-regular entry
+    (fifo, socket, device, broken symlink) so a later read can never block
+    forever on a special file. When *root* is itself a file, it is the only file
+    yielded.
     """
+    if os.path.isfile(root):
+        yield str(root)
+        return
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if not _skip(os.path.join(dirpath, d))]
         if _skip(dirpath):
             continue
         for name in filenames:
-            if time.monotonic() > deadline:
-                return
             fp = os.path.join(dirpath, name)
             if os.path.isfile(fp):  # follows symlinks; False for fifo/socket/dev/broken
                 yield fp
 
 
-def _do_glob(root: Path, pattern: str, deadline: float) -> tuple[list[object], bool]:
+def _do_glob(root: Path, pattern: str) -> tuple[list[object], bool]:
     """Return ``(paths_newest_first, truncated)`` for every name match under
-    *root*, capped at ``_MAX_RESULTS``.
+    *root* — or for *root* itself, matched on its own name, when it is a file —
+    capped at ``_MAX_RESULTS``.
     """
     matches: list[tuple[float, str]] = []
     recursive = "**" in pattern or "/" in pattern
+    # A file root has no tree beneath it, so its PARENT is the relpath base and
+    # the pattern is tried against the file's own name.
+    base = str(root) if root.is_dir() else os.path.dirname(str(root))
     truncated = False
-    for fp in _iter_files(root, deadline):
+    for fp in _iter_files(root):
         if recursive:
-            if not (fnmatch(os.path.relpath(fp, root), pattern) or fnmatch(fp, pattern)):
+            if not (fnmatch(os.path.relpath(fp, base), pattern) or fnmatch(fp, pattern)):
                 continue
         elif not fnmatch(os.path.basename(fp), pattern):
             continue
@@ -344,24 +359,20 @@ def _do_glob(root: Path, pattern: str, deadline: float) -> tuple[list[object], b
             truncated = True
             break
 
-    if time.monotonic() > deadline:
-        truncated = True
     matches.sort(key=lambda t: t[0], reverse=True)
     return [p for _, p in matches], truncated
 
 
-def _do_grep(
-    root: Path, query: str, context_lines: int, deadline: float
-) -> tuple[list[object], bool]:
-    """Return ``(rows_newest_file_first, truncated)`` — one row per matched line.
-    Files are streamed line-by-line (never slurped whole) and the total is capped
-    at ``_MAX_RESULTS`` so a match-dense tree can't blow up memory or the response size.
+def _do_grep(root: Path, pattern: "re.Pattern[str]", context_lines: int) -> tuple[list[object], bool]:
+    """Return ``(rows_newest_file_first, truncated)`` — one row per matched line,
+    over every file in the tree. Files are streamed line-by-line (never slurped
+    whole), binary files are skipped, and the total is capped at ``_MAX_RESULTS``
+    so a match-dense tree can't blow up memory or the response size.
     """
-    pattern = re.compile(query)
     files_with_hits: list[tuple[float, list[object]]] = []
     total = 0
     truncated = False
-    for fp in _iter_files(root, deadline):
+    for fp in _iter_files(root):
         rows = _grep_file(fp, pattern, context_lines, _MAX_RESULTS - total)
         if not rows:
             continue
@@ -375,21 +386,32 @@ def _do_grep(
             truncated = True
             break
 
-    if time.monotonic() > deadline:
-        truncated = True
     files_with_hits.sort(key=lambda t: t[0], reverse=True)
     return [row for _m, rows in files_with_hits for row in rows], truncated
+
+
+def _is_binary(fp: str) -> bool:
+    """The ``grep -I`` rule: a file whose first ``_BINARY_SNIFF_BYTES`` hold a NUL
+    byte is binary and is never searched line by line. The sniff reads one small
+    block, so a multi-GB file with no newlines can never be read as one line.
+    A file that cannot be opened counts as binary — it is simply skipped.
+    """
+    try:
+        with open(fp, "rb") as fh:
+            return b"\x00" in fh.read(_BINARY_SNIFF_BYTES)
+    except OSError:
+        return True
 
 
 def _grep_file(
     fp: str, pattern: "re.Pattern[str]", context_lines: int, budget: int
 ) -> list[object]:
-    """Stream one file, returning at most *budget* match rows in line order.
-    Memory stays bounded: the file is never read whole, only the last
-    ``context_lines`` lines are held for look-behind, and at most
-    ``context_lines`` rows are open for look-ahead at any moment.
+    """Stream one text file, returning at most *budget* match rows in line order;
+    a binary file yields none. Memory stays bounded: the file is never read
+    whole, only the last ``context_lines`` lines are held for look-behind, and
+    at most ``context_lines`` rows are open for look-ahead at any moment.
     """
-    if budget <= 0:
+    if budget <= 0 or _is_binary(fp):
         return []
     rows: list[object] = []
     before: "deque[str]" = deque(maxlen=context_lines)  # maxlen=0 → look-behind off

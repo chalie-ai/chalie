@@ -138,8 +138,8 @@ class ProcessorConfig(ABC):
 
     suppress_history: bool
     """True → the history read returns nothing (housekeeping loops), which makes
-    the turn a one-shot: its sends are handed the whole context window rather
-    than the turn's safe window, and it is never compacted."""
+    the turn a one-shot: its sends may report the whole window as used, it runs no
+    between-step context checks of its own, and it is never compacted."""
 
     # ── Turn-0 auto-seed (declarative, not a hook) ────────────────────────────
 

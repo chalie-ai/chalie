@@ -83,6 +83,11 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+// Pan and flick stay; pinch and double-tap zoom do not, because the page fits the viewport.
+* {
+  touch-action: pan-x pan-y;
+}
+
 // Voice-button visibility is driven by a reactive flag on the input dock, not a
 // `body.voice-loading` class, so the legacy body-class CSS rule is not ported.
 
@@ -193,13 +198,8 @@ body {
 // gets the width back the group header's padding would otherwise take twice.
 .thread-list--docked .thread-row,
 .thread-list--overlay .thread-row {
-  padding: 10px 6px 10px 10px;
+  padding: 3pt 6px 3pt 10px;
   column-gap: 10px;
-}
-
-.thread-list--docked .thread-group__head,
-.thread-list--overlay .thread-group__head {
-  height: 28px;
 }
 
 // Groups a user message with the assistant rows/act groups it produced; inner
@@ -746,6 +746,17 @@ body {
   .model-select__menu { right: 0; max-width: none; }
 
   .presence-bar { padding: 0 var(--space-md); }
+
+  // A focused field set under 16px makes iOS Safari zoom the whole page in and
+  // leave it there. `!important` because the shared activity rows carry their own
+  // 12px field type on two classes (.activity__code .activity__code-input, in
+  // packages/shared/src/ui/AskCodeEntry.vue), which no app-side selector of
+  // comparable shape could outweigh.
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }
 
 // Transient toast (showToast): undo confirmations + provider-retry notices.
