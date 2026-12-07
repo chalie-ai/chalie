@@ -7,7 +7,7 @@ from typing import ClassVar, cast
 
 from abilities._capability import CapabilityAbility
 from configs.enums.param_key import Keys
-from abilities._result import READ_CAP_CHARS, ToolResult, download
+from abilities._result import ToolResult
 from contracts.params.capability_params_bag import CapabilityParamsBag
 from models.email_sent import EmailSent
 
@@ -227,8 +227,6 @@ def _shape_result(action: str, body: dict[str, object]) -> ToolResult:
 
     if action == "read":
         text = str(body.get("body", ""))
-        if len(text) > READ_CAP_CHARS:
-            text = download(text, "email")
         message_id = str(body.get("message_id") or "")
         payload: dict[str, object] | str = text
         if body.get("attachments"):

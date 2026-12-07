@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import requests
 
 from abilities._ability import Ability
-from abilities._result import READ_CAP_CHARS, ToolResult, too_long
+from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -49,15 +49,11 @@ class WebFetchAbility(Ability[WebFetchParamsBag]):
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.WEB
 
     def get_summary(self) -> str:
-        from abilities.read import ReadAbility  # noqa: PLC0415
-
         return (
             "Fetch a URL and persist it to disk. Web pages are converted to "
             "markdown and saved under the web-pages directory (pass "
             "convert_to_markdown as false to keep the raw HTML); any other "
-            "file type is saved to the downloads directory. Small pages come "
-            f"back directly; large ones return the saved path for the "
-            f"`{ReadAbility.NAME}` tool to load in chunks."
+            "file type is saved to the downloads directory."
         )
 
     def get_examples(self) -> list[str]:
@@ -159,10 +155,7 @@ class WebFetchAbility(Ability[WebFetchParamsBag]):
             page_path = page_path.absolute()
             content = raw_bytes.decode("utf-8", errors="replace")
 
-        if len(content) <= READ_CAP_CHARS:
-            return ToolResult.ok(content, url=url, path=str(page_path))
-
-        return ToolResult.ok(too_long(page_path), url=url, path=str(page_path))
+        return ToolResult.ok(content, url=url, path=str(page_path))
 
     def _describe_download(
         self, url: str, dest: Path, content_type: str, bytes_written: int

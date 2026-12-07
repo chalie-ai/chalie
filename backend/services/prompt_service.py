@@ -60,13 +60,6 @@ _MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
 
 _STAMP_FORMAT = "%a %Y-%m-%d %H:%M"
 
-_TURN_COMPACTION_FRAME = (
-    "## Work so far\n"
-    "{summary}\n\n"
-    "Work so far holds the results of the steps you already performed on the "
-    "current task. Continue working to complete the task; don't redo finished work."
-)
-
 _MEMORY_POINTER_HEADER = (
     "Memories whose keywords appear in this message "
     "(memory_read opens one, memory_search finds more):"
@@ -184,7 +177,7 @@ class PromptService:
 
     def user_prompt(self) -> str:
         channel = self._channel()
-        if channel == _CHANNEL_USER:
+        if channel in (_CHANNEL_USER, _CHANNEL_WEB_BROWSE, _CHANNEL_WEB_SEARCH, _CHANNEL_PIM, _CHANNEL_CODE_AGENT):
             return self._user_prompt()
         if channel == _CHANNEL_SCHEDULE:
             return self._schedule_prompt()
@@ -194,14 +187,6 @@ class PromptService:
             return self._memory_conversion_prompt()
         if channel == _CHANNEL_THREAD_GIST:
             return self._thread_gist_prompt()
-        if channel == _CHANNEL_WEB_BROWSE:
-            return self._web_browse_prompt()
-        if channel == _CHANNEL_WEB_SEARCH:
-            return self._web_search_prompt()
-        if channel == _CHANNEL_PIM:
-            return self._pim_prompt()
-        if channel == _CHANNEL_CODE_AGENT:
-            return self._code_agent_prompt()
         if channel == _CHANNEL_EXTERNAL_AGENT:
             return self._external_agent_prompt()
         if channel in (
@@ -319,11 +304,6 @@ class PromptService:
             logger.warning("[PromptService] act_trail failed: %s", exc, exc_info=True)
             return ""
 
-    def _turn_compaction(self) -> str:
-        if not self.mp.turn_compaction:
-            return ""
-        return _TURN_COMPACTION_FRAME.format(summary=self.mp.turn_compaction)
-
     def _task(self) -> str:
         mp = self.mp
         if mp.agent is not None and isinstance(mp.metadata.get("agent"), Agent):
@@ -353,10 +333,6 @@ class PromptService:
             parts.append(f"## Previous Messages\n{prev}")
 
         parts.append("")
-
-        work = self._turn_compaction()
-        if work:
-            parts.append(work)
 
         anchor = self.mp.transcript_service.anchor_row()
         response_id = cast("int | None", self.mp.metadata.get("response_id"))
@@ -388,9 +364,6 @@ class PromptService:
         prev = self._prev()
         if prev:
             parts.append(f"## Previous Messages\n{prev}")
-        work = self._turn_compaction()
-        if work:
-            parts.append(work)
         anchor = self.mp.transcript_service.anchor_row()
         label = speaker(anchor) if anchor is not None else None
         parts.append(f"[{self._input_stamp(anchor)}] {label or 'Scheduled task'}:\n{self._task()}")
@@ -404,9 +377,6 @@ class PromptService:
         prev = self._prev()
         if prev:
             parts.append(f"## Previous Messages\n{prev}")
-        work = self._turn_compaction()
-        if work:
-            parts.append(work)
         parts.append(self.mp.raw_input)
         trail = self._trail()
         if trail:
@@ -438,29 +408,6 @@ class PromptService:
                 lines.append("## First Reply")
                 lines.append(f"[{ts}] {reply_content}")
         return "\n".join(lines)
-
-    def _delegate_prompt(self, heading: str) -> str:
-        parts: list[str] = []
-        prev = self._prev()
-        if prev:
-            parts.append(f"## Previous Messages\n{prev}")
-        parts.append(f"[{self._input_stamp()}] {heading}:\n{self._task()}")
-        trail = self._trail()
-        if trail:
-            parts.append(trail)
-        return "\n\n".join(parts)
-
-    def _web_browse_prompt(self) -> str:
-        return self._delegate_prompt("Browsing goal")
-
-    def _web_search_prompt(self) -> str:
-        return self._delegate_prompt("Research query")
-
-    def _pim_prompt(self) -> str:
-        return self._delegate_prompt("Instruction")
-
-    def _code_agent_prompt(self) -> str:
-        return self._delegate_prompt("Task")
 
     def _external_agent_definition(self) -> str:
         config = cast("_ExternalAgentConfig", self.mp.config)

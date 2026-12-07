@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 import requests
 
 from abilities._ability import Ability
-from abilities._result import READ_CAP_CHARS, ToolResult, download
+from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.chalie_docs_params_bag import ChalieDocsParamsBag
 from contracts.params.param_bag import ParamBag
@@ -120,8 +120,6 @@ class ChalieDocsAbility(Ability[ChalieDocsParamsBag]):
             )
 
         body = "\n\n".join(sections)
-        if len(body) > READ_CAP_CHARS:
-            body = download(body, "chalie_docs")
         meta: "_DocsMeta" = {
             "source": " & ".join(urls),
             "version": get_version(),

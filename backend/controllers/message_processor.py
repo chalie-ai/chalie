@@ -87,7 +87,6 @@ _PROVIDER_RETRY_WAITS_S: tuple[float, ...] = (
 
 _RETRY_STOP_POLL_S = 1.0
 
-_RUNAWAY_TOOL_CALL_LIMIT = 5
 _RUNAWAY_TEXT_LIMIT = 3
 
 _EMPTY_COMPLETION_STEER_LIMIT = 2
@@ -108,6 +107,17 @@ _GROWTH_MARGIN_STEPS = 2
 _PREEMPTIVE_COMPACTION_AT = 0.85
 
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
+
+_TURN_COMPACTION = "turn_compaction"
+
+_TURN_COMPACTION_RESULT = (
+    "## Turn Compaction\n"
+    "Your previous turn got compacted, below is the summary of the work you have performed so far "
+    "and what is pending. Do not repeat steps that you have already performed if the below summary "
+    "is enough to move forward.\n\n"
+    "### What got compacted\n"
+    "{summary}"
+)
 
 
 def _without_echoed_calls(text: str, tool_calls: list[dict[str, object]]) -> str:
@@ -198,7 +208,6 @@ class MessageProcessor:
         self._result_text: str = ""
         self.crash_exception: Exception | None = None
 
-        self._tool_invocations: Counter[tuple[str, str]] = Counter()
         self._text_emissions: Counter[str] = Counter()
         self._model_steps: int = 0
 
@@ -568,7 +577,7 @@ class MessageProcessor:
         self._record_context_size(response)
         tool_calls = response.tool_calls
         if not tool_calls:
-            if not (response.text or "").strip() and not self._tool_invocations:
+            if not (response.text or "").strip() and not self._model_steps:
                 self._capture_thinking_trace(response)
                 self._empty_completions += 1
                 if self._empty_completions > _EMPTY_COMPLETION_STEER_LIMIT:
@@ -594,7 +603,7 @@ class MessageProcessor:
         max_steps = self.config.max_steps
         if max_steps is not None and self._model_steps > max_steps:
             raise StepCapExceeded(f"turn {self.turn_id} exceeded max_steps={max_steps}")
-        self._guard_runaway(response.text, tool_calls)
+        self._guard_runaway(response.text)
         self._store(response.text, settled=False)
         self._capture_thinking_trace(response)
         self._append_reply(response, response.text)
@@ -650,8 +659,6 @@ class MessageProcessor:
         self.push_websocket(TurnSignal.context_size(self, context_size))
 
     def _track_growth(self, response: "ProviderResponse") -> None:
-        if self.config.suppress_history:
-            return
         occupied = response.context_tokens
         if occupied is None:
             return
@@ -674,7 +681,6 @@ class MessageProcessor:
                 f"{_STEP_COMPACTION_AT:.0%} of it",
                 self, window=window, measured=occupied,
             ))
-            self._rebuild_after_compaction()
             return
         if previous is None:
             return
@@ -692,24 +698,47 @@ class MessageProcessor:
             f"Context at {occupied} of the {window}-token window, growing {growth} tokens a step",
             self, window=window, measured=occupied,
         ))
-        self._rebuild_after_compaction()
 
     def _recover_context(self, limit: ContextLimit) -> None:
-        if self.config.suppress_history:
+        if TurnCompactionService.foldable_calls(self):
             logger.warning(
-                "[ContextLimit] %s tokens against a %s window on a suppressed-history "
-                "channel (%s) — nothing to compact, letting it out",
-                limit.measured or "?", limit.window or "?", self.channel,
+                "[ContextLimit] %s tokens against a %s window — turn compaction of turn %s on %s",
+                limit.measured or "?", limit.window or "?", self.turn_id, self.channel,
+            )
+            TurnCompactionService.capture(self)
+            self.dispatch_service.forget_previous_call()
+            if self._conversation:
+                self._conversation = [self._conversation[0], *self._turn_compaction_step(), *(
+                    message for message in self._conversation[1:]
+                    if message["role"] == "user"
+                )]
+            return
+        if not self.transcript_service.read():
+            logger.warning(
+                "[ContextLimit] %s tokens against a %s window on turn %s (%s) — no steps and no "
+                "history to compact, letting it out",
+                limit.measured or "?", limit.window or "?", self.turn_id, self.channel,
             )
             raise limit
         logger.warning(
-            "[ContextLimit] %s tokens against a %s window — compacting turn %s",
-            limit.measured or "?", limit.window or "?", self.turn_id,
+            "[ContextLimit] %s tokens against a %s window — thread compaction before turn %s on %s",
+            limit.measured or "?", limit.window or "?", self.turn_id, self.channel,
         )
-        if TurnCompactionService.foldable_calls(self):
-            TurnCompactionService.capture(self)
-            return
         self._compact_thread()
+        self._conversation = []
+
+    def _turn_compaction_step(self) -> list[dict[str, object]]:
+        if not self.turn_compaction:
+            return []
+        return [
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": _TURN_COMPACTION, "name": _TURN_COMPACTION, "input": {}},
+            ]},
+            {
+                "role": "tool", "tool_call_id": _TURN_COMPACTION, "name": _TURN_COMPACTION,
+                "content": _TURN_COMPACTION_RESULT.format(summary=self.turn_compaction),
+            },
+        ]
 
     def _compact_thread(self) -> None:
         rendered = self.dispatch_service.dispatch(
@@ -721,10 +750,6 @@ class MessageProcessor:
                 f"thread compaction failed on turn {self.turn_id} channel={self.channel}: "
                 f"{rendered.strip()}"
             )
-
-    def _rebuild_after_compaction(self) -> None:
-        self._conversation = []
-        self._read_plan_back()
 
     def _send_fitting(self) -> "ProviderResponse":
         while True:
@@ -738,7 +763,6 @@ class MessageProcessor:
                     raise
                 self._recover_context(limit)
                 self._context_occupied = None
-                self._rebuild_after_compaction()
                 continue
             self._context_limit_hits = 0
             if self.turn_execution_service.should_stop():
@@ -879,7 +903,11 @@ class MessageProcessor:
             image = self.prompt_service.image()
             if image is not None:
                 message["image"] = image
-            self._conversation.append(message)
+            self.turn_compacted_call_id = max(
+                (cast("int", call.id) for call in self.tool_call_service.by_exchange()),
+                default=self.turn_compacted_call_id,
+            )
+            self._conversation = [message, *self._turn_compaction_step()]
         return list(self._conversation)
 
     def _append_reply(self, response: "ProviderResponse", text: str) -> None:
@@ -926,34 +954,16 @@ class MessageProcessor:
             return sanitize(markdown_to_html(text))
         return text or ""
 
-    @staticmethod
-    def _invocation_key(name: str, canonical: dict[str, object]) -> tuple[str, str]:
-        return (name, json.dumps(canonical, sort_keys=True, default=str))
-
-    def repeat_call_count(self, tool_name: str, canonical_params: dict[str, object]) -> int:
-        return self._tool_invocations[self._invocation_key(tool_name, canonical_params)]
-
-    def _guard_runaway(self, text: str, tool_calls: list[dict[str, object]]) -> None:
+    def _guard_runaway(self, text: str) -> None:
         stripped = (text or "").strip()
-        if stripped:
-            self._text_emissions[stripped] += 1
-            if self._text_emissions[stripped] >= _RUNAWAY_TEXT_LIMIT:
-                raise RunAwayLoop(
-                    f"turn {self.turn_id}: identical response text emitted "
-                    f"{self._text_emissions[stripped]} times — the model is looping",
-                )
-        for call in tool_calls:
-            name = cast("str", call["name"])
-            canonical = self.dispatch_service.canonical_params(
-                name, cast("dict[str, object]", call.get("input") or {}),
+        if not stripped:
+            return
+        self._text_emissions[stripped] += 1
+        if self._text_emissions[stripped] >= _RUNAWAY_TEXT_LIMIT:
+            raise RunAwayLoop(
+                f"turn {self.turn_id}: identical response text emitted "
+                f"{self._text_emissions[stripped]} times — the model is looping",
             )
-            key = self._invocation_key(name, canonical)
-            self._tool_invocations[key] += 1
-            if self._tool_invocations[key] >= _RUNAWAY_TOOL_CALL_LIMIT:
-                raise RunAwayLoop(
-                    f"turn {self.turn_id}: tool {name!r} invoked with identical "
-                    f"parameters {self._tool_invocations[key]} times — the model is looping",
-                )
 
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
         for call in tool_calls:
@@ -1075,15 +1085,6 @@ class MessageProcessor:
                 from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
                 with ThreadPoolExecutor(max_workers=min(len(attachments), 8)) as pool:
                     list(pool.map(self._seed_upload_attachment, attachments))
-        finally:
-            self.seeding_turn_zero = False
-
-    def _read_plan_back(self) -> None:
-        if not plans(self.config) or self.uid is None or PlanTask.next_position(self.uid) == 1:
-            return
-        self.seeding_turn_zero = True
-        try:
-            self.dispatch_service.dispatch(PlanAbility.NAME, {Keys.action: "read"})
         finally:
             self.seeding_turn_zero = False
 

@@ -1,5 +1,3 @@
-"""BashAbility — safe shell command execution with command-derived risk classification."""
-
 import logging
 import os
 import re
@@ -8,16 +6,10 @@ import signal
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
-
-if TYPE_CHECKING:
-    from typing import TypedDict
-
-    class _TruncMeta(TypedDict, total=False):
-        truncated: bool
+from typing import ClassVar
 
 from abilities._ability import Ability
-from abilities._result import ToolResult, truncate
+from abilities._result import ToolResult
 from abilities.delete import DeleteAbility
 from abilities.edit_file import EditFileAbility
 from abilities.make_dir import MakeDirAbility
@@ -33,18 +25,10 @@ from configs.enums.ability_category import AbilityCategory
 
 logger = logging.getLogger(__name__)
 
-_MAX_OUTPUT_CHARS = 100 * 1024
-_TRUNCATION_NOTICE = "... (output truncated at 100KB)"
 _NONPRINTABLE_THRESHOLD = 0.10
 _EMPTY_SUCCESS_MSG = "(no output — command succeeded silently)"
-# Single source of truth for where bash runs — the same value the model is told
-# in get_summary() and the cwd _run_command actually uses, so the two can never
-# drift.
 _WORKING_DIR = Path.home()
 
-# The risk class the policy gate keys on. Derived from the COMMAND (classify_action)
-# — never self-declared by the model. ``read`` is the benign inspection floor a
-# command falls back to when no heavier pattern matches.
 _DEFAULT_ACTION = "read"
 
 _REMOTE_WORDS: frozenset[str] = frozenset({
@@ -66,9 +50,6 @@ _FILE_MOD_WORDS: frozenset[str] = frozenset({
 _COMPOUND_OPERATORS: tuple[str, ...] = ("&&", "||", ";", "|", "$(", "`")
 _COMPOUND_KEYWORDS: frozenset[str] = frozenset({"eval", "exec", "source", "."})
 
-# Inspection commands. A pipeline or list made only of these is ``read`` — so
-# looking around never asks — as long as none is given an argument that writes
-# a file or runs another program, and no redirection writes a file.
 _READ_ONLY_WORDS: frozenset[str] = frozenset({
     "basename", "cat", "cd", "cut", "df", "diff", "dirname", "du", "echo",
     "egrep", "fgrep", "file", "find", "grep", "head", "ls", "nl", "printf",
@@ -79,20 +60,14 @@ _FIND_WRITE_FLAGS: frozenset[str] = frozenset({
     "-delete", "-exec", "-execdir", "-ok", "-okdir",
     "-fls", "-fprint", "-fprint0", "-fprintf",
 })
-# xargs flags whose value is the next word.
 _XARGS_VALUE_FLAGS: frozenset[str] = frozenset({"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"})
 
 
 def _long_flag(arg: str, *names: str) -> bool:
-    """Whether ``arg`` is one of the long options ``names``, or a prefix of one.
-
-    GNU tools take any unambiguous prefix (``sort --out=x`` is ``--output=x``).
-    """
     name = arg.split("=", 1)[0]
     return name.startswith("--") and len(name) > 2 and any(full.startswith(name) for full in names)
 
 
-# What makes an inspection command write a file or run another program.
 _WRITES_OR_RUNS: dict[str, Callable[[list[str]], bool]] = {
     "find": lambda args: not _FIND_WRITE_FLAGS.isdisjoint(args),
     "sort": lambda args: any(
@@ -102,23 +77,16 @@ _WRITES_OR_RUNS: dict[str, Callable[[list[str]], bool]] = {
     ),
     "rg": lambda args: any(_long_flag(arg, "--pre") for arg in args),
     "file": lambda args: any(arg == "-C" or _long_flag(arg, "--compile") for arg in args),
-    # ``uniq IN OUT`` writes OUT.
     "uniq": lambda args: sum(arg == "-" or not arg.startswith("-") for arg in args) > 1,
 }
 
-# Shell punctuation the tokenizer splits on, and the operators built from it
-# that a read-only pipeline or list may use.
 _SHELL_PUNCTUATION: frozenset[str] = frozenset("();<>|&")
 _SEPARATORS: frozenset[str] = frozenset({"|", "|&", "||", "&&", ";"})
 _REDIRECTS: frozenset[str] = frozenset({"<", ">", ">>", ">|", "&>", "&>>", ">&"})
 _NULL_REDIRECTS: frozenset[str] = frozenset({">", ">>", ">|", "&>", "&>>"})
 _NULL_DEVICE = "/dev/null"
-# Characters bash takes literally inside quotes or after a backslash. Masking
-# them there keeps the tokenizer from reading them as operators or expansions.
 _LITERAL_WHEN_QUOTED: frozenset[str] = _SHELL_PUNCTUATION | {"$", "`", "\n"}
-_MASK_BASE = 0xE000  # Unicode private use area
-# Runs something that is not on the line: command substitution, an expansion
-# beyond a plain ``$NAME`` (a ``$`` before a space is just text), or a second line.
+_MASK_BASE = 0xE000
 _HIDDEN_COMMAND = re.compile(r"[`\n]|\$[^A-Za-z0-9_\s]")
 
 _DESTRUCTIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -175,7 +143,6 @@ _SECRET_PREFIXES: tuple[str, ...] = ("ANTHROPIC_", "OPENAI_")
 
 
 class BashAbility(Ability[BashParamsBag]):
-    """Execute shell commands via ``bash -c`` with policy-gated classification."""
 
     PARAMS: ClassVar[type[ParamBag] | None] = BashParamsBag
     NAME: ClassVar[str] = "bash"
@@ -197,9 +164,6 @@ class BashAbility(Ability[BashParamsBag]):
         return "Shell command execution"
 
     def get_summary(self) -> str:
-        # At build/introspection time (mp is None) return the bare base text so
-        # the search index + SHA map stay machine-independent. On a live request
-        # append the working directory so the model knows where commands run.
         if self.mp is None:
             return self._SUMMARY
         return (
@@ -253,14 +217,6 @@ class BashAbility(Ability[BashParamsBag]):
         return self._PARAMETERS
 
     def classify_action(self, params: dict[str, object]) -> str:
-        """Derive the policy risk class from the COMMAND itself.
-
-        The dispatcher calls this before the policy gate and keys the
-        ``bash.<action>`` permission on the result, so the model can NEVER demote
-        a destructive command to a benign class by self-declaring one — there is
-        no model-supplied action to trust. Returns ``read`` (the benign
-        inspection floor) when no heavier pattern matches.
-        """
         command = str(params.get(Keys.command) or "").strip()
         if not command:
             return _DEFAULT_ACTION
@@ -278,9 +234,6 @@ class BashAbility(Ability[BashParamsBag]):
 
         safe_env = _build_safe_env()
         return _run_command(command, params.timeout_s, safe_env)
-
-
-# ── Classification ─────────────────────────────────────────────────────────
 
 
 def _classify_heuristic(command: str) -> str | None:
@@ -342,13 +295,6 @@ def _has_redirect(command: str) -> bool:
 
 
 def _is_read_only_compound(command: str) -> bool:
-    """Whether every command in a pipeline or list only reads.
-
-    Each must be an inspection command (``_READ_ONLY_WORDS``) given nothing that
-    writes a file or runs another program, and no redirection may write a file.
-    A command substitution, an expansion beyond a plain ``$NAME`` or a second
-    line is never read-only here: what it runs is not on the line.
-    """
     masked = _mask_quoted(command)
     if _HIDDEN_COMMAND.search(masked):
         return False
@@ -376,7 +322,6 @@ def _is_read_only(words: list[str] | None) -> bool:
 
 
 def _xargs_command(args: list[str]) -> list[str]:
-    """The command xargs runs: what follows its own flags (none means ``echo``)."""
     i = 0
     while i < len(args) and args[i].startswith("-"):
         i += 2 if args[i] in _XARGS_VALUE_FLAGS else 1
@@ -384,17 +329,13 @@ def _xargs_command(args: list[str]) -> list[str]:
 
 
 def _command_words(segment: list[str]) -> list[str] | None:
-    """A command and its arguments, without subshell parentheses or redirections.
-
-    None when the segment holds any other shell operator (``&``, ``<(``, a heredoc).
-    """
     words: list[str] = []
     tokens = iter(segment)
     for token in tokens:
         if token in ("(", ")"):
             continue
         if token in _REDIRECTS:
-            next(tokens, None)  # the target, already vetted by _writes_file
+            next(tokens, None)
         elif token[:1] in _SHELL_PUNCTUATION:
             return None
         else:
@@ -403,8 +344,6 @@ def _command_words(segment: list[str]) -> list[str] | None:
 
 
 def _writes_file(tokens: list[str]) -> bool:
-    """Whether a redirection writes a file: anything but a stream sent to the
-    null device (``2>/dev/null``) or copied onto another (``2>&1``)."""
     for token, target in zip(tokens, [*tokens[1:], ""]):
         if ">" not in token:
             continue
@@ -417,7 +356,6 @@ def _writes_file(tokens: list[str]) -> bool:
 
 
 def _tokens(masked: str) -> list[str] | None:
-    """Split a masked command into words and operators; None if it does not parse."""
     lexer = shlex.shlex(masked, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     lexer.commenters = ""
@@ -428,9 +366,6 @@ def _tokens(masked: str) -> list[str] | None:
 
 
 def _mask_quoted(command: str) -> str:
-    """Replace each character bash takes literally — inside quotes or after a
-    backslash — that the tokenizer would otherwise read as an operator or an
-    expansion, so ``grep 'a|b'`` stays one word and ``'$('`` stays text."""
     out: list[str] = []
     quote = ""
     i = 0
@@ -459,9 +394,6 @@ def _mask(ch: str, keep: tuple[str, ...] = ()) -> str:
     return ch
 
 
-# ── Destructive detection ──────────────────────────────────────────────────
-
-
 def _check_destructive(command: str) -> str | None:
     if _is_rm_rf(command):
         return (
@@ -477,13 +409,7 @@ def _check_destructive(command: str) -> str | None:
     return None
 
 
-# ── Subprocess execution ──────────────────────────────────────────────────
-
-
 def _run_command(command: str, timeout_s: int, env: dict[str, str]) -> ToolResult:
-    # The command runs as its own process group so a timeout kills everything it
-    # started: killing only bash orphans its children (a pipeline's grep, a
-    # backgrounded job), which then run on with no limit.
     try:
         with subprocess.Popen(
             ["bash", "-c", command],
@@ -499,7 +425,7 @@ def _run_command(command: str, timeout_s: int, env: dict[str, str]) -> ToolResul
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
-                    pass  # the whole group exited between the timeout and the kill
+                    pass
                 return ToolResult.err(
                     f"Command timed out after {timeout_s}s and was killed.",
                     code="command-timeout",
@@ -525,35 +451,16 @@ def _run_command(command: str, timeout_s: int, env: dict[str, str]) -> ToolResul
     stdout_str = stdout_raw.decode("utf-8", errors="replace")
     stderr_str = stderr_raw.decode("utf-8", errors="replace")
 
-    # Clip combined output to the budget via the shared truncate primitive, giving
-    # stdout priority and reporting clipping uniformly through meta truncated=true.
-    truncated = False
-    stdout_str, clipped_out = truncate(stdout_str, _MAX_OUTPUT_CHARS)
-    if clipped_out:
-        truncated = True
-        stdout_str += _TRUNCATION_NOTICE
-        stderr_str = ""
-    else:
-        stderr_str, clipped_err = truncate(stderr_str, _MAX_OUTPUT_CHARS - len(stdout_str))
-        if clipped_err:
-            truncated = True
-            stderr_str += _TRUNCATION_NOTICE
-
     if not stdout_str and not stderr_str and proc.returncode == 0:
         stdout_str = _EMPTY_SUCCESS_MSG
 
-    meta: "_TruncMeta" = {"truncated": True} if truncated else {}
     return ToolResult.ok(
         {
             "exit_code": proc.returncode,
             "stdout": stdout_str,
             "stderr": stderr_str,
         },
-        **meta,
     )
-
-
-# ── Helpers ────────────────────────────────────────────────────────────────
 
 
 def _is_binary(data: bytes) -> bool:

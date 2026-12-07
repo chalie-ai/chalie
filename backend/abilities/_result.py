@@ -1,10 +1,11 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from services.tmp_storage import new_tmp_path
 
@@ -29,14 +30,31 @@ def truncate(
 READ_CAP_CHARS = 5_000
 
 
-def too_long(path: str | Path) -> str:
-    return f"Content is too long. Contents has been downloaded at: {path}, read it in chunks"
+def payload_text(payload: "str | Mapping[str, object] | Sequence[object]") -> str:
+    if isinstance(payload, str):
+        return payload
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-def download(content: str, name: str) -> str:
-    path = new_tmp_path(f"{name}_{uuid4().hex}.md")
-    Path(path).write_text(content, encoding="utf-8")
-    return too_long(path)
+def _line_per_line(value: object) -> object:
+    if isinstance(value, str) and "\n" in value:
+        return value.split("\n")
+    if isinstance(value, list):
+        return [_line_per_line(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _line_per_line(item) for key, item in value.items()}
+    return value
+
+
+def download(payload: "str | Mapping[str, object] | Sequence[object]", name: str) -> str:
+    from abilities.read import ReadAbility  # noqa: PLC0415
+
+    text = payload if isinstance(payload, str) else json.dumps(
+        _line_per_line(payload), ensure_ascii=False, indent=2,
+    )
+    path = new_tmp_path(f"{name}_{sha256(text.encode()).hexdigest()[:16]}.md")
+    Path(path).write_text(text, encoding="utf-8")
+    return f"Result is too large. Result saved at {path}. Use {ReadAbility.NAME} to read it in chunks."
 
 
 @dataclass(frozen=True, slots=True)

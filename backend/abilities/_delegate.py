@@ -13,7 +13,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import FOLLOW_UP_BLOCK, Ability, B
-from abilities._result import ToolResult
+from abilities._result import READ_CAP_CHARS, ToolResult, download
 from configs.enums.config_type import ConfigTypeEnum
 from exceptions import ThreadArchived
 from models.agent import Agent
@@ -180,7 +180,7 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
                         name, agent.agent_id, turn_id)
             return
         if answer.strip():
-            text = answer
+            text = answer if len(answer) <= READ_CAP_CHARS else download(answer, name)
             response_id = Transcript.last_answer_id(channel, turn_id)
             if response_id is None:
                 raise RuntimeError(f"{name} #{agent.agent_id} turn {turn_id} answered without a settled row")

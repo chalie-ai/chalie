@@ -11,7 +11,7 @@ from typing import ClassVar, cast
 import requests
 
 from abilities._ability import Ability
-from abilities._result import READ_CAP_CHARS, ToolResult, download
+from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.programming_docs_search_params_bag import ProgrammingDocsSearchParamsBag
@@ -413,8 +413,6 @@ def lookup(language: str, query: str) -> ToolResult:
         excerpt = extract_html(html, url=cast(str, candidate["url"]))
         if not excerpt:
             continue
-        if len(excerpt) > READ_CAP_CHARS:
-            excerpt = download(excerpt, "docs")
         degraded = candidate is base_row or (not candidates)
         rows = [{
             "source": source.name,

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING, Callable, cast
 
 from abilities._ability import FOLLOW_UP_BLOCK, UNKNOWN_TOOL
@@ -19,7 +20,8 @@ from services.key_healer import KeyHealer
 from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.find_tools import FindToolsAbility
-from abilities._result import ToolResult
+from abilities.read import ReadAbility
+from abilities._result import READ_CAP_CHARS, ToolResult, download, payload_text
 from exceptions import VaultLockedError
 from models.tool_call import ToolCall
 from services.client_context import ClientContext
@@ -37,40 +39,43 @@ class DispatchService:
     def __init__(self, mp: "MessageProcessor") -> None:
         self.mp = mp
         self._ordinals: dict[str, int] = {}
+        self._previous: tuple[str, str, str] | None = None
 
 
     def dispatch(self, tool_name: str, params: dict[str, object]) -> str:
-        params, act_summary, ability = self._prepare(tool_name, params)
-        if ability is None:
-            return self._unknown(tool_name, params, act_summary)
-
-        result_text, shown, call_id, state = self._dispatch_bound(tool_name, ability, params, act_summary)
-        steer = self._repeat_error_steer(tool_name, result_text) or self._repeat_call_steer(tool_name, params)
-        if call_id is not None:
-            self.mp.tool_call_service.finish(
-                call_id=call_id, result=result_text, shown=shown + steer, state=state,
-            )
-        else:
-            self.mp.tool_call_service.record(
-                tool_name=tool_name, params=params, result=result_text, shown=shown + steer,
-                summary=act_summary, state=state, emit=True,
-            )
-        return shown + steer
+        return self._dispatch(tool_name, params, by_model=False)
 
     def dispatch_model_call(self, tool_name: str, params: dict[str, object]) -> str:
-        if tool_name in self.mp.active_tools:
-            return self.dispatch(tool_name, params)
-        params, act_summary, _ = self._prepare(tool_name, params)
-        return self._unknown(tool_name, params, act_summary)
+        return self._dispatch(tool_name, params, by_model=True)
 
-    def _unknown(self, tool_name: str, params: dict[str, object], act_summary: str | None) -> str:
-        result_text = UNKNOWN_TOOL.format(tool_name=tool_name)
-        steer = self._repeat_error_steer(tool_name, result_text) or self._repeat_call_steer(tool_name, params)
-        self.mp.tool_call_service.record(
-            tool_name=tool_name, params=params, result=result_text, shown=result_text + steer,
-            summary=act_summary, state=ToolCall.ERROR, emit=False,
-        )
-        return result_text + steer
+    def forget_previous_call(self) -> None:
+        self._previous = None
+
+    def _dispatch(self, tool_name: str, params: dict[str, object], *, by_model: bool) -> str:
+        params, act_summary, ability = self._prepare(tool_name, params)
+        call_id: int | None = None
+        if ability is None or (by_model and tool_name not in self.mp.active_tools):
+            result_text = shown = UNKNOWN_TOOL.format(tool_name=tool_name)
+            state, emit = ToolCall.ERROR, False
+        else:
+            result_text, shown, call_id, state = self._dispatch_bound(tool_name, ability, params, act_summary)
+            emit = True
+        call = (tool_name, json.dumps(params, sort_keys=True, default=str), result_text)
+        repeated = by_model and call == self._previous
+        self._previous = call
+        if repeated:
+            result_text = shown = self._render(tool_name, ToolResult.err(_ALREADY_IN_CONTEXT, code="repeated-call"))
+            state = ToolCall.ERROR
+        else:
+            shown += self._repeat_error_steer(tool_name, result_text)
+        if call_id is not None:
+            self.mp.tool_call_service.finish(call_id=call_id, result=result_text, shown=shown, state=state)
+        else:
+            self.mp.tool_call_service.record(
+                tool_name=tool_name, params=params, result=result_text, shown=shown,
+                summary=act_summary, state=state, emit=emit,
+            )
+        return shown
 
     def _prepare(
         self, tool_name: str, params: dict[str, object],
@@ -96,10 +101,6 @@ class DispatchService:
     ) -> dict[str, object]:
         scrub = self.mp.provider_service.sanitize_args
         return {key: value if key in verbatim else scrub(value) for key, value in params.items()}
-
-    def canonical_params(self, tool_name: str, params: dict[str, object]) -> dict[str, object]:
-        params, _act_summary, _ability = self._prepare(tool_name, params)
-        return params
 
     def _dispatch_bound(
         self,
@@ -139,11 +140,6 @@ class DispatchService:
         )
         return _REPEAT_ERROR_STEER if seen else ""
 
-    def _repeat_call_steer(self, tool_name: str, params: dict[str, object]) -> str:
-        if self.mp.repeat_call_count(tool_name, params) >= _REPEAT_CALL_STEER_THRESHOLD:
-            return _REPEAT_CALL_STEER
-        return ""
-
 
     def _authorize(self, permission: str, callback: "Callable[[], str]", summary: str | None = None) -> str:
         return PolicyManager().authorize(
@@ -178,11 +174,12 @@ class DispatchService:
 
         tr = self._run(ability, params, call_id)
 
-        state = ToolCall.ERROR if tr.status == "error" else ToolCall.DONE
-
         ordinal = None
         if tr.rich is not None and self.mp.config.RENDERS_CARDS:
             ordinal = self._next_ordinal(tool_name)
+
+        tr = self._fit(tool_name, tr, ordinal)
+        state = ToolCall.ERROR if tr.status == "error" else ToolCall.DONE
 
         bare = self._render(tool_name, tr, ordinal)
         follow_up = ability.follow_up(tr, action)
@@ -278,6 +275,17 @@ class DispatchService:
         return raw
 
 
+    @staticmethod
+    def _fit(tool_name: str, tr: ToolResult, ordinal: "int | None") -> ToolResult:
+        carded = ordinal is not None and tr.rich is not None
+        payload = tr.rich if carded and tr.rich is not None else tr.body
+        if tool_name == ReadAbility.NAME or len(payload_text(payload)) <= READ_CAP_CHARS:
+            return tr
+        pointer = download(payload, tool_name)
+        if carded:
+            return ToolResult(status="error", body=pointer, meta=tr.meta, code="too-large")
+        return replace(tr, body=pointer)
+
     def _next_ordinal(self, tool_name: str) -> int:
         self._ordinals[tool_name] = self._ordinals.get(tool_name, 0) + 1
         return self._ordinals[tool_name]
@@ -302,10 +310,7 @@ class DispatchService:
 
         head_parts = ["status=success"]
         head_parts.extend(f"{k}={self._meta_val(v)}" for k, v in tr.meta.items())
-        if isinstance(tr.body, (dict, list)):
-            body_str = json.dumps(tr.body, ensure_ascii=False, separators=(",", ":"))
-        else:
-            body_str = str(tr.body)
+        body_str = payload_text(tr.body)
 
         if ordinal is not None and tr.rich is not None:
             body_str = self._render_rich(tool_name, tr, ordinal)
@@ -322,19 +327,17 @@ class DispatchService:
         if not (header.startswith(prefix) and header.endswith(")]")):
             raise ValueError("not a browser envelope")
         meta = header[len(prefix):-2]
-        url: object
-        title: object
-        if meta.startswith("status=success"):
+        if not meta.startswith(("status=success", "status=error")):
+            raise ValueError("header carries no status")
+        fields, _, title_meta = meta.partition(", title=")
+        url: object = {key: value for key, _, value in (f.partition("=") for f in fields.split(", "))}.get("url")
+        title: object = title_meta
+        if url is None and meta.startswith("status=success"):
             body = json.loads(rest.partition("\n")[0])
             page = body.get("page") if isinstance(body, dict) else None
             if not isinstance(page, dict):
                 raise ValueError("success body carries no page object")
             url, title = page.get("url"), page.get("title")
-        elif meta.startswith("status=error"):
-            fields, _, title = meta.partition(", title=")
-            url = {key: value for key, _, value in (f.partition("=") for f in fields.split(", "))}.get("url")
-        else:
-            raise ValueError("header carries no status")
         if not url:
             return "", ""
         if not isinstance(url, str):
@@ -367,12 +370,7 @@ _REPEAT_ERROR_STEER = (
     f"this tool may not be working right now, and ask them how they want to proceed."
 )
 
-_REPEAT_CALL_STEER_THRESHOLD = 2
-
-_REPEAT_CALL_STEER = (
-    "\n\n[loop-guard] You already invoked this exact tool with these exact "
-    "parameters this turn and got the result above. Do NOT call it again with "
-    "the same parameters. Change the parameters, use a different tool, or stop "
-    "calling tools and answer with what you already have. Repeating the identical "
-    "call again will abort this turn."
+_ALREADY_IN_CONTEXT = (
+    "The result of this tool is already in context. Do not use re-call it without "
+    "changing the supplied arguments"
 )

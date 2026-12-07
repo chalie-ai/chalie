@@ -19,7 +19,6 @@ from collections.abc import Callable
 from functools import partial
 from typing import TypeVar, cast
 
-from abilities._result import READ_CAP_CHARS, download
 from services.ask_user import AskUser
 from tools.browser import tabs
 from tools.browser.cdp import CLOSED, COMMAND_TIMEOUT, Browser, BrowserError, Event, get, get_dict, get_objects
@@ -116,7 +115,7 @@ def _no_change() -> dict[str, object]:
 
 
 def _not_loaded(url: str) -> dict[str, object]:
-    return cast("dict[str, object]", _trim(error_envelope(f"No page is open: {url} did not load.")))
+    return error_envelope(f"No page is open: {url} did not load.")
 
 
 
@@ -215,16 +214,6 @@ def _proceed_tab(browser: Browser, tab_id: str, host: str, port: int) -> bool:
     tab.expect("proceed button")
     browser.post("Page.navigate", {"url": blocked.url}, session_id=tab.session_id)
     return True
-
-
-def _trim(value: object, cap: int = READ_CAP_CHARS) -> object:
-    if isinstance(value, str) and len(value) > cap:
-        return value[:cap] + "…[truncated]"
-    if isinstance(value, list):
-        return [_trim(v, cap) for v in value]
-    if isinstance(value, dict):
-        return {k: _trim(v, cap) for k, v in value.items()}
-    return value
 
 
 def _normalize(text: str) -> str:
@@ -552,8 +541,6 @@ class PageSession:
             text = _WHITESPACE_RE.sub("\n\n", cast(str, found).strip())
         else:
             text = self._body_text()
-        if len(text) > READ_CAP_CHARS:
-            return {"note": download(text, "page")}
         return {"text": text}
 
     def _body_text(self) -> str:
@@ -667,12 +654,12 @@ class PageSession:
             page: object = {"url": self._url, "title": self._title(), "status": status}
         except BrowserError:
             page = {}
-        return cast("dict[str, object]", _trim({
+        return {
             "page": page,
             "data": data,
             "changed": changed or _no_change(),
             "error": error,
-        }))
+        }
 
 
 _STATUS_JS = "() => performance.getEntriesByType('navigation')[0]?.responseStatus"

@@ -58,7 +58,6 @@ Input:
 - `## New Turns` — exchanges since then. Reference only; never reply to them. Do not address the user.
 
 Write one living document with exactly these sections:
-- Person — stable identity: name, household, location, role, values, strong stances. Keep up to a maximum of 5 condensed facts which are relevant right now and output only on data you have available. DO NOT try to fill in the gaps. If a fact is not stated, do NOT include it.
 - Now — Is there an ongoing discussion or activity? Describe it in 5-20 words per topic.
 - Holding — promises you made, things you owe, things they asked you to remember.
 - Open — unresolved questions and threads either side said they'd return to. Split this by topic / category.
