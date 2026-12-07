@@ -73,5 +73,23 @@ SOURCE: retraction markers across §4-§16 of the monolith — grep for `~~`, wi
 | "gated-after-logout 401, status has_session false ⇒ logout works" in the same bad run | **Also the harness, for a different reason:** the run assumed a fresh DB but reused one where `dylan` already existed, so `register` returned **409**, nothing was ever logged in, and every subsequent 401 was the correct answer to an unauthenticated request. Never read a green-looking chain that started from a failed login | auth-processes.md §6 |
 | "session rows accumulate — a cleanup concern if `SESSION_DRIVER=database` is used long term" | **Not ours to solve.** The framework prunes natively: `laravel-rust-http-0.2.0/src/session/middleware.rs:192-194` runs `store.collect_garbage(lifetime)` after the route when `config.session.lottery.draw()` fires. 20 rows present simply means 20 unexpired rows at a 30-day lifetime. v1's `cleanup_expired_sessions()` (`auth_session_service.py:158-165`) has **no port target** | auth-processes.md §6 |
 
+## 7 Dec — four things I wrote that reading the source disproved
+
+| Claim as written | Measured correction | Where |
+|---|---|---|
+| Row 42: "trim `links[]` with `on_each_side(0)`" | **No such setter.** `on_each_side` is a private field; `pagination/mod.rs:218-350` exposes `new / items / into_items / map / last_page / has_more_pages / url / page_name / previous_page_url / next_page_url / with_query_string / appends / with_path` — nothing for the window. The only trim lever is `simple_paginate` (drops `last_page`, `last_page_url`, `links`, `total`; adds `current_page_url`) | decisions-15-28.md #42, api-1b.md |
+| Row 24: "**no `indexed_at` in the initial migration**" (carried from §12.19) | Wrong. `episodes`, `data_graph`, `memory_graph`, `memory_map` all ship `indexed_at TEXT DEFAULT NULL`. What does not exist is an **index on the column**, so any query on it needs a forward migration regardless of when the writing behaviour is decided. The open question is narrower than the row implied | decisions-15-28.md #24 |
+| 6 Dec working default: `auth_sessions` "still backs the wrapper-token/vault bookkeeping v1 depends on" | **Unverified inference, and false.** `wrapper_tokens` is its own table and `AuthSession` had **zero call sites** in `src/` — the model and its mount were the only references. I justified keeping a table by a role it had never had; Dylan's "39: A" deleted it | auth-processes.md §4 |
+| "42 rows; 6 still open (7, 11, 24, 33, 39, 42)" | **33 was already answered** (mirror the base, catch-up as its own pass), and I had already told myself that in the 08:05 message without fixing the index. After 39A + 42A: **3 open — 7, 11, 24**, and 11 and 24 are parked by Dylan's choice, so exactly one row awaits him | INDEX.md |
+
+## 7 Dec — numbers that were right at their moment and went stale
+
+| Figure | What happened |
+|---|---|
+| Census **72 → 73 → 72** tables | 72 was the pass-2 count and **missed `sqlite_sequence`** (created with the first AUTOINCREMENT table); corrected to 73; 39A removed `auth_sessions` → **72 again, for a different reason**. Quote the composition (33 Chalie + 8 framework + 6 virtual + 24 shadow + 1 sequence), never the bare total |
+| Drift **23 → 29 → 34 commits** | Re-measured 7 Dec 08:15: `git rev-list --count cf9fa264..origin/rc-1.4.0` = **34**, `--shortstat` = **391 files, +8,313 / −45,656**, `VERSION` 1.4.3. The INDEX carried the 6 Dec figure. Upstream moves faster than the plan gets edited |
+| api-1b.md: "Not done by `#235`: the two auth registrations" | True when written at 23:30, **stale by 07:00** — pass 3 landed them in `0cdff9e2`. Rewritten to cite `app.rs:14` `.with_auth` and `users.rs:7` `#[derive(Authenticatable)]` |
+| INDEX line 22: a 1.9 KB `#237` brief asserting "the vault predicate belongs in `UserProvider::find`, not a middleware" | Superseded by measurement the same night: v1 only *denies* while sealed (`auth_session_service.py:124`) and keeps the row, while `find → None` makes the guard destroy the session. Shipped code has **no provider impl** — the predicate is `gate.rs:41` `if vault::sealed()`. Row deleted |
+
 ## Pointers — what this chunk no longer holds
 Reversed by later measurement (the 22-row register) → corrections-reversed.md. Figures an audit re-measured against itself (§12.20) and the stale strings not to port → corrections-figures.md.
