@@ -102,9 +102,10 @@ class TurnCompaction(Ability[CompactionParamsBag]):
                     f"into an empty summary"
                     + (f" (sub-processor failed: {reason})" if reason is not None else "")
                 ) from reason
-            folding = folding[1:]
+            carried = folding[:1] if folding and folding[0].tool_name == self.NAME else []
+            folding = carried + folding[len(carried) + 1:]
             dropped += 1
-            left = len(self._lines(mp, folding))
+            left = len(self._lines(mp, folding[len(carried):]))
             if left < COMPACTION_FLOOR_CHARS:
                 raise CompactionFailed(
                     f"turn compaction could not fit for turn {mp.turn_id} "

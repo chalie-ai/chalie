@@ -1,10 +1,3 @@
-# Copyright 2026 Chalie AI
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
 
 
 from __future__ import annotations
@@ -27,6 +20,7 @@ from models.agent import Agent
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from services.agent_service import AgentService
+from services.turn_compaction_service import COMPACTIONS
 
 logger = logging.getLogger(__name__)
 
@@ -193,9 +187,14 @@ def sender(call: ToolCall) -> Agent:
     return agent
 
 
+def _last_model_call(channel: str, turn_id: int) -> "ToolCall | None":
+    calls = [call for call in ToolCall.by_turn(channel, turn_id) if call.tool_name not in COMPACTIONS]
+    return calls[-1] if calls else None
+
+
 def ended_on_message_parent(channel: str, turn_id: int) -> bool:
-    calls = ToolCall.by_turn(channel, turn_id)
-    return bool(calls) and calls[-1].tool_name == MessageParentAbility.NAME and calls[-1].state == ToolCall.DONE
+    call = _last_model_call(channel, turn_id)
+    return call is not None and call.tool_name == MessageParentAbility.NAME and call.state == ToolCall.DONE
 
 
 def waiting_reminder(channel: str, thread_id: int, opener: int | None) -> str:
@@ -209,7 +208,8 @@ def waiting_reminder(channel: str, thread_id: int, opener: int | None) -> str:
             .get()
         )
         if not AgentService.archived(agent)
-        and (call := ToolCall.by_turn(agent.channel, agent.turn_id)[-1]).id != opener
+        and (call := _last_model_call(agent.channel, agent.turn_id)) is not None
+        and call.id != opener
         and Transcript.filter("channel", channel).filter("tool_call_id", str(call.id)).exists()
     ]
     if not agents:

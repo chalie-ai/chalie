@@ -8,10 +8,9 @@ from flask import request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
-from abilities.thread_compaction import ThreadCompaction
-from abilities.turn_compaction import TurnCompaction
 from models.memory import MemoryRow
 from models.tool_call import ToolCall
+from services.turn_compaction_service import COMPACTIONS
 from services.file_mapper_service import FileMapperService
 from services.llm_log_service import LlmLogService, VALID_WINDOWS
 from services.time_utils import utc_now
@@ -41,7 +40,7 @@ system_ns = Namespace("system", description="System operations", path="/api/syst
 _SIGNAL_SOURCE_HEALTH = "/health"
 
 _RECORDS_LIMIT = 250
-_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", ThreadCompaction.NAME, TurnCompaction.NAME, "thinking")
+_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", *COMPACTIONS, "thinking")
 
 _LOG_TAIL_BYTES = 256 * 1024
 _ERROR_LEVELS = frozenset({"ERROR", "CRITICAL"})

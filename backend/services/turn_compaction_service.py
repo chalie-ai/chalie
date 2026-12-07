@@ -9,6 +9,8 @@ if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
     from models.tool_call import ToolCall
 
+COMPACTIONS = (ThreadCompaction.NAME, TurnCompaction.NAME)
+
 
 class ExchangeFold(NamedTuple):
 

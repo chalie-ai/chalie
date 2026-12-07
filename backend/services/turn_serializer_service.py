@@ -12,8 +12,6 @@ from typing import cast
 from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.subtask import reply_from, speaker
-from abilities.thread_compaction import ThreadCompaction
-from abilities.turn_compaction import TurnCompaction
 from abilities.web_browse import WebBrowseAbility
 from services.database import Database
 from services.dispatch_service import DispatchService
@@ -21,6 +19,7 @@ from services.file_mapper_service import FileMapperService
 from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
 from services.rich_media_parser import parse as _parse_rich_media
 from services.time_utils import parse_utc
+from services.turn_compaction_service import COMPACTIONS
 from configs.channels import config_for
 from models.plan_task import PlanTask
 from models.thread import Thread
@@ -34,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 _TYPE = "user"
 _PREVIEW_CHARS = 200
-_COMPACTOR_TOOLS = (ThreadCompaction.NAME, TurnCompaction.NAME)
 
 
 def _fetch_tool_calls_for_transcripts(transcript_ids: list[int]) -> list[dict[str, object]]:
@@ -135,7 +133,7 @@ def _tool_call_chips(
             "delegate": delegates.get(cast("int", c["id"])),
         }
         for c in own_calls
-        if c["tool_name"] not in _COMPACTOR_TOOLS
+        if c["tool_name"] not in COMPACTIONS
     ]
 
 
