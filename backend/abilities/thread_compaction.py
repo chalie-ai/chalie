@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
     class _CompactionParent(Protocol):
         _compaction_kept_rows: int
+        compaction_tokens_saved: "int | None"
         turn_id: "int | None"
         fork_view: bool
         provider_id: "int | None"
@@ -159,6 +160,12 @@ class ThreadCompaction(Ability[CompactionParamsBag]):
                 "were dropped unsummarised to fit the fold",
                 channel, mp.turn_id, rows_compacted, dropped,
             )
+
+        response = sub.last_response
+        read = response.context_tokens if response is not None else None
+        if response is not None and read is not None and response.tokens_output is not None:
+            wrote = max(0, response.tokens_output - (response.tokens_thinking or 0))
+            mp.compaction_tokens_saved = max(0, read - wrote)
 
         rows = mp.transcript_service.read()
         mp.compaction_service.write(max(cast(int, r.id) for r in rows), summary)

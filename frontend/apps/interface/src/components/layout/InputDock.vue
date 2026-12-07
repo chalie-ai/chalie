@@ -13,6 +13,7 @@ import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { useVoiceStore } from '../../stores/voice';
 import { useAttachmentsStore } from '../../stores/attachments';
 import { useContextSizeStore } from '../../stores/contextSize';
+import { useCompactionStore } from '../../stores/compaction';
 import { lsGet, lsSet } from '../../utils/storage';
 import { providers, system } from '../../api';
 import type { Provider } from '../../api/providers';
@@ -47,6 +48,7 @@ const session = useSessionStore();
 const voiceStore = useVoiceStore();
 const attachments = useAttachmentsStore();
 const contextSizes = useContextSizeStore();
+const compaction = useCompactionStore();
 const { available: voiceAvailable, recorderState } = storeToRefs(voiceStore);
 const percentShown = ref(false);
 
@@ -98,6 +100,7 @@ const triggerLabel = computed(() => {
 });
 const contextSize = computed(() => contextSizes.sizeFor(props.type, props.turnId));
 const percentUsed = computed(() => (contextSize.value == null ? null : Math.round(contextSize.value * 100)));
+const compacting = computed(() => compaction.isRunning(props.type, props.turnId));
 const ringLevel = computed(() => {
   const used = percentUsed.value ?? 0;
   if (used <= 50) return 'low';
@@ -478,7 +481,11 @@ onBeforeUnmount(() => {
           </template>
         </div>
       </div>
-      <div v-if="percentUsed != null" class="context-ring">
+      <div v-if="compacting" class="context-ring context-ring__meter" role="status">
+        <span class="context-ring__loader" aria-hidden="true" />
+        <span class="context-ring__compacting">compacting...</span>
+      </div>
+      <div v-else-if="percentUsed != null" class="context-ring">
         <div
           id="contextDisplay"
           class="context-ring__meter"

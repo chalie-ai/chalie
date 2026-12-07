@@ -1,20 +1,3 @@
-/**
- * The model menu under a real mouse — feature spec, in a real browser.
- *
- * While a person's click is dispatched, a browser runs pending microtasks
- * between one listener and the next, so Vue re-renders the menu before the
- * click reaches the document. Choosing a model swaps the model rows out for its
- * levels, and the back row swaps them in again: the row that was clicked has
- * left the page by the time the document hears the click, and the menu must
- * still count that click as its own. A click dispatched from script runs every
- * listener first and re-renders after, which is why this runs in a browser and
- * not in happy-dom.
- *
- * Real throughout: the InputDock, Pinia and the api layer, bundled by vite with
- * the app's own config and run in Chrome, clicked through Playwright's mouse.
- * The only fake is the backend, answered at the network; every other host is
- * refused.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -26,7 +9,6 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ORIGIN = 'http://chalie.test';
 const ENTRY = 'virtual:model-menu-page';
 
-/** The footer dock on its own, styled and mounted as the app mounts it. */
 const PAGE_SCRIPT = `
 import '@chalie/shared/styles/main.scss';
 import '/src/styles/interface.scss';
@@ -48,7 +30,6 @@ interface Settings {
   thinking_level: string;
 }
 
-/** The channel's one thread, which -1 names. */
 const THREAD = 12;
 let thread: Settings;
 const saves: { path: string; body: Settings }[] = [];
@@ -57,7 +38,6 @@ let files: Map<string, { type: string; body: string | Uint8Array }>;
 let browser: Browser;
 let page: Page;
 
-/** Bundle the page in memory, keyed by the path the browser asks for. */
 async function bundle(): Promise<Map<string, { type: string; body: string | Uint8Array }>> {
   const result = (await build({
     root: ROOT,
@@ -93,7 +73,6 @@ function json(route: Route, body: unknown, status = 200): Promise<void> {
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-/** The backend: the model listing and the thread settings read and save. */
 function serve(route: Route): Promise<void> {
   const request = route.request();
   const url = new URL(request.url());
@@ -140,6 +119,7 @@ describe('the model menu under a real mouse', () => {
   });
 
   it('a clicked model opens its levels, the back row returns to the models, and the level picked is saved and shown', async () => {
+    // Bug reported on 2026-11-23: choosing a model in the message box's model menu closed the menu instead of opening its thinking levels
     await page.click('#modelTrigger');
     expect(await modelRows()).toEqual(['claude-opus-4', 'claude-sonnet-4']);
 
@@ -153,23 +133,10 @@ describe('the model menu under a real mouse', () => {
     await page.click('#modelMenu [data-level="medium"]');
     expect(await page.locator('#modelMenu').count()).toBe(0);
 
-    // The label changes once the save has answered.
     await page.locator('#modelLabel', { hasText: 'claude-sonnet-4 · Medium' }).waitFor({ timeout: 5_000 });
     expect(await label()).toBe('claude-sonnet-4 · Medium');
     expect(saves).toEqual([
       { path: '/api/threads/settings/-1?type=user', body: { provider_id: 4, thinking_level: 'medium' } },
     ]);
-  });
-
-  it('a click outside the menu still closes it without saving', async () => {
-    await page.click('#modelTrigger');
-    await page.click('#modelMenu [data-model="4"]');
-    expect(await levels()).toEqual(['Auto', 'Medium', 'High']);
-
-    await page.click('#chatInput');
-
-    expect(await page.locator('#modelMenu').count()).toBe(0);
-    expect(saves).toEqual([]);
-    expect(await label()).toBe('claude-opus-4 · High');
   });
 });

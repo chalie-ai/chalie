@@ -205,6 +205,8 @@ class MessageProcessor:
         self._idle_since_nudge: bool = False
         self._context_limit_hits: int = 0
         self._context_occupied: int | None = None
+        self.last_response: "ProviderResponse | None" = None
+        self.compaction_tokens_saved: int | None = None
 
         self._consumed_through: int = 0
         self.consumed_joins: dict[int, list[Transcript]] = {}
@@ -562,6 +564,7 @@ class MessageProcessor:
 
     def _step(self) -> "ProviderResponse":
         response = self._send_fitting()
+        self.last_response = response
         self._record_context_size(response)
         tool_calls = response.tool_calls
         if not tool_calls:
@@ -729,15 +732,25 @@ class MessageProcessor:
         self._conversation = []
 
     def _compact_thread(self) -> None:
-        rendered = self.dispatch_service.dispatch(
-            ThreadCompaction.NAME, {"act_summary": "Compacting conversation"},
-        )
-        head = rendered.splitlines()[0] if rendered else ""
-        if head.startswith(f"[{ThreadCompaction.NAME}(status=error"):
-            raise CompactionFailed(
-                f"thread compaction failed on turn {self.turn_id} channel={self.channel}: "
-                f"{rendered.strip()}"
+        self.compaction_tokens_saved = None
+        self.push_websocket(TurnSignal.compacting(self))
+        saved: int | None = None
+        after_id: int | None = None
+        try:
+            rendered = self.dispatch_service.dispatch(
+                ThreadCompaction.NAME, {"act_summary": "Compacting conversation"},
             )
+            head = rendered.splitlines()[0] if rendered else ""
+            if head.startswith(f"[{ThreadCompaction.NAME}(status=error"):
+                raise CompactionFailed(
+                    f"thread compaction failed on turn {self.turn_id} channel={self.channel}: "
+                    f"{rendered.strip()}"
+                )
+            saved = self.compaction_tokens_saved
+            checkpoint = self.compaction_service.get() if saved is not None else None
+            after_id = checkpoint.compacted_up_to_id if checkpoint is not None else None
+        finally:
+            self.push_websocket(TurnSignal.compacted(self, saved, after_id))
 
     def _send_fitting(self) -> "ProviderResponse":
         while True:

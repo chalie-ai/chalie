@@ -439,6 +439,10 @@ body {
 .voice-rec-btn__spinner {
   width: 14px;
   height: 14px;
+}
+
+.voice-rec-btn__spinner,
+.context-ring__loader {
   border: 2px solid var(--control);
   border-top-color: var(--muted);
   border-radius: 50%;
@@ -606,6 +610,18 @@ body {
 
 .context-ring--high .context-ring__fill {
   stroke: var(--deny-text);
+}
+
+.context-ring__loader {
+  width: var(--icon);
+  height: var(--icon);
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.context-ring__compacting {
+  color: var(--muted);
+  font-weight: 600;
 }
 
 .context-ring__label {

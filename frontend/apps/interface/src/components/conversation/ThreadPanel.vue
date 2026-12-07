@@ -7,6 +7,7 @@ import type { DelegateRef } from '@chalie/shared';
 import type { ConversationTurnBlock, DelegateTurnBlock } from '../../api/conversation';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { usePendingStore } from '../../stores/pending';
+import { useCompactionStore } from '../../stores/compaction';
 import { useProjectsStore } from '../../stores/projects';
 import { useAgentsStore } from '../../stores/agents';
 import { delegateState } from '../../utils/liveActTrail';
@@ -44,6 +45,7 @@ const session = useSessionStore();
 const projects = useProjectsStore();
 const agents = useAgentsStore();
 const sidebar = useThreadSidebarStore();
+const compaction = useCompactionStore();
 
 const open = computed(() => (delegateMode ? session.panelDelegate != null : session.threadOpen));
 
@@ -192,7 +194,10 @@ function _teardownSurface(): void {
   hydrated.value = false;
   expired.value = false;
   blockWorking.value = false;
-  if (!delegateMode) session.panelTitle = '';
+  if (!delegateMode) {
+    session.panelTitle = '';
+    compaction.forgetNotes();
+  }
 }
 
 async function _openTurn(turnId: number, type: string): Promise<void> {

@@ -1,24 +1,3 @@
-/**
- * THE PHONE VIEWPORT — feature spec, in a real browser.
- *
- * A phone gives the chat 390px and nothing more: the page refuses horizontal
- * scroll (html/body `overflow-x: hidden` in interface.scss) and refuses zoom
- * (`touch-action`, and the WebKit gestures main.ts cancels), so every reply,
- * card and control has to fit the width it is given. What fits is a layout
- * question, and a layout question can only be answered where layout happens —
- * happy-dom resolves no box for anything — so this bundles the app and asks
- * Chrome where the edges land at 390×844.
- *
- * Real throughout: ChalieBubble under its own global `.chalie-markup` rules,
- * ImagePreviewCard, ContactsCard, the shared code-entry field, the InputDock
- * composer, the app's own stylesheets — bundled by vite with the app's own
- * config and run in Chrome. The fakes are the backend and the two wide images,
- * answered at the network; every other host is refused. The mount is a
- * `.conversation-spine`, the gutters and measure the phone actually gives it.
- *
- * Each test names the one thing that must not stick out; revert the fix it
- * covers and that test goes red.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -29,40 +8,18 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ORIGIN = 'http://chalie.test';
 const ENTRY = 'virtual:phone-viewport-page';
 
-/** iPhone 14: the width nothing may exceed, and the height it scrolls within. */
 const PHONE = { width: 390, height: 844 };
 
-/** A URL 200 characters long with no break opportunity anywhere in it. */
 const LONG_URL = `https://chalie.example/${'unbreakablepathsegment'.repeat(12)}`.slice(0, 200);
 
-/** An e-mail address exactly 120 characters, breakable at nothing but its '@'. */
 const LONG_EMAIL = `adeleling${'branchofficenotifications'.repeat(3)}branchofficenotificat@chalie.example`;
 
-/** A number as unbreakable, so the chip beside it has to give too. */
 const LONG_PHONE = `+447700900${'1'.repeat(30)}`;
 
-/** A cell whose every word is one unbreakable run of 80 characters. */
 const WIDE_CELL = 'unbreakabletablecell'.repeat(4);
 
-/**
- * A table the column cannot hold: 24 of them, each a long cell.
- *
- * Six columns of long words would prove nothing — a table with a definite width
- * is squeezed to the column it is given, and a long word in it is already
- * re-broken by `.speech-form__text { word-break: break-word }`. So such a table
- * ends at the bubble with or without the fix, in Chrome. What the column
- * genuinely cannot hold is a table whose *columns*, each carrying its own cell
- * padding, together outgrow it: a spreadsheet-shaped reply. That is the case
- * the table's own sideways scroll exists for, and the one that runs off a 390px
- * screen when the table is left as a plain 100%-wide box.
- */
 const WIDE_COLUMNS = 24;
 
-/**
- * The reply, wide in every way a reply can be wide: that table, an `<img>`
- * 1200px across, and a URL that will not break. It arrives through renderMarkup
- * as any reply does.
- */
 const row = (tag: string) =>
   `<tr>${Array.from({ length: WIDE_COLUMNS }, (_, column) => `<${tag}>${WIDE_CELL}${column}</${tag}>`).join('')}</tr>`;
 
@@ -73,17 +30,6 @@ const WIDE_REPLY = [
   `<p>${LONG_URL}</p>`,
 ].join('\n');
 
-/**
- * Both fixtures draw 1200 units across, so an unconstrained image asks for
- * 1200px of layout. The reply's carries an intrinsic 1200×800; the card's
- * declares no size at all, which is the case ImagePreviewCard documents — a
- * bitmap that "reports 0×0", where the card's own CSS is what sizes the image
- * rather than the component's ratio-derived inline width. That CSS is the
- * subject here.
- *
- * renderMarkup only ever serves an image `src` over http(s), so both come from
- * the network rather than inline as a data URL.
- */
 const PANORAMA_1200 =
   '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">' +
   '<rect width="1200" height="800" fill="#7A2430"/></svg>';
@@ -91,7 +37,6 @@ const PREVIEW_1200 =
   '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" viewBox="0 0 1200 800">' +
   '<rect width="1200" height="800" fill="#1F4A86"/></svg>';
 
-/** One reply, one card image, one contact, one shared field, one composer. */
 const PAGE_SCRIPT = `
 import '@chalie/shared/styles/main.scss';
 import '/src/styles/interface.scss';
@@ -151,7 +96,6 @@ let files: Map<string, { type: string; body: string | Uint8Array }>;
 let browser: Browser;
 let page: Page;
 
-/** Bundle the page in memory, keyed by the path the browser asks for. */
 async function bundle(): Promise<Map<string, { type: string; body: string | Uint8Array }>> {
   const result = await build({
     root: ROOT,
@@ -170,7 +114,6 @@ async function bundle(): Promise<Map<string, { type: string; body: string | Uint
       rollupOptions: { input: ENTRY, output: { entryFileNames: 'page.js' } },
     },
   });
-  // In build mode, never watch mode, vite answers with the bundle itself.
   if (!('output' in result)) throw new Error('vite build returned a watcher, not a bundle');
 
   const out = new Map<string, { type: string; body: string | Uint8Array }>();
@@ -193,7 +136,6 @@ async function bundle(): Promise<Map<string, { type: string; body: string | Uint
   return out;
 }
 
-/** The page's own files, the two images, and a dock with one model to name. */
 function serve(route: Route): Promise<void> {
   const url = new URL(route.request().url());
   if (url.origin !== ORIGIN) return route.abort();
@@ -231,7 +173,6 @@ const MARKUP = `${BUBBLE} .chalie-markup`;
 const TABLE = `${MARKUP} .chalie-table`;
 const CARD = '.rich-card.ct';
 
-/** Right edge of an element as painted; `within` scopes it to its container. */
 function right(selector: string, within?: string): Promise<number> {
   return page.evaluate(
     (path) => (document.querySelector(path) as Element).getBoundingClientRect().right,
@@ -239,7 +180,6 @@ function right(selector: string, within?: string): Promise<number> {
   );
 }
 
-/** How far an element's own content reaches past the box it is given. */
 function overflowX(selector: string): Promise<{ box: number; content: number }> {
   return page.evaluate((path) => {
     const element = document.querySelector(path) as HTMLElement;
@@ -247,7 +187,6 @@ function overflowX(selector: string): Promise<{ box: number; content: number }> 
   }, selector);
 }
 
-/** The page's content width, as the element that actually carries the overflow. */
 function contentWidth(): Promise<{ body: number; document: number }> {
   return page.evaluate(() => ({
     body: document.body.scrollWidth,
@@ -264,10 +203,6 @@ beforeEach(async () => {
   page = await browser.newPage({ viewport: PHONE });
   await page.route('**/*', serve);
   await page.goto(`${ORIGIN}/`);
-  // useMarkup lazy-loads a reply's images (its `_wireImage`), so the wide one below
-  // the fold is fetched only once a reader scrolls the reply to it, as a phone
-  // does — and it has to have loaded, because its own 1200px is what the CSS is
-  // then asked to contain.
   await page.evaluate((selector) => document.querySelector(selector)?.scrollIntoView(), `${MARKUP} img`);
   await page.waitForFunction(
     (selector) => {
@@ -293,39 +228,32 @@ afterAll(async () => {
 
 describe('the chat inside 390px', () => {
   it('keeps a 24-column table and a 1200px image inside the reply they arrived in', async () => {
+    // Bug reported on 2026-12-06: on a phone a wide table and a large image in a reply ran past the screen edge
     const bubble = await right(BUBBLE);
     const table = await right('.chalie-table', MARKUP);
     const image = await right('img', MARKUP);
     const page_ = await contentWidth();
 
-    // Nothing on the page may widen it: the page is scrolled by dragging, never
-    // sideways, so an element reaching past the phone is an element cut off.
-    // body is the scroll container that carries the overflow, and the document
-    // with it — both are read, so nothing wide hides below the fold either.
     expect(page_.body).toBeLessThanOrEqual(PHONE.width);
     expect(page_.document).toBeLessThanOrEqual(PHONE.width);
 
-    // Too many columns for the column: the table's box still ends at the bubble,
-    // and the table scrolls sideways inside it instead of pushing the reply — and
-    // the page — wider.
     expect(table).toBeLessThanOrEqual(bubble);
     const scroll = await overflowX(TABLE);
     expect(scroll.content).toBeGreaterThan(scroll.box);
 
-    // An image gives to the column's width rather than keeping its own.
     expect(image).toBeLessThanOrEqual(bubble);
   });
 
   it('keeps a card image inside the card that frames it', async () => {
+    // Bug reported on 2026-12-06: on a phone an image card's picture ran past the card and the screen edge
     const card = await right('.image-preview-card');
     const image = await right('.image-preview-card__img', '.image-preview-card');
 
-    // The card used to size the image off the window (90vw), which is wider than
-    // the card once the card sits inside its own padding.
     expect(image).toBeLessThanOrEqual(card);
   });
 
   it('keeps a 120-character e-mail and a long number inside the contact card', async () => {
+    // Bug reported on 2026-12-06: on a phone long contact details ran past the contact card
     const card = await right(CARD);
     const pastCard = await page.evaluate((selector) => {
       const cardRight = document.querySelector(selector)!.getBoundingClientRect().right;
@@ -334,23 +262,18 @@ describe('the chat inside 390px', () => {
       );
     }, CARD);
 
-    // A chip is a flex item: without a floor under its width it pushes past the
-    // card rather than shrink, and without a wrap its e-mail runs out of it.
     expect(pastCard).toHaveLength(2);
     for (const past of pastCard) expect(past).toBeLessThanOrEqual(0);
     expect(card).toBeLessThanOrEqual(PHONE.width);
   });
 
   it('composes at 16px, the size iOS Safari leaves unzoomed', async () => {
+    // Bug reported on 2026-12-06: on a phone tapping the message box zoomed the page in
     const composer = await page.evaluate(
       () => getComputedStyle(document.querySelector('#main_dock .input-dock__textarea')!).fontSize,
     );
     expect(composer).toBe('16px');
 
-    // Including a field whose own type outranks a plain element selector: the
-    // shared code entry sets 12px on two classes (.activity__code
-    // .activity__code-input in packages/shared/src/ui/AskCodeEntry.vue), and a
-    // focused 12px field zooms the page just the same.
     const codeEntry = await page.evaluate(
       () => getComputedStyle(document.querySelector('.activity__code-input')!).fontSize,
     );
@@ -358,9 +281,7 @@ describe('the chat inside 390px', () => {
   });
 
   it('pans and flicks but never zooms, wherever the finger lands', async () => {
-    // Fitting the screen makes pinch and double-tap zoom unnecessary. The gesture
-    // events main.ts cancels are iOS Safari's own and only run in the app; the
-    // stylesheet's rule is what covers every surface, and every finger.
+    // Bug reported on 2026-12-06: on a phone the chat could be pinch-zoomed out of its layout
     expect(await page.evaluate(() => getComputedStyle(document.body).touchAction)).toBe('pan-x pan-y');
   });
 });

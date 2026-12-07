@@ -1,9 +1,3 @@
-<!-- Renders a turn block as gutterless speaker rows: each segment of the turn
-     reads as the user bubble, then each of Chalie's steps as a chat message of
-     its own — its thinking and tool calls on one line, then what it said — and
-     a footer under the step that closes the segment.
-     Message spacing gives the rhythm (no avatar gutter). Shared by the thread
-     panel and a subagent's transcript so both keep identical row rhythm. -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ConfigType, useAsksStore } from '@chalie/shared';
@@ -21,6 +15,7 @@ import ChalieBubble from './ChalieBubble.vue';
 import ActivityLine from './ActivityLine.vue';
 import BubbleFooter from './BubbleFooter.vue';
 import PlanCard from './PlanCard.vue';
+import { useCompactionStore } from '../../stores/compaction';
 
 const props = withDefaults(
   defineProps<{
@@ -30,23 +25,12 @@ const props = withDefaults(
   { type: ConfigType.USER },
 );
 
-/** Set when this block is a delegate (subagent) turn, read by its channel: the
- *  turn has no type, its stop undoes nothing, and its user-role rows are the
- *  task Chalie handed over. */
 const channel = computed(() => props.block.channel ?? null);
 
-/** Whether this turn's subagents reply late: only the person's chat — its
- *  main exchange or a thread — gets a subagent's answer as a later message;
- *  a scheduled task and a subagent's own turn wait for it. */
 const repliesLate = computed(() => channel.value == null && props.type === ConfigType.USER);
 
 const asks = useAsksStore();
 
-/** This turn's open permission ask, question or sign-in code ask, if any: the first queued
- *  one whose `origin` names this view's (turn_id, type) identity — the same
- *  pair the lane resolver matches a card's origin on. A subagent's ask
- *  inherits its caller's origin, so it waits on the caller's line, never a
- *  delegate's. */
 const pendingAsk = computed<InlineAsk | null>(() =>
   channel.value == null
     ? (asks.inline.find(
@@ -55,23 +39,14 @@ const pendingAsk = computed<InlineAsk | null>(() =>
     : null,
 );
 
-/** The running step's live line: its calls are the turn's act-trail pills
- *  (derived from WS signals), and it carries the stop and the parked ask. */
 const liveLine = computed(() => ({
   pills: props.block.working ? liveTrailsFor(channel.value ?? props.type, props.block.turn_id).flatMap((t) => t.pills) : [],
   undoable: channel.value == null,
-  // A subagent transcript's stop belongs to its pop-out's header, not to this
-  // line: the line keeps "Thinking…" and offers no stop of its own. A chat
-  // turn's line keeps its own "Stop and undo".
   stopControl: channel.value == null,
   ask: pendingAsk.value,
   repliesLate: repliesLate.value,
 }));
 
-/** Whether a subagent this turn started still runs — marked on the turn so a
- *  dropped socket knows to re-read it (see the session store's disconnect).
- *  On the chat a subagent outlives the call that started it, so whether it
- *  runs is `delegateState`'s, the status its call's mark reads too. */
 const subtasksRunning = computed(() =>
   [
     ...liveLine.value.pills.map((pill) => pill.delegate),
@@ -79,26 +54,18 @@ const subtasksRunning = computed(() =>
   ].some((delegate) => delegate != null && delegateState(delegate) === 'working'),
 );
 
-/** The running step: the row a live call was dropped from, else — before a
- *  refetch returned that row — none yet, so its block is the live line alone,
- *  reading "Thinking…" until the first pill lands. While it has said nothing,
- *  the steps that said nothing right before it are part of it. Its key never
- *  changes, so the live line never remounts as the step moves. */
 interface ActivityRow {
   kind: 'activity';
   key: string;
   message: ConversationMessage | null;
 }
 
-/** A row as its speaker's message — an assistant row as its step's block. */
 interface MsgRow {
   kind: 'msg';
   key: string;
   message: ConversationMessage;
 }
 
-// The meta line that ends a segment, under the row that closes it: timestamp,
-// the segment's duration when it did work, and actions.
 interface FooterRow {
   kind: 'footer';
   key: string;
@@ -106,22 +73,40 @@ interface FooterRow {
   durationMs: number | null;
 }
 
-/** The still-working exchange's plan, standing under the message it plans
- *  and ticking as the agent works it; it scrolls with its turn. It is
- *  scaffolding for the work, so a settled exchange shows no plan at all. */
 interface PlanRow {
   kind: 'plan';
   key: string;
   tasks: PlanTask[];
 }
 
-type DisplayRow = MsgRow | ActivityRow | FooterRow | PlanRow;
+interface NoteRow {
+  kind: 'note';
+  key: string;
+  tokensSaved: number;
+}
 
-/** Ids of the user rows a cancel of this working turn would remove: the
- *  trailing run of user rows nothing has answered yet, stopping at a row that
- *  joined the running turn — a cancel keeps that one and everything before it.
- *  The same rule the backend trims a cancelled turn by. A stop hands the text
- *  back to the dock only when its row is one of these. */
+type DisplayRow = MsgRow | ActivityRow | FooterRow | PlanRow | NoteRow;
+
+const compaction = useCompactionStore();
+
+function rowMessageId(row: DisplayRow): number | null {
+  return (row.kind === 'msg' || row.kind === 'footer' || row.kind === 'activity') && row.message
+    ? Number(row.message.id)
+    : null;
+}
+
+function lastRowAtOrBefore(rows: DisplayRow[], afterId: number): number {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const id = rowMessageId(rows[i]);
+    if (id != null && id <= afterId) return i;
+  }
+  return -1;
+}
+
+function savedThousands(tokens: number): string {
+  return tokens >= 10_000 ? String(Math.round(tokens / 1000)) : String(Math.round(tokens / 100) / 10);
+}
+
 const droppedOnCancel = computed<Set<string>>(() => {
   const ids = new Set<string>();
   if (!props.block.working) return ids;
@@ -135,28 +120,11 @@ const droppedOnCancel = computed<Set<string>>(() => {
 });
 
 const displayRows = computed<DisplayRow[]>(() => {
-  // Every row stands in order, by one rule: a user row as its bubble; an
-  // assistant row as its step's block — its work, then its text — and, when it
-  // settled, the footer that closes its segment. Steps in a row that said
-  // nothing stand as one block of their work. An exchange opens at each
-  // user row — except one that joined the running turn, which stays in the
-  // exchange it joined. One that ended with no settled row — cancelled or
-  // crashed — closes on its last row with text, else its last row, its footer
-  // right under that row. The exchange a working turn is still running has no
-  // closing row yet: its live plan stands under its prompt and the running
-  // step ends the list.
   const rows: DisplayRow[] = [];
 
-  // A running call shows as its pill, and a refetch also returns it as a
-  // `started` chip: a chip whose pill is live is dropped, so the call shows
-  // once — the pill while it runs, the stored chip once the pill clears. The
-  // row it was dropped from is the running step.
   const liveIds = new Set(liveLine.value.pills.map((p) => p.id));
   const activity: ActivityRow = { kind: 'activity', key: 'activity', message: null };
 
-  // The open exchange: its rows after the prompt, its plan, whether it settled,
-  // and the footers its last row and last row with text would close it with.
-  // The open segment: its start, whether it worked.
   let body: DisplayRow[] = [];
   let plan: PlanTask[] = [];
   let settled = false;
@@ -164,8 +132,6 @@ const displayRows = computed<DisplayRow[]>(() => {
   let lastText: typeof last;
   let start = '';
   let worked = false;
-  // The open run of steps that said nothing: where its one row stands in the
-  // body, the row, and the steps in it.
   let run: { at: number; row: MsgRow | ActivityRow; steps: ConversationMessage[] } | undefined;
 
   const flush = (open: boolean): void => {
@@ -180,7 +146,6 @@ const displayRows = computed<DisplayRow[]>(() => {
     const message = kept.length === calls.length ? stored : { ...stored, tool_calls: kept };
     const own: MsgRow = { kind: 'msg', key: `msg-${message.id}`, message };
     start ||= message.created_at;
-    // A user row's tool calls are the turn-zero memory seed, never a step.
     if (message.role === 'user') {
       run = undefined;
       if (message.joined) {
@@ -204,11 +169,6 @@ const displayRows = computed<DisplayRow[]>(() => {
       if (live) activity.message = message;
       body.push(live ? activity : own);
     } else {
-      // A step that said nothing joins the steps that said nothing right
-      // before it, and they stand as one row: their thinking time summed,
-      // what they thought left out, their calls in the order they ran. A run
-      // with nothing left to show — reasoning never timed, no call shown —
-      // takes no row.
       const steps = [...(run?.steps ?? []), message];
       const merged = { ...steps[0], ...mergeWork(steps) };
       if (live || showsWork(merged)) {
@@ -220,8 +180,6 @@ const displayRows = computed<DisplayRow[]>(() => {
       }
     }
     worked ||= work;
-    // A segment shows its duration only when it did work; the footer drops a
-    // NaN or negative one.
     const durationMs = worked ? Date.parse(message.created_at) - Date.parse(start) : null;
     const footer: FooterRow = { kind: 'footer', key: `footer-${message.id}`, message, durationMs };
     last = { at: body.length, footer };
@@ -236,9 +194,6 @@ const displayRows = computed<DisplayRow[]>(() => {
   }
 
   if (props.block.working && !settled && plan.length > 0) rows.push({ kind: 'plan', key: 'plan', tasks: plan });
-  // The running step no refetch returned yet ends the list — and has said
-  // nothing yet either, so the run of steps that said nothing before it, the
-  // last thing in the body, is part of it.
   if (props.block.working && !activity.message) {
     if (run) {
       activity.message = run.row.message;
@@ -247,13 +202,11 @@ const displayRows = computed<DisplayRow[]>(() => {
       body.push(activity);
     }
   }
-  // Only a working turn's last exchange is still open.
   flush(props.block.working);
   return rows;
 });
 
-// Speaker-role grouping for the row rhythm.
-type RowRole = 'user' | 'chalie';
+type RowRole = 'user' | 'chalie' | 'note';
 
 interface RowEntry {
   role: RowRole;
@@ -261,30 +214,32 @@ interface RowEntry {
   row: DisplayRow;
 }
 
+const notedRows = computed<DisplayRow[]>(() => {
+  if (channel.value != null) return displayRows.value;
+  const rows = [...displayRows.value];
+  compaction.notesFor(props.type, props.block.turn_id).forEach((note, i) => {
+    const at = note.afterId == null ? rows.length : lastRowAtOrBefore(rows, note.afterId) + 1;
+    rows.splice(at, 0, { kind: 'note', key: `note-${i}`, tokensSaved: note.tokensSaved });
+  });
+  return rows;
+});
+
 const rowEntries = computed<RowEntry[]>(() => {
   let prevRole: RowRole | null = null;
-  return displayRows.value.map((row) => {
-    // The running step, footers and plans have no user branch to match, so
-    // they fall into 'chalie' — keeping them grouped with the chalie rows so
-    // speaker-change spacing stays correct.
-    const role: RowRole = row.kind === 'msg' && row.message.role === 'user' ? 'user' : 'chalie';
+  return notedRows.value.map((row) => {
+    let role: RowRole = row.kind === 'msg' && row.message.role === 'user' ? 'user' : 'chalie';
+    if (row.kind === 'note') role = 'note';
     const isLead = role !== prevRole;
     prevRole = role;
     return { role, isLead, row };
   });
 });
 
-// A crashed turn that surfaced no assistant reply text settles to working:false
-// with nothing but (maybe) tool traces — indistinguishable from a normal empty
-// turn. Show an explicit note in exactly that case. A crash that DID leave a
-// reply keeps it and needs no note.
 const showCrashNote = computed<boolean>(() =>
   (props.block.crashed ?? false)
   && !displayRows.value.some((r) => r.kind === 'msg' && r.message.role === 'assistant' && r.message.content.trim() !== ''),
 );
 
-// A subagent the user stopped ends with nothing after its task — say so, or
-// the panel reads as an empty answer.
 const showStoppedNote = computed<boolean>(() => channel.value != null && (props.block.cancelled ?? false));
 </script>
 
@@ -302,9 +257,12 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
       class="msg-row"
       :class="[`msg-row--${ar.role}`, ar.isLead ? 'msg-row--lead' : 'msg-row--cont', `msg-row--${ar.row.kind}`]"
     >
-      <PlanCard v-if="ar.row.kind === 'plan'" :tasks="(ar.row as PlanRow).tasks" />
+      <p v-if="ar.row.kind === 'note'" class="turn-compacted">
+        Compacted thread - saved {{ savedThousands((ar.row as NoteRow).tokensSaved) }}k tokens
+      </p>
 
-      <!-- The segment's footer: timestamp, duration and actions. -->
+      <PlanCard v-else-if="ar.row.kind === 'plan'" :tasks="(ar.row as PlanRow).tasks" />
+
       <BubbleFooter
         v-else-if="ar.row.kind === 'footer'"
         :message="(ar.row as FooterRow).message"
@@ -319,8 +277,6 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
         :data-dropped-on-cancel="droppedOnCancel.has((ar.row as MsgRow).message.id) || undefined"
       />
 
-      <!-- A step's block. The running step's work line is the LIVE line: it
-           tracks the act-trail pills and carries the stop. -->
       <ChalieBubble v-else :message="(ar.row as MsgRow | ActivityRow).message" :replies-late="repliesLate">
         <template v-if="ar.row.kind === 'activity'" #step>
           <ActivityLine v-bind="liveLine" :work="(ar.row as ActivityRow).message" />
@@ -328,8 +284,6 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
       </ChalieBubble>
     </div>
 
-    <!-- A crash that produced no reply — name the absence rather than leave a
-         bare tool-trace footer read as an empty answer. -->
     <div v-if="showCrashNote" class="msg-row msg-row--chalie msg-row--lead">
       <p class="turn-crashed">This turn ended unexpectedly.</p>
     </div>
@@ -345,9 +299,6 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
   flex-direction: column;
 }
 
-/* Turn row: centred at the dock width, no gutter.
-   Speaker-change rhythm on the thread view's own scale (tokens scoped to
-   .thread-panel) — a new speaker 42px, a same-speaker continuation 6px. */
 .msg-row {
   display: flex;
   width: 100%;
@@ -359,6 +310,10 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
   justify-content: flex-end;
 }
 
+.msg-row--note {
+  justify-content: center;
+}
+
 .msg-row--lead {
   margin-top: var(--read-gap-lg, 30px);
 }
@@ -366,15 +321,16 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
   margin-top: var(--read-gap-xs, 6px);
 }
 
-// Each step is a message of its own, a line of the reading scale (26px) from
-// the one before it; a footer stays close under the step it closes.
 .msg-row--chalie.msg-row--cont:not(.msg-row--footer) {
   margin-top: var(--read-gap, var(--space-lg));
 }
 
-// A settled turn that failed with no reply, or a stopped subagent — a muted,
-// unobtrusive note (not an alarm banner); it explains an otherwise-blank
-// exchange, matching the feed's restrained tone.
+.turn-compacted {
+  margin: 0;
+  font-size: var(--fs-mono);
+  color: var(--muted);
+}
+
 .turn-crashed,
 .turn-stopped {
   margin: 0;

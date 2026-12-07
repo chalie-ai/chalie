@@ -23,6 +23,7 @@ import { usePendingStore } from './pending';
 import { useNotificationsStore } from './notifications';
 import { registerPanelView, useBrowserStore } from './browser';
 import { useVoiceTranscriptsStore } from './voiceTranscripts';
+import { useCompactionStore } from './compaction';
 import { useAgentsStore } from './agents';
 
 let _initialized = false;
@@ -106,6 +107,7 @@ export const useSessionStore = defineStore('session', {
         }
         clearDelegateFeeds();
         useVoiceTranscriptsStore().forgetPending();
+        useCompactionStore().forgetRunning();
       });
 
       ws.onDrift((data: WsPushEvent) => {

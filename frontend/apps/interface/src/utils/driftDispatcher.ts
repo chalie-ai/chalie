@@ -1,23 +1,3 @@
-/**
- * driftDispatcher — the DOM-effect WS router (Weave DOM contract).
- *
- * Governing design: NO shared client store for thread state. Turn state
- * lives as data- attributes on rendered DOM (see utils/turnDom.ts); WS
- * handlers look up elements by data-turn-id and mutate in place; REST
- * (api/conversation.ts) is the sole data source. This module is the ONLY
- * place that maps a raw WS drift push onto that DOM — session.ts no longer
- * routes drift itself (see its `init()`, which wires `ws.onDrift(dispatchDrift)`).
- *
- * This module does NOT import `stores/session.ts` — session.ts imports
- * `dispatchDrift` from here (it's the sole WS owner, see its docblock), so a
- * static import back would be circular. The handful of session-owned side
- * effects a turn_execution frame still needs (releasing a send's busy hold,
- * reading the open panel's turn id, surfacing a crash toast, settle
- * bookkeeping) are reached through `SessionHooks`, a small interface session
- * registers an implementation of via `registerSessionHooks()` from its own
- * `init()` — dependency injection instead of a static import, breaking the
- * cycle in both directions.
- */
 import type { DelegateRef, TurnExecutionState, WsPushEvent, WsTurnExecutionEvent } from '@chalie/shared';
 import { useAsksStore } from '@chalie/shared';
 import { conversation as convoApi } from '../api/conversation';
@@ -36,33 +16,21 @@ import {
 } from './turnDom';
 import { useBrowserStore } from '../stores/browser';
 import { useContextSizeStore } from '../stores/contextSize';
+import { useCompactionStore } from '../stores/compaction';
 import { useVoiceTranscriptsStore } from '../stores/voiceTranscripts';
 import { usePendingStore } from '../stores/pending';
 import { useAgentsStore } from '../stores/agents';
 import type { Agent } from '../api/agents';
 
-/** The session-owned side effects a turn_execution frame still needs — see
- *  module docblock for why this is dependency-injected rather than a static
- *  import of `stores/session.ts`. */
 export interface SessionHooks {
-  /** turn_id currently open in the slide-over panel, or null (D16 gate). */
   getPanelThreadId(): number | null;
-  /** ConfigType of the panel identified by `getPanelThreadId` — paired with it
-   *  so a settle/refetch can match the FULL (turn_id, type) identity rather
-   *  than turn_id alone (turn_id is only unique PER TYPE). Required: leaving it
-   *  off would silently collapse the D16 gate back to a turn_id-only match, so
-   *  every hooks provider — production and test doubles alike — must supply it. */
   getPanelType(): string;
-  /** Surface a turn-level provider/quota error as a closable toast. */
   setErrorMessage(message: string): void;
-  /** Settle bookkeeping for a completed/crashed turn (background
-   *  notification). */
   finishTurn(turnId: number, type: string): Promise<void>;
 }
 
 let _hooks: SessionHooks | null = null;
 
-/** Registered once, from `session.init()`. */
 export function registerSessionHooks(hooks: SessionHooks): void {
   _hooks = hooks;
 }
@@ -74,18 +42,6 @@ function hooks(): SessionHooks {
   return _hooks;
 }
 
-/**
- * Resolve a WS push frame's ConfigType identity when the frame itself omits
- * it — the `type` field on `WsTurnExecutionEvent`/`WsToolCallEvent` is
- * nullable, and a scheduler tick is exactly the kind of frame that can arrive
- * this way. turn_id is only unique PER TYPE, so a missing type can NEVER be
- * defaulted to `user` — that is precisely how a scheduled turn's tick would
- * refetch and paint over a same-numbered user turn. Resolution order: (1)
- * the already-rendered node's own stamped type (authoritative once a turn
- * has painted); (2) the open panel's type, when this frame's turn IS the
- * panel's turn. Returns null when neither resolves — the caller must drop
- * the frame rather than guess.
- */
 function resolveFrameType(turnId: number, rawType: string | null | undefined): string | null {
   if (rawType != null) return rawType;
   const domType = findTurnType(turnId);
@@ -95,51 +51,28 @@ function resolveFrameType(turnId: number, rawType: string | null | undefined): s
   return null;
 }
 
-/**
- * The channel a delegate (subagent) turn's frame is addressed by, or null for
- * every other frame. A delegate turn has no ConfigType: its frames reach the
- * wire with `type` stripped and its `delegate:<name>:<agent_id>` channel in its place.
- * Typed frames may carry a channel too (`user`, a scheduled channel) and keep
- * routing by type exactly as before. A delegate's turn_id collides with user
- * turn ids, so its frame is routed by this channel alone and must never reach
- * `resolveFrameType`, whose DOM lookup would hand it a same-id user turn.
- */
 function delegateChannel(data: WsPushEvent): string | null {
   const channel = (data as { channel?: unknown }).channel;
   return isDelegateChannel(channel) ? channel : null;
 }
 
-/** True when `(turnId, type)` identifies the turn currently open in the
- *  slide-over panel (D16 gate) — the FULL pair must match, since turn_id
- *  alone is only unique PER TYPE. No hooks registered = no panel open. */
 export function isOpenPanelTurn(turnId: number, type: string): boolean {
   if (!_hooks) return false;
   return _hooks.getPanelThreadId() === turnId && _hooks.getPanelType() === type;
 }
 
-/** Runtime membership check backing `isTurnExecutionEvent`'s discriminator — a
- *  `state` key alone does not prove a frame is a turn_execution row (e.g. the
- *  Home capability's `home_state_changed` push also carries an unrelated
- *  `state` string, an HA entity state that could coincidentally collide with
- *  one of these four literals). Combined with a required `turn_id` + `started_at`
- *  (execution-only fields no other push family emits) the match is unambiguous. */
 const TURN_EXECUTION_STATES: ReadonlySet<string> = new Set([
   'working', 'completed', 'cancelled', 'crashed',
 ]);
 
-/** A live tool-call frame is recognised by the presence of `tool_name` —
- *  checked before the `state`/`status` discriminants the other turn frames key on. */
 export function isToolCallEvent(data: WsPushEvent): boolean {
   return (data as { tool_name?: string }).tool_name != null;
 }
 
-/** A mid-turn progress signal is recognised by the presence of `status`. */
 export function isTurnSignal(data: WsPushEvent): boolean {
   return (data as { status?: string }).status != null;
 }
 
-/** A turn lifecycle frame — see TURN_EXECUTION_STATES above for why the
- *  `state` check alone is insufficient. */
 export function isTurnExecutionEvent(data: WsPushEvent): boolean {
   const exec = data as unknown as WsTurnExecutionEvent;
   return (
@@ -148,12 +81,6 @@ export function isTurnExecutionEvent(data: WsPushEvent): boolean {
   );
 }
 
-/**
- * Route a drift push event onto the DOM. The live tool-call frame is claimed
- * first, then the turn_signal `status` discriminant, then the structural
- * turn_execution check, then the content-free push family — identical
- * ordering to the router this replaces (formerly session.ts `routeDrift`).
- */
 export function dispatchDrift(data: WsPushEvent): void {
   if (_dispatchToolCall(data)) return;
   if (_dispatchTurnSignal(data)) return;
@@ -161,24 +88,10 @@ export function dispatchDrift(data: WsPushEvent): void {
   _dispatchSimpleEvent(data);
 }
 
-/**
- * Live tool-call frame — the `tool_calls` row's WS projection, pushed on every
- * state flip by ActTrail (see services/act_trail.py). `started` opens the live
- * pill + elapsed timer; `done`/`error` resolve it (ok = state === 'done'), the
- * ONLY place the pill's error state is set. A frame with no anchor turn
- * (`turn_id` null) is dropped — no pill to hang it on. No fetch: purely visual.
- *
- * `type` is resolved rather than trusted — turn_id is only unique PER TYPE, so
- * a null/absent type is never coerced to `user`; it's looked up from the
- * rendered DOM node or the open panel instead (see `resolveFrameType`), and
- * the frame is dropped with a loud warning if neither source can name it.
- */
 function _dispatchToolCall(data: WsPushEvent): boolean {
   if (!isToolCallEvent(data)) return false;
   const turnId = (data as { turn_id?: number | null }).turn_id ?? null;
   if (turnId == null) return true;
-  // A delegate turn's pills live in a feed keyed by its channel, never by a
-  // type resolved from the DOM (see `delegateChannel`).
   const feed = delegateChannel(data) ?? resolveFrameType(turnId, (data as { type?: string | null }).type);
   if (feed == null) {
     console.warn('[driftDispatcher] tool_call frame for turn', turnId, 'has no resolvable type — dropped');
@@ -197,26 +110,10 @@ function _dispatchToolCall(data: WsPushEvent): boolean {
   } else {
     finishLiveTool(feed, turnId, frame.id ?? null, frame.state === 'done');
   }
-  // A delegate call names the child turn it spawned on a frame sent after the
-  // pill opened, so the link is applied to whichever pill that frame names.
   if (frame.delegate != null) setLiveToolDelegate(feed, turnId, frame.id ?? null, frame.delegate);
   return true;
 }
 
-/**
- * Mid-turn progress signals — stateless and turn-addressed, discriminated on
- * `status`. `updated` re-fetches the turn ONCE and fans it out to every
- * registered surface of its type; `provider_retry` is a transient toast (the
- * turn stays in flight, no error bubble); `context_size` and
- * `voice_transcript` write straight to their stores — no refetch, no DOM
- * effect; `message_queue` is addressed by the frame's `type` alone (no
- * turn_id) and re-reads that channel's waiting rows into the pending store.
- * Returns true when handled.
- *
- * The types of `updated` and `context_size` are resolved (never coerced to
- * `user`) since turn_id alone doesn't identify a turn across channels — see
- * `resolveFrameType`.
- */
 function _dispatchTurnSignal(data: WsPushEvent): boolean {
   if (!isTurnSignal(data)) return false;
   const status = (data as { status?: string }).status;
@@ -226,7 +123,6 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
     case 'updated': {
       if (turnId == null) return true;
       if (channel != null) {
-        // No send hold to release: nobody sends into a delegate turn.
         if (hasDelegateSurface(channel, turnId)) void refetchDelegate(turnId, channel);
         return true;
       }
@@ -243,26 +139,36 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
       return true;
     case 'context_size': {
       if (turnId == null) return true;
-      // The context ring reads the conversation's own threads; a delegate's
-      // context is not one of them.
       if (channel != null) return true;
       const type = resolveFrameType(turnId, (data as { type?: string | null }).type);
       if (type == null) {
         console.warn('[driftDispatcher] turn_signal "context_size" for turn', turnId, 'has no resolvable type — dropped');
         return true;
       }
-      // A frame with no reading is dropped rather than written: the backend
-      // stays silent when a response reported no token count, and a malformed
-      // frame must never erase the thread's last real reading with a zero.
       const signal = data as { context_size?: number | null };
       if (signal.context_size == null) return true;
       useContextSizeStore().set(type, turnId, signal.context_size);
       return true;
     }
+    case 'compacting':
+    case 'compacted': {
+      if (turnId == null || channel != null) return true;
+      const type = resolveFrameType(turnId, (data as { type?: string | null }).type);
+      if (type == null) return true;
+      const compaction = useCompactionStore();
+      if (status === 'compacting') {
+        compaction.start(type, turnId);
+        return true;
+      }
+      const signal = data as { tokens_saved?: number | null; after_id?: number | null };
+      compaction.finish(
+        type,
+        turnId,
+        signal.tokens_saved == null ? null : { tokensSaved: signal.tokens_saved, afterId: signal.after_id ?? null },
+      );
+      return true;
+    }
     case 'voice_transcript': {
-      // Addressed by transcript row, not by turn — the pre-synthesis pipeline
-      // speaks one settled reply, and the button that paints this state is
-      // already rendered on that row. No refetch, no type to resolve.
       const signal = data as { transcript_id?: number; state?: string };
       if (signal.transcript_id == null) return true;
       if (signal.state !== 'pending' && signal.state !== 'ready' && signal.state !== 'failed') {
@@ -273,11 +179,6 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
       return true;
     }
     case 'message_queue': {
-      // A lane's waiting messages changed — re-read them from the backend.
-      // Addressed by the frame's `type` straight (there is no turn_id to
-      // resolve): the pending store is keyed by type. A delegate channel has
-      // no ConfigType to read, so its frame is claimed and dropped; an empty
-      // type would read the wrong queue, so it is dropped too.
       if (channel != null) return true;
       const type = (data as { type?: string | null }).type;
       if (type == null || type === '') return true;
@@ -289,27 +190,6 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
   }
 }
 
-/**
- * Turn lifecycle — the DB-backed turn_executions row, pushed whole on every
- * state flip (see services/execution_tracker.py). `working` flips the
- * data-working attribute and re-fetches (renders the user bubble — no
- * optimistic echo). `completed` clears working, drops the live trail,
- * re-fetches the settled block (see the terminal-branch comment — clearing
- * the DOM attributes alone leaves the RENDERED block still holding the
- * `working: true` snapshot it was mounted with), and marks data-done UNLESS
- * the settled turn is the one open in the panel (D16), then hands settle
- * bookkeeping to the `finishTurn` session hook. `crashed` does the same but
- * additionally raises the 'turn failed' toast. `cancelled` is
- * its own branch (see `_dispatchCancelled`) — a normal settle would leave a
- * fully-rendered, discarded response looking exactly like a completed one,
- * when the whole point of cancel is that it never counted.
- *
- * `type` is resolved (never coerced to `user`) since turn_id alone doesn't
- * identify a turn across channels — see `resolveFrameType`. The D16 panel
- * check below is likewise a (turn_id, type) pair via `isOpenPanelTurn`, not
- * turn_id alone, so a same-id turn in a different channel can't be mistaken
- * for the one open in the panel.
- */
 function _dispatchTurnExecution(data: WsPushEvent): boolean {
   if (!isTurnExecutionEvent(data)) return false;
   const exec = data as unknown as WsTurnExecutionEvent;
@@ -338,23 +218,6 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
 
   setTurnWorking(exec.turn_id, type, false);
   clearLiveTurn(type, exec.turn_id);
-  // The settled block has to be REFETCHED, not just marked done. Everything
-  // above is a DOM-attribute effect; the rendered block is still the snapshot
-  // taken while the turn was alive (`working: true`), so TurnView keeps
-  // appending its live activity line and renders "Thinking…" forever — and, having
-  // just had its pills cleared, as the bare placeholder. `crashed` is the
-  // deterministic case: it carries no `updated` signal of its own (only
-  // TranscriptService.append_assistant and the gist daemon emit those), and a
-  // crashed turn frequently has no assistant row at all, so nothing else ever
-  // arrives to settle it. `completed` shares the hole and is merely masked by
-  // append_assistant's final 'updated' winning the race — so both settle here,
-  // through one common path. `force` is belt-and-braces, NOT the cancelled
-  // branch's reason (whose block genuinely shrinks): a settled turn is
-  // immutable — nothing appends after finish() — so this snapshot can never
-  // be STRICTLY older than what's rendered, and the guard would re-apply it
-  // on an equal version anyway. It is set because the failure mode here is a
-  // UI stuck thinking forever, so the settle must not be defeatable by any
-  // version-guard edge.
   void _refetchAndUpsert(exec.turn_id, type, { force: true }).catch((err: unknown) => {
     console.warn('[driftDispatcher] settle refetch failed for turn', exec.turn_id, type, err);
   });
@@ -364,7 +227,6 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   if (!isOpenPanelTurn(exec.turn_id, type)) {
     setTurnDone(exec.turn_id, type, true);
   } else {
-    // Read as it lands: tell the server, or the next load shows it unread.
     void convoApi.markThreadRead(exec.turn_id, type).catch((err: unknown) => {
       console.warn('[driftDispatcher] mark-read failed for turn', exec.turn_id, type, err);
     });
@@ -373,29 +235,14 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   return true;
 }
 
-/**
- * A delegate turn's lifecycle. Nothing outside its panel tracks it — no send
- * hold, no lane, no done mark, no settle bookkeeping — so each state only
- * refetches the block, and only when a surface is following this exact turn.
- * A settled turn drops its live trail and lands forced, for the same reason
- * the typed settle does (see `_dispatchTurnExecution`).
- */
 function _dispatchDelegateExecution(turnId: number, channel: string, state: TurnExecutionState): void {
   const terminal = state !== 'working';
-  // On the chat a subagent outlives its caller: record its run state from its
-  // own frame.
   setDelegateState(channel, turnId, state);
   if (terminal) clearLiveTurn(channel, turnId);
   if (!hasDelegateSurface(channel, turnId)) return;
   void refetchDelegate(turnId, channel, { force: terminal });
 }
 
-/** Fetch a delegate turn's block by its channel and render it on the surfaces
- *  following that exact turn — on its own frames, and once after a reconnect
- *  (session.ts). Never rejects: a failed read (including a block echoed back
- *  on another channel) is warned about and leaves the DOM as is. An empty
- *  block is an expired transcript, which the panel shows itself, so it is
- *  never rendered as a turn. Ticketed like `_refetchAndUpsert`. */
 export async function refetchDelegate(
   turnId: number,
   channel: string,
@@ -410,15 +257,6 @@ export async function refetchDelegate(
   }
 }
 
-/**
- * Fetch a turn block once and fan it into every accepting surface. The block
- * carries its own authoritative `type` (turn_id is only unique PER TYPE) —
- * that's trusted over whatever type this call was made with, loudly warning
- * on disagreement rather than silently upserting under the wrong channel.
- * Ticketed before the read, so an earlier refetch answering after this one
- * (an `updated` read landing after the settle's) is dropped rather than
- * repainting the turn as still working (see turnDom's `UpsertOptions.ticket`).
- */
 async function _refetchAndUpsert(
   turnId: number,
   type: string,
@@ -435,19 +273,10 @@ async function _refetchAndUpsert(
   upsertTurnToSurfaces(block, block.type, { ...options, ticket });
 }
 
-/**
- * Cancelled turn — the DELETE-triggered terminal state. DOM reconciliation
- * (the force-upserted refetch / `removeTurn` for an emptied turn) is the ONE
- * shared `reconcileCancelledTurn` fetch (see `utils/cancelReconcile.ts`) —
- * deduped against whatever `session.requestStop`'s own post-interrupt
- * reconcile already kicked off for the same turn, since this frame can also
- * be the ONLY signal for a cancel initiated from another tab/device. */
 function _dispatchCancelled(turnId: number, type: string): void {
   void reconcileCancelledTurn(turnId, type);
 }
 
-/** Route content-free push event types (keyed on `type`); returns true when
- *  handled. Verbatim relocation of session.ts's former `_routeSimpleEvent`. */
 function _dispatchSimpleEvent(data: WsPushEvent): boolean {
   switch (data.type as string) {
     case 'capability_alert':
@@ -455,8 +284,6 @@ function _dispatchSimpleEvent(data: WsPushEvent): boolean {
     case 'ask_opened':
     case 'ask_closed':
       useAsksStore().route(data);
-      // A hand-off does not change the tab list, so nothing else re-reads the
-      // tabs to open the panel on the tab it hands over.
       if (data.type === 'ask_opened' && (data as { kind?: unknown }).kind === 'handoff') {
         void useBrowserStore().refresh();
       }
@@ -465,7 +292,6 @@ function _dispatchSimpleEvent(data: WsPushEvent): boolean {
       void useBrowserStore().refresh();
       return true;
     case 'agent_changed':
-      // An agents row was just written: a subagent started, or ended.
       useAgentsStore().apply((data as unknown as { agent: Agent }).agent);
       return true;
     default:
