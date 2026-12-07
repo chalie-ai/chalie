@@ -55,9 +55,6 @@ _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
 
-_USER_DEFINITION_FALLBACK = (
-    "The user is a real human. Treat this conversation as peer-to-peer dialogue."
-)
 _CONTENT_FIELD_PLACEHOLDER = "{{provider_content_field_name}}"
 _MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
 
@@ -128,7 +125,6 @@ Specifically only use the following tags: """
     + _TAG_LIST
     + """
 NEVER use markdown syntax. Use <b> not **, use <i> not _, use <h1> not #, use <ul><li> not - or *. No backtick fences. HTML tags only.
-Avoid using table structures to represent data. If you do need to use tables, output in html only NEVER as markdown and keep column count under 4.
 
 ────────────────────────────────"""
 )
@@ -185,9 +181,6 @@ class PromptService:
         if isinstance(config, EAMPConfig):
             return self._external_agent_system_prompt()
         return config.system_prompt
-
-    def user_definition(self) -> str:
-        return UserSynthesisRow.latest_content() or _USER_DEFINITION_FALLBACK
 
     def user_prompt(self) -> str:
         channel = self._channel()
@@ -351,7 +344,7 @@ class PromptService:
     def _user_prompt(self) -> str:
         parts: list[str] = []
 
-        user_def = self.user_definition()
+        user_def = UserSynthesisRow.latest_content()
         if user_def:
             parts.append(user_def)
 
