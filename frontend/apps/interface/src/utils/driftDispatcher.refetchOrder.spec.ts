@@ -33,7 +33,7 @@ function msg(id: string, role: ConversationMessage['role'], content: string, set
 function userBlock(working: boolean, messages: ConversationMessage[]): ConversationTurnBlock {
   return {
     turn_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
-    working, duration_ms: 0, messages, type: 'user',
+    working, duration_ms: 0, messages, has_more: false, type: 'user',
     context_size: null,
   };
 }
@@ -41,7 +41,7 @@ function userBlock(working: boolean, messages: ConversationMessage[]): Conversat
 function delegateBlock(working: boolean, messages: ConversationMessage[]): DelegateTurnBlock {
   return {
     turn_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
-    working, duration_ms: 0, messages, type: null, channel: CH,
+    working, duration_ms: 0, messages, has_more: false, type: null, channel: CH,
     context_size: null,
   };
 }

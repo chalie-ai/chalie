@@ -299,16 +299,37 @@ def _drop_trailing_cancelled_orphan(
     )]
 
 
+def _page(
+    rows: list[dict[str, object]], limit: int | None, before: int | None,
+) -> tuple[list[dict[str, object]], bool]:
+    if before is not None:
+        rows = [r for r in rows if cast("int", r["id"]) < before]
+    if limit is None:
+        return rows, False
+    starts = [i for i, r in enumerate(rows) if i == 0 or (r["role"] == "user" and not r["joined"])]
+    if len(starts) <= limit:
+        return rows, False
+    return rows[starts[-limit]:], True
+
+
 class TurnSerializerService:
 
-    def serialize(self, channel: str, turn_id: int, config_type: str | None = _TYPE) -> dict[str, object]:
+    def serialize(
+        self,
+        channel: str,
+        turn_id: int,
+        config_type: str | None = _TYPE,
+        limit: int | None = None,
+        before: int | None = None,
+    ) -> dict[str, object]:
         latest = TurnExecution.latest(channel, turn_id)
         rows = Transcript.by_turn(channel, turn_id)
         rows = _drop_trailing_cancelled_orphan(rows, latest)
         for r in rows:
             if r["tool_call_id"] is not None or r["joined"]:
                 r["role"] = "user"
-        messages = _rows_to_messages(rows)
+        page, has_more = _page(rows, limit, before)
+        messages = _rows_to_messages(page)
 
         duration_ms = 0
         if len(rows) >= 2:
@@ -324,6 +345,7 @@ class TurnSerializerService:
             "working": TurnExecution.open_turn(channel, turn_id) is not None,
             "duration_ms": duration_ms,
             "messages": messages,
+            "has_more": has_more,
             "type": config_type,
             "channel": channel if config_type is None else None,
             "archived": state.archived if state else False,

@@ -10,8 +10,7 @@ from .response import Response
 
 
 class ThreadSummary(Response):
-    """One collapsed feed row: the thread's id, last activity, preview, row count,
-    gist, type, project, unread flag and context size."""
+    """One collapsed feed row of the thread list."""
 
     turn_id: int | None = None
     last_activity_at: str | None = None
@@ -25,8 +24,7 @@ class ThreadSummary(Response):
 
 
 class TurnBlock(Response):
-    """One turn's full block — the single read, every batch entry and the WS
-    refetch all return this shape."""
+    """One turn's block: the single read, every batch entry and the websocket refetch share this shape."""
 
     turn_id: int
     gist: str | None = None
@@ -35,6 +33,7 @@ class TurnBlock(Response):
     working: bool
     duration_ms: int
     messages: list[Message]
+    has_more: bool = False
     type: str | None
     channel: str | None = None
     crashed: bool = False
@@ -53,8 +52,7 @@ class ThreadBatch(Response):
 
 
 class ThreadSettings(Response):
-    """``/api/threads/settings/<turn_id>`` body — the model and thinking level
-    the thread's next message runs on."""
+    """``/api/threads/settings/<turn_id>`` body: the model and thinking level of the thread's next message."""
 
     provider_id: int | None
     thinking_level: str
@@ -62,8 +60,7 @@ class ThreadSettings(Response):
 
 
 class ThreadArchive(Response):
-    """``/api/threads/archive/<turn_id>`` body — whether the thread is now
-    archived."""
+    """``/api/threads/archive/<turn_id>`` body — whether the thread is now archived."""
 
     turn_id: int
     archived: bool
@@ -84,16 +81,14 @@ class ThreadProject(Response):
 
 
 class ThreadRead(Response):
-    """``/api/threads/read/<turn_id>`` body — the thread is read up to its
-    newest row."""
+    """``/api/threads/read/<turn_id>`` body — the thread is read up to its newest row."""
 
     turn_id: int
     unread: bool
 
 
 class TurnExecution(Response):
-    """One turn's DB-backed lifecycle row, returned by ``POST /api/threads/<turn_id>``:
-    the row the send writes before responding, broadcast on every state flip."""
+    """One turn's DB-backed lifecycle row, returned by ``POST /api/threads/<turn_id>``."""
 
     id: int
     channel: str
@@ -108,8 +103,7 @@ class TurnExecution(Response):
 
 
 class TurnSendResult(Response):
-    """What ``POST /api/threads/<turn_id>`` did with the message: opened it as a turn
-    at once, or held it in the queue of a busy lane."""
+    """What ``POST /api/threads/<turn_id>`` did with the message."""
 
     queued: bool
     thread_id: int
@@ -117,8 +111,7 @@ class TurnSendResult(Response):
 
 
 class QueuedMessage(Response):
-    """One message waiting on its lane (channel + thread) while it is busy —
-    a row of the ``message_queue`` table."""
+    """One message waiting on its busy lane (channel + thread)."""
 
     thread_id: int
     role: str
@@ -129,23 +122,20 @@ class QueuedMessage(Response):
 
 
 class ThreadQueue(Response):
-    """``GET /api/threads/queue`` body — every message waiting on the
-    channel's lanes, oldest first."""
+    """``GET /api/threads/queue`` body — every message waiting on the channel's lanes, oldest first."""
 
     messages: list[QueuedMessage]
 
 
 class ThreadQueueEdit(Response):
-    """Result of ``POST /api/threads/edit/<turn_id>`` — the lane whose waiting
-    message was replaced, and the text it now holds."""
+    """Result of ``POST /api/threads/edit/<turn_id>``: the lane whose waiting message was replaced."""
 
     turn_id: int
     message: str
 
 
 class TurnStopResult(Response):
-    """200 ack for ``DELETE /api/threads/<turn_id>`` (turn interrupt): whether a live
-    turn was stopped, else why there was nothing to stop."""
+    """200 ack for ``DELETE /api/threads/<turn_id>`` (turn interrupt)."""
 
     cancelled: bool | None = None
     reason: str | None = None

@@ -2,7 +2,6 @@ import { api, useAsksStore } from '@chalie/shared';
 import type { Ask, DelegateRef } from '@chalie/shared';
 import { useContextSizeStore } from '../stores/contextSize';
 
-/** A single attachment served from /api/files/preview/<path> (URL is backend-provided). */
 export interface ConversationAttachment {
   filename: string;
   mime_type: string;
@@ -10,7 +9,6 @@ export interface ConversationAttachment {
   url: string;
 }
 
-/** A rich-media or plain-text content segment inside an assistant turn. */
 export interface ConversationSegment {
   type: 'text' | 'rich';
   content?: string | null;
@@ -20,8 +18,6 @@ export interface ConversationSegment {
   created_at?: string | null;
 }
 
-/** One tool call's chip (see ConversationMessage.tool_calls). `delegate` names
- *  the delegate turn the call spawned, once that turn wrote a transcript. */
 export interface ToolCallChip {
   id: number;
   tool_name: string;
@@ -32,13 +28,11 @@ export interface ToolCallChip {
   delegate: DelegateRef | null;
 }
 
-/** A page a browsing call reached. */
 export interface ToolCallPage {
   url: string;
   title: string;
 }
 
-/** One tool call read on its own (GET /api/tool-calls/<id>). `result` is the text the model read back. */
 export interface ToolCallDetail extends ToolCallChip {
   params: Record<string, unknown>;
   result: string | null;
@@ -46,7 +40,6 @@ export interface ToolCallDetail extends ToolCallChip {
   pages: ToolCallPage[];
 }
 
-/** One row inside a turn block (see ConversationTurnBlock.messages). */
 export interface ConversationMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -66,7 +59,6 @@ export interface ConversationMessage {
   plan?: PlanTask[] | null;
 }
 
-/** One task of a message's plan. `number` is the 1-based task number. */
 export interface PlanTask {
   number: number;
   title: string;
@@ -74,7 +66,6 @@ export interface PlanTask {
   status: 'todo' | 'in_progress' | 'done' | 'cancelled';
 }
 
-/** Collapsed thread metadata returned by /api/threads/all. */
 export interface ConversationThread {
   turn_id: number | null;
   last_activity_at: string | null;
@@ -85,7 +76,6 @@ export interface ConversationThread {
   context_size: number | null;
 }
 
-/** One row of the backend's message queue (GET /api/threads/queue) - a message sent while its lane was busy. */
 export interface ConversationQueuedMessage {
   thread_id: number;
   role: string;
@@ -95,7 +85,6 @@ export interface ConversationQueuedMessage {
   reply_from?: ConversationMessage['reply_from'];
 }
 
-/** One turn's full block - the shape every single-turn read, batch entry and WS-refetch returns. */
 export interface ConversationTurnBlock {
   turn_id: number;
   gist: string | null;
@@ -109,6 +98,7 @@ export interface ConversationTurnBlock {
   project_id?: number | null;
   duration_ms: number;
   messages: ConversationMessage[];
+  has_more: boolean;
   type: string;
   channel?: null;
   context_size: number | null;
@@ -117,8 +107,6 @@ export interface ConversationTurnBlock {
 
 export type DelegateTurnBlock = Omit<ConversationTurnBlock, 'type' | 'channel'> & { type: null; channel: string };
 
-/** The stop's ack: `cancelled` when a running turn was stopped, or reason
- *  `no_active_turn` when it had already ended — a quiet ack, not an error. */
 export interface TurnStopResult {
   cancelled: true | null;
   reason: 'no_active_turn' | null;
@@ -143,6 +131,14 @@ function rememberContextSizes(
     if (row.type == null || row.turn_id == null) continue;
     sizes.set(row.type, row.turn_id, row.context_size ?? null);
   }
+}
+
+export const THREAD_PAGE_EXCHANGES = 20;
+
+function pageQuery(before?: string): URLSearchParams {
+  const q = new URLSearchParams({ limit: String(THREAD_PAGE_EXCHANGES) });
+  if (before) q.set('before', before);
+  return q;
 }
 
 export const conversation = {
@@ -207,11 +203,12 @@ export const conversation = {
       .then(() => undefined);
   },
 
-  thread(turnId: number, type?: string): Promise<ConversationTurnBlock> {
-    const params = type ? `?type=${encodeURIComponent(type)}` : '';
+  thread(turnId: number, type?: string, before?: string): Promise<ConversationTurnBlock> {
+    const q = pageQuery(before);
+    if (type) q.set('type', type);
     return useAsksStore()
       .gather(
-        () => api.get<SingleEnvelope<ConversationTurnBlock>>(`/api/threads/${turnId}${params}`),
+        () => api.get<SingleEnvelope<ConversationTurnBlock>>(`/api/threads/${turnId}?${q.toString()}`),
         (body) => body.result.questions ?? [],
       )
       .then((body) => {
@@ -244,9 +241,11 @@ export const conversation = {
     return api.get<SingleEnvelope<ToolCallDetail>>(`/api/tool-calls/${id}`).then((body) => body.result);
   },
 
-  delegateThread(turnId: number, channel: string): Promise<DelegateTurnBlock> {
+  delegateThread(turnId: number, channel: string, before?: string): Promise<DelegateTurnBlock> {
+    const q = pageQuery(before);
+    q.set('channel', channel);
     return api
-      .get<SingleEnvelope<DelegateTurnBlock>>(`/api/threads/${turnId}?channel=${encodeURIComponent(channel)}`)
+      .get<SingleEnvelope<DelegateTurnBlock>>(`/api/threads/${turnId}?${q.toString()}`)
       .then((body) => {
         const block = body.result;
         if (block.channel !== channel) {
@@ -271,7 +270,7 @@ export const conversation = {
   },
 
   batch(turnIds: number[], type?: string): Promise<{ blocks: ConversationTurnBlock[] }> {
-    const q = new URLSearchParams();
+    const q = pageQuery();
     for (const id of turnIds) q.append('id[]', String(id));
     if (type) q.set('type', type);
     return useAsksStore()

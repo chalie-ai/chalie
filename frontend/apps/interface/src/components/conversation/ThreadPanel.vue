@@ -16,7 +16,9 @@ import {
   registerSurface,
   unregisterSurface,
   clearSurfaceContainer,
+  mountedBlock,
   nextTicket,
+  prependOlderMessages,
   upsertDelegateTurn,
   upsertTurnToSurfaces,
 } from '../../utils/turnDom';
@@ -72,6 +74,12 @@ let saving = false;
 
 const bodyRef = ref<HTMLElement | null>(null);
 const turnsRef = ref<HTMLElement | null>(null);
+const TOP_SLACK_PX = 64;
+let openSeq = 0;
+let pagerArmed = false;
+let loadingOlder = false;
+let hasOlder = false;
+let oldestId: string | null = null;
 const backRef = ref<HTMLButtonElement | null>(null);
 const toggleRef = ref<HTMLButtonElement | null>(null);
 const closeRef = ref<HTMLButtonElement | null>(null);
@@ -185,6 +193,11 @@ async function saveRename(): Promise<void> {
 }
 
 function _teardownSurface(): void {
+  openSeq++;
+  pagerArmed = false;
+  loadingOlder = false;
+  hasOlder = false;
+  oldestId = null;
   unregisterSurface(surfaceId);
   if (turnsRef.value) clearSurfaceContainer(turnsRef.value);
   renaming.value = false;
@@ -339,6 +352,7 @@ function onTurnUpserted(e: Event): void {
     }>
   ).detail;
   if (!isPanelTurn(detail)) return;
+  trackLoaded();
   if (delegateMode) {
     if (detail.block) blockWorking.value = detail.block.working;
   } else if (detail.block && !isDelegateBlock(detail.block)) {
@@ -347,8 +361,64 @@ function onTurnUpserted(e: Event): void {
   expired.value = false;
   nextTick(() => {
     const el = bodyRef.value;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    pagerArmed = true;
+    if (atTop(el)) void loadOlder();
   });
+}
+
+function trackLoaded(): void {
+  const block = turnsRef.value ? mountedBlock(turnsRef.value) : null;
+  hasOlder = block?.has_more ?? false;
+  oldestId = block?.messages[0]?.id ?? null;
+}
+
+function atTop(el: HTMLElement): boolean {
+  return el.scrollTop <= TOP_SLACK_PX;
+}
+
+function onBodyScroll(): void {
+  const el = bodyRef.value;
+  if (pagerArmed && el && atTop(el)) void loadOlder();
+}
+
+function fetchOlder(before: string): Promise<ConversationTurnBlock | DelegateTurnBlock> | null {
+  if (delegateMode) {
+    const target = session.panelDelegate;
+    return target ? convoApi.delegateThread(target.turn_id, target.channel, before) : null;
+  }
+  const turnId = session.panelThreadId;
+  return turnId == null ? null : convoApi.thread(turnId, session.panelType, before);
+}
+
+async function loadOlder(): Promise<void> {
+  const el = bodyRef.value;
+  const container = turnsRef.value;
+  if (loadingOlder || !hasOlder || oldestId == null || !el || !container) return;
+  const request = fetchOlder(oldestId);
+  if (!request) return;
+  const seq = openSeq;
+  loadingOlder = true;
+  try {
+    const page = await request;
+    if (seq !== openSeq) return;
+    await preloadRichCards(page.messages.flatMap((m) => m.segments ?? []));
+    if (seq !== openSeq) return;
+    const fromBottom = el.scrollHeight - el.scrollTop;
+    prependOlderMessages(page, container);
+    trackLoaded();
+    el.scrollTop = el.scrollHeight - fromBottom;
+  } catch (err) {
+    if (seq !== openSeq) return;
+    console.warn('[ThreadPanel] older messages failed to load', err);
+    pagerArmed = false;
+    session.errorMessage = 'Failed to load older messages';
+    return;
+  } finally {
+    if (seq === openSeq) loadingOlder = false;
+  }
+  if (atTop(el)) void loadOlder();
 }
 
 const pending = usePendingStore();
@@ -486,6 +556,7 @@ onBeforeUnmount(() => {
       ref="bodyRef"
       class="thread-panel__body"
       :data-quote-dock="!delegateMode && session.panelThreadId != null ? 'thread_view_dock' : undefined"
+      @scroll.passive="onBodyScroll"
     >
       <LoadingSkeleton v-if="!hydrated" class="thread-panel__loader" :rows="6" label="Loading thread" />
       <div v-else-if="expired" class="thread-panel__expired">
