@@ -63,7 +63,6 @@ from services.compaction_service import CompactionService
 from services.database import Database
 from services.dispatch_service import DispatchService
 from services.gist_service import GistService
-from services.llm_log_service import LlmLogService
 from services.message_queue_service import MessageQueueService
 from services.prompt_service import PromptService
 from services.provider_cache_service import ProviderCacheService
@@ -222,7 +221,6 @@ class MessageProcessor:
         self.provider_service = ProviderService(self)
         self.compaction_service = CompactionService(self)
         self.dispatch_service = DispatchService(self)
-        self.llm_log_service = LlmLogService(self)
         self.prompt_service = PromptService(self)
         self.gist_service = GistService(self)
 

@@ -26,7 +26,6 @@ class ProcessorConfig(ABC):
     RENDERS_CARDS: ClassVar[bool] = False
     BROADCASTS_STATE: ClassVar[bool] = False
     thinking_mode: ClassVar[str | None] = None
-    USAGE_TYPE: ClassVar[str] = "background"
     uses_vision_provider: ClassVar[bool] = False
     uses_delegate_provider: ClassVar[bool] = False
 

@@ -46,7 +46,6 @@ class UserConfig(ProcessorConfig):
     RENDERS_HTML: ClassVar[bool] = True
     RENDERS_CARDS: ClassVar[bool] = True
     BROADCASTS_STATE = True
-    USAGE_TYPE = "foreground"
 
     def __init__(self) -> None:
         super().__init__(

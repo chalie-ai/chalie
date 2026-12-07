@@ -4,7 +4,6 @@ from typing import Optional, Dict, cast
 
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
-from services.llm_clients.call_watch import CallWatch
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +32,7 @@ def send_image_with_config(config: Dict[str, object], image_bytes: bytes,
     try:
         from services.provider_api import ProviderApiRequest  # noqa: PLC0415
         from services.llm_clients.factory import build_client  # noqa: PLC0415
+        from services.provider_service import ProviderService  # noqa: PLC0415
 
         b64 = base64.b64encode(image_bytes).decode('ascii')
         message = {
@@ -48,9 +48,7 @@ def send_image_with_config(config: Dict[str, object], image_bytes: bytes,
             cache_prefix=False,
             max_tokens=_PROBE_MAX_TOKENS,
         )
-        client = build_client(config)
-        with CallWatch(client):
-            response = client.send(dto)
+        response = ProviderService.call(build_client(config), dto)
         text = (response.text or '').strip()
         return text or None
     except Exception as exc:

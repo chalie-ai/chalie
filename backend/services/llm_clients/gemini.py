@@ -356,8 +356,9 @@ class GeminiClient(ProviderClient):
 
         usage = getattr(response, 'usage_metadata', None)
         prompt_tokens = getattr(usage, 'prompt_token_count', None) if usage else None
-        tokens_output = getattr(usage, 'candidates_token_count', None) if usage else None
+        candidates_tokens = getattr(usage, 'candidates_token_count', None) if usage else None
         tokens_thinking = getattr(usage, 'thoughts_token_count', None) if usage else None
+        tokens_output = None if candidates_tokens is None else candidates_tokens + (tokens_thinking or 0)
         tokens_cache_read = getattr(usage, 'cached_content_token_count', None) if usage else None
         tokens_input = None if prompt_tokens is None else prompt_tokens - (tokens_cache_read or 0)
 

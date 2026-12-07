@@ -284,13 +284,11 @@ class ProviderDbService:
         try:
             if client is None:
                 from services.llm_clients.factory import build_client  # noqa: PLC0415
-                owned = build_client({
+                client = build_client({
                     'platform': platform, 'model': model,
                     'host': host, 'api_key': api_key,
                 })
-                with CallWatch(owned):
-                    window = owned.get_context_limit()
-            else:
+            with CallWatch(client):
                 window = client.get_context_limit()
         except Exception as exc:
             logger.warning(

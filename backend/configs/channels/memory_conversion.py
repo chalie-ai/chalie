@@ -16,7 +16,6 @@ class MemoryConversionConfig(ProcessorConfig):
 
     BROADCASTS_STATE = False
     RENDERS_HTML = False
-    USAGE_TYPE = "background"
 
     def __init__(self) -> None:
         super().__init__(

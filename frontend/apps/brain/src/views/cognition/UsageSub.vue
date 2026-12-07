@@ -5,17 +5,16 @@ import { cognition } from '../../api/cognition';
 import { capitalize } from '../../utils/format';
 import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
-import { type UsageWindow, type UsageType, type BucketValue, type SlotRow, USAGE_TYPES, fmtTokens, buildTableSlots, tableHeaderFor } from './usageSlots';
+import { type UsageWindow, type BucketValue, type SlotRow, fmtTokens, buildTableSlots, tableHeaderFor } from './usageSlots';
 
 const usageWindow = ref<UsageWindow>('day');
-const usageType = ref<UsageType>('all');
 const {
   data,
   loading,
   error: loadFailed,
   reload,
 } = useAsyncResource<UsageResponse | null>(
-  () => cognition.tokenUsage(usageWindow.value, usageType.value === 'all' ? undefined : usageType.value),
+  () => cognition.tokenUsage(usageWindow.value),
   {
     initial: null,
     guarded: true,
@@ -27,19 +26,14 @@ function selectWindow(w: UsageWindow): void {
   void reload();
 }
 
-function selectType(t: UsageType): void {
-  usageType.value = t;
-  void reload();
-}
-
 const bucketMap = computed((): Record<string, BucketValue> => {
   const entries = data.value?.entries ?? [];
   const map: Record<string, BucketValue> = {};
   for (const e of entries) {
     const b = e.bucket || '';
     if (!map[b]) map[b] = { input: 0, output: 0 };
-    map[b].input += (e.tokens_input ?? 0) + (e.tokens_cache_read ?? 0);
-    map[b].output += (e.tokens_output ?? 0) + (e.tokens_thinking ?? 0);
+    map[b].input += e.tokens_input ?? 0;
+    map[b].output += e.tokens_output ?? 0;
   }
   return map;
 });
@@ -89,8 +83,6 @@ const chartData = computed((): ChartBar[] => {
     }));
 });
 
-// The table below is cut to calendar periods (today's hours, this month's days),
-// so it misses bars the chart shows; the chart carries its own spoken summary.
 const chartLabel = computed((): string => {
   const chart = chartData.value;
   if (chart.length === 0) return '';
@@ -117,7 +109,6 @@ interface ChartColumn {
   showLabel: boolean;
 }
 
-// At most this many axis labels, so they stay legible however many bars there are.
 const MAX_AXIS_LABELS = 8;
 
 const chartColumns = computed((): ChartColumn[] => {
@@ -148,17 +139,6 @@ const chartColumns = computed((): ChartColumn[] => {
           @click="selectWindow(w)"
         >
           {{ capitalize(w) }}
-        </button>
-      </div>
-      <div id="usageTypeTabs" class="filter-tabs">
-        <button
-          v-for="t in USAGE_TYPES"
-          :key="t.value"
-          class="filter-tab"
-          :class="{ active: t.value === usageType }"
-          @click="selectType(t.value)"
-        >
-          {{ t.label }}
         </button>
       </div>
     </div>

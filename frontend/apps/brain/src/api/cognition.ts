@@ -78,11 +78,10 @@ export interface UsageSummary {
 
 export interface UsageEntry {
   bucket: string;
-  type?: string;
+  model?: string | null;
   tokens_input?: number;
-  tokens_cache_read?: number;
   tokens_output?: number;
-  tokens_thinking?: number;
+  tokens_cache?: number;
   [key: string]: unknown;
 }
 
@@ -122,9 +121,8 @@ export const cognition = {
     return api.get('/api/system/observability/errors');
   },
 
-  tokenUsage(window: string = 'day', type?: string): Promise<UsageResponse> {
+  tokenUsage(window: string = 'day'): Promise<UsageResponse> {
     const p = new URLSearchParams({ window });
-    if (type) p.set('type', type);
     return api.get(`/api/system/observability/token-usage?${p.toString()}`);
   },
 };

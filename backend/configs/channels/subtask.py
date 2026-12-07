@@ -31,7 +31,6 @@ class UserSubtaskConfig(UserConfig):
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
-    USAGE_TYPE = "background"
 
     def __init__(self) -> None:
         super().__init__()
@@ -46,7 +45,6 @@ class ScheduledSubtaskConfig(ScheduledConfig):
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
-    USAGE_TYPE = "background"
 
     def __init__(self) -> None:
         super().__init__()
@@ -61,7 +59,6 @@ class ExternalAgentSubtaskConfig(EAMPConfig):
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
-    USAGE_TYPE = "background"
 
     def __init__(self, agent_name: str, project: str) -> None:
         super().__init__(agent_name, project)

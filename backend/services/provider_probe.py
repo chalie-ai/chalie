@@ -11,7 +11,6 @@ import requests as req
 
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
-from services.llm_clients.call_watch import CallWatch
 from services.provider_db_service import (
     PROVIDER_IN_USE_MSG,
     missing_host_msg,
@@ -383,6 +382,7 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
             test_config['host'] = host
         from services.llm_clients.factory import build_client
         from services.provider_api import ProviderApiRequest
+        from services.provider_service import ProviderService
         client = build_client(test_config)
         dto = ProviderApiRequest(
             system="You are a test assistant.",
@@ -392,8 +392,7 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
             cache_prefix=False,
             max_tokens=256,
         )
-        with CallWatch(client):
-            client.send(dto)
+        ProviderService.call(client, dto)
         latency_ms = int((time.time() - start) * 1000)
         return ProviderTestOutcome(success=True, model=model, latency_ms=latency_ms, message="Connected successfully")
     except Exception as e:

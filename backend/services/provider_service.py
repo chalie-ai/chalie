@@ -12,12 +12,15 @@ from models.provider_response import ProviderResponse
 from models.turn_signal import TurnSignal
 from services.llm_clients.call_watch import CallWatch
 from services.llm_clients.factory import build_client
+from services.llm_log_service import LlmLogService
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from controllers.message_processor import MessageProcessor
     from models.provider_request import ProviderRequest
     from contracts.provider_client import ProviderClient
-    from services.provider_api import ProviderApiRequest
+    from services.provider_api import ProviderApiRequest, ProviderApiResponse
 
 _LLM_SENTINEL_PATTERNS = (
     re.compile(r'<\|[^|<>]*\|>'),
@@ -43,18 +46,24 @@ class ProviderService:
     def send(self, request: ProviderRequest) -> ProviderResponse:
         config = self._select(request.type)
         client = build_client(config)
-        with CallWatch(client, stop=self._stop_requested):
-            window = _window_of(config, client)
-            request.context_window = window
-            try:
-                api_reply = client.send(cast("ProviderApiRequest", request))
-            except ContextLimit as limit:
-                limit.mp = self.mp
-                limit.window = limit.window or window
-                raise
-        response = ProviderResponse(**asdict(api_reply))
-        self.mp.llm_log_service.record(response, channel=self.mp.channel if request.type is ProviderType.CHAT else None)
-        return response
+        window = _window_of(config, client)
+        request.context_window = window
+        try:
+            api_reply = ProviderService.call(client, cast("ProviderApiRequest", request), stop=self._stop_requested)
+        except ContextLimit as limit:
+            limit.mp = self.mp
+            limit.window = limit.window or window
+            raise
+        return ProviderResponse(**asdict(api_reply))
+
+    @staticmethod
+    def call(
+        client: ProviderClient, dto: ProviderApiRequest, stop: Callable[[], bool] | None = None,
+    ) -> ProviderApiResponse:
+        with CallWatch(client, stop=stop):
+            reply = client.send(dto)
+        LlmLogService.record(reply)
+        return reply
 
     def _stop_requested(self) -> bool:
         if not self.mp.turn_execution_service.should_stop():
