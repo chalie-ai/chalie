@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Literal, cast, overload
 
 from abilities._delegate import agent_config, replies_late, reply_to_caller, replying_tools
 from abilities.thread_compaction import ThreadCompaction
+from abilities.turn_compaction import TurnCompaction
 from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds, waiting_reminder
 from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
@@ -108,16 +109,6 @@ _PREEMPTIVE_COMPACTION_AT = 0.85
 
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
 
-_TURN_COMPACTION_RESULT = (
-    "## Turn Compaction\n"
-    "Your previous turn got compacted, below is the summary of the work you have performed so far "
-    "and what is pending. Do not repeat steps that you have already performed if the below summary "
-    "is enough to move forward.\n\n"
-    "### What got compacted\n"
-    "{summary}"
-)
-
-
 def _without_echoed_calls(text: str, tool_calls: list[dict[str, object]]) -> str:
     names = {call["name"] for call in tool_calls}
     lines = (text or "").splitlines()
@@ -196,7 +187,6 @@ class MessageProcessor:
         self.thinking_level: str = "low"
         self.thinking_override: str | None = None
         self.provider_id: int | None = None
-        self.turn_compaction: str = ""
         self.turn_compacted_call_id = None
         self.seeding_turn_zero: bool = False
         self._placed_attachments: list[str] = []
@@ -703,13 +693,26 @@ class MessageProcessor:
                 "[ContextLimit] %s tokens against a %s window — turn compaction of turn %s on %s",
                 limit.measured or "?", limit.window or "?", self.turn_id, self.channel,
             )
-            TurnCompactionService.capture(self)
-            self.dispatch_service.forget_previous_call()
+            rendered = self.dispatch_service.dispatch(
+                TurnCompaction.NAME, {"act_summary": "Compacting this turn"},
+            )
+            if rendered.startswith(f"[{TurnCompaction.NAME}(status=error"):
+                raise CompactionFailed(
+                    f"turn compaction failed on turn {self.turn_id} channel={self.channel}: "
+                    f"{rendered.strip()}"
+                )
             if self._conversation:
-                self._conversation = [self._conversation[0], *self._turn_compaction_step(), *(
-                    message for message in self._conversation[1:]
-                    if message["role"] == "user"
-                )]
+                self._conversation = [
+                    self._conversation[0],
+                    {"role": "assistant", "content": "", "tool_calls": [
+                        {"id": TurnCompaction.NAME, "name": TurnCompaction.NAME, "input": {}},
+                    ]},
+                    {
+                        "role": "tool", "tool_call_id": TurnCompaction.NAME,
+                        "name": TurnCompaction.NAME, "content": rendered,
+                    },
+                    *(message for message in self._conversation[1:] if message["role"] == "user"),
+                ]
             return
         if not self.transcript_service.read():
             logger.warning(
@@ -724,19 +727,6 @@ class MessageProcessor:
         )
         self._compact_thread()
         self._conversation = []
-
-    def _turn_compaction_step(self) -> list[dict[str, object]]:
-        if not self.turn_compaction:
-            return []
-        return [
-            {"role": "assistant", "content": "", "tool_calls": [
-                {"id": TurnCompactionService.NAME, "name": TurnCompactionService.NAME, "input": {}},
-            ]},
-            {
-                "role": "tool", "tool_call_id": TurnCompactionService.NAME, "name": TurnCompactionService.NAME,
-                "content": _TURN_COMPACTION_RESULT.format(summary=self.turn_compaction),
-            },
-        ]
 
     def _compact_thread(self) -> None:
         rendered = self.dispatch_service.dispatch(
@@ -905,7 +895,7 @@ class MessageProcessor:
                 (cast("int", call.id) for call in self.tool_call_service.by_exchange()),
                 default=self.turn_compacted_call_id,
             )
-            self._conversation = [message, *self._turn_compaction_step()]
+            self._conversation = [message]
         return list(self._conversation)
 
     def _append_reply(self, response: "ProviderResponse", text: str) -> None:

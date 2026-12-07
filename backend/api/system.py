@@ -9,6 +9,7 @@ from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
 from abilities.thread_compaction import ThreadCompaction
+from abilities.turn_compaction import TurnCompaction
 from models.memory import MemoryRow
 from models.tool_call import ToolCall
 from services.file_mapper_service import FileMapperService
@@ -40,7 +41,7 @@ system_ns = Namespace("system", description="System operations", path="/api/syst
 _SIGNAL_SOURCE_HEALTH = "/health"
 
 _RECORDS_LIMIT = 250
-_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", ThreadCompaction.NAME, "thinking")
+_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", ThreadCompaction.NAME, TurnCompaction.NAME, "thinking")
 
 _LOG_TAIL_BYTES = 256 * 1024
 _ERROR_LEVELS = frozenset({"ERROR", "CRITICAL"})

@@ -12,6 +12,7 @@ from abilities.memory_write import MemoryWrite
 from abilities.message_thread import MessageThreadAbility
 from abilities.question import QuestionAbility
 from abilities.thread_compaction import ThreadCompaction
+from abilities.turn_compaction import TurnCompaction
 from configs.enums.policy_channel import PolicyChannel
 from models.policy import Policy
 from models.policy_blocked_log import PolicyBlockedLog
@@ -31,7 +32,7 @@ INTERNAL = frozenset({
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "news", "pim", "plan", QuestionAbility.NAME, "read",
     "review_tool_calls", "review_transcript",
-    "save_synthesis", "search", "stop_subagent", "subtask", "web_browse",
+    "save_synthesis", "search", "stop_subagent", "subtask", TurnCompaction.NAME, "web_browse",
     "web_fetch", "web_search",
 })
 

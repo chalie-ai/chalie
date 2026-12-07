@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from abilities._ability import Ability
 from abilities._compaction_config import COMPACTION_FLOOR_CHARS, CompactionConfig
 from abilities._result import ToolResult
-from contracts.params.thread_compaction_params_bag import ThreadCompactionParamsBag
+from contracts.params.compaction_params_bag import CompactionParamsBag
 from contracts.params.param_bag import ParamBag
 from exceptions import CompactionFailed, ContextLimit
 
@@ -78,10 +78,10 @@ Rules:
 - Before outputting the summary, generate it in your thinking space and collapse that so the final output is most terse version available."""
 
 
-class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
+class ThreadCompaction(Ability[CompactionParamsBag]):
     DISCOVERABLE: ClassVar[bool] = False
     NAME: ClassVar[str] = "thread_compaction"
-    PARAMS: ClassVar[type[ParamBag] | None] = ThreadCompactionParamsBag
+    PARAMS: ClassVar[type[ParamBag] | None] = CompactionParamsBag
 
 
     def get_summary(self) -> str:
@@ -105,7 +105,7 @@ class ThreadCompaction(Ability[ThreadCompactionParamsBag]):
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
 
-    def run(self, params: ThreadCompactionParamsBag) -> ToolResult:
+    def run(self, params: CompactionParamsBag) -> ToolResult:
         from controllers.message_processor import MessageProcessor
 
         mp = cast("_CompactionParent", self.mp)

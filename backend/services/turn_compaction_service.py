@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, NamedTuple, cast
 
-from abilities._compaction_config import COMPACTION_FLOOR_CHARS
 from abilities.thread_compaction import ThreadCompaction
-from exceptions import CompactionFailed, ContextLimit
+from abilities.turn_compaction import TurnCompaction
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
     from models.tool_call import ToolCall
-
-logger = logging.getLogger(__name__)
 
 
 class ExchangeFold(NamedTuple):
@@ -22,110 +18,38 @@ class ExchangeFold(NamedTuple):
 
 
 class TurnCompactionService:
-    """Folds the in-flight turn's tool calls into one summary of what worked and what failed."""
-
-    NAME = "turn_compaction"
+    """Finds the in-flight exchange's tool calls that the next turn compaction folds."""
 
     @staticmethod
-    def fold(mp: "MessageProcessor") -> ExchangeFold:
-        every = mp.tool_call_service.by_exchange()
-        markers = [
-            cast("int", call.id)
-            for call in every
-            if call.tool_name == ThreadCompaction.NAME
+    def fold(mp: "MessageProcessor", running: "int | None" = None) -> ExchangeFold:
+        every = [
+            call for call in mp.tool_call_service.by_exchange()
+            if running is None or cast("int", call.id) != running
         ]
-        floor = max(markers + [mp.turn_compacted_call_id or 0])
+        floor = max(
+            [cast("int", call.id) for call in every if call.tool_name == ThreadCompaction.NAME]
+            + [mp.turn_compacted_call_id or 0]
+        )
+        start = max(
+            (
+                cast("int", call.id) for call in every
+                if call.tool_name == TurnCompaction.NAME and cast("int", call.id) > floor
+            ),
+            default=floor + 1,
+        )
         carried = sorted(
-            (c for c in every if cast("int", c.id) > floor),
-            key=lambda c: cast("int", c.id),
+            (call for call in every if cast("int", call.id) >= start),
+            key=lambda call: cast("int", call.id),
         )
         return ExchangeFold(
             every,
             carried,
-            max(
-                (c.transcript_id for c in every if cast("int", c.id) <= floor),
-                default=0,
-            ),
+            max((call.transcript_id for call in every if cast("int", call.id) < start), default=0),
         )
 
     @staticmethod
-    def foldable_calls(mp: "MessageProcessor") -> "list[ToolCall]":
-        return list(TurnCompactionService.fold(mp).carried)
-
-    @staticmethod
-    def capture(mp: "MessageProcessor") -> str:
-        from abilities._turn_compaction_config import TurnCompactionConfig  # noqa: PLC0415
-        from controllers.message_processor import MessageProcessor  # noqa: PLC0415
-
-        calls = TurnCompactionService.foldable_calls(mp)
-        folding = list(calls)
-        dropped = 0
-        logger.info(
-            "[turn_compaction] folding %s call(s) of turn %s on channel=%s",
-            len(calls), mp.turn_id, mp.channel,
-        )
-        while True:
-            sub = MessageProcessor.process(
-                TurnCompactionConfig(),
-                raw_input=TurnCompactionService._body(mp, folding),
-                metadata={"provider_id": mp.provider_id},
-            )
-            summary = (sub.result() or "").strip()
-            if summary:
-                break
-            reason = sub.crash_exception
-            if not isinstance(reason, ContextLimit):
-                raise CompactionFailed(
-                    f"turn compaction returned nothing for turn {mp.turn_id} "
-                    f"channel={mp.channel} — refusing to fold {len(calls)} step(s) "
-                    f"into an empty summary"
-                    + (f" (sub-processor failed: {reason})" if reason is not None else "")
-                ) from reason
-            folding = folding[1:]
-            dropped += 1
-            left = TurnCompactionService._call_chars(mp, folding)
-            if left < COMPACTION_FLOOR_CHARS:
-                raise CompactionFailed(
-                    f"turn compaction could not fit for turn {mp.turn_id} "
-                    f"channel={mp.channel}: the provider refused the fold for length "
-                    f"{dropped} time(s), and only {left} character(s) of the "
-                    f"{len(calls)} step(s) were left to fold — under the "
-                    f"{COMPACTION_FLOOR_CHARS}-character floor, so the calls are not "
-                    f"what overflowed"
-                ) from reason
-            logger.warning(
-                "[turn_compaction] turn %s: provider refused the fold for length — "
-                "dropped the oldest call, %s of %s still to fold",
-                mp.turn_id, len(folding), len(calls),
-            )
-        if dropped:
-            logger.warning(
-                "[turn_compaction] turn %s folded %s of its %s call(s): the %s oldest "
-                "left the turn unsummarised to fit the fold",
-                mp.turn_id, len(folding), len(calls), dropped,
-            )
-        mp.turn_compaction = summary
-        mp.turn_compacted_call_id = max(
-            (cast("int", call.id) for call in calls),
-            default=mp.turn_compacted_call_id or 0,
-        )
-        return summary
-
-    @staticmethod
-    def _call_lines(mp: "MessageProcessor", calls: "list[ToolCall]") -> "list[str]":
-        return [
-            f"[{call.tool_name}] {call.params} → {mp.tool_call_service.shown(call) or ''}"
-            for call in calls
-        ]
-
-    @staticmethod
-    def _call_chars(mp: "MessageProcessor", calls: "list[ToolCall]") -> int:
-        return len("\n".join(TurnCompactionService._call_lines(mp, calls)))
-
-    @staticmethod
-    def _body(mp: "MessageProcessor", calls: "list[ToolCall]") -> str:
-        lines = TurnCompactionService._call_lines(mp, calls)
-        earlier = mp.turn_compaction.strip()
-        if earlier:
-            lines.insert(0, f"[{TurnCompactionService.NAME}] {{}} → {earlier}")
-        return "## Tool calls\n" + "\n".join(lines)
+    def foldable_calls(mp: "MessageProcessor", running: "int | None" = None) -> "list[ToolCall]":
+        carried = TurnCompactionService.fold(mp, running).carried
+        if any(call.tool_name != TurnCompaction.NAME for call in carried):
+            return carried
+        return []

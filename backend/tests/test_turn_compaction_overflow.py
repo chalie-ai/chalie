@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from abilities._turn_compaction_config import TurnCompactionConfig
+from abilities.turn_compaction import TurnCompaction, TurnCompactionConfig
 from configs.channels.scheduled import ScheduledConfig
 from controllers.message_processor import MessageProcessor
 from exceptions import ContextLimit
@@ -59,5 +59,7 @@ def test_a_turn_compaction_refused_for_length_drops_its_oldest_steps_and_folds(d
     assert len(provider.fold_bodies) == 3
     assert "STEP-3 " in provider.fold_bodies[-1] and "STEP-4 " in provider.fold_bodies[-1]
     assert "STEP-1 " not in provider.fold_bodies[-1] and "STEP-2 " not in provider.fold_bodies[-1]
-    assert mp.turn_compaction == "I read the plan and the config."
-    assert mp.turn_compacted_call_id == max(calls)
+    folds = [call for call in mp.tool_call_service.by_exchange() if call.tool_name == TurnCompaction.NAME]
+    assert len(folds) == 1 and folds[0].state == ToolCall.DONE
+    assert "I read the plan and the config." in folds[0].result
+    assert cast("int", folds[0].id) > max(calls)

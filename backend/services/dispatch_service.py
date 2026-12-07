@@ -21,6 +21,7 @@ from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.find_tools import FindToolsAbility
 from abilities.read import ReadAbility
+from abilities.turn_compaction import TurnCompaction
 from abilities._result import READ_CAP_CHARS, ToolResult, download, payload_text
 from exceptions import VaultLockedError
 from models.tool_call import ToolCall
@@ -47,9 +48,6 @@ class DispatchService:
 
     def dispatch_model_call(self, tool_name: str, params: dict[str, object]) -> str:
         return self._dispatch(tool_name, params, by_model=True)
-
-    def forget_previous_call(self) -> None:
-        self._previous = None
 
     def _dispatch(self, tool_name: str, params: dict[str, object], *, by_model: bool) -> str:
         params, act_summary, ability = self._prepare(tool_name, params)
@@ -279,7 +277,7 @@ class DispatchService:
     def _fit(tool_name: str, tr: ToolResult, ordinal: "int | None") -> ToolResult:
         carded = ordinal is not None and tr.rich is not None
         payload = tr.rich if carded and tr.rich is not None else tr.body
-        if tool_name == ReadAbility.NAME or len(payload_text(payload)) <= READ_CAP_CHARS:
+        if tool_name in (ReadAbility.NAME, TurnCompaction.NAME) or len(payload_text(payload)) <= READ_CAP_CHARS:
             return tr
         pointer = download(payload, tool_name)
         if carded:
