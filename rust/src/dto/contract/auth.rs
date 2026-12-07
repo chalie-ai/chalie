@@ -13,24 +13,25 @@ pub struct AuthStatus {
 #[laravel::input]
 #[validate(anyone)]
 pub struct RegisterRequest {
-    #[validate(min_length(1))]
+    #[validate(required, min_length(1))]
     pub username: String,
-    #[validate(min_length(8))]
-    pub password: String,
+    #[validate(required, min_length(8))]
+    pub password: laravel::hash::Password,
 }
 
 #[derive(Debug, Clone)]
 #[laravel::input]
 #[validate(anyone)]
 pub struct LoginRequest {
-    #[validate(min_length(1))]
+    #[validate(required, min_length(1))]
     pub username: String,
-    #[validate(min_length(1))]
-    pub password: String,
+    #[validate(required)]
+    pub password: laravel::hash::Password,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VaultResult {
     pub ok: bool,
-    pub vault_state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vault_state: Option<String>,
 }

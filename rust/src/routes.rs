@@ -1,5 +1,4 @@
 use crate::http::{actions, auth, endpoints, gate, health, spa, system};
-use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
 pub fn routes(route: &mut Router) {
@@ -150,13 +149,13 @@ pub fn routes(route: &mut Router) {
             route.prefix("/auth").group(|route| {
                 route
                     .get("/status", auth::status)
-                    .without_middleware::<Authenticate>();
+                    .without_middleware::<gate::Gate>();
                 route
                     .post("/register", auth::register)
-                    .without_middleware::<Authenticate>();
+                    .without_middleware::<gate::Gate>();
                 route
                     .post("/login", auth::login)
-                    .without_middleware::<Authenticate>();
+                    .without_middleware::<gate::Gate>();
                 route.post("/logout", auth::logout);
             });
 
@@ -185,7 +184,7 @@ pub fn routes(route: &mut Router) {
     route.get("/login", spa::login_index);
     route.get("/on-boarding", spa::onboarding_index);
     route.get("/", spa::interface_index);
-    route.middleware(gate::gated()).group(|route| {
+    route.middleware(gate::page()).group(|route| {
         route.get("/brain", spa::brain_index);
         route.get("/brain/{*path}", spa::brain_static);
     });

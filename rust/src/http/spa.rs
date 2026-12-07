@@ -10,6 +10,7 @@ pub async fn brain_static(Params(_path): Params<String>) -> NotBuilt<()> {
     NotBuilt::new("GET /brain/{*path}")
 }
 
+#[laravel::auth::page(login)]
 pub async fn login_index() -> NotBuilt<()> {
     NotBuilt::new("GET /login/")
 }
