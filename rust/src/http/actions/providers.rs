@@ -5,63 +5,70 @@ use crate::dto::response::provider_catalog::CatalogEntry;
 use crate::dto::response::provider_credential::ProviderCredential;
 use crate::dto::response::provider_models::{ListModelsResult, ProviderTestResult};
 use crate::dto::response::provider_role::ProviderRole;
-use crate::http::envelope::NotBuilt;
 use laravel::prelude::*;
 
-pub async fn api_key(Params(_id): Params<Option<String>>) -> NotBuilt<ProviderCredential> {
-    NotBuilt::new("GET /api/providers/api-key")
+pub async fn api_key(
+    Params(_id): Params<Option<String>>,
+) -> laravel::Result<Json<ProviderCredential>> {
+    laravel::abort!(501, "GET /api/providers/api-key is not implemented");
 }
 
 pub async fn catalog(
     Params(_id): Params<Option<String>>,
     Query(_listing): Query<Listing>,
-) -> NotBuilt<Vec<CatalogEntry>> {
-    NotBuilt::new("GET /api/providers/catalog")
+) -> laravel::Result<Json<Vec<CatalogEntry>>> {
+    laravel::abort!(501, "GET /api/providers/catalog is not implemented");
 }
 
-pub async fn delegate_get(Params(_id): Params<Option<String>>) -> NotBuilt<ProviderRole> {
-    NotBuilt::new("GET /api/providers/delegate")
+pub async fn delegate_get(
+    Params(_id): Params<Option<String>>,
+) -> laravel::Result<Json<ProviderRole>> {
+    laravel::abort!(501, "GET /api/providers/delegate is not implemented");
 }
 
 pub async fn delegate_post(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<NullableProviderRef>,
-) -> NotBuilt<ProviderRole> {
-    NotBuilt::new("POST /api/providers/delegate")
+) -> laravel::Result<Json<ProviderRole>> {
+    laravel::abort!(501, "POST /api/providers/delegate is not implemented");
 }
 
 pub async fn list_models(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<ListModelsRequest>,
-) -> NotBuilt<ListModelsResult> {
-    NotBuilt::new("POST /api/providers/list-models")
+) -> laravel::Result<Json<ListModelsResult>> {
+    laravel::abort!(501, "POST /api/providers/list-models is not implemented");
 }
 
-pub async fn selected_get(Params(_id): Params<Option<String>>) -> NotBuilt<ProviderRole> {
-    NotBuilt::new("GET /api/providers/selected")
+pub async fn selected_get(
+    Params(_id): Params<Option<String>>,
+) -> laravel::Result<Json<ProviderRole>> {
+    laravel::abort!(501, "GET /api/providers/selected is not implemented");
 }
 
 pub async fn selected_post(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<ProviderRef>,
-) -> NotBuilt<ProviderRole> {
-    NotBuilt::new("POST /api/providers/selected")
+) -> laravel::Result<Json<ProviderRole>> {
+    laravel::abort!(501, "POST /api/providers/selected is not implemented");
 }
 
 pub async fn test(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<ProviderTestRequest>,
-) -> NotBuilt<ProviderTestResult> {
-    NotBuilt::new("POST /api/providers/test")
+) -> laravel::Result<Json<ProviderTestResult>> {
+    laravel::abort!(501, "POST /api/providers/test is not implemented");
 }
 
-pub async fn vision_get(Params(_id): Params<Option<String>>) -> NotBuilt<ProviderRole> {
-    NotBuilt::new("GET /api/providers/vision")
+pub async fn vision_get(
+    Params(_id): Params<Option<String>>,
+) -> laravel::Result<Json<ProviderRole>> {
+    laravel::abort!(501, "GET /api/providers/vision is not implemented");
 }
 
 pub async fn vision_post(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<NullableProviderRef>,
-) -> NotBuilt<ProviderRole> {
-    NotBuilt::new("POST /api/providers/vision")
+) -> laravel::Result<Json<ProviderRole>> {
+    laravel::abort!(501, "POST /api/providers/vision is not implemented");
 }

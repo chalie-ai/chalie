@@ -31,7 +31,6 @@ pub struct LoginRequest {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VaultResult {
-    pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vault_state: Option<String>,
 }

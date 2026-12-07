@@ -6,65 +6,64 @@ use crate::dto::response::threads::{
     ThreadArchive, ThreadBatch, ThreadProject, ThreadQueue, ThreadRead, ThreadRename,
     ThreadSettings,
 };
-use crate::http::envelope::NotBuilt;
 use laravel::prelude::*;
 
 pub async fn archive(
     Params(_id): Params<Option<String>>,
     Query(_scope): Query<ThreadActionQuery>,
     Valid(_body): Valid<ThreadArchiveChange>,
-) -> NotBuilt<ThreadArchive> {
-    NotBuilt::new("POST /api/threads/archive")
+) -> laravel::Result<Json<ThreadArchive>> {
+    laravel::abort!(501, "POST /api/threads/archive is not implemented");
 }
 
 pub async fn batch(
     Params(_id): Params<Option<String>>,
     Query(_query): Query<ThreadBatchQuery>,
-) -> NotBuilt<ThreadBatch> {
-    NotBuilt::new("GET /api/threads/batch")
+) -> laravel::Result<Json<ThreadBatch>> {
+    laravel::abort!(501, "GET /api/threads/batch is not implemented");
 }
 
 pub async fn project(
     Params(_id): Params<Option<String>>,
     Query(_scope): Query<ThreadActionQuery>,
     Valid(_body): Valid<ThreadProjectChange>,
-) -> NotBuilt<ThreadProject> {
-    NotBuilt::new("POST /api/threads/project")
+) -> laravel::Result<Json<ThreadProject>> {
+    laravel::abort!(501, "POST /api/threads/project is not implemented");
 }
 
 pub async fn queue(
     Params(_id): Params<Option<String>>,
     Query(_scope): Query<ThreadActionQuery>,
-) -> NotBuilt<ThreadQueue> {
-    NotBuilt::new("GET /api/threads/queue")
+) -> laravel::Result<Json<ThreadQueue>> {
+    laravel::abort!(501, "GET /api/threads/queue is not implemented");
 }
 
 pub async fn read(
     Params(_id): Params<Option<String>>,
     Query(_scope): Query<TurnTargetQuery>,
-) -> NotBuilt<ThreadRead> {
-    NotBuilt::new("POST /api/threads/read")
+) -> laravel::Result<Json<ThreadRead>> {
+    laravel::abort!(501, "POST /api/threads/read is not implemented");
 }
 
 pub async fn rename(
     Params(_id): Params<Option<String>>,
     Query(_scope): Query<ThreadActionQuery>,
     Valid(_body): Valid<ThreadRenameChange>,
-) -> NotBuilt<ThreadRename> {
-    NotBuilt::new("POST /api/threads/rename")
+) -> laravel::Result<Json<ThreadRename>> {
+    laravel::abort!(501, "POST /api/threads/rename is not implemented");
 }
 
 pub async fn settings_get(
     Params(_id): Params<Option<String>>,
     Query(_scope): Query<ThreadActionQuery>,
-) -> NotBuilt<ThreadSettings> {
-    NotBuilt::new("GET /api/threads/settings")
+) -> laravel::Result<Json<ThreadSettings>> {
+    laravel::abort!(501, "GET /api/threads/settings is not implemented");
 }
 
 pub async fn settings_post(
     Params(_id): Params<Option<String>>,
     Query(_scope): Query<ThreadActionQuery>,
     Valid(_body): Valid<ThreadSettingsChange>,
-) -> NotBuilt<ThreadSettings> {
-    NotBuilt::new("POST /api/threads/settings")
+) -> laravel::Result<Json<ThreadSettings>> {
+    laravel::abort!(501, "POST /api/threads/settings is not implemented");
 }

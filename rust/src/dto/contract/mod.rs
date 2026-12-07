@@ -1,7 +1,6 @@
 pub mod attachment;
 pub mod auth;
 pub mod chip;
-pub mod error;
 pub mod health;
 pub mod message;
 pub mod network;

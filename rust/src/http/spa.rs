@@ -1,43 +1,34 @@
-use crate::http::envelope::{Envelope, NotBuilt};
 use laravel::prelude::*;
 use serde_json::json;
 
-pub async fn brain_index() -> NotBuilt<()> {
-    NotBuilt::new("GET /brain/")
+pub async fn brain_index() -> laravel::Result<Response> {
+    laravel::abort!(501, "GET /brain/ is not implemented");
 }
 
-pub async fn brain_static(Params(_path): Params<String>) -> NotBuilt<()> {
-    NotBuilt::new("GET /brain/{*path}")
+pub async fn brain_static(Params(_path): Params<String>) -> laravel::Result<Response> {
+    laravel::abort!(501, "GET /brain/{{*path}} is not implemented");
 }
 
 #[laravel::auth::page(login)]
-pub async fn login_index() -> NotBuilt<()> {
-    NotBuilt::new("GET /login/")
+pub async fn login_index() -> laravel::Result<Response> {
+    laravel::abort!(501, "GET /login/ is not implemented");
 }
 
-pub async fn onboarding_index() -> NotBuilt<()> {
-    NotBuilt::new("GET /on-boarding/")
+pub async fn onboarding_index() -> laravel::Result<Response> {
+    laravel::abort!(501, "GET /on-boarding/ is not implemented");
 }
 
-pub async fn interface_index() -> NotBuilt<()> {
-    NotBuilt::new("GET /")
+pub async fn interface_index() -> laravel::Result<Response> {
+    laravel::abort!(501, "GET / is not implemented");
 }
 
-pub async fn interface_static(Params(path): Params<String>) -> Response {
+pub async fn interface_static(Params(path): Params<String>) -> laravel::Result<Response> {
     if path == "api" || path.starts_with("api/") {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(Envelope::failure("Not found", None)),
-        )
-            .into_response();
+        return Ok(Json(json!({ "message": "Not Found" })).with_status(StatusCode::NOT_FOUND));
     }
 
-    NotBuilt::<()>::new("GET /{*path}").into_response()
+    laravel::abort!(501, "GET /{{*path}} is not implemented");
 }
 
 pub const CACHE_IMMUTABLE: &str = "public, max-age=31536000, immutable";
 pub const CACHE_NO_STORE: &str = "no-cache, no-store, must-revalidate";
-
-pub fn not_found_body() -> serde_json::Value {
-    json!({ "success": false, "result": [], "error": "Not found" })
-}

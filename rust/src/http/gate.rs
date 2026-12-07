@@ -7,7 +7,6 @@ use laravel::cookie::EncryptCookies;
 use laravel::db::col;
 use laravel::http::{Middleware, MiddlewareGroup, Next, Request, Response};
 use laravel::model::update;
-use laravel::prelude::*;
 use laravel::session::StartSession;
 use laravel::time::Timestamp;
 
@@ -34,7 +33,7 @@ impl Middleware for Gate {
             return Ok(next.run(request).await);
         }
 
-        Ok(unauthorized())
+        Err(laravel::abort(401))
     }
 }
 
@@ -87,12 +86,4 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-pub fn unauthorized() -> Response {
-    (
-        StatusCode::UNAUTHORIZED,
-        Json(serde_json::json!({ "error": "Authentication required" })),
-    )
-        .into_response()
 }

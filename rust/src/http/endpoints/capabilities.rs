@@ -1,12 +1,13 @@
 use crate::dto::query::listing::Listing;
 use crate::dto::response::capabilities::{CapabilityDetailResponse, CapabilitySummaryResponse};
-use crate::http::envelope::NotBuilt;
 use laravel::prelude::*;
 
-pub async fn all(Query(_listing): Query<Listing>) -> NotBuilt<Vec<CapabilitySummaryResponse>> {
-    NotBuilt::new("GET /api/capabilities/all")
+pub async fn all(
+    Query(_listing): Query<Listing>,
+) -> laravel::Result<Json<Vec<CapabilitySummaryResponse>>> {
+    laravel::abort!(501, "GET /api/capabilities/all is not implemented");
 }
 
-pub async fn show(Params(_id): Params<String>) -> NotBuilt<CapabilityDetailResponse> {
-    NotBuilt::new("GET /api/capabilities/{id}")
+pub async fn show(Params(_id): Params<String>) -> laravel::Result<Json<CapabilityDetailResponse>> {
+    laravel::abort!(501, "GET /api/capabilities/{{id}} is not implemented");
 }

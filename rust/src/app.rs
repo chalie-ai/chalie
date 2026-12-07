@@ -15,6 +15,7 @@ pub fn configure() -> ApplicationBuilder {
             auth.session::<model::Users<User>>();
         })
         .with_routing(|routing, _| {
-            routing.routes(crate::routes::routes);
+            routing.api(crate::routes::api);
+            routing.routes(crate::routes::pages);
         })
 }

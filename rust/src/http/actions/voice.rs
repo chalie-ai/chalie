@@ -1,25 +1,24 @@
 use crate::dto::query::listing::Listing;
 use crate::dto::response::voice::{TranscriptionResponse, VoiceHealthResponse, VoiceStateResponse};
-use crate::http::envelope::NotBuilt;
 use laravel::prelude::*;
 
 pub async fn health(
     Params(_id): Params<Option<String>>,
     Query(_listing): Query<Listing>,
-) -> NotBuilt<VoiceHealthResponse> {
-    NotBuilt::new("GET /api/voice/health")
+) -> laravel::Result<Json<VoiceHealthResponse>> {
+    laravel::abort!(501, "GET /api/voice/health is not implemented");
 }
 
 pub async fn transcribe(
     Params(_id): Params<Option<String>>,
     _request: Request,
-) -> NotBuilt<TranscriptionResponse> {
-    NotBuilt::new("POST /api/voice/transcribe")
+) -> laravel::Result<Json<TranscriptionResponse>> {
+    laravel::abort!(501, "POST /api/voice/transcribe is not implemented");
 }
 
 pub async fn transcript(
     Params(_id): Params<Option<String>>,
     Query(_listing): Query<Listing>,
-) -> NotBuilt<VoiceStateResponse> {
-    NotBuilt::new("GET /api/voice/transcript")
+) -> laravel::Result<Json<VoiceStateResponse>> {
+    laravel::abort!(501, "GET /api/voice/transcript is not implemented");
 }

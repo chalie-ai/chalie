@@ -3,44 +3,44 @@ use crate::dto::request::browser::{
     BrowserHistoryRequest, BrowserNavigateRequest, BrowserOpenTabRequest, BrowserProceedRequest,
 };
 use crate::dto::response::browser::{BrowserTabCreatedResponse, BrowserTabsResponse};
-use crate::http::envelope::NotBuilt;
+use laravel::http::NoContent;
 use laravel::prelude::*;
 
 pub async fn history(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<BrowserHistoryRequest>,
-) -> NotBuilt<()> {
-    NotBuilt::new("POST /api/browser/history")
+) -> laravel::Result<NoContent> {
+    laravel::abort!(501, "POST /api/browser/history is not implemented");
 }
 
 pub async fn navigate(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<BrowserNavigateRequest>,
-) -> NotBuilt<()> {
-    NotBuilt::new("POST /api/browser/navigate")
+) -> laravel::Result<NoContent> {
+    laravel::abort!(501, "POST /api/browser/navigate is not implemented");
 }
 
 pub async fn proceed(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<BrowserProceedRequest>,
-) -> NotBuilt<()> {
-    NotBuilt::new("POST /api/browser/proceed")
+) -> laravel::Result<NoContent> {
+    laravel::abort!(501, "POST /api/browser/proceed is not implemented");
 }
 
 pub async fn tabs_get(
     Params(_id): Params<Option<String>>,
     Query(_listing): Query<Listing>,
-) -> NotBuilt<BrowserTabsResponse> {
-    NotBuilt::new("GET /api/browser/tabs")
+) -> laravel::Result<Json<BrowserTabsResponse>> {
+    laravel::abort!(501, "GET /api/browser/tabs is not implemented");
 }
 
 pub async fn tabs_post(
     Params(_id): Params<Option<String>>,
     Valid(_body): Valid<BrowserOpenTabRequest>,
-) -> NotBuilt<BrowserTabCreatedResponse> {
-    NotBuilt::new("POST /api/browser/tabs")
+) -> laravel::Result<Json<BrowserTabCreatedResponse>> {
+    laravel::abort!(501, "POST /api/browser/tabs is not implemented");
 }
 
-pub async fn tabs_delete(Params(_id): Params<Option<String>>) -> NotBuilt<()> {
-    NotBuilt::new("DELETE /api/browser/tabs")
+pub async fn tabs_delete(Params(_id): Params<Option<String>>) -> laravel::Result<NoContent> {
+    laravel::abort!(501, "DELETE /api/browser/tabs is not implemented");
 }

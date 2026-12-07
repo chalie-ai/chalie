@@ -7,52 +7,77 @@ use crate::dto::contract::system_status::SystemStatus;
 use crate::dto::contract::write_queue::WriteQueueStats;
 use crate::dto::query::listing::Listing;
 use crate::dto::query::system::{RecordsQuery, TokenUsageQuery};
-use crate::http::envelope::NotBuilt;
 use laravel::prelude::*;
 
-pub async fn status(Query(_listing): Query<Listing>) -> NotBuilt<SystemStatus> {
-    NotBuilt::new("GET /api/system/status")
+pub async fn status(Query(_listing): Query<Listing>) -> laravel::Result<Json<SystemStatus>> {
+    laravel::abort!(501, "GET /api/system/status is not implemented");
 }
 
-pub async fn records(Query(_query): Query<RecordsQuery>) -> NotBuilt<RecordsPage> {
-    NotBuilt::new("GET /api/system/observability/records")
+pub async fn records(Query(_query): Query<RecordsQuery>) -> laravel::Result<Json<RecordsPage>> {
+    laravel::abort!(
+        501,
+        "GET /api/system/observability/records is not implemented"
+    );
 }
 
-pub async fn tools(Query(_listing): Query<Listing>) -> NotBuilt<ToolUsageList> {
-    NotBuilt::new("GET /api/system/observability/tools")
+pub async fn tools(Query(_listing): Query<Listing>) -> laravel::Result<Json<ToolUsageList>> {
+    laravel::abort!(
+        501,
+        "GET /api/system/observability/tools is not implemented"
+    );
 }
 
-pub async fn token_usage(Query(_query): Query<TokenUsageQuery>) -> NotBuilt<serde_json::Value> {
-    NotBuilt::new("GET /api/system/observability/token-usage")
+pub async fn token_usage(
+    Query(_query): Query<TokenUsageQuery>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    laravel::abort!(
+        501,
+        "GET /api/system/observability/token-usage is not implemented"
+    );
 }
 
-pub async fn world_state(Query(_listing): Query<Listing>) -> NotBuilt<serde_json::Value> {
-    NotBuilt::new("GET /api/system/observability/world-state")
+pub async fn world_state(
+    Query(_listing): Query<Listing>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    laravel::abort!(
+        501,
+        "GET /api/system/observability/world-state is not implemented"
+    );
 }
 
-pub async fn write_queue(Query(_listing): Query<Listing>) -> NotBuilt<WriteQueueStats> {
-    NotBuilt::new("GET /api/system/observability/write-queue")
+pub async fn write_queue(
+    Query(_listing): Query<Listing>,
+) -> laravel::Result<Json<WriteQueueStats>> {
+    laravel::abort!(
+        501,
+        "GET /api/system/observability/write-queue is not implemented"
+    );
 }
 
-pub async fn errors(Query(_listing): Query<Listing>) -> NotBuilt<ErrorsList> {
-    NotBuilt::new("GET /api/system/observability/errors")
+pub async fn errors(Query(_listing): Query<Listing>) -> laravel::Result<Json<ErrorsList>> {
+    laravel::abort!(
+        501,
+        "GET /api/system/observability/errors is not implemented"
+    );
 }
 
-pub async fn setting_get(Params(_key): Params<String>) -> NotBuilt<Setting> {
-    NotBuilt::new("GET /api/system/settings/{key}")
+pub async fn setting_get(Params(_key): Params<String>) -> laravel::Result<Json<Setting>> {
+    laravel::abort!(501, "GET /api/system/settings/{{key}} is not implemented");
 }
 
 pub async fn setting_put(
     Params(_key): Params<String>,
     Valid(_body): Valid<SettingWrite>,
-) -> NotBuilt<Setting> {
-    NotBuilt::new("PUT /api/system/settings/{key}")
+) -> laravel::Result<Json<Setting>> {
+    laravel::abort!(501, "PUT /api/system/settings/{{key}} is not implemented");
 }
 
-pub async fn network_get() -> NotBuilt<NetworkState> {
-    NotBuilt::new("GET /api/system/network")
+pub async fn network_get() -> laravel::Result<Json<NetworkState>> {
+    laravel::abort!(501, "GET /api/system/network is not implemented");
 }
 
-pub async fn network_put(Valid(_body): Valid<NetworkUpdate>) -> NotBuilt<NetworkUpdateResult> {
-    NotBuilt::new("PUT /api/system/network")
+pub async fn network_put(
+    Valid(_body): Valid<NetworkUpdate>,
+) -> laravel::Result<Json<NetworkUpdateResult>> {
+    laravel::abort!(501, "PUT /api/system/network is not implemented");
 }
