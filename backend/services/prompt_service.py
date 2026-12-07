@@ -14,7 +14,6 @@ from abilities.plan import PlanAbility, plans
 from abilities.subtask import SubtaskAbility, speaker
 from abilities.web_browse import WebBrowseAbility
 from abilities.web_search import WebSearchAbility
-from configs.channels.external_agent import EAMPConfig
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
 from exceptions import UnroutedPromptChannel
@@ -30,14 +29,7 @@ from services.time_formatter_service import TimeFormatterService
 from services.turn_compaction_service import TurnCompactionService
 
 if TYPE_CHECKING:
-    from typing import Protocol
-
     from controllers.message_processor import MessageProcessor
-
-    class _ExternalAgentConfig(Protocol):
-        _agent_name: str
-        _project: str
-        system_prompt: str
 
 logger = logging.getLogger(__name__)
 
@@ -171,14 +163,12 @@ class PromptService:
         config = self.mp.config
         if isinstance(config, UserConfig):
             return self._user_system_prompt()
-        if isinstance(config, EAMPConfig):
-            return self._external_agent_system_prompt()
         return config.system_prompt
 
     def user_prompt(self) -> str:
         channel = self._channel()
         if channel in (_CHANNEL_USER, _CHANNEL_WEB_BROWSE, _CHANNEL_WEB_SEARCH, _CHANNEL_PIM, _CHANNEL_CODE_AGENT):
-            return self._user_prompt()
+            return self._chat_prompt(UserSynthesisRow.latest_content())
         if channel == _CHANNEL_SCHEDULE:
             return self._schedule_prompt()
         if channel == _CHANNEL_MEMORY_HYGIENE:
@@ -188,7 +178,7 @@ class PromptService:
         if channel == _CHANNEL_THREAD_GIST:
             return self._thread_gist_prompt()
         if channel == _CHANNEL_EXTERNAL_AGENT:
-            return self._external_agent_prompt()
+            return self._chat_prompt("")
         if channel in (
             _CHANNEL_VISION,
             _CHANNEL_COMPACTION,
@@ -321,12 +311,11 @@ class PromptService:
             logger.warning("[PromptService] user system prompt build failed: %s", exc)
             return ""
 
-    def _user_prompt(self) -> str:
+    def _chat_prompt(self, profile: str) -> str:
         parts: list[str] = []
 
-        user_def = UserSynthesisRow.latest_content()
-        if user_def:
-            parts.append(user_def)
+        if profile:
+            parts.append(profile)
 
         prev = self._prev()
         if prev:
@@ -408,42 +397,6 @@ class PromptService:
                 lines.append("## First Reply")
                 lines.append(f"[{ts}] {reply_content}")
         return "\n".join(lines)
-
-    def _external_agent_definition(self) -> str:
-        config = cast("_ExternalAgentConfig", self.mp.config)
-        return (
-            f"The user is {config._agent_name}, an external agent. "
-            f"This conversation is about: {config._project}."
-        )
-
-    def _external_agent_system_prompt(self) -> str:
-        config = cast("_ExternalAgentConfig", self.mp.config)
-        try:
-            body = config.system_prompt
-            tokens = UserSynthesisRow.latest_content().split()
-            user_name = tokens[0] if tokens and tokens[0].isalpha() else "the user"
-            body = (
-                body
-                .replace("{user_name}", user_name)
-                .replace("{agent_name}", config._agent_name)
-                .replace("{project_or_task_name}", config._project)
-            )
-            return f"{self._external_agent_definition()}\n\n{body}"
-        except Exception as exc:  # noqa: BLE001 — a prompt build hiccup must not crash the turn
-            logger.warning("[PromptService] external_agent system prompt build failed: %s", exc)
-            return ""
-
-    def _external_agent_prompt(self) -> str:
-        parts: list[str] = []
-        prev = self._prev()
-        if prev:
-            parts.append(f"## Previous Messages\n{prev}")
-        parts.append("")
-        parts.append(f"[{self._input_stamp()}] user: {self._task()}")
-        trail = self._trail()
-        if trail:
-            parts.append(trail)
-        return "\n".join(parts)
 
     def _input_stamp(self, anchor: Transcript | None = None) -> str:
         row = anchor if anchor is not None else self.mp.transcript_service.anchor_row()
