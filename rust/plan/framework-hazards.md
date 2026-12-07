@@ -30,5 +30,13 @@ These are the markers any future Rust test must hang off (decision 34 amended):
 - **#18** (`priority: medium`) — no `create!` insert-select (`user_synthesis.version` atomicity), no `INSERT OR IGNORE` (`emails_sent` idempotence), composite/collated UNIQUE unnameable from `#[model]`.
 - **#19** (`priority: low`) — `refresh_database()` dies on a file-backed DB carrying fts5/vec0 shadow objects, so test isolation and shipped storage diverge.
 
+## `update!` silently skips the write when the field was already assigned (hit for real, pass 3, 7 Dec)
+`update!` is **diff-based, not setter-based**. `laravel-rust-0.2.0/docs/models.md` §Updating models: *"writes only the columns that changed … If no field values actually changed, Laravel **skips the query, hooks, and events completely**."* Source: `laravel-rust-database-0.2.0/src/model/update.rs:479-482` — `let changes = Changes::between(before, model.clone()); if changes.is_empty() { return Ok(None); }`.
+- `before` is snapshotted when `model.update()` is called, i.e. **after** any plain assignment. So `m.field = v;` then `update!(m { field })` compares `v` to `v` → empty → **no SQL runs at all**, and the call still returns `Ok(())`. No error, no warning, no affected-row count to notice.
+- The macro's shorthand binds the **local variable**, not the field: `laravel-rust-model-macros-0.2.0/src/write.rs:131` maps `Value::Shorthand` to `quote!(#ident)`, so `update!(seen { last_seen_at })` expands to `{ let __laravel_0 = last_seen_at; seen.update().last_seen_at(__laravel_0) }`.
+- **Rule for the whole port:** never assign a model field before `update!` on that same field — hand the value to the macro and let it write the row and refresh the in-memory model. Symptom to recognise: a side effect that "passes the gate" but leaves the row untouched while reporting success.
+- Second-order gotcha found while fixing it: deleting the assignment can remove the **only type anchor** for `Some(laravel::now().into())` → `E0283: type annotations needed for Option<_>`, because `ZonedDateTime` implements `Into` to more than one target. Annotate it: `let last_seen_at: Option<Timestamp> = …`.
+- Not filed as an issue: this is documented framework behaviour, not a framework defect. The defect was ours.
+
 ## Tooling note (not filed — our own error)
 - **`rustfmt --edition 2021` is the wrong command in this crate** — `Cargo.toml:20` is `edition = "2024"`, and under 2021 rustfmt reorders `use laravel::Enum;` against the approved idiom in `src/models/policy.rs`. Use `cargo fmt`, which reads the manifest.

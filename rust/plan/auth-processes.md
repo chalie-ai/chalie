@@ -94,6 +94,54 @@ So the schema has both, one header says one is dead, and a model keeps it live. 
 - **Pass 5:** 4 cron jobs as scheduled tasks + one `scheduled_items` dispatcher; `queue:work`; no v1 `runner.py` / `base.py` port.
 - **Pass 6:** `#[event(broadcast(..))]` + private channels + `@laravel/echo-vue` (2.6.3 on npm — the Vue path exists, it was a docs gap not a platform gap) + `reverb:start`; **`/ws/browser/&lt;tab_id&gt;` stays a raw socket route** — it carries inbound `BrowserKey/Mouse/Wheel/Size/Text` and screencast frames (`api/websocket.py:12-22`, `:106-120`), which is not a channels-and-events shape. Spike 0b is now scoped to exactly that one route.
 
+## §6 Pass 3 landed — measured E2E (7 Dec, `rc-2.0.0`)
+`code_agent #239` wrote it 02:00–02:18 then died (crash notice again false). Verified by hand, plus one bug fixed here.
+
+**Shape, as decided in §1–§3:**
+- `src/models/users.rs` — `#[derive(Authenticatable)]` with `#[auth(username)]` on `username` and `#[auth(password)]` on `password_hash`. No column rename; `#[serde(skip)]` retained, so the hash still cannot serialise.
+- `src/app.rs` — `.with_auth(|auth, _| auth.session::<model::Users<User>>())`.
+- `src/vault.rs` — **placeholder only**: an `AtomicBool` with `unlocked()/set_unlocked()/sealed()/state()`. Three-state `unlocked / locked / uninitialized` matches v1's surface (`uninitialized` = sealed and no `vault_config` row), but there is **no DEK, no KDF, no key file** yet. Pass 3 is auth *plumbing*, not the real vault.
+- `src/http/gate.rs` — `session()` = `EncryptCookies` + `StartSession`; `gated()` = `session().with(Gate)`; `page()` = `session().with(Authenticate)`. `Gate` = sealed check → `request.user::<User>()` → bearer. Two credentials, one middleware, as ruled.
+- `src/http/auth.rs` — status / register / login / logout, all implemented (no longer `NotBuilt`), with `Limit::per_minute(10)` on `login:{ip}`.
+- `src/dto/contract/auth.rs` — password inputs are now `laravel::hash::Password`, not `String`, so hashing is the framework's; `VaultResult.vault_state` is `Option<String>` + `skip_serializing_if` so logout omits it as v1 does.
+- `src/routes.rs` — the three public routes are `without_middleware::<gate::Gate>()` (they still inherit the session middleware, which is what lets `Auth<User>` bind); the SPA `/brain` group switched from `gated()` to `page()`.
+
+**Two fixes made here, both were blockers:**
+1. `gated()`/`page()` **lacked session middleware**, so every API route 500'd with *"this route has no request guard and no session; add `Authenticate::via::<G>()`, or move it to the `web` group"*. Fixed by composing `session()` under both. (`laravel-rust-http-0.2.0/src/defaults.rs` shows the default `web` group also carries `PreventRequestForgery`; deliberately not adopted — see below.)
+2. **Bearer `last_seen_at` never persisted** — the `update!` diff trap, `framework-hazards.md`. Before: `NULL`, silently. After the fix, a real bearer request to `/api/auth/status` returned **200** and the row read `'2026-12-07T01:25:49.283926+00:00'`.
+
+**Config sections added** (`src/config/{app,session,cache}.rs`, mounted in `config/mod.rs`):
+- `app` — `APP_NAME=Chalie`; if `APP_KEY` is unset it **provisions** one via `Encrypter::generate_key(cipher)` to `app.key` beside the DB path (mode `0600`). Needed because the `cookie` session driver and `EncryptCookies` both require it.
+- `session` — cookie `chalie_session`, driver `database`, lifetime **30 days**. Verified against v1: `auth_session_service.py:36` writes `datetime('now', '+30 days')`. Exact match.
+- `cache` — store `database`, per decision 40.
+
+**E2E verdicts, run by hand against a fresh migrated+seeded DB:**
+<table><tr><th>Case</th><th>Result</th></tr>
+<tr><td>gated route, no cookie</td><td>401</td></tr>
+<tr><td>register (fresh)</td><td>201 `{ok, vault_state}` + session cookie</td></tr>
+<tr><td>register (again)</td><td>409 Master account already exists</td></tr>
+<tr><td>login wrong password</td><td>401 Invalid credentials</td></tr>
+<tr><td>login right</td><td>200, `has_session: true`</td></tr>
+<tr><td>logout</td><td>200 `{"ok":true}` — `vault_state` correctly absent</td></tr>
+<tr><td>gated with stale cookie</td><td>401</td></tr>
+<tr><td>status after logout</td><td>`has_session:false`, `vault_state:"uninitialized"` → the vault sealed on logout, as v1 couples them</td></tr>
+<tr><td>valid bearer, unimplemented route</td><td>501 (gate passed) + row written</td></tr>
+<tr><td>valid bearer, implemented route</td><td>200, `has_session:true`</td></tr>
+<tr><td>bogus bearer</td><td>401</td></tr>
+<tr><td>12 bad logins</td><td>401×10 then **429×2** — limiter works</td></tr>
+<tr><td>cache rows after</td><td>1 — `laravel_cache_rate_limit:…`, so `CACHE_STORE=database` is real, not aspirational</td></tr></table>
+Gate: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo check --all-targets` — all exit 0.
+
+**Three items resolved by measurement rather than left open:**
+- **CSRF → not added.** v1 has **no** CSRF on its own API (the four `csrf` hits in `backend/` are UniFi/observability tests). Adding `PreventRequestForgery` would break the SPA and bearer clients for no parity gain. If cookie-authenticated state-changing calls ever need it, that is a new decision, not this one.
+- **Session cleanup → framework already does it.** `laravel-rust-http-0.2.0/src/session/middleware.rs:192-194` prunes after the route runs when `config.session.lottery.draw()` fires, calling `store.collect_garbage(lifetime)`. The 20 accumulated rows are simply unexpired at a 30-day lifetime, not a leak. Nothing to port from v1's `cleanup_expired_sessions()` (`auth_session_service.py:158-165`).
+- **`auth_sessions` stays** (row 39 working default holds): it still backs wrapper-token bookkeeping; the framework `sessions` table now owns web state.
+
+**Known gaps in the landed auth vertical, stated rather than hidden:**
+- `Gate` proves the bearer token but **does not insert a request user**, so a handler taking `Auth<User>` cannot serve a bearer request. Measured exposure today: **1 file** uses `Auth<User>` (`src/http/auth.rs`). Public fix is `Authenticate::via::<G>()` with a `RequestGuard` (`laravel-rust-http-0.2.0/src/auth/mod.rs:490`) — decide when the first wrapper-facing handler is built, not now.
+- **No test kept** (decision 34): every verdict above is hand-run. The E2E sequence exists only in this chunk.
+- Real vault service (DEK/KDF/key file, sealing across restart) is still open, and with it the v1 invariant that live cookies must stop counting once the vault seals — currently honoured only because `logout()` calls `set_unlocked(false)`.
+
 ## Pointers — what this chunk does not hold
 - Ledger rows: 8 → `decisions.md`; 9, 10, 35 → `decisions-15-28.md` / `frontend.md`; 21 (MCP ingress) → `security-mcp.md`.
 - Route table + DTO state → `api.md`, `types-consequences.md`.
