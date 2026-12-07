@@ -1,20 +1,28 @@
-"""TurnCompactionConfig — single-pass turn compaction, fired just before the resend.
-
-Subclass of :class:`CompactionConfig` that overrides only the system prompt with
-the turn-compaction instruction literal. Inherits everything else (no tools, no
-transcript writes, thinking forced high, history suppressed) from the base — the
-fold is one send that writes nothing the user can see.
-"""
-
 from __future__ import annotations
 
 from abilities._compaction_config import CompactionConfig
 
 
 class TurnCompactionConfig(CompactionConfig):
-    """Single-pass turn compaction. No tools, no transcript writes, thinking
-    forced high so no fact the next step needs is dropped by the fold."""
+    """Summarizes a turn's tool calls so the turn can continue in a smaller context."""
 
     @property
     def system_prompt(self) -> str:
-        return """Below is the task you are working on and the tool calls you have made so far, each with its result. What you write replaces those steps, so keep everything you still need to finish the task: findings, values, and every identifier verbatim (paths, URLs, commands, IDs). Note each dead end or failed call in one line so you don't repeat it. Drop everything else. End with what is done, what is pending, and your next step. Write in first person."""
+        return """You are summarizing a list of tool calls to hand-over to the next agent. This will be the only context they will have about these tool calls.
+
+Create a list of what has; worked or failed.
+For the failed ONLY explain briefly why.
+
+Critical: This will be the only context they get, so keep commands, ids, dates, names, paths, values & other pointers and/or references verbatim.
+Never write a number the tool output did not print; do not count things yourself.
+
+Group similar tool calls into single line(s), examples;
+- Read & updated <path> with the new function X, committed and pushed under <commit_id>
+- Tried accessing <url> 3 times and all 3 attempts were blocked by captcha
+- Created a file at <path> containing a python class for tracking requests
+
+An error inside a call that otherwise succeeded (a failing command in a script, a warning in a build) goes under ##Failed too.
+
+Your output must produce 2 terse lists with the headings; ##Done, ##Failed
+
+Your job is strictly to summarize and your grade will be based on how efficiently you can retain context in the shortest output possible. You may not alter, fabricate or skip tool calls."""

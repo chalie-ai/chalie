@@ -108,8 +108,6 @@ _PREEMPTIVE_COMPACTION_AT = 0.85
 
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
 
-_TURN_COMPACTION = "turn_compaction"
-
 _TURN_COMPACTION_RESULT = (
     "## Turn Compaction\n"
     "Your previous turn got compacted, below is the summary of the work you have performed so far "
@@ -732,10 +730,10 @@ class MessageProcessor:
             return []
         return [
             {"role": "assistant", "content": "", "tool_calls": [
-                {"id": _TURN_COMPACTION, "name": _TURN_COMPACTION, "input": {}},
+                {"id": TurnCompactionService.NAME, "name": TurnCompactionService.NAME, "input": {}},
             ]},
             {
-                "role": "tool", "tool_call_id": _TURN_COMPACTION, "name": _TURN_COMPACTION,
+                "role": "tool", "tool_call_id": TurnCompactionService.NAME, "name": TurnCompactionService.NAME,
                 "content": _TURN_COMPACTION_RESULT.format(summary=self.turn_compaction),
             },
         ]

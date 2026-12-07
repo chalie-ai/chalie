@@ -22,7 +22,9 @@ class ExchangeFold(NamedTuple):
 
 
 class TurnCompactionService:
-    """Folds the in-flight turn's steps into a first-person summary of the turn."""
+    """Folds the in-flight turn's tool calls into one summary of what worked and what failed."""
+
+    NAME = "turn_compaction"
 
     @staticmethod
     def fold(mp: "MessageProcessor") -> ExchangeFold:
@@ -122,22 +124,8 @@ class TurnCompactionService:
 
     @staticmethod
     def _body(mp: "MessageProcessor", calls: "list[ToolCall]") -> str:
-        sections = [f"## Task\n{TurnCompactionService._task(mp)}"]
+        lines = TurnCompactionService._call_lines(mp, calls)
         earlier = mp.turn_compaction.strip()
         if earlier:
-            sections.append(f"## Earlier summary\n{earlier}")
-        sections.append("## Tool calls\n" + "\n".join(
-            TurnCompactionService._call_lines(mp, calls)
-        ))
-        return "\n\n".join(sections)
-
-    @staticmethod
-    def _task(mp: "MessageProcessor") -> str:
-        newest = mp.raw_input
-        newest_id = mp.uid or 0
-        for rows in mp.consumed_joins.values():
-            for row in rows:
-                if cast("int", row.id) > newest_id:
-                    newest_id = cast("int", row.id)
-                    newest = row.content
-        return newest.replace("\n", " ").strip()
+            lines.insert(0, f"[{TurnCompactionService.NAME}] {{}} → {earlier}")
+        return "## Tool calls\n" + "\n".join(lines)
