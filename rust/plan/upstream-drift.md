@@ -1,66 +1,76 @@
-# Upstream drift — the base, every commit since it, and the branch rule
+# Upstream drift — base, totals, deltas, and what v2 code now mirrors deleted v1 code
 LOAD-WHEN: rebasing the port onto `rc-1.4.0`, re-measuring a count after a drift, or checking whether a plan fact describes code that no longer exists.
-RELATED: state.md, python-surface.md, ladder.md, upgrade.md, corrections.md
-SOURCE: §1.2 53-76 · §12.24 1151-1165 · §16.3 1439-1444
+RELATED: upstream-commits.md · upstream-commits-b.md · upstream-commits-c.md (the 36-commit register), upstream-method.md (measurement rules + 6 retracted claims), ladder.md pass 14, decisions-15-28.md #43, state.md, corrections.md
+SOURCE: §1.2 53-76 · §12.24 1151-1165 · §16.3 1439-1444 · re-measured 07 Dec 10:50
 
 ## Baseline
-- Base commit: **`cf9fa264`** (v1.4.0). Rust branch: **`rc-2.0.0`**, cut from that base. Remote `origin` = `github.com/chalie-ai/chalie`.
-- `rust-v2-port` was the working branch while `rust/` was plan-only; **`rc-2.0.0` is the branch the Rust code lands on**, and `rust/` stops being plan-only with the first migration file.
-- Commit rule (Dylan): **after each completed task, commit and push to `rc-2.0.0`.**
-- Port-forward procedure (the 5 steps to re-apply after a drift) → state.md.
+- Base commit **`cf9fa264`** (02 Dec 10:30, v1.4.1). Rust branch **`rc-2.0.0`**, cut from it. Remote `origin` = `github.com/chalie-ai/chalie`.
+- Rule (Dylan): after each completed task, commit and push to `rc-2.0.0`. `rust/` stopped being plan-only with the first migration file.
+- **Decision 33:** the port mirrors the **base**, and the catch-up is its own pass (**14**), not a rebase. Base pin exists for exactly this.
+- **Measure at use, never extrapolate.** Six drift figures were carried stale in this plan before that rule was written → corrections.md.
 
-## Drift log against the base
-| Checked | `origin/rc-1.4.0` tip | Commits since `cf9fa264` | Effect on pass 1 |
+## Drift totals, and what they actually are — re-measured 07 Dec 10:50
+`git rev-list --count cf9fa264..origin/rc-1.4.0` = **36**, tip **`ffa7f4fb`** (07 Dec 09:38). `git diff --shortstat` → **391 files, +8,334 / −45,664**.
+| slice | files | +/− | what it is |
 |---|---|---|---|
-| 2026-12-02 15:38 | `cf9fa264` | 0 | base |
-| 2026-12-03 00:15 | `912e29a3` — 23:00, v1.4.1 | **1** | **none** |
-| 2026-12-03 06:41 | `912e29a3` | **1** | **none** |
-| 2026-12-03 11:50 | `912e29a3` | **1** | **none** |
-| 2026-12-03 19:00 | `28fb4838` — 15:28 | 2 | none on 1A/1B. First backend drift — hits pass 7 (§12.24 below) |
-| **2026-12-04 08:00** | **`2b4d7f27`** — 19:02 CET | **3** | **none on 1A/1B. Second backend drift — hits pass 8 / decision 16 → python-surface.md §12.26** |
-| **2026-12-05** | **`2539f69e`** | **7** | see "5 Dec re-measure" below |
-| **2026-12-06 20:07** | **`bba8cdac`** | **23** | **`VERSION` is now 1.4.3**, base was 1.4.1. Cumulative **338 files, +9,365 / −37,810**. Memory store rewritten; two house-style policies. **`api/` churn is only 12 files, +184 / −44 → pass 1B's contract layer is unaffected, controller tranches and pass 8 are exposed** → decision 33 |
-| **2026-12-06 22:10** | — | **29** | **368 files, +8,393 / −41,607.** Recorded in `ladder.md` at the time; superseded by the next row |
-| **2026-12-07 08:15** | **`677c3326`** (dated 7 Dec) | **34** | **391 files, +8,313 / −45,656**, `VERSION` 1.4.3. **The schema itself moved: `backend/schema.sql` +51 / −407, 46 table-creating statements at base → 39 at tip.** Dropped upstream: `episodes`, `episodes_fts`, `episodes_vec`, `memory_graph`, `memory_graph_fts`, `memory_map`, `memory_map_cues_vec`, `data_graph_key_vec`, `data_graph_value_vec`, `lists_vec`. Added: `memories` (`id, happened_on, line, body, created_at, updated_at`), `memory_keywords` (`memory_id, keyword`, composite PK, `REFERENCES … ON DELETE CASCADE`), `memory_links` (`from_id, to_id`, composite PK, CASCADE). Upstream virtual tables are now **1 fts5 (`data_graph_fts`) + 1 vec0 (`scheduled_items_vec`)**. `api/` still calm: **17 files, +242 / −351**; `endpoint.py`, `action.py`, `auth.py`, `user_auth.py` **unchanged across all 34 commits** → decisions-15-28.md #43, memory-search.md |
-- The four-check streak of no drift ended at 19:00: `origin/rc-1.4.0` moved `912e29a3` → **`28fb4838`** — two commits behind base. Cumulative at that check: **29 files, 1,048 insertions, 642 deletions.**
-- First commit frontend-only; second is the **first backend commit since branching** — lands inside §12.16's pass-7 scope, not pass 1. No schema change, no migration, no controller moved: **pass 1A and 1B still unaffected and no rebase is forced.**
+| `backend/tests/` | 124 | +283 / **−26,154** | **57 % of all deletions.** Caused by the tests-only-after-a-reported-bug policy, but **`150ecceb` is docs-only (+34 / −23)** — the purge ran in **`696d157a`** (20,927 lines / 82 files, 46 % of the range) under an unrelated subject → upstream-method.md §2.4 |
+| `backend/` excluding tests | 149 | +4,078 / −9,448 | the real behavioural + comment churn |
+| `frontend/` | 107 | +3,897 / −10,003 | Vue changes plus rebuilt committed `dist/` bundles |
+| `docs/` + repo root | 9 | +74 / −58 | `VOCABULARY.md` renames, the two policy docs, gitignore |
+| by status: **deleted** | 149 | — / −34,754 | 124 of them tests |
+| by status: added | 44 | +4,794 / — | `models/memory.py` 471, 4 memory abilities, conversion job |
+| by status: modified | 186 | +3,520 / −10,890 | includes 6 comment-strip commits, ~11,000 lines of it |
+- **So "−45,664" is not a code-rewrite warning.** Strip the deleted tests and the comment-only commits and the behaviour delta is a few thousand lines, concentrated in one subsystem: memory.
+- Six commits are pure house style (`150ecceb` `63751a49` `ec31030b` `7d8a691b` `c505cb46` `fcc229e1`) and are the **upstream origin of decisions 34 and 41** — the test and comment rules Dylan imposed on the port were already being imposed on v1.
 
-## Commit anatomy
-- **`912e29a3` — read-aloud player rework.** 26 files, every one under `frontend/apps/interface/`: four Vue components, one composable, one util, two specs, a rebuilt `dist/`. Zero backend files, zero migrations, zero controllers, zero schema change; `cf9fa264` is a clean ancestor of it.
-  - Worth recording because the drift was entirely frontend for four checks running: the Vue packages are still moving underneath §12.3 → frontend.md, and their built `dist/` is committed to the repo and re-hashed on every release build. That is the tree Flask serves with `immutable` one-year caching, so **the Rust asset server takes over a committed, content-hashed `dist/`, not a build step.**
-- **`28fb4838` — first backend drift, aimed at pass 7.** Three files, 230 insertions / 68 deletions: `backend/services/turn_handover_service.py` (+106), `backend/services/transcript_service.py` (9), `backend/tests/test_turn_handover.py` (+183). Detail below (§12.24).
-- **`2b4d7f27` — the provider retry policy, aimed at pass 8.** Two files, 76 insertions / 16 deletions: `backend/controllers/message_processor.py` (+78) and `backend/tests/conftest.py` (+14).
-  - A failed provider send is now retried **10 times**, waiting 1 s and then doubling each time up to **512 s — about 17 minutes in all**. Before: 3 back-to-back attempts that all failed "within a fraction of a second whenever the model server was restarting or briefly down", and turns — subagents above all — crashed.
-  - A Stop or cancel during a wait now ends the turn within a second instead of after the wait.
-  - Cumulative drift past base at that check: **3 commits, 31 files, 1,124 insertions, 658 deletions.** Still no schema, no migration, no HTTP route — pass 1A and 1B remain unaffected and no rebase is forced. Substance → python-surface.md §12.26.
+## The five deltas that matter to committed v2 code
+1. **`VERSION`: 1.4.1 → 1.4.2** (`fa8c6508`, 04 Dec) **→ 1.4.3** (`f64cc67b`, 06 Dec). Two releases of drift, not one.
+2. **`backend/schema.sql`: +51 / −407, 46 table statements → 39.** Diff by name:
+   - **out (10):** `episodes`, `episodes_fts`, `episodes_vec`, `memory_graph`, `memory_graph_fts`, `memory_map`, `memory_map_cues_vec`, `data_graph_key_vec`, `data_graph_value_vec`, `lists_vec`
+   - **in (3):** `memories` (`id, happened_on, line, body, created_at, updated_at`), `memory_keywords` (`memory_id, keyword`, PK composite, `REFERENCES memories(id) ON DELETE CASCADE`), `memory_links` (`from_id, to_id`, composite PK, CASCADE)
+   - **upstream virtual tables are now 1 fts5 (`data_graph_fts`) + 1 vec0 (`scheduled_items_vec`).** v2 ships **2 + 4**. `memories` has **no fts5 and no vec0** — recall is keyword + link walk, with `idx_memory_keywords_keyword` and `idx_memory_links_to` doing the work. This is the shipped form of the Memory v4 bundle direction.
+   - **`indexed_at` went 4 tables → 1.** Only `data_graph` keeps it; `migration_019_search_indexed_at_backfill.py` is `UPDATE data_graph SET indexed_at = datetime('now') WHERE indexed_at IS NULL AND deleted_at IS NULL` guarded by a `needed()` precondition — i.e. **upstream chose backfill, then deleted three of the four tables that needed it** → decisions-15-28.md #24.
+3. **Route table: 51 entries / 19 slugs / 102 generated routes at base → 52 / 18 / 104 at tip.** Classified by import package: **12 `Endpoint` + 39 `Action` at base, 12 + 40 at tip.** The whole delta is **`−memory/search`, `+settings/auto-archive`, `+threads/edit`**. `threads/queue` **still exists** at tip.
+   - Correction: this chunk previously recorded tip as "53 = 12 + 41, same 19 slugs, delta +auto_archive +threads/edit −threads/queue" — three wrong facts, written by an agent session. Measured properly now → corrections.md.
+4. **Policy seed: 249 triples → 246.** `cb8eabef` deleted the three `question` rows (`chat`, `external_agent`, `subconscious`, all `allow`). Distinct permissions 83 → 82. Verified independently: base JSON **3**, tip **0**, and our seeder still ships all three at `src/database/seeders/policy.rs` lines **63 / 146 / 229**. The **43 `external_agent` denies are unaffected** — every number in §12.25 / security-live-db.md still holds.
+5. **`backend/migrations/`: `migration_013_rebuild_episodes_fts.py` deleted, `015` and `019` edited, `runner.py` comment-stripped.** Reinforces the standing rule: **port none of the 26 ledger steps** — v2's migrations run forward from a fresh schema → upgrade.md.
 
-## §12.24 The first backend drift, and it lands inside §12.16
-- `28fb4838`, Dylan, 15:28 on 3 Dec. Three files as above.
-- **What changed.** A mid-turn hand-over is now assembled only from what the turn's last request already carried — that thread's history above the compaction point, this exchange's replies and tool results, its input, and the hand-over it is already carrying. Earlier turns on the channel stay out, "since folding them is the history compactor's job".
-- The stated invariant is the valuable part: a hand-over **"can therefore never be larger than a request the provider just accepted"**. Previously it read every row and tool result of the whole turn, including already-compacted work, and "reached nearly double the context window".
-- **Consequences:**
-  - Pass 7's hand-over spec must be written against the new shape, not the base: §12.16 describes the turn loop as it stood at `cf9fa264` and the compaction story inside it has moved. Do not port the old algorithm and then fix it.
-  - **Port the invariant, not just the code** — "never emit a context larger than one the provider just accepted" is a correctness property worth writing as a test in Rust. Third distinct place this audit trail met context growth: the poisoned long-running thread and the two container OOM kills are the same failure class from the operations side.
-  - The test file grew 183 lines in the same commit, so §12.17's test-port count is already stale → python-surface.md. Re-measure at every rebase, as §1 says.
-  - Pass 1A and 1B still unaffected: no schema, no migration, no controller.
+## v2 code that mirrors code upstream no longer has
+Measured by diffing the 33 tables our migrations create, and grepping `rust/` (excluding `target/`), against `origin/rc-1.4.0`.
+| v2 artefact (committed) | upstream status | cost at pass 14 |
+|---|---|---|
+| `database/migrations/2026_12_02_000400_create_memory_tables.rs` → `episodes`, `memory_graph`, `memory_map` | all three **tables deleted** | drop 3 tables + their `models/*.rs` (all 3 mounted, 33 models total) |
+| `2026_12_02_000600_create_search_tables.rs` → `memory_graph_fts`, `data_graph_key_vec`, `data_graph_value_vec`, `memory_map_cues_vec` | all four **deleted** | 6 virtual parents → **2**; 24 shadow objects fall to ~8 |
+| `src/http/actions/memory.rs` + `src/dto/{query,response}/memory.rs` + the `/memory` group in `src/routes.rs:62` | route `memory/search` **deleted** with `services/memory_recall_service.py` | delete 1 route, 1 action, 2 DTO files |
+| `seeders/policy.rs:63, :146, :229` — the 3 `question` triples | rows **deleted** from the seed | 249 → 246 |
+| `models/user_synthesis.rs` | `services/user_synthesis_generator.py` **rewritten** (+79/−76) to use the memory tools | re-check before pass 8 |
+| nothing yet for `memories`, `memory_keywords`, `memory_links` | **the actual v1 store** | new migration + 3 models + 4 abilities + 1 cron job |
+- Verified **not** stale: `episodes_fts`, `episodes_vec`, `lists_vec` — decision 20 deleted those three on 5 Dec and **upstream independently deleted the same three** six days later. The decision is validated, not just convenient.
+- The dead bookkeeping trio (`database_lineage`, `schema_migrations`, `schema_version`) is already out of v2, dropped in `2b5de4b1`; upstream still uses all three, which is fine — decision 18 option D removed the model they served.
 
-## 5 Dec re-measure (§16.3)
-- `origin/rc-1.4.0` is now **7 commits** past base; newest **`2539f69e`** — the local `scratchpad/` folder is gitignored, so its notes, logs and database copies can never be staged.
-- **Cumulative diff, re-measured 5 Dec 12:55:** `git diff --shortstat cf9fa264 origin/rc-1.4.0` → **154 files changed, 8,124 insertions(+), 2,633 deletions(-)**. The figure carried in §16.3 of the monolith ("66 files, +2,225 / −1,562") was **wrong** — a partial count, not the base-to-tip diff. corrections.md carries the row.
-- `git rev-list --count cf9fa264..origin/rc-1.4.0` = **7**: `912e29a3` read-aloud player · `28fb4838` bounded mid-turn hand-over · `2b4d7f27` provider retry policy · `54800b0a` **thread compaction replaces turn hand-over** (deletes `turn_handover_service.py` (193), adds `turn_compaction_service.py` (215) + `abilities/thread_compaction.py`; `message_processor.py` +223; tests +552/−396; renames "history compactor" → "thread compaction" including the stored tool name, across `docs/VOCABULARY.md`) · `eda619ad` cross-thread messaging · `fa8c6508` context-window ring + thread archiving · `2539f69e` scratchpad gitignore.
-- The batch also adds: the context-window ring and thread archiving (**`fa8c6508`**), cross-thread messaging (**`eda619ad`**), thread compaction replacing turn hand-over (**`54800b0a`**), the 10-retry / ~17-minute provider backoff (**`2b4d7f27`**), the bounded mid-turn hand-over (**`28fb4838`**) and the read-aloud player row (**`912e29a3`**).
-- **Everything in this plan describing hand-over and compaction still describes deleted code.** Any hand-over/compaction fact in python-surface.md §12.16 or → ladder.md pass 7 is pre-`54800b0a`.
+## Pass impact
+| pass | state | drift exposure |
+|---|---|---|
+| 1A migrations + seeders | **committed** | **medium** — 3 tables + 4 virtual objects stale, 3 seed rows stale. Memory-lane migration must be re-cut → decision 43 |
+| 1B routes + DTOs | **committed**, 108 registrations, 98 stubs | **low** — 1 route to delete, 2 to add. `endpoint.py`, `action.py`, `auth.py`, `user_auth.py`, `registry.py` untouched by all 36 commits |
+| 2 models (33) | **committed** | **medium** — 3 models mirror deleted tables |
+| 3 auth | **committed** | **none** — no auth file moved |
+| 4 config | not started | **now material** — `c0e96053` (empty profile slot), `677c3326` (tool limits in the prompt), `df9a2a26` (per-channel step caps). `backend/configs/channels/` is touched by **11 of the 36 commits** (`54800b0a` `df9a2a26` `f64cc67b` `63751a49` `ec31030b` `f67f9343` `696d157a` `3b7fb2e7` `4eb98d51` `bba8cdac` `677c3326`), `backend/configs/` overall by 12 — diff that directory before sizing pass 4 |
+| 5 queues + scheduler | unblocked, not started | **high** — `fa8c6508` hourly auto-archive, `4eb98d51`/`bba8cdac`/`08e76855` nightly run, `d3db2f48`/`2a2b5db1` idle fold, `ff71a926` deletes the 90-day purge job. v1 `cron/` moved **8 files / 591 lines → 10 files / 629 lines**: **added** `jobs/auto_archive.py`, `jobs/idle_compaction.py`, `jobs/memory_conversion.py`; **deleted `jobs/garbage_collection.py`** (the 90-day history purge — so it has no v2 port target, and its removal is why pass 14 must not re-add it); modified `__init__.py`, `jobs/memory_hygiene.py` |
+| 6 broadcasting | not started | **low** — no websocket file in the churn list |
+| 7 providers | not started | **medium, all additive** — `2b4d7f27` 10×/512 s backoff, `2241ab8f` 30-min hard cap, `54800b0a` compaction interplay |
+| 8 memory + search | not started | **total re-baseline** — the pass now ports a store that does not exist in the plan's own documents. Read the register rows for the 13 memory commits — **rows 10, 12, 15, 18, 21, 22, 23, 26, 28, 31, 34, 35, 36** across upstream-commits.md / -b / -c — before writing anything → memory-search.md, memory-sync.md |
+| FE / decision 10 | Vue SPA locked | **the SPA moved hard** — 107 files, new routes, ring, archiving UI, pop-out transcripts, plain-text question cards. The "rewrite ~16,000 lines of client specs" figure is measured against base, not tip |
 
-## Two provenance facts, from the ops audit
-- **The local `rc-1.4.0` working copy in `/Users/dylangrech/dev/chalie` is still at `3b0554a0` (v1.4.0) and is dirty** — `M backend/services/memory_step_service.py`, `M backend/services/prompt_service.py`, `?? backend/services/llm_clients/strata.py` (38 lines, raises `ImportError` on import, decision 15 → decisions.md), plus an empty `c1.txt` and a `scratchpad/`.
-- **580 files differ between that tree and our base** (+21,100 / −30,395), `backend/tests` alone by 113. Any measurement taken from that directory is not a measurement of the baseline: all audit numbers in this plan are taken at `cf9fa264` — either from the worktree or from `git archive`.
-- **Test volume grew after the base.** On-disk tree: 228 test files / 957 defs / 54,081 test LOC. At `cf9fa264`: **211 / 821 / 42,013**. The suite added ~10k lines between the two. Re-measure it on every rebase, alongside the schema and route inventories.
+## Port-forward procedure
+0. **Read `upstream-method.md` first.** This worktree shares one object DB with `dev/chalie`, so a concurrent lane's fetch can tear a multi-command measurement; six hashes used in this plan resolved to nothing. Take tip + count in **one** command.
+1. `git fetch origin && git rev-list --count cf9fa264..origin/rc-1.4.0` — re-measure, don't trust this file.
+2. Re-cut the five deltas: `VERSION`, `schema.sql` table-name diff, `ROUTES` parse (classify by import package), `policy_defaults.json` triple count, `backend/migrations/` name-status.
+3. Diff **only** the subsystems whose pass is in flight — `backend/api/` for 1B, `backend/models/` + `schema.sql` for 2, `configs/` for 4, `cron/` for 5.
+4. Append the new commits to the register chunks with `files +/−`, the one-line substance and the pass tag.
+5. Update `ladder.md` pass 14, `state.md` counts, `corrections.md` if a plan number dies.
 
-## 6 Dec re-measure — drift quadrupled, and it is mostly deletion
-- `git rev-list --left-right --count cf9fa264...origin/rc-1.4.0` → **0 / 23**. `git diff --shortstat` → **338 files, +9,365 / −37,810**. My "7 commits" from 5 Dec was already 16 commits stale when I repeated it in three places.
-- `git show cf9fa264:VERSION` = **1.4.1**; `git show origin/rc-1.4.0:VERSION` = **1.4.3**. Two releases of drift since the port branched.
-- The negative half dominates and it is deliberate. `150ecceb`: tests are written **only after a bug is reported** — one test per reported bug, marked with the report date; checks made while building are deleted before the commit; a third party's behaviour gets no test; review deletes tests rather than rewriting or skipping them. `7d8a691b`, `ec31030b`, `63751a49`, `696d157a`, `f67f9343`, `2241ab8f` all strip prose comments and docstrings under a stated **no-comments policy**, keeping only short class docs and "Invoked by" notes. → decision 34.
-- **The memory store was rewritten, not extended.** `f64cc67b` adds dated one-line memories with a terse body, ≤8 keywords, validated `[[id]]` links, and three internal tools (search by keyword / read one with links both ways / save or rewrite), plus a one-time background conversion of the previous release's facts and episodes. `696d157a` replaces turn-start auto-recall with **index-first keyword pointers** (whole-word match against the store's own keywords, ≤3 per keyword, 24 in all) and removes the post-turn background memory pass. `4eb98d51` adds the 04:00 nightly capture plus a tidy agent with a guarded delete tool, and states the **old fact and episode stores are no longer tidied**. `bba8cdac` rebuilds the profile nightly using search and read instead of the recall tool. Every memory/search section of this plan now describes code that no longer exists upstream → memory-search.md needs a re-baseline pass.
-- Behaviour the Rust port must match rather than merely carry: `2241ab8f` a provider call hangs no past **30 minutes** and fails with its own error instead of being resent (same limit on the vision check, the Test button and Gemini's context-window lookup); `808e8aac` every content read stops at **5,000 chars** not 20,000, nothing is clipped — oversized content is saved to a file and re-read in chunks — and **a file must have been read since its last change before it can be written**; `3b7fb2e7` an MCP external-agent exchange **no longer opens a chat thread**, it stays on the agent's own channel, the loop-the-person-in option is gone and the stale argument is ignored (directly relevant to decisions 21/25); `cb8eabef` the question tool has **no policy row at all** and existing question rows are dropped on next start; `df9a2a26` a channel can cap steps per turn and past the cap the turn crashes loudly (500 for the profile builder and nightly pass, after one run made 751 distinct calls in 80 minutes); `f67f9343` one file edit carries a **list** of changes to one file applied in order, and a compaction refused for length drops its oldest tool call and retries.
-- **Route table re-measured at both refs**, each entry classified by the package its class is imported from (`api/endpoints/` vs `api/actions/`) rather than by class-name guess: at `cf9fa264` **51 mounted entries = 12 `Endpoint` + 39 `Action`**, **19 slugs**, ~102 generated routes. At `origin/rc-1.4.0` **53 = 12 + 41**, same 19 slugs. The entire delta is `+settings/auto_archive`, `+threads/edit`, `−threads/queue`.
-- **`api/` churn across all 23 commits: 12 files, +184 / −44.** `endpoint.py` (399), `action.py` (118), `auth.py` (61), `user_auth.py` (215), `api/__init__.py` (307) and `dto/boundary.py` (201) are **untouched by the drift**, so pass 1B's envelope / error / auth-middleware / health layer can be ported from the base without waiting on decision 33.
+## Provenance warnings, from the ops audit
+- **`/Users/dylangrech/dev/chalie` is NOT the baseline.** That working copy was 42 commits behind `cf9fa264` and dirty; **580 files differ** from the base (+21,100 / −30,395). Every audit number in this plan is taken at `cf9fa264` via `git show` / a worktree — never from that directory.
+- **Live DB is `chalie-1.4.3.sqlite`**, not 1.4.1 — 1.4.1 and 1.4.2 are dead files untouched since 4–5 Dec. Any "fix applied to 1.4.1" edits a database nothing reads.
+- Test volume at base was **211 files / 821 defs / 42,013 LOC**. After `150ecceb` and the batch that follows it, that inventory is a historical artefact, not a port target.

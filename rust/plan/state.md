@@ -3,17 +3,18 @@ LOAD-WHEN: starting any task; you need the baseline commit, the governing rules,
 RELATED: INDEX.md, decisions.md, upstream-drift.md, ladder.md
 SOURCE: §0 (16-33), §1 baseline + port-forward (34-52, 77-90), §15.8 (1407-1413), §16.4 (1445-1451)
 
-## Census, hand-verified 6 Dec 23:30, re-run 7 Dec 08:15 after decision 39-A — replaces the deleted test as the source of truth
-No machine check exists (decision 34), so this was measured against a real `migrate` (now **9 migrations** ran, fresh file DB) and the arithmetic closes exactly:
+## Census, hand-verified 6 Dec 23:30, **re-measured 7 Dec 11:15 after decision 39-A and after a clean rebuild** — replaces the deleted test as the source of truth
+No machine check exists (decision 34), so this was measured against a real `migrate` on a fresh DB: **9 migration files, 9 migrations ran, zero `auth_sessions` hits anywhere in `src/` or `database/`**. The arithmetic closes exactly:
 | set | count | how |
 |---|---|---|
-| total tables in a migrated v2 DB | **72** | `sqlite_master`, `type='table'`, excluding `sqlite_%` |
-| Chalie tables with a model | **34** | `grep -ho 'table = "…"' src/models/*.rs`, 34 distinct |
+| **named** tables (`name not like 'sqlite_%'`) | **71** | `sqlite_master`, `type='table'` |
+| table objects incl. `sqlite_sequence` | **72** | the 1 delta — `sqlite_sequence` is auto-created by the first `AUTOINCREMENT` table and is filtered out above |
+| Chalie tables, each with a model | **33** | `grep -ho 'table = "…"' src/models/*.rs` → 33 distinct, and `pub mod` count in `models/mod.rs` = 33 |
 | framework-owned, no model by design | **8** | `cache`, `cache_locks`, `jobs`, `failed_jobs`, `job_batches`, `job_batch_jobs`, `migrations`, `sessions` |
 | virtual parents | **6** | 2 fts5 (`data_graph_fts`, `memory_graph_fts`) + 4 vec0 (`data_graph_key_vec`, `data_graph_value_vec`, `memory_map_cues_vec`, `scheduled_items_vec`) |
 | shadow objects | **24** | fts5 → `_config`/`_data`/`_docsize`/`_idx` ×2 = 8; vec0 → `_chunks`/`_info`/`_rowids`/`_vector_chunks00` ×4 = 16 |
-| **check** | 34 + 8 + 6 + 24 = **72** | ✓ |
-- **Zero phantom table names**: every declared `table = "…"` exists in the real schema — the pluralisation risk that made the census test the point of pass 2 is clean across all 34.
+| **check** | 33 + 8 + 6 + 24 = **71** named, **72** objects | ✓ |
+- **Zero phantom table names**: `comm -3` of the model table list against `sqlite_master` returns empty on the model side — every declared `table = "…"` exists. The pluralisation risk that made the census the point of pass 2 is clean across all 33.
 - **Negative guard (decision 20)**: `episodes_fts`, `episodes_vec`, `lists_vec` → **0 objects**. `episodes` and `lists` survive as plain tables with no companion.
 - **No model declares a timestamp its table lacks.** The 7 tables with neither `created_at` nor `updated_at` (`agents`, `emails_sent`, `message_queue`, `plan_tasks`, `projects`, `transcript_thinking`, `turn_executions`) were each checked individually — the `grep` hits are doc comments reasoning about the gap, e.g. `turn_executions.rs:15` "`started_at` IS NOT A MANAGED STAMP. The table has no `created_at`/`updated_at` at all".
 - `schema.sql` column census re-confirmed at HEAD: **31** `created_at`, **9** `updated_at` occurrences. The framework auto-populates only when both exist, so 29 of 34 tables get no managed stamps at all — that is v1's shape, deliberately not "fixed".
