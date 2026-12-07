@@ -2,14 +2,13 @@
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import { ChevronLeft, ChevronRight, Pencil, X } from '@lucide/vue';
 import { useAsksStore, type QuestionAsk } from '../stores/asks';
-import { originLabel, waitedSeconds } from '../utils/askLabels';
+import { waitedSeconds } from '../utils/askLabels';
 
 const props = defineProps<{
   questions: QuestionAsk[];
   now: number;
 }>();
 
-const emit = defineEmits<{ open: [ask: QuestionAsk] }>();
 
 const asks = useAsksStore();
 const titleId = useId();
@@ -23,7 +22,6 @@ const draft = computed(() => (current.value ? asks.drafts[current.value.ask_id] 
 const picked = computed(() => (draft.value && 'labels' in draft.value ? draft.value.labels : []));
 const typed = computed(() => (draft.value && 'other' in draft.value ? draft.value.other : ''));
 const ready = computed(() => picked.value.length > 0 || typed.value.trim() !== '');
-const offLine = computed(() => current.value != null && (asks.shown[current.value.ask_id] ?? 0) <= 0);
 
 watch(
   () => props.questions.map((q) => q.ask_id),
@@ -102,11 +100,7 @@ function onKeydown(e: KeyboardEvent): void {
       <div class="qcard__head">
         <div class="qcard__heading">
           <p :id="titleId" class="qcard__title">{{ current.data.question }}</p>
-          <p v-if="offLine" class="qcard__meta">
-            <span v-if="current.data.origin">{{ originLabel(current.data.origin) }} · #{{ current.data.origin.turn_id }} ·</span>
-            <span>waiting for you · {{ waitedSeconds(current.asked_at, now) }}s</span>
-            <button v-if="current.data.origin" type="button" class="activity__stop" @click="emit('open', current)">Open</button>
-          </p>
+          <p class="qcard__meta">waiting for you · {{ waitedSeconds(current.asked_at, now) }}s</p>
         </div>
         <div v-if="questions.length > 1" class="qcard__pager" role="group" :aria-label="`Question ${index + 1} of ${questions.length}`">
           <button type="button" class="qcard__icon" aria-label="Previous question" :disabled="index === 0" @click="index--">
@@ -224,21 +218,6 @@ function onKeydown(e: KeyboardEvent): void {
   font-size: var(--fs-mono);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-}
-
-.qcard__meta .activity__stop {
-  height: auto;
-  margin: 0;
-  padding: 0;
-  border-radius: 0;
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.qcard__meta .activity__stop:hover {
-  background: none;
-  color: var(--text);
 }
 
 .qcard__pager {

@@ -19,7 +19,7 @@ import { showToast } from '/src/utils/toast';
 import InputDock from '/src/components/layout/InputDock.vue';
 const pinia = createPinia();
 registerReplyFailureReporter((message) => showToast(message));
-createApp({ render: () => h(InputDock, { dockId: 'main_spine_dock' }) }).use(pinia).mount('#app');
+createApp({ render: () => h(InputDock, { dockId: 'thread_dock', turnId: 7 }) }).use(pinia).mount('#app');
 void useAsksStore(pinia).refreshOpen();
 `;
 

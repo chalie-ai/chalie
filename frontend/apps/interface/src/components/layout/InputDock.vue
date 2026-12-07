@@ -6,7 +6,14 @@ const activeDockKey = ref<string>('main');
 
 <script setup lang="ts">
 import { storeToRefs } from 'pinia';
-import { ConfigType, webPlatformAdapter } from '@chalie/shared';
+import {
+  ConfigType,
+  QuestionCard,
+  useAsksStore,
+  useWaitClock,
+  webPlatformAdapter,
+} from '@chalie/shared';
+import type { QuestionAsk } from '@chalie/shared';
 import { readDomContext } from '../../utils/domContext';
 import { on } from '../../composables/useEventBus';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
@@ -49,6 +56,16 @@ const voiceStore = useVoiceStore();
 const attachments = useAttachmentsStore();
 const contextSizes = useContextSizeStore();
 const compaction = useCompactionStore();
+const asks = useAsksStore();
+const questions = computed<QuestionAsk[]>(() =>
+  props.turnId == null
+    ? []
+    : asks.questions.filter(
+        (q) => q.data.origin?.turn_id === props.turnId && q.data.origin.type === props.type,
+      ),
+);
+const questionNow = useWaitClock(() => questions.value.length);
+
 const { available: voiceAvailable, recorderState } = storeToRefs(voiceStore);
 const percentShown = ref(false);
 
@@ -352,6 +369,12 @@ onBeforeUnmount(() => {
     @pointerdown="markActive"
   >
     <DockError />
+
+    <QuestionCard
+      v-if="turnId != null"
+      :questions="questions"
+      :now="questionNow"
+    />
 
     <OffScreenAsks v-if="isActiveDock" />
 

@@ -1,22 +1,3 @@
-"""AskUser — the one service every ask that waits on a user's reply goes through.
-
-A caller says what to ask (one classmethod per kind: a permission ask, a
-browser hand-off, a question with answers to pick from, or a sign-in code)
-and what to do with the answer (a callback); it never knows which screens exist
-or whether anyone is there. An ask is made whether or not a UI is open, has no time limit, and
-lives in memory only: a restart loses every open ask, and the runs waiting on
-them end with the process.
-
-Opening an ask stores it under one lock and broadcasts ``ask_opened``; the
-first reply, or a cancel, takes it, broadcasts ``ask_closed`` and runs the
-callback on the thread that answered. Nothing here blocks: waiting is the
-caller's business — it waits in its own thread and cancels when its run stops.
-
-An ask's ``data`` holds only what every UI may see. A reply's value is never
-logged, framed, listed or put in an exception message: log lines name the ask
-id and kind only.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -40,9 +21,8 @@ AskKind = Literal["permission", "handoff", "question", "code"]
 
 @dataclass(frozen=True)
 class AskReply:
-    """How an ask ended. ``answered`` is False when it was cancelled — dismissed,
-    or the caller's run stopped — and ``value`` is then ``None``; otherwise
-    ``value`` is the kind's answer."""
+    """How an ask ended: ``answered`` is False when it was cancelled, and ``value``
+    is then ``None``; otherwise it is the kind's answer."""
 
     answered: bool
     value: object | None
@@ -156,7 +136,6 @@ class OpenAsk:
 
 
 def _accepts(ask: OpenAsk, value: object) -> bool:
-    """Whether *value* answers *ask*."""
     if isinstance(ask.data, PermissionAsk):
         return isinstance(value, bool)
     if isinstance(ask.data, HandoffAsk):
@@ -183,30 +162,22 @@ class AskUser:
 
     @classmethod
     def permission(cls, params: PermissionAsk, callback: AskCallback) -> str:
-        """Ask whether a run may take a gated action; the reply's value is a bool: allowed."""
         return cls._ask("permission", params, callback)
 
     @classmethod
     def handoff(cls, params: HandoffAsk, callback: AskCallback) -> str:
-        """Hand a browser tab to the user; the reply (value ``None``) says they are done."""
         return cls._ask("handoff", params, callback)
 
     @classmethod
     def question(cls, params: QuestionAsk, callback: AskCallback) -> str:
-        """Ask the user a question; the reply's value is a :class:`QuestionReply`."""
         return cls._ask("question", params, callback)
 
     @classmethod
     def code(cls, params: CodeAsk, callback: AskCallback) -> str:
-        """Ask for a sign-in code; the reply's value is a :class:`CodeReply`."""
         return cls._ask("code", params, callback)
 
     @classmethod
     def reply(cls, ask_id: str, value: object) -> bool:
-        """Answer ask *ask_id*; the first reply wins. False when it is not open.
-
-        A value wrong for the ask's kind raises :class:`AskReplyInvalid` and
-        leaves the ask open."""
         with cls._lock:
             entry = cls._open.get(ask_id)
             if entry is None:
@@ -219,7 +190,6 @@ class AskUser:
 
     @classmethod
     def cancel(cls, ask_id: str) -> bool:
-        """Close ask *ask_id* unanswered. False when it is not open."""
         with cls._lock:
             entry = cls._open.pop(ask_id, None)
         if entry is None:
@@ -229,17 +199,22 @@ class AskUser:
 
     @classmethod
     def open_asks(cls) -> list[OpenAsk]:
-        """Every open ask, oldest first."""
         with cls._lock:
             return [ask for ask, _ in cls._open.values()]
 
     @classmethod
     def open_handoff_on(cls, tab_id: str) -> bool:
-        """Whether a hand-off ask is open on tab *tab_id*."""
         return any(
             isinstance(ask.data, HandoffAsk) and ask.data.tab_id == tab_id
             for ask in cls.open_asks()
         )
+
+    @classmethod
+    def questions_on(cls, origin: Origin) -> list[OpenAsk]:
+        return [
+            ask for ask in cls.open_asks()
+            if isinstance(ask.data, QuestionAsk) and ask.data.origin == origin
+        ]
 
     @classmethod
     def _ask(cls, kind: AskKind, params: PermissionAsk | HandoffAsk | QuestionAsk | CodeAsk, callback: AskCallback) -> str:
@@ -254,7 +229,6 @@ class AskUser:
         try:
             Websocket.broadcast(WsMessage(type="ask_opened", **ask.to_dict()))
         except BaseException:
-            # No UI heard of it and the caller never gets its id to cancel it.
             with cls._lock:
                 cls._open.pop(ask.ask_id, None)
             raise
@@ -268,7 +242,6 @@ class AskUser:
         try:
             Websocket.broadcast(WsMessage(type="ask_closed", ask_id=ask.ask_id))
         finally:
-            # The caller is waiting on this whatever happened to the frame.
             try:
                 callback(reply)
             except Exception:

@@ -13,6 +13,7 @@ from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.subtask import reply_from, speaker
 from abilities.web_browse import WebBrowseAbility
+from services.ask_user import AskUser, Origin
 from services.database import Database
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
@@ -329,6 +330,9 @@ class TurnSerializerService:
             "project_id": state.project_id if state else None,
             "unread": state.unread if state else False,
             "context_size": state.context_size if state else None,
+            "questions": [] if config_type is None else [
+                ask.to_dict() for ask in AskUser.questions_on(Origin(type=config_type, turn_id=turn_id))
+            ],
             **_end_state(latest),
         }
 
