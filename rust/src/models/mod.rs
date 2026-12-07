@@ -1,5 +1,4 @@
 pub mod agents;
-pub mod auth_sessions;
 pub mod compactions;
 pub mod data_graph;
 pub mod data_graph_edges;
@@ -34,7 +33,6 @@ pub mod voice_transcript;
 pub mod wrapper_tokens;
 
 pub use agents::{Agent, AgentStatus};
-pub use auth_sessions::AuthSession;
 pub use compactions::Compaction;
 pub use data_graph::DataGraph;
 pub use data_graph_edges::DataGraphEdge;
