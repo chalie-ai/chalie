@@ -7,12 +7,17 @@ from typing import ClassVar, Self
 
 from abilities._result import ToolResult
 from contracts.params.param_bag import ParamBag
+from services.markup import extract_plaintext, markdown_to_html
 
 _LINK_TOKEN = re.compile(r"\[\[([^\[\]]*)\]\]")
 
 _LINK_ID = re.compile("[0-9]+")
 
 _DATE_SHAPE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+_LEADING_MARKER = re.compile(r"^[ \t]*(?:#{1,6}|[-*+])[ \t]+", re.MULTILINE)
+
+_DOUBLE_UNDERSCORE = re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)", re.DOTALL)
 
 
 def normalise_keyword(raw: str) -> str:
@@ -30,11 +35,32 @@ def _shown_line(entry: object) -> str:
     return shown if len(shown) <= _SHOWN_LINE_CHARS else shown[: _SHOWN_LINE_CHARS - 1] + "…"
 
 
-def _text(params: dict[str, object], key: str, shape: str) -> str | ToolResult:
+def _plain(text: str) -> str:
+    unmarked = _DOUBLE_UNDERSCORE.sub(r"\1", _LEADING_MARKER.sub("", text))
+    return extract_plaintext(markdown_to_html(unmarked))
+
+
+def _text(params: dict[str, object], key: str, shape: str, *, one_line: bool = False) -> str | ToolResult:
     value = params.get(key)
     if value is not None and not isinstance(value, str):
         return ToolResult.err(f"'{key}' must be {shape}.", code="invalid-param")
-    return ParamBag.require_str(params, key)
+    raw = ParamBag.require_str(params, key)
+    if isinstance(raw, ToolResult):
+        return raw
+    if one_line and len(raw.splitlines()) > 1:
+        return ToolResult.err(
+            f"'{key}' must be one single line.",
+            code="invalid-param",
+            hint=f"no line breaks in '{key}' — put the detail in 'body'.",
+        )
+    plain = _plain(raw)
+    if not plain:
+        return ToolResult.err(
+            f"'{key}' holds only formatting, no text.",
+            code="invalid-param",
+            hint=f"write '{key}' as plain text; HTML and markdown are removed.",
+        )
+    return plain
 
 
 def _opt_date(params: dict[str, object], key: str) -> str | None | ToolResult:
@@ -155,15 +181,9 @@ class MemoryWriteParamsBag(ParamBag):
                 code="invalid-param",
             )
         params: dict[str, object] = entry
-        line = _text(params, "line", "one sentence of text")
+        line = _text(params, "line", "one sentence of text", one_line=True)
         if isinstance(line, ToolResult):
             return line
-        if len(line.splitlines()) > 1:
-            return ToolResult.err(
-                "'line' must be one single line.",
-                code="invalid-param",
-                hint="no line breaks in 'line' — put the detail in 'body'.",
-            )
         if len(line.split()) > cls.MAX_LINE_WORDS:
             return ToolResult.err(
                 f"'line' exceeds {cls.MAX_LINE_WORDS} words (received {len(line.split())}).",
