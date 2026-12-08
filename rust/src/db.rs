@@ -31,6 +31,21 @@ pub async fn modules() -> laravel::Result<Vec<String>> {
     Ok(names)
 }
 
+/// True when a table exists in the current SQLite schema.
+///
+/// laravel-rust 0.2.0 exposes no schema introspection, so this is a direct
+/// `sqlite_master` read. Used to decide whether boot seeding can run at all.
+pub async fn has_table(name: &str) -> laravel::Result<bool> {
+    use laravel::db;
+
+    let found =
+        db::query!("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = {name}")
+            .scalar::<i64>()
+            .await?;
+
+    Ok(found.unwrap_or(0) > 0)
+}
+
 pub async fn vec_version() -> laravel::Result<String> {
     use laravel::db;
 
