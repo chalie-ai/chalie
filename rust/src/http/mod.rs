@@ -3,5 +3,7 @@ pub mod auth;
 pub mod endpoints;
 pub mod gate;
 pub mod health;
+pub mod rest;
 pub mod spa;
 pub mod system;
+pub mod turns;

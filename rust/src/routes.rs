@@ -59,10 +59,6 @@ pub fn api(route: &mut Router) {
             route.post("/{id}", endpoints::mcp_settings::store);
         });
 
-        route.prefix("/memory").group(|route| {
-            route.get("/search/{id?}", actions::memory::search);
-        });
-
         route.prefix("/policies").group(|route| {
             route.get("/all", endpoints::policies::all);
             route.post("/{id}", endpoints::policies::store);
@@ -104,6 +100,8 @@ pub fn api(route: &mut Router) {
         route.prefix("/settings").group(|route| {
             route.get("/personality/{id?}", actions::settings::personality_get);
             route.post("/personality/{id?}", actions::settings::personality_post);
+            route.get("/auto-archive/{id?}", actions::settings::auto_archive_get);
+            route.post("/auto-archive/{id?}", actions::settings::auto_archive_post);
         });
 
         route.prefix("/snapshot").group(|route| {
@@ -122,6 +120,7 @@ pub fn api(route: &mut Router) {
             route.get("/queue/{id?}", actions::threads::queue);
             route.post("/read/{id?}", actions::threads::read);
             route.post("/rename/{id?}", actions::threads::rename);
+            route.post("/edit/{id?}", actions::threads::edit);
             route.get("/settings/{id?}", actions::threads::settings_get);
             route.post("/settings/{id?}", actions::threads::settings_post);
         });

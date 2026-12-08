@@ -105,6 +105,14 @@ pub struct ThreadQueue {
     pub messages: Vec<QueuedMessage>,
 }
 
+/// v1 tip `api/response/threads.py:130-134`: the lane whose waiting message was
+/// replaced, plus the new text.
+#[derive(Debug, Clone, Serialize)]
+pub struct ThreadQueueEdit {
+    pub turn_id: i64,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TurnStopResult {
     pub cancelled: Option<bool>,

@@ -30,3 +30,13 @@ pub struct ThreadRenameChange {
 pub struct ThreadProjectChange {
     pub project_id: Option<i64>,
 }
+
+/// v1 tip `api/request/thread_settings.py:51-58`: the blank check is the
+/// handler's, not a validator — a shape error is 422, an empty message is a
+/// refusal the front end can show (400).
+#[derive(Debug, Clone)]
+#[laravel::input]
+#[validate(anyone)]
+pub struct ThreadQueueEditChange {
+    pub message: String,
+}

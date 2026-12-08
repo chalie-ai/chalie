@@ -4,7 +4,6 @@ pub mod capabilities;
 pub mod files;
 pub mod lists;
 pub mod mcp_clients;
-pub mod memory;
 pub mod policies;
 pub mod providers;
 pub mod scheduler;

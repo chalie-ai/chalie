@@ -6,7 +6,6 @@ pub mod lists;
 pub mod mcp_server;
 pub mod mcp_settings;
 pub mod mcp_tool;
-pub mod memory;
 pub mod policies;
 pub mod projects;
 pub mod provider;

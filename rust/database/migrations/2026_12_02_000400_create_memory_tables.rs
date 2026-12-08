@@ -1,53 +1,9 @@
 
+
 use laravel::db::AnyTransaction;
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     const STATEMENTS: &[&str] = &[
-        r#"
-CREATE TABLE IF NOT EXISTS episodes (
-    id TEXT PRIMARY KEY,
-    gist TEXT NOT NULL,
-    salience INTEGER NOT NULL CHECK (salience BETWEEN 1 AND 10),
-    channel TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now')),
-    updated_at TEXT DEFAULT (datetime('now')),
-    last_accessed_at TEXT,
-    access_count INTEGER DEFAULT 0,
-    deleted_at TEXT,
-    transcript_ids TEXT DEFAULT '[]',         -- JSONB: list of transcript.id values this episode covers
-    transcript_id_start INTEGER,              -- lowest transcript.id in this episode's range
-    transcript_id_end INTEGER,                -- highest transcript.id in this episode's range
-    consolidated_from TEXT DEFAULT '[]',      -- JSONB: episode IDs this was consolidated from
-    consolidated_into TEXT,                   -- back-pointer to super-episode id (UUID, FK-ish to episodes.id)
-    retrieval_weight REAL DEFAULT 1.0,        -- current retrieval priority weight
-    location_lat  REAL,
-    location_lon  REAL,
-    location_name TEXT,
-    level INTEGER DEFAULT 0,                   -- hierarchy depth: 0=leaf, 1=super-episode, 2+=era digest
-    last_relevant_at TEXT,                     -- timestamp of the last write-relevant event; drives absolute decay (backfilled on boot)
-    tombstoned_at TEXT,                        -- set when an episode is tombstoned ahead of hard deletion (NULL = live)
-    facts_extracted_at TEXT,                   -- fact-extraction backlog cursor; NULL = not yet processed by the worker
-    indexed_at        TEXT DEFAULT NULL        -- when SearchExpanderService posted this row into episodes_fts; NULL = never indexed
-);
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_episodes_channel ON episodes(channel) WHERE deleted_at IS NULL;
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_episodes_composite ON episodes(channel, retrieval_weight DESC, created_at DESC) WHERE deleted_at IS NULL;
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_episodes_transcript_range ON episodes(transcript_id_start, transcript_id_end);
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_episodes_retrieval_weight ON episodes(retrieval_weight DESC);
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_episodes_consolidated_into ON episodes(consolidated_into) WHERE consolidated_into IS NOT NULL;
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_episodes_apex ON episodes(retrieval_weight DESC, created_at DESC) WHERE deleted_at IS NULL AND consolidated_into IS NULL;
-"#,
         r#"
 CREATE TABLE IF NOT EXISTS user_synthesis (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,37 +55,6 @@ CREATE INDEX IF NOT EXISTS idx_data_graph_confirmed    ON data_graph(last_confir
 CREATE INDEX IF NOT EXISTS idx_data_graph_live         ON data_graph(kind) WHERE active = 1 AND valid_to IS NULL AND deleted_at IS NULL;
 "#,
         r#"
-CREATE TABLE IF NOT EXISTS memory_graph (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at        TEXT NOT NULL DEFAULT (datetime('now')),
-    last_updated_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    subject           TEXT NOT NULL UNIQUE,
-    contents          TEXT NOT NULL,
-    sourced_from      TEXT NOT NULL DEFAULT '[]',
-    indexed_at        TEXT
-);
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_memory_graph_subject ON memory_graph(subject);
-"#,
-        r#"
-CREATE TABLE IF NOT EXISTS memory_map (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    generated_at TEXT NOT NULL DEFAULT (datetime('now')),
-    contents     TEXT NOT NULL,
-    source       TEXT NOT NULL DEFAULT '',
-    cues         TEXT NOT NULL DEFAULT '',
-    derived_from TEXT NOT NULL DEFAULT '[]',
-    sourced_from TEXT NOT NULL DEFAULT '[]',
-    iteration    INTEGER NOT NULL DEFAULT 1,
-    indexed_at   TEXT
-);
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_memory_map_iteration ON memory_map(iteration DESC);
-"#,
-        r#"
 CREATE TABLE IF NOT EXISTS data_graph_edges (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     from_id          INTEGER NOT NULL REFERENCES data_graph(id) ON DELETE CASCADE,
@@ -146,6 +71,43 @@ CREATE INDEX IF NOT EXISTS idx_data_graph_edges_from ON data_graph_edges(from_id
 "#,
         r#"
 CREATE INDEX IF NOT EXISTS idx_data_graph_edges_to   ON data_graph_edges(to_id, edge_type);
+"#,
+        // Memory v4 — decision row 43 = B, 8 Dec. DDL below is verbatim from
+        // rc-1.4.0 schema.sql (tip 27d0878a). The base trio (episodes,
+        // memory_graph, memory_map), its 7 episodes indexes and every fts5/vec0
+        // companion are NOT created: upstream deleted them (bug #11, closed) and
+        // decision 20 already removed episodes_fts / episodes_vec / lists_vec.
+        // No SQL data migration exists upstream — old rows become memories only via
+        // the memory_conversion LLM job. Behaviour contract: plan/memory-tip-v4.md.
+        r#"
+CREATE TABLE IF NOT EXISTS memories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    happened_on TEXT NOT NULL,
+    line        TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"#,
+        r#"
+CREATE TABLE IF NOT EXISTS memory_keywords (
+    memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    keyword   TEXT NOT NULL,
+    PRIMARY KEY (memory_id, keyword)
+);
+"#,
+        r#"
+CREATE INDEX IF NOT EXISTS idx_memory_keywords_keyword ON memory_keywords(keyword);
+"#,
+        r#"
+CREATE TABLE IF NOT EXISTS memory_links (
+    from_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    to_id   INTEGER NOT NULL REFERENCES memories(id),
+    PRIMARY KEY (from_id, to_id)
+);
+"#,
+        r#"
+CREATE INDEX IF NOT EXISTS idx_memory_links_to ON memory_links(to_id);
 "#,
     ];
 
