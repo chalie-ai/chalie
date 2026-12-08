@@ -1,7 +1,14 @@
 # Iteration Ladder — passes, spikes, and what pass 1A must contain
 LOAD-WHEN: you are starting or closing a pass, or deciding what the next commit under `rust/` is
-RELATED: decisions.md, database.md, api.md, spike-0a.md, state.md
+RELATED: decisions.md, database.md, api.md, spike-0a.md, state.md, code-style.md
 SOURCE: §8 (465-488), §12.7 (719-727), §12.21 (1080-1085), §16.5 (1452-1462)
+
+**STANDING LAW — decision 63, 9 Dec, sits above like-for-like:** every lane obeys `code-style.md`.
+Traits and composed inheritance over `if` chains; `Arc<dyn Trait>` registries over kind-tag
+`match`; one base body, children declare only their delta (`Base::z(self)` then append); ORM
+boilerplate declared once via `#[model(table = …)]`. The tree holds **0 traits across 157 files**
+today — pass 16 wave 1 is where that changes. A shape that fights the law is logged to
+`agent-style-forks.md` and the lane keeps moving; it is never a blocking question.
 
 | pass | scope | done when |
 |---|---|---|
