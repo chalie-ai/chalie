@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
@@ -22,7 +23,7 @@ from functools import partial
 from threading import Thread, get_ident
 from typing import TYPE_CHECKING, Literal, cast, overload
 
-from abilities._delegate import agent_config, replies_late, reply_to_caller, replying_tools
+from abilities._delegate import agent_config, replies_late, reply_follow_on, reply_to_caller, replying_tools
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
 from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds, waiting_reminder
@@ -201,6 +202,7 @@ class MessageProcessor:
         self._empty_completions: int = 0
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
+        self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
         self._context_limit_hits: int = 0
         self._context_occupied: int | None = None
@@ -964,6 +966,26 @@ class MessageProcessor:
                 f"{self._text_emissions[stripped]} times — the model is looping",
             )
 
+    def queue_follow_on(self, name: str, params: dict[str, object]) -> None:
+        """Invoked by DelegateAbility.delegate() and _setup when a delegate's answer reaches this turn."""
+        self._follow_ons.append((name, params))
+
+    def _run_follow_ons(self) -> None:
+        while self._follow_ons:
+            name, params = self._follow_ons.pop(0)
+            rendered = self.dispatch_service.dispatch(name, params)
+            if not self._conversation:
+                continue
+            call_id = f"{name}_{uuid.uuid4().hex}"
+            self._conversation.append({
+                "role": "assistant", "content": "", "tool_calls": [
+                    {"id": call_id, "name": name, "input": params},
+                ],
+            })
+            self._conversation.append({
+                "role": "tool", "tool_call_id": call_id, "name": name, "content": rendered,
+            })
+
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
         for call in tool_calls:
             if self.turn_execution_service.should_stop():
@@ -975,6 +997,7 @@ class MessageProcessor:
                 "name": name,
                 "content": self.dispatch_service.dispatch_model_call(name, cast("dict[str, object]", call["input"])),
             })
+        self._run_follow_ons()
 
 
     def _post_turn(self) -> None:
@@ -1031,6 +1054,11 @@ class MessageProcessor:
         if self.channel == Channel.USER:
             self._run_thinking_gate()
         self._seed_turn_zero()
+        if anchor is not None:
+            follow_on = reply_follow_on(anchor, cast("int | None", self.metadata.get("response_id")))
+            if follow_on is not None:
+                self.queue_follow_on(*follow_on)
+                self._run_follow_ons()
 
     def _preemptive_compaction(self) -> None:
         if self.config.suppress_history:

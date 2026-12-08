@@ -29,7 +29,7 @@ const EMAIL_FIELDS = [
   'to', 'cc', 'subject', 'body', 'uid', 'operation', 'sender', 'keyword', 'date_from', 'date_to', 'attachments',
 ];
 
-const DELEGATE_FIELDS = ['instructions'];
+const DELEGATE_FIELDS = ['instructions', 'name', 'prompt'];
 
 const MAX_DIFF_CELLS = 1_000_000;
 

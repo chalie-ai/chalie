@@ -1,10 +1,10 @@
 import {
   ArrowDownUp, ArrowLeft, BookmarkPlus, BookOpen, BookOpenText, Blocks, Bot, Brain,
   Calendar, CalendarClock, CalendarCog, CalendarPlus, CalendarSearch, CalendarX, Camera, CircleStop, CloudSun,
-  Contact, Eye, FileCode, FileDown, FilePenLine, FilePlus, FileSearch, FileText, FolderInput, FolderPlus,
+  Contact, Eye, FileCode, FileDown, FilePenLine, FilePlus, FileSearch, FileText, FolderInput, FolderPlus, FolderSearch,
   Forward, Globe, Hand, History, House, Image, Images, ListChecks, ListTodo, Lock, Mail, MailCheck, MailOpen,
   MessageCircleQuestionMark, MessageSquare, MessagesSquare, MonitorSmartphone, MousePointerClick, Newspaper,
-  PackageSearch, Palette, Paperclip, Plug, Reply, Router, Search, Send, SquarePen, SquareTerminal,
+  PackageSearch, Palette, Paperclip, Plug, Reply, Router, Search, Send, Share2, SquarePen, SquareTerminal,
   TextCursorInput, TextSearch, Timer, Trash2, Unplug, UserRoundPen, Wrench,
 } from '@lucide/vue';
 import type { LucideIcon } from '@lucide/vue';
@@ -53,6 +53,11 @@ const KINDS: CallKind[] = [
   kind('set_permissions', Lock, 'changed permissions on 1 item', 'changed permissions on {n} items', 'path'),
   kind('run_script', FileCode, 'ran 1 script', 'ran {n} scripts', 'path'),
   kind('image_preview', Image, 'showed 1 image', 'showed {n} images', 'file_path'),
+  kind('artifact_share', Share2, 'shared 1 artifact', 'shared {n} artifacts', 'name'),
+  times('artifact_search', FolderSearch, 'searched your artifacts'),
+  kind('artifact_modify.set_public', Globe, 'made 1 artifact public', 'made {n} artifacts public', 'name'),
+  kind('artifact_modify.set_private', Lock, 'hid 1 artifact', 'hid {n} artifacts', 'name'),
+  kind('artifact_modify.delete', Trash2, 'deleted 1 artifact', 'deleted {n} artifacts', 'name'),
   kind('vision', Eye, 'looked at 1 image', 'looked at {n} images', 'image'),
   kind('web_fetch', FileDown, 'fetched 1 page', 'fetched {n} pages', 'url'),
   times('search_files', FileSearch, 'searched files'),
@@ -72,6 +77,7 @@ const KINDS: CallKind[] = [
   kind('timer', Timer, 'started 1 timer', 'started {n} timers'),
   times('save_synthesis', UserRoundPen, 'updated the user profile'),
   agent('code_agent', 'delegate'),
+  agent('artifact', 'delegate'),
   agent('web_search', 'delegate'),
   agent('pim', 'delegate'),
   agent('subtask.start', 'delegate'),

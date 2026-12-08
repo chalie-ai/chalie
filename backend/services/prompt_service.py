@@ -5,6 +5,7 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 from abilities._delegate import replies_late, reply_follow_up
+from abilities.artifact import ArtifactAbility
 from abilities.bash import BashAbility
 from abilities.code_agent import CodeAgentAbility
 from abilities.edit_file import EditFileAbility
@@ -46,6 +47,7 @@ _CHANNEL_WEB_BROWSE = Channel.DELEGATE_WEB_BROWSE
 _CHANNEL_WEB_SEARCH = Channel.DELEGATE_WEB_SEARCH
 _CHANNEL_PIM = Channel.DELEGATE_PIM
 _CHANNEL_CODE_AGENT = Channel.DELEGATE_CODE_AGENT
+_CHANNEL_ARTIFACT = Channel.DELEGATE_ARTIFACT
 _CHANNEL_EXTERNAL_AGENT = "external_agent"
 _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
@@ -90,7 +92,8 @@ _KEEPING_THE_CHAT_MOVING = (
     "Answer straight away when you already know the answer or can get it with "
     "one or two tool calls. Anything longer — research, browsing, coding, any "
     "job of several steps — goes to a subagent: "
-    f"`{CodeAgentAbility.NAME}` for coding, `{WebBrowseAbility.NAME}` for working a website, "
+    f"`{CodeAgentAbility.NAME}` for coding, `{ArtifactAbility.NAME}` for a page to show the user, "
+    f"`{WebBrowseAbility.NAME}` for working a website, "
     f"`{WebSearchAbility.NAME}` for research on the web, `{PimAbility.NAME}` for email, "
     f"calendar and contacts, `{SubtaskAbility.NAME}` for anything else. Load it with "
     f"`{FindToolsAbility.NAME}` when it is not among your tools yet, then start it, tell the "
@@ -188,7 +191,7 @@ class PromptService:
 
     def user_prompt(self) -> str:
         channel = self._channel()
-        if channel in (_CHANNEL_USER, _CHANNEL_WEB_BROWSE, _CHANNEL_WEB_SEARCH, _CHANNEL_PIM, _CHANNEL_CODE_AGENT):
+        if channel in (_CHANNEL_USER, _CHANNEL_WEB_BROWSE, _CHANNEL_WEB_SEARCH, _CHANNEL_PIM, _CHANNEL_CODE_AGENT, _CHANNEL_ARTIFACT):
             return self._chat_prompt(UserSynthesisRow.latest_content())
         if channel == _CHANNEL_SCHEDULE:
             return self._schedule_prompt()

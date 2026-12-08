@@ -4,6 +4,8 @@ import threading
 from collections.abc import Callable
 from typing import cast
 
+from abilities.artifact import ArtifactAbility
+from abilities.artifact_share import ArtifactShareAbility
 from abilities.list_threads import ListThreadsAbility
 from abilities.memory_delete import MemoryDelete
 from abilities.memory_read import MemoryRead
@@ -26,7 +28,7 @@ VALID_CHANNELS = {c.value for c in CHANNEL}
 VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 
 INTERNAL = frozenset({
-    "agent_status", "browser", "chalie_docs", ThreadCompaction.NAME, "code_agent",
+    ArtifactAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "chalie_docs", ThreadCompaction.NAME, "code_agent",
     "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,

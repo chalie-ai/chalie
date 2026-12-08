@@ -34,6 +34,7 @@ class Channel(str, Enum):
     DELEGATE_WEB_SEARCH  = "delegate:web_search"
     DELEGATE_VISION      = "delegate:vision"
     DELEGATE_CODE_AGENT  = "delegate:code_agent"
+    DELEGATE_ARTIFACT    = "delegate:artifact"
     DELEGATE_SUBTASK     = "delegate:subtask"
     EXTERNAL_AGENT = "external-agent"
 
@@ -51,6 +52,7 @@ WATCHABLE_DELEGATE_CHANNELS: frozenset[str] = frozenset({
     Channel.DELEGATE_WEB_BROWSE.value,
     Channel.DELEGATE_PIM.value,
     Channel.DELEGATE_CODE_AGENT.value,
+    Channel.DELEGATE_ARTIFACT.value,
     Channel.DELEGATE_SUBTASK.value,
 })
 

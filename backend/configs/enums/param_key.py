@@ -91,6 +91,7 @@ class Keys(StrEnum):
     permission_code = "permission_code"
     permissions = "permissions"
     port_idx = "port_idx"
+    prompt = "prompt"
     provider = "provider"
     query = "query"
     question = "question"

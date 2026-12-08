@@ -53,10 +53,16 @@ class CodeAgentConfig(ProcessorConfig):
 
     RENDERS_HTML: ClassVar[bool] = True
 
-    def __init__(self, policy_channel: "PolicyChannel") -> None:
+    def __init__(
+        self,
+        policy_channel: "PolicyChannel",
+        *,
+        channel: str = Channel.DELEGATE_CODE_AGENT.value,
+        role: str = "code_agent",
+    ) -> None:
         super().__init__(
-            channel=Channel.DELEGATE_CODE_AGENT.value,
-            role="code_agent",
+            channel=channel,
+            role=role,
             policy_channel=policy_channel,
             always_available=[
                 *_PINNED_TOOLS, MemorySearch.NAME, MemoryRead.NAME, WebSearchAbility.NAME,

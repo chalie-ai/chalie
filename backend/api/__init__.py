@@ -1,8 +1,3 @@
-"""
-REST API package — Flask-RESTx app factory wiring the ``routes`` table,
-WebSocket, and static file serving (replaces nginx).
-"""
-
 import importlib
 import logging
 import mimetypes
@@ -11,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
-from flask import Flask, Blueprint, Response, g, redirect, send_from_directory
+from flask import Flask, Blueprint, Response, g, redirect, send_file, send_from_directory
 from flask.typing import ResponseReturnValue
 from flask_cors import CORS
 from flask_restx import Api, Namespace
@@ -24,22 +19,6 @@ from .response.response import Response as ApiResponse
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# MIME type registration (cross-platform safety net)
-#
-# Python's `mimetypes` module reads the Windows registry on Windows, which is
-# frequently stale or missing the standard JS/CSS/JSON entries. When that
-# happens, Flask's `send_from_directory` ships `.js` files as `text/plain`,
-# and strict browsers (Chrome, Edge) refuse to execute them — breaking the
-# entire frontend.
-#
-# Registering these at import time, before any Flask app is constructed,
-# guarantees that `mimetypes.guess_type()` returns the correct value on every
-# OS. `mimetypes.add_type` overrides any pre-existing mapping for the given
-# extension, so it neutralises the bad registry entries on Windows without
-# affecting macOS/Linux (which already return the correct types).
-# ---------------------------------------------------------------------------
-
 mimetypes.add_type('application/javascript', '.js')
 mimetypes.add_type('application/javascript', '.mjs')
 mimetypes.add_type('application/json', '.json')
@@ -48,16 +27,6 @@ mimetypes.add_type('text/html', '.html')
 
 
 def _register_namespaces(app: Flask, api: Api) -> None:
-    """Register the route table, plus every legacy Namespace in this package.
-
-    Walks ``backend/api/*.py``, imports each module, and registers any top-level
-    ``Namespace`` instance on the given ``Api`` object. Modules without a
-    Namespace (e.g. ``auth``, ``websocket``) are skipped silently.
-
-    Everything on the ``Endpoint``/``Action`` contract is registered from
-    :data:`api.routes.ROUTES` instead — that table is the only place a path is
-    decided, so a route is never conjured by the mere existence of a file.
-    """
     package = importlib.import_module(__name__)
     seen: set[int] = set()
     for module_info in pkgutil.iter_modules(package.__path__):
@@ -69,7 +38,6 @@ def _register_namespaces(app: Flask, api: Api) -> None:
                 api.add_namespace(attr)
                 seen.add(id(attr))
                 logger.info("[REST API] Registered %s.%s", module_info.name, attr_name)
-        # Also register plain Blueprints (gateway etc.) that are not Namespaces
         for attr_name, attr in vars(module).items():
             if isinstance(attr, Blueprint) and not isinstance(attr, Namespace) and id(attr) not in seen:
                 app.register_blueprint(attr)
@@ -81,26 +49,15 @@ def _register_namespaces(app: Flask, api: Api) -> None:
         api.add_namespace(controller.namespace())
         logger.info("[REST API] Registered /api/%s → %s", controller.slug, type(controller).__name__)
 
-    # api.init_app() is deferred to create_app(): RESTx registers its own root
-    # '/' route during init, which would shadow the SPA's '/' handler. Init must
-    # run AFTER the static routes so the SPA wins the '/' match.
-
 
 _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "SAMEORIGIN",
     "Referrer-Policy": "strict-origin-when-cross-origin",
 }
-"""Baseline hardening stamped on every response — blocks MIME-sniffing, cross-origin framing, and referrer leakage."""
 
 
 def _deployment_origins() -> list[str]:
-    """Cross-origin allowlist = the configured deployment domain (both schemes).
-
-    Blank/unset → empty list, i.e. same-origin only (browsers do not enforce CORS
-    on same-origin requests). Resolved once at app construction; the System page
-    persists a domain change and restarts, so the new policy is read on next boot.
-    """
     try:
         domain = (Setting.get_value(Setting.DEPLOYMENT_DOMAIN) or "").strip()
     except Exception as exc:
@@ -110,10 +67,7 @@ def _deployment_origins() -> list[str]:
 
 
 def _configure_app(app: Flask) -> None:
-    """Apply Flask config, proxy middleware, CORS, and baseline security headers to a new app instance."""
     app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
-    # Emit every registered DTO in the OpenAPI definitions; nested-envelope
-    # shapes (a list DTO nested inside a result DTO) otherwise dangle.
     app.config['RESTX_INCLUDE_ALL_MODELS'] = True
 
     from werkzeug.middleware.proxy_fix import ProxyFix
@@ -123,10 +77,6 @@ def _configure_app(app: Flask) -> None:
 
     @app.after_request
     def _apply_security_headers(response: Response) -> Response:
-        """Stamp the baseline security headers on every response; JSON payloads
-        also get ``no-store`` so sensitive API data is never cached downstream.
-        ``setdefault`` lets a route's own explicit header (e.g. the SPA index's
-        ``no-cache``) win."""
         for header, value in _SECURITY_HEADERS.items():
             response.headers.setdefault(header, value)
         if response.mimetype == "application/json":
@@ -135,25 +85,6 @@ def _configure_app(app: Flask) -> None:
 
 
 def _register_preflight_login(app: Flask) -> None:
-    """Log the request in from ``credentials.json`` before the route runs.
-
-    Order, per request: ``validate_session`` is checked first — it counts a
-    session only while the vault is unlocked, so a live session on top of an
-    unlocked vault is the only case with nothing to do, and that check is the
-    whole cost of the hook on every authenticated request. Only when there is
-    no live session does
-    :meth:`~services.auth_service.AuthService.try_login` run: read
-    ``credentials.json``, attempt the login, and on any miss — no file, wrong
-    credentials, vault that will not open — the request simply proceeds
-    unauthenticated and route auth sends the client to the login page.
-
-    Two hooks because a session cookie needs a response to attach to: the
-    pre-flight decides and flags ``g``, the after-hook mints the cookie. The
-    flag is also what authenticates the request it ran on — the cookie only
-    reaches the client on the way out, so ``validate_session`` reads the flag
-    to avoid answering 401 to the very request that just logged in. A client
-    that already holds a live session is never handed a second cookie.
-    """
     @app.before_request
     def _preflight_login() -> None:
         from flask import request
@@ -174,44 +105,29 @@ def _register_preflight_login(app: Flask) -> None:
 
 
 def _register_static_routes(app: Flask) -> None:
-    """Register static-file and SPA routes serving the Vue 3 builds.
-
-    Two Vite builds are served verbatim (Vite content-hashes its own assets):
-      • interface  →  apps/interface/dist  — chat SPA at '/', plus the login
-        and on-boarding multi-page entries (dist/login/index.html,
-        dist/on-boarding/index.html).
-      • brain      →  apps/brain/dist      — admin SPA at '/brain/', auth-gated.
-
-    index.html documents are served no-cache (they point at hashed asset URLs).
-    Files under assets/ are content-hashed by Vite (a new build produces new
-    filenames), so they are served immutable with a 1-year max-age — safe to
-    cache forever with no staleness risk. All other paths fall back to the SPA
-    index document.
-    """
     interface_dir = FileMapperService.get_frontend_path("apps", "interface", "dist")
     brain_dir = FileMapperService.get_frontend_path("apps", "brain", "dist")
 
     _IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
     _NO_CACHE = 'no-cache, no-store, must-revalidate'
+    _NO_STORE = 'no-store'
+    _ARTIFACT_CSP = 'sandbox allow-scripts'
 
     def _send_index(directory: Path, filename: str = 'index.html') -> Response:
         resp = send_from_directory(str(directory), filename)
         resp.headers['Cache-Control'] = _NO_CACHE
         return resp
 
-    def _send_asset(directory: Path, filename: str) -> Response:
-        """Serve a file under assets/ with immutable long-term caching.
+    def _artifact_response(response: Response) -> Response:
+        response.headers['Content-Security-Policy'] = _ARTIFACT_CSP
+        response.headers['Cache-Control'] = _NO_STORE
+        return response
 
-        Vite content-hashes every asset filename, so the same content always
-        maps to the same URL and a new build produces new filenames — safe to
-        cache forever. Callers must confirm the file exists and resolves under
-        the assets/ subtree of *directory*.
-        """
+    def _send_asset(directory: Path, filename: str) -> Response:
         resp = send_from_directory(str(directory), filename)
         resp.headers['Cache-Control'] = _IMMUTABLE_CACHE
         return resp
 
-    # ── Brain admin SPA (auth-gated, matches the legacy /brain/ gate) ─────
     @app.route('/brain', methods=["GET"])
     def brain_index_no_slash() -> ResponseReturnValue:
         return redirect('/brain/', code=301)
@@ -237,7 +153,6 @@ def _register_static_routes(app: Flask) -> None:
             return send_from_directory(str(brain_dir), filename)
         return _send_index(brain_dir)
 
-    # ── Login + on-boarding (interface multi-page entries, pre-auth) ──────
     @app.route('/login', methods=["GET"])
     def login_index_no_slash() -> ResponseReturnValue:
         return redirect('/login/', code=301)
@@ -254,12 +169,22 @@ def _register_static_routes(app: Flask) -> None:
     def onboarding_index() -> ResponseReturnValue:
         return _send_index(interface_dir, 'on-boarding/index.html')
 
-    # ── Interface chat SPA — catch-all (MUST be registered last) ──────────
+    @app.route('/artifacts/<name>', methods=["GET"])
+    def artifact_page(name: str) -> ResponseReturnValue:
+        """Invoked by Flask for GET /artifacts/<name>"""
+        from flask import request
+        from services.artifact_service import ArtifactService, PRIVATE
+        from services.auth_session_service import validate_session
+
+        artifact = ArtifactService.find(name)
+        if artifact is None:
+            return _artifact_response(Response("Not found", status=404))
+        if artifact.visibility == PRIVATE and not validate_session(request):
+            return _artifact_response(Response("Forbidden", status=403))
+        return _artifact_response(send_file(artifact.path, mimetype="text/html"))
+
     @app.route('/<path:filename>', methods=["GET"])
     def interface_static(filename: str) -> ResponseReturnValue:
-        # /api/* is API namespace, never static: an unregistered API path must
-        # fail loud as JSON 404, not silently serve the SPA index as HTML 200
-        # (which masks a missing/renamed route as a success to every client).
         if filename == 'api' or filename.startswith('api/'):
             return ApiResponse.failure("Not found"), 404
         candidate = interface_dir / filename
@@ -275,12 +200,8 @@ def _register_static_routes(app: Flask) -> None:
 
 
 def create_app() -> Flask:
-    """Create and configure Flask application with all namespaces and routes."""
     app = Flask(__name__)
 
-    # A fresh Api per app keeps create_app() a true factory: the test suite
-    # builds many apps, and a module-level Api would re-register routes onto an
-    # already-served app (Flask forbids add_url_rule after the first request).
     api = Api(
         title="Chalie API",
         version="1.0",
@@ -292,22 +213,15 @@ def create_app() -> Flask:
     _register_preflight_login(app)
     _register_namespaces(app, api)
 
-    # WebSocket endpoint (replaces SSE for chat + drift)
     from flask_sock import Sock
     sock = Sock(app)
     from .websocket import register_websocket
     register_websocket(sock)
 
-    # ── Static file serving (replaces nginx) ─────────────────────────
     _register_static_routes(app)
 
-    # Flush RESTx namespaces onto the app LAST so its root '/' route is added
-    # after the SPA '/' handler — the SPA must win the '/' match (see above).
     api.init_app(app)
 
-    # Gate the Swagger docs: /swagger.json and /swagger/ require a live session.
-    # Both RESTx views are synchronous, so the async half of Flask's view type
-    # never applies to them.
     for endpoint in ("specs", "doc"):
         view = cast("Callable[..., ResponseReturnValue]", app.view_functions[endpoint])
         app.view_functions[endpoint] = require_auth(view)

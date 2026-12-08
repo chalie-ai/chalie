@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -89,7 +90,13 @@ class DelegateAbility(Ability[B], ABC):
         child = self.spawn(config, instructions)
         if replies_late(mp.config.type()):
             return self.started(child)
-        return self.wait_for(child, hint=hint)
+        result = self.wait_for(child, hint=hint)
+        call = ToolCall.get(self.tool_call_id) if self.tool_call_id is not None else None
+        if result.status == "success" and call is not None:
+            follow_on = self.answer_follow_on(call_params(call))
+            if follow_on is not None:
+                mp.queue_follow_on(*follow_on)
+        return result
 
     def wait_for(self, child: "MessageProcessor", *, hint: str) -> ToolResult:
         answer = child.result()
@@ -106,6 +113,10 @@ class DelegateAbility(Ability[B], ABC):
             f"\"{reply_label(self.NAME, n)}\". Acknowledge to the user that the agent has been "
             "spawned and you'll be invoked automatically once it replies."
         )
+
+    def answer_follow_on(self, params: dict[str, object]) -> tuple[str, dict[str, object]] | None:
+        """Invoked by delegate() and reply_follow_on to name a follow-on tool call."""
+        return None
 
     def follow_up(self, tr: ToolResult, action: "str | None") -> str:
         """Invoked by DispatchService._execute on tool dispatch."""
@@ -214,17 +225,43 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
     )
 
 
+def delegate_call(row: Transcript) -> ToolCall | None:
+    from abilities._registry import AbilityRegistry  # noqa: PLC0415
+
+    link = row.tool_call_id
+    call = ToolCall.get(int(link)) if link is not None and link.isdecimal() else None
+    if call is None or not AbilityRegistry.is_watchable_delegate(call.tool_name):
+        return None
+    return call
+
+
 def reply_follow_up(row: Transcript, response_id: int | None) -> str:
     from abilities._registry import AbilityRegistry  # noqa: PLC0415
 
     if response_id is None:
         return ""
-    link = row.tool_call_id
-    call = ToolCall.get(int(link)) if link is not None and link.isdecimal() else None
-    if call is None or not AbilityRegistry.is_watchable_delegate(call.tool_name):
+    call = delegate_call(row)
+    if call is None:
         raise RuntimeError(f"transcript row {row.id} carries answer row {response_id} but no delegate call")
     answer = Transcript.get(response_id)
     if answer is None:
         raise RuntimeError(f"transcript row {row.id} carries answer row {response_id}, which does not exist")
     follow_up = AbilityRegistry.get(call.tool_name).follow_up(ToolResult.ok(answer.content), None)
     return f"\n{FOLLOW_UP_BLOCK.format(text=follow_up)}" if follow_up else ""
+
+
+def reply_follow_on(row: Transcript, response_id: int | None) -> tuple[str, dict[str, object]] | None:
+    """Invoked by MessageProcessor._setup to open a delegate reply's turn."""
+    from abilities._registry import AbilityRegistry  # noqa: PLC0415
+
+    if response_id is None:
+        return None
+    call = delegate_call(row)
+    if call is None:
+        return None
+    delegate = cast("DelegateAbility", AbilityRegistry.get(call.tool_name))
+    return delegate.answer_follow_on(call_params(call))
+
+
+def call_params(call: ToolCall) -> dict[str, object]:
+    return cast("dict[str, object]", json.loads(call.params))

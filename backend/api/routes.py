@@ -45,6 +45,7 @@ from .actions.voice.transcribe import VoiceTranscribeAction
 from .actions.voice.transcript import VoiceTranscriptAction
 from .endpoint import Endpoint
 from .endpoints.agents import AgentsEndpoint
+from .endpoints.artifacts import Artifacts
 from .endpoints.capabilities import CapabilitiesEndpoint
 from .endpoints.lists import Lists
 from .endpoints.mcp_clients import McpClients
@@ -59,6 +60,8 @@ from .endpoints.wrappers import WrappersEndpoint
 
 ROUTES: tuple[Endpoint, ...] = (
     AgentsEndpoint("agents"),
+
+    Artifacts("artifacts"),
 
     AsksDismiss("asks", "dismiss"),
     AsksOpen("asks", "open"),
