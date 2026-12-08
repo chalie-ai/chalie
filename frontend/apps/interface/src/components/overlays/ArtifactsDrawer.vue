@@ -37,7 +37,8 @@ watch(
       </div>
     </div>
 
-    <p v-if="!rows.length" class="drawer-empty">No artifacts yet</p>
+    <p v-if="!artifacts.items.length" class="drawer-empty">No artifacts yet</p>
+    <p v-else-if="!rows.length" class="drawer-empty">No artifact matches your search</p>
 
     <button
       v-for="item in rows"
