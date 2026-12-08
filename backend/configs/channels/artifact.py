@@ -36,10 +36,13 @@ class ArtifactConfig(CodeAgentConfig):
 
     @property
     def system_prompt(self) -> str:
+        path = self._artifact_path()
         return (
             f"{super().system_prompt}\n\n"
-            f"You may ONLY modify the artifact file located at {self._artifact_path()}\n"
-            "Your code must be self-contained and with the smallest filesize possible"
+            f"You may ONLY modify the artifact file located at {path}\n"
+            f"The artifact must be self-contained in the single file `{path}`. "
+            "You may however use libraries, and other resources that are publicly available via their official CDNs "
+            "if they reduce the amount of code you need to develop."
         )
 
     def _artifact_path(self) -> str:
