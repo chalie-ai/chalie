@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
 import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
-import { Lock, Network } from '@lucide/vue';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
 import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
@@ -13,11 +13,6 @@ const { show: showToast } = useToast();
 const { confirm } = useConfirm();
 const { run } = useBrainAction();
 
-/**
- * The idle windows the Brain offers, as the days the backend stores and the
- * words a person reads. The sweep's choices live here and in the route's
- * Literal, and nothing else decides them.
- */
 const IDLE_WINDOWS = [
   { days: 1, label: '1 day' },
   { days: 3, label: '3 days' },
@@ -111,18 +106,17 @@ async function save(): Promise<void> {
 
 <template>
   <div class="panel-header">
-    <h2><Network :size="16" /> System</h2>
+    <h2><Icon name="network" :size="16" /> System</h2>
   </div>
 
   <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else-if="restarting" class="network-restart-banner">
-    <Lock :size="16" />
+    <Icon name="lock" :size="16" />
     <span>Chalie is restarting… the page will reconnect automatically.</span>
   </div>
 
   <div v-else class="brain-overview">
-    <!-- Domain card -->
     <section>
       <h4 class="section-head">Domain</h4>
       <p class="panel-desc">
@@ -139,10 +133,9 @@ async function save(): Promise<void> {
           placeholder="e.g. chalie.example.com (blank = same-origin only)"
         />
       </label>
-      <button class="btn" @click="save"><Network :size="16" /> Save Domain</button>
+      <button class="btn" @click="save"><Icon name="network" :size="16" /> Save Domain</button>
     </section>
 
-    <!-- SSL / TLS card -->
     <section>
       <h4 class="section-head">SSL / TLS</h4>
       <p class="panel-desc">
@@ -175,11 +168,10 @@ async function save(): Promise<void> {
       </p>
 
       <button class="btn" :disabled="sslSaveBlocked" @click="save">
-        <Lock :size="16" /> Save SSL Settings
+        <Icon name="lock" :size="16" /> Save SSL Settings
       </button>
     </section>
 
-    <!-- Idle threads card -->
     <section>
       <h4 class="section-head">Archive idle threads</h4>
       <p class="panel-desc">

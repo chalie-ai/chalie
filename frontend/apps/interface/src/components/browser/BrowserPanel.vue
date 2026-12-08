@@ -1,13 +1,6 @@
-<!-- Slide-over browser panel: the server browser's tabs, one shown live, with
-     an address bar and back, forward and reload. Chalie and the user act on a
-     tab freely; when Chalie hands one over (a login, a captcha) a bar says why
-     and Done gives it back. A page refused for its certificate shows a warning
-     in place of the tab's page until the user goes back or proceeds. Escape
-     closes the panel, except while the page has the keys; F6 moves the focus
-     between the page and the toolbar, and Tab stays inside the panel. -->
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, nextTick, onUpdated, ref, watch } from 'vue';
-import { ArrowLeft, ArrowRight, Keyboard, Plus, RotateCw, X } from '@lucide/vue';
 import { useAsksStore } from '@chalie/shared';
 import { useBrowserStore } from '../../stores/browser';
 import type { BrowserTab } from '../../api/browser';
@@ -22,33 +15,25 @@ const panelRef = ref<HTMLElement | null>(null);
 const addressRef = ref<HTMLInputElement | null>(null);
 const bodyRef = ref<HTMLElement | null>(null);
 const viewRef = ref<InstanceType<typeof BrowserView> | null>(null);
-/** The shown tab's back and forward, from its stream; unknown until the stream says. */
 const canGo = ref<{ back: boolean; forward: boolean }>({ back: false, forward: false });
 const address = ref('');
-/** The empty state's address field. */
 const firstAddress = ref('');
-/** The user asked for the on-screen keyboard; the toggle shows only on touch screens. */
 const keyboard = ref(false);
-/** What had focus when the panel opened; it gets focus back on close. */
 let opener: HTMLElement | null = null;
 let editingAddress = false;
 
 const tab = computed(() => browser.selectedTab);
-/** The open hand-off on the shown tab, if any. */
 const handoff = computed(() => (tab.value ? asks.handoffOn(tab.value.id) : null));
 
-/** A blank tab reports 'about:blank' as its url and title; a refused page has neither. */
 function tabName(t: BrowserTab): string {
   if (t.certificate_error) return 'Certificate warning';
   return t.url === 'about:blank' ? 'New tab' : t.title || t.url;
 }
 
-/** Where the tab is: the refused url while it warns, as a browser's address bar shows it. */
 function tabAddress(t: BrowserTab | null): string | undefined {
   return t?.certificate_error?.url ?? t?.url;
 }
 
-/** A blank tab shows an empty address field, as a new tab does in any browser. */
 function shownAddress(url: string | undefined): string {
   return url === 'about:blank' ? '' : (url ?? '');
 }
@@ -68,7 +53,6 @@ watch(
   },
 );
 
-// An address typed for one tab is never sent to the next.
 watch(
   () => browser.selectedTabId,
   () => {
@@ -79,7 +63,6 @@ watch(
   },
 );
 
-// The warning replaces the page's view, and the on-screen keyboard with it.
 watch(
   () => tab.value?.certificate_error != null,
   () => {
@@ -87,14 +70,10 @@ watch(
   },
 );
 
-// A control that had the focus went away (Done, a tab's close, the tab
-// itself): the focus stays in the panel rather than falling to the page
-// behind, where Escape would close what is open under it.
 onUpdated(() => {
   if (browser.open && document.activeElement === document.body) panelRef.value?.focus();
 });
 
-// The address bar follows the page, but never over what the user is typing.
 watch(
   () => shownAddress(tabAddress(tab.value)),
   (url) => {
@@ -123,12 +102,10 @@ function go(): void {
   if (!current || !typed) return;
   const url = withScheme(typed);
   viewRef.value?.focusPage();
-  // Shown as sent until the page reports where it landed.
   address.value = url;
   void browser.navigate(current.id, url);
 }
 
-// Synchronous, so the field is focused inside the tap and the phone raises its keyboard.
 function toggleKeyboard(): void {
   keyboard.value = !keyboard.value;
   viewRef.value?.setKeyboard(keyboard.value);
@@ -146,13 +123,11 @@ async function openFirst(): Promise<void> {
   if (typed && (await browser.createTab(withScheme(typed)))) firstAddress.value = '';
 }
 
-/** F6: from the page to the toolbar, and from anywhere else in the panel to the page. */
 function switchFocus(): void {
   if (bodyRef.value?.contains(document.activeElement)) addressRef.value?.focus();
   else viewRef.value?.focusPage();
 }
 
-/** Tab past the last control comes back to the first, and Shift+Tab the other way. */
 function containTab(e: KeyboardEvent): void {
   const panel = panelRef.value;
   if (!panel) return;
@@ -175,7 +150,6 @@ function containTab(e: KeyboardEvent): void {
 function onKeydown(e: KeyboardEvent): void {
   switch (e.key) {
     case 'Escape':
-      // Stop here, so a thread panel open underneath stays open.
       e.stopPropagation();
       browser.closePanel();
       return;
@@ -228,11 +202,11 @@ function onKeydown(e: KeyboardEvent): void {
             title="Close tab"
             @click="browser.closeTab(t.id)"
           >
-            <X :size="16" aria-hidden="true" />
+            <Icon name="x" :size="16" />
           </button>
         </div>
         <button type="button" class="btn-icon" aria-label="New tab" title="New tab" @click="newTab">
-          <Plus :size="16" aria-hidden="true" />
+          <Icon name="plus" :size="16" />
         </button>
       </div>
       <button
@@ -242,7 +216,7 @@ function onKeydown(e: KeyboardEvent): void {
         title="Close browser"
         @click="browser.closePanel()"
       >
-        <X :size="16" aria-hidden="true" />
+        <Icon name="x" :size="16" />
       </button>
     </header>
 
@@ -255,7 +229,7 @@ function onKeydown(e: KeyboardEvent): void {
         :disabled="!canGo.back && !tab.certificate_error"
         @click="browser.goHistory(tab.id, 'back')"
       >
-        <ArrowLeft :size="16" aria-hidden="true" />
+        <Icon name="arrow-left" :size="16" />
       </button>
       <button
         type="button"
@@ -265,7 +239,7 @@ function onKeydown(e: KeyboardEvent): void {
         :disabled="!canGo.forward"
         @click="browser.goHistory(tab.id, 'forward')"
       >
-        <ArrowRight :size="16" aria-hidden="true" />
+        <Icon name="arrow-right" :size="16" />
       </button>
       <button
         type="button"
@@ -274,7 +248,7 @@ function onKeydown(e: KeyboardEvent): void {
         title="Reload"
         @click="browser.goHistory(tab.id, 'reload')"
       >
-        <RotateCw :size="16" aria-hidden="true" />
+        <Icon name="rotate-cw" :size="16" />
       </button>
       <form class="browser-panel__address" @submit.prevent="go">
         <input
@@ -300,7 +274,7 @@ function onKeydown(e: KeyboardEvent): void {
         :aria-pressed="keyboard"
         @click="toggleKeyboard"
       >
-        <Keyboard :size="16" aria-hidden="true" />
+        <Icon name="keyboard" :size="16" />
       </button>
     </div>
 
@@ -345,9 +319,6 @@ function onKeydown(e: KeyboardEvent): void {
 </template>
 
 <style scoped lang="scss">
-// At most 1280px and 95% of the window wide; the whole window on a phone. The
-// page's window is whatever size this leaves the view. The panel takes the
-// focus only to hold the keys while no control has it, so it draws no ring.
 .browser-panel {
   position: fixed;
   top: 56px;
@@ -422,7 +393,6 @@ function onKeydown(e: KeyboardEvent): void {
   white-space: nowrap;
 }
 
-// The tab Chalie handed over.
 .browser-panel__tab-mark {
   flex-shrink: 0;
   width: 8px;

@@ -1,14 +1,7 @@
 <script setup lang="ts">
-/**
- * ImageAttachStrip — reactive preview strip for image and document attachments.
- *
- * Reads the attachments store; does NOT own any <input type=file> (those are in
- * InputDock). Drag-drop and paste are wired on document so the entire viewport
- * acts as a drop target. Strip is hidden when there are no previews.
- */
+import { Icon } from '@chalie/shared';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useAttachmentsStore } from '../../stores/attachments';
-import { FileText, X } from '@lucide/vue';
 
 const attachments = useAttachmentsStore();
 
@@ -32,7 +25,6 @@ function onDragOver(ev: DragEvent): void {
 }
 
 function onDragLeave(ev: DragEvent): void {
-  // relatedTarget is null only when leaving to outside the document.
   if (ev.relatedTarget) return;
   dragging.value = false;
 }
@@ -95,7 +87,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else>
-        <FileText :size="16" aria-hidden="true" />
+        <Icon name="file-text" :size="16" />
         <span class="image-preview__doc-name">{{ truncate(preview.filename) }}</span>
       </template>
 
@@ -105,7 +97,7 @@ onBeforeUnmount(() => {
         aria-label="Remove attachment"
         @click="attachments.remove(index)"
       >
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
   </div>
@@ -113,8 +105,6 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .image-preview {
-  // Docked tray: a panel centred over the input box, sharing its width and
-  // sitting just above it — not a strip stranded at the dock's left edge.
   max-width: var(--dock-width);
   margin: 0 auto var(--space-sm);
   display: flex;

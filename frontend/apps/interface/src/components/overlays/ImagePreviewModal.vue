@@ -1,22 +1,12 @@
 <script setup lang="ts">
-/**
- * ImagePreviewModal — full-screen lightbox for an attached image.
- *
- * Teleported to <body> so it overlays the whole viewport regardless of where the
- * triggering bubble sits. Closes on backdrop click, the × button, or Escape.
- */
+import { Icon } from '@chalie/shared';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { X } from '@lucide/vue';
 
 interface Props {
   src: string;
   alt?: string;
   maxW?: string;
   maxH?: string;
-  /**
-   * Scale the image UP as well as down, until one side meets its cap. Off by
-   * default: an attachment opens at its own size, the way it was sent.
-   */
   fill?: boolean;
 }
 
@@ -29,13 +19,8 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{ close: [] }>();
 
-// 0 until the bitmap reports its size; an SVG with no intrinsic size never does,
-// and falls back to the plain caps below.
 const ratio = ref(0);
 
-// Fill mode makes the longer side the binding one — width = min(width cap,
-// height cap × ratio) — so the image grows to a cap without ever being cropped
-// or distorted. Plain mode just caps both sides.
 const fitStyle = computed(() =>
   props.fill && ratio.value
     ? { width: `min(${props.maxW}, calc(${props.maxH} * ${ratio.value}))` }
@@ -63,7 +48,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
         aria-label="Close preview"
         @click="emit('close')"
       >
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
       <img
         class="img-modal__img"

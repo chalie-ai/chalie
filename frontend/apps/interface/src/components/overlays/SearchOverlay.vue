@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { nextTick, ref, watch } from 'vue';
-import { Search } from '@lucide/vue';
 import { ConfigType } from '@chalie/shared';
 import { useSessionStore } from '../../stores/session';
 import { conversation as convoApi } from '../../api/conversation';
@@ -69,7 +69,7 @@ function pick(item: ConversationThread): void {
     >
       <div class="search-modal" @click.stop>
         <div class="search-input-row">
-          <Search :size="16" stroke="var(--pink-text)" :stroke-width="2" />
+          <Icon name="search" :size="16" style="color: var(--pink-text)" />
           <input
             ref="inputEl"
             class="search-input"

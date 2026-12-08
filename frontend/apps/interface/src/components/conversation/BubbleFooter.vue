@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, inject, ref } from 'vue';
 import type { ConversationMessage } from '../../api/conversation';
 import { HAS_DOCK } from '../../utils/hasDock';
@@ -8,11 +9,9 @@ import { formatElapsed } from '../../utils/time';
 import { emit as busEmit } from '../../composables/useEventBus';
 import { useVoiceTranscriptsStore } from '../../stores/voiceTranscripts';
 import { voice } from '../../api/voice';
-import { Copy, Volume2 } from '@lucide/vue';
 
 const props = withDefaults(defineProps<{
   message: ConversationMessage;
-  /** The exchange's wall-clock duration in ms, read next to the timestamp. */
   durationMs?: number | null;
 }>(), {
   durationMs: null,
@@ -20,25 +19,16 @@ const props = withDefaults(defineProps<{
 
 const voiceStore = useVoiceTranscriptsStore();
 
-// Only the row that CLOSES a turn is spoken, so only it gets a button — the
-// mid-turn "let me check…" rows have no audio and never will.
 const transcriptId = computed(() => Number(props.message.id));
 const hasDock = inject(HAS_DOCK, computed(() => true));
 const canSpeak = computed(
   () => hasDock.value && !!props.message.settled && Number.isFinite(transcriptId.value),
 );
 
-// Live state wins over the snapshot this message was fetched with; null means
-// nothing has been attempted, which is normal for history that predates
-// pre-synthesis and reads as a plain, pressable button.
 const voiceState = computed(() =>
   voiceStore.stateFor(transcriptId.value, props.message.voice_state ?? null),
 );
 
-// Pending fades slowly in and out — synthesis is seconds, not milliseconds,
-// and a press that appears to do nothing reads as broken. Failed is terminal:
-// the pipeline exhausted its attempts, so the button stays red and dead rather
-// than inviting a press that can only fail again.
 const speakDisabled = computed(() => voiceState.value === 'pending' || voiceState.value === 'failed');
 const speakLabel = computed(() => {
   if (voiceState.value === 'pending') return 'Preparing speech…';
@@ -46,17 +36,11 @@ const speakLabel = computed(() => {
   return 'Read this message aloud';
 });
 
-// The dock the player belongs in: the row's own `data-dock-scope` (set by an
-// open thread panel; absent in the main feed) travels with the speak event so
-// only that dock renders it. See InputDock + VoicePlayerDialog.
 const metaWrapRef = ref<HTMLDivElement | null>(null);
 function dockScopeOfRow(): number | null {
   return readDomContext(metaWrapRef.value).dockScope;
 }
 
-// A row with stored audio opens the player straight away. One with no attempt
-// on record has to start the pipeline first — the GET does that and answers
-// 202, and the pipeline's own WS frames drive the button from there.
 async function onSpeak(): Promise<void> {
   if (speakDisabled.value) return;
   if (voiceState.value === 'ready') {
@@ -77,23 +61,17 @@ async function onSpeak(): Promise<void> {
       });
       return;
     }
-    // 202 leaves it pending — the pipeline is running and will push its own
-    // terminal frame. Anything else is terminal here and now.
     if (resp.status !== 202) voiceStore.record(transcriptId.value, 'failed');
   } catch (err) {
-    // No answer from the server is not its verdict on the speech: leave the
-    // button pressable rather than marking it dead until a reload.
     console.error('[BubbleFooter] speech request failed:', err);
     voiceStore.forget(transcriptId.value);
   }
 }
 
-// Copy message text to clipboard — guard for absence, no throw.
 function onCopy(): void {
   const text = messagePlaintext(props.message);
   if (!navigator.clipboard) return;
   navigator.clipboard.writeText(text).catch(() => {
-    // Silently swallow — clipboard writes can fail in non-secure contexts.
   });
 }
 </script>
@@ -119,7 +97,7 @@ function onCopy(): void {
           type="button"
           @click="onSpeak"
         >
-          <Volume2 :size="16" />
+          <Icon name="volume-2" :size="16" />
         </button>
 
         <button
@@ -128,7 +106,7 @@ function onCopy(): void {
           type="button"
           @click="onCopy"
         >
-          <Copy :size="16" />
+          <Icon name="copy" :size="16" />
         </button>
       </span>
     </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { DelegateRef } from '@chalie/shared';
@@ -62,7 +63,7 @@ watch(
       @click="openSubagent(row.delegate, row.title)"
     >
       <span class="drawer-row__top">
-        <component :is="row.icon" class="drawer-row__icon" :size="16" aria-hidden="true" />
+        <Icon :name="row.icon" class="drawer-row__icon" :size="16" />
         <span class="drawer-row__label">{{ row.title }}</span>
         <span v-if="row.waiting" class="agents-drawer__status">waiting</span>
         <span v-else class="thread-activity-dot working" aria-hidden="true" />

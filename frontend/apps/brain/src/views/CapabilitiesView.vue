@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, onUnmounted, reactive, ref } from 'vue';
 import type { Capability, CapabilityField, CapabilityStatus, SetupFailureReason } from '../api/capabilities';
 import { capabilities } from '../api/capabilities';
@@ -7,7 +8,6 @@ import { HttpError, LoadingSkeleton } from '@chalie/shared';
 import { useToast } from '../composables/useToast';
 import { useBrainResource } from '../composables/useBrainResource';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
-import { ChevronLeft, Settings } from '@lucide/vue';
 
 const { show: showToast } = useToast();
 
@@ -25,14 +25,10 @@ const formCap = ref<Capability | null>(null);
 const formConnected = ref(false);
 const textValues = reactive<Record<string, string>>({});
 const boolValues = reactive<Record<string, boolean>>({});
-// Why the last setup attempt failed, shown on the form.
 const formError = ref<string | null>(null);
-// While a setup is still being confirmed in the background: what it waits for.
 const waitingNote = ref<string | null>(null);
-// The code that setup waits for the user to send, shown large on its own.
 const waitingCode = ref<string | null>(null);
 
-// How often the form asks whether a setup still being confirmed has ended.
 const STATUS_POLL_MS = 3000;
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -49,7 +45,6 @@ function isConnected(c: Capability): boolean {
   return !!(c.connected || c.status === 'connected');
 }
 
-// A capability that cannot work where Chalie runs shows its reason in place of setup.
 function isAvailable(c: Capability): boolean {
   return c.available !== false;
 }
@@ -67,12 +62,9 @@ async function openForm(c: Capability): Promise<void> {
     try {
       const d = await capabilities.get(c.id);
       config = (d.config ?? d.settings ?? d ?? {}) as Record<string, unknown>;
-    } catch {
-      // swallow — empty config
-    }
+    } catch {}
   }
 
-  // Stale-guard: a newer openForm() may have superseded this one during the await above.
   if (formCap.value !== c) return;
 
   for (const key of Object.keys(textValues)) delete textValues[key];
@@ -92,7 +84,6 @@ async function openForm(c: Capability): Promise<void> {
 }
 
 function closeForm(): void {
-  // A setup that was tried changed the card, so the list is read again.
   const tried = waitingNote.value !== null || formError.value !== null;
   stopWaiting();
   viewMode.value = 'list';
@@ -103,7 +94,6 @@ function clearSecrets(): void {
   for (const f of formFields.value) if (f.type === 'password') textValues[f.name] = '';
 }
 
-// Why setup failed, as the capability's own note says it when it has one.
 async function failureNote(id: string): Promise<string | null> {
   try {
     const s = await capabilities.status(id);
@@ -113,7 +103,6 @@ async function failureNote(id: string): Promise<string | null> {
   }
 }
 
-// What the reader is told for each reason the server gives for failed settings.
 const SETUP_FAILURES: Record<SetupFailureReason, string> = {
   credentials_rejected: 'The server rejected these credentials. Check them and try again.',
   certificate_untrusted: "The server's certificate isn't trusted. If it uses a self-signed certificate, turn off Verify SSL.",
@@ -121,7 +110,6 @@ const SETUP_FAILURES: Record<SetupFailureReason, string> = {
   invalid_configuration: "These settings weren't accepted. Check each field and try again.",
 };
 
-// Why the settings failed, as the server's reason for it says, when it gives one.
 function setupFailure(e: unknown): string | null {
   if (!(e instanceof HttpError)) return null;
   const reason = (e.body as { reason?: string } | null | undefined)?.reason;
@@ -135,7 +123,6 @@ async function submit(): Promise<void> {
   const body: Record<string, unknown> = {};
   for (const f of formFields.value) {
     const text = textValues[f.name] ?? '';
-    // A password goes exactly as typed: spaces at its ends can be part of it.
     if (f.type === 'checkbox') body[f.name] = !!boolValues[f.name];
     else body[f.name] = f.type === 'password' ? text : text.trim();
   }
@@ -150,8 +137,6 @@ async function submit(): Promise<void> {
   await followSetup(cap);
 }
 
-// Read the setup's outcome; while it is still being confirmed, show what it
-// waits for and ask again shortly.
 async function followSetup(cap: Capability): Promise<void> {
   statusTimer = null;
   let s: CapabilityStatus;
@@ -163,7 +148,6 @@ async function followSetup(cap: Capability): Promise<void> {
     formError.value = apiErrorMessage(e, 'Could not read the setup status');
     return;
   }
-  // The reader left this form while the status was being read.
   if (formCap.value !== cap || viewMode.value !== 'form') return;
   if (s.pending) {
     waitingNote.value = s.status_note ?? 'Waiting for the setup to be confirmed…';
@@ -216,7 +200,7 @@ async function disconnect(c: Capability): Promise<void> {
     <div class="provider-form-page">
       <div class="form-page-header">
         <button class="btn btn-sm back-btn" @click="closeForm">
-          <ChevronLeft :size="16" /> Back
+          <Icon name="chevron-left" :size="16" /> Back
         </button>
         <h3>{{ formCap.name }} {{ formConnected ? 'Settings' : 'Setup' }}</h3>
       </div>
@@ -272,7 +256,7 @@ async function disconnect(c: Capability): Promise<void> {
 
   <div v-else-if="caps.length === 0" class="empty-state">
     <div class="empty-icon">
-      <Settings :size="40" />
+      <Icon name="settings" :size="40" />
     </div>
     <h3>No capabilities</h3>
     <p>No services are configured yet.</p>

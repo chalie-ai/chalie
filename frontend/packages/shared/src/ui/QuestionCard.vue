@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from './Icon';
 import { computed, nextTick, ref, useId, watch } from 'vue';
-import { ChevronLeft, ChevronRight, Pencil, X } from '@lucide/vue';
 import { useAsksStore, type QuestionAsk } from '../stores/asks';
 import { waitedSeconds } from '../utils/askLabels';
 
@@ -8,7 +8,6 @@ const props = defineProps<{
   questions: QuestionAsk[];
   now: number;
 }>();
-
 
 const asks = useAsksStore();
 const titleId = useId();
@@ -104,15 +103,15 @@ function onKeydown(e: KeyboardEvent): void {
         </div>
         <div v-if="questions.length > 1" class="qcard__pager" role="group" :aria-label="`Question ${index + 1} of ${questions.length}`">
           <button type="button" class="qcard__icon" aria-label="Previous question" :disabled="index === 0" @click="index--">
-            <ChevronLeft :size="16" aria-hidden="true" />
+            <Icon name="chevron-left" :size="16" />
           </button>
           <span aria-hidden="true">{{ index + 1 }} of {{ questions.length }}</span>
           <button type="button" class="qcard__icon" aria-label="Next question" :disabled="index === questions.length - 1" @click="index++">
-            <ChevronRight :size="16" aria-hidden="true" />
+            <Icon name="chevron-right" :size="16" />
           </button>
         </div>
         <button type="button" class="qcard__icon" aria-label="Close" @click="skip">
-          <X :size="16" aria-hidden="true" />
+          <Icon name="x" :size="16" />
         </button>
       </div>
 
@@ -140,7 +139,7 @@ function onKeydown(e: KeyboardEvent): void {
       </div>
 
       <div class="qcard__other">
-        <span class="qcard__badge" aria-hidden="true"><Pencil :size="16" /></span>
+        <span class="qcard__badge" aria-hidden="true"><Icon name="pencil" :size="16" /></span>
         <input
           class="qcard__field"
           type="text"

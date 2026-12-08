@@ -1,12 +1,10 @@
 <script setup lang="ts">
-// Whole-instance snapshot Time-Machine. Import stages a FULL WIPE restore and
-// restarts the instance (not a merge).
+import { Icon } from '@chalie/shared';
 import { ref } from 'vue';
 import { snapshot } from '../api/snapshot';
 import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
 import { apiErrorMessage } from '../api/http';
-import { DatabaseBackup, Download, Upload } from '@lucide/vue';
 
 const { show: showToast } = useToast();
 const { confirm } = useConfirm();
@@ -74,7 +72,7 @@ async function confirmImport(): Promise<void> {
 
 <template>
   <div class="panel-header">
-    <h2><DatabaseBackup :size="16" /> Import / Export</h2>
+    <h2><Icon name="database-backup" :size="16" /> Import / Export</h2>
   </div>
 
   <div class="brain-overview">
@@ -94,7 +92,7 @@ async function confirmImport(): Promise<void> {
         />
       </label>
       <button class="btn btn-primary" @click="doExport">
-        <Download :size="16" /> Export Snapshot
+        <Icon name="download" :size="16" /> Export Snapshot
       </button>
     </section>
 
@@ -118,7 +116,7 @@ async function confirmImport(): Promise<void> {
         />
       </label>
       <button class="btn btn-danger" @click="confirmImport">
-        <Upload :size="16" /> Import &amp; Restore
+        <Icon name="upload" :size="16" /> Import &amp; Restore
       </button>
     </section>
   </div>

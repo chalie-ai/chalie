@@ -47,3 +47,6 @@ export { default as AskRow } from './ui/AskRow.vue';
 export { default as AskCodeEntry } from './ui/AskCodeEntry.vue';
 export { default as QuestionCard } from './ui/QuestionCard.vue';
 export { default as LoadingSkeleton } from './ui/LoadingSkeleton.vue';
+export { Icon } from './ui/Icon';
+export type { IconProps } from './ui/Icon';
+export type { IconName } from './ui/icons';

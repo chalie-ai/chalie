@@ -1,8 +1,7 @@
-<!-- Two NAV groups with collapsible sub-lists, active-route highlight, providersOnly lock banner, theme toggle. -->
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ChevronRight, LayoutGrid, Moon, Sun } from '@lucide/vue';
 import { ChalieMark, useTheme } from '@chalie/shared';
 import { useShellStore } from '../stores/shell';
 import { NAV, type NavItem, type SubItem } from './nav';
@@ -12,7 +11,6 @@ const route = useRoute();
 const router = useRouter();
 const { theme, toggle: toggleTheme } = useTheme();
 
-// Both nav groups render from one template.
 const NAV_GROUPS: { title: string; group: NavItem['group'] }[] = [
   { title: 'Cognition', group: 'cognition' },
   { title: 'System', group: 'system' },
@@ -58,7 +56,7 @@ function isExpanded(item: NavItem): boolean {
 
     <nav class="sidebar-scroll">
       <div v-if="shell.providersOnly && !shell.sidebarCollapsed" class="sidebar-lock-banner">
-        <span class="sidebar-lock-icon"><LayoutGrid :size="16" /></span>
+        <span class="sidebar-lock-icon"><Icon name="layout-grid" :size="16" /></span>
         <span>Add a provider to unlock the full dashboard.</span>
       </div>
 
@@ -72,9 +70,9 @@ function isExpanded(item: NavItem): boolean {
               :data-expanded="isExpanded(item)"
               @click="navigate(item.id, item.sub ? item.sub[0].id : null)"
             >
-              <span class="nav-icon"><component :is="item.icon" :size="16" /></span>
+              <span class="nav-icon"><Icon :name="item.icon" :size="16" /></span>
               <span class="nav-label">{{ item.label }}</span>
-              <span v-if="item.sub" class="nav-chev"><ChevronRight :size="16" /></span>
+              <span v-if="item.sub" class="nav-chev"><Icon name="chevron-right" :size="16" /></span>
             </button>
             <div v-if="item.sub" class="nav-sublist" :data-open="isExpanded(item)">
               <div>
@@ -101,7 +99,7 @@ function isExpanded(item: NavItem): boolean {
         aria-label="Toggle theme"
         @click="toggleTheme"
       >
-        <component :is="theme === 'dark' ? Sun : Moon" :size="16" />
+        <Icon :name="theme === 'dark' ? 'sun' : 'moon'" :size="16" />
       </button>
     </div>
   </aside>

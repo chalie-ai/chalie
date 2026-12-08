@@ -1,16 +1,6 @@
-<!-- The open thread's head control: a hamburger over the things a thread can be
-     changed into — archived (or restored) here, renamed by the panel that owns
-     the title, and filed under a project through the Project item, which opens
-     two views in the same menu: the list to pick one from (with "No project" to
-     take it out of one), and a form to make a new one with a colour. Each view
-     has a row back, as InputDock's model menu does. An archived thread offers
-     only Restore; a working one cannot be archived, so its Archive item is
-     disabled until the turn frees. Opening and closing follow InputDock's model
-     menu: the trigger toggles, a click outside is read from the click's path,
-     Escape goes back to the trigger from any view, and arrows walk the items. -->
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Archive, Check, ChevronLeft, ChevronRight, Folder, Menu, Pencil, Plus, RotateCcw } from '@lucide/vue';
 import { useSessionStore } from '../../stores/session';
 import { useProjectsStore } from '../../stores/projects';
 import { PROJECT_COLOURS } from '../../api/projects';
@@ -20,11 +10,9 @@ const props = defineProps<{
   turnId: number;
   type: string;
   archived: boolean;
-  /** The project the thread is filed under; null is Uncategorised. */
   projectId: number | null;
 }>();
 
-/** Renaming is the panel's: it holds the title the new name replaces. */
 const emit = defineEmits<{ rename: [] }>();
 
 const session = useSessionStore();
@@ -33,25 +21,16 @@ const projects = useProjectsStore();
 const wrapRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLElement | null>(null);
-/** The Project row, so the projects view can hand focus back where it came from. */
 const projectItemRef = ref<HTMLButtonElement | null>(null);
 const formRef = ref<HTMLFormElement | null>(null);
 const nameRef = ref<HTMLInputElement | null>(null);
 const menuOpen = ref(false);
-/** Whether the thread is working as the menu opens — read once, here: the
- *  menu is a snapshot of what can be done to the thread right now, and a turn
- *  finishing behind an open menu is no reason to change its items under way. */
 const working = ref(false);
 
-/** Which of the menu's three views is showing. The menu is one element that
- *  swaps its contents, so a view switch keeps the open click path valid. */
 const view = ref<'main' | 'projects' | 'new'>('main');
 
-/** Rows the arrows walk: items and the radio rows alike, skipping a disabled
- *  one — focus must land where a choice can be made. */
 const ITEM_SELECTOR = '[role^="menuitem"]:not(:disabled)';
 
-/** Focus the first item of the view once it has rendered, as the model menu does. */
 function focusFirstItem(): void {
   void nextTick(() => {
     menuRef.value?.querySelector<HTMLElement>(ITEM_SELECTOR)?.focus();
@@ -65,19 +44,12 @@ function closeMenu(): void {
 function toggleMenu(): void {
   if (menuOpen.value) return closeMenu();
   working.value = isTurnWorking(props.turnId, props.type);
-  // Opening always starts at the top of the menu, wherever it last left off.
   view.value = 'main';
   menuOpen.value = true;
-  // The list of projects is the projects view's content; asking as the menu
-  // opens means it is there when the person gets to it. `load` never rejects.
   void projects.load();
   focusFirstItem();
 }
 
-/** Escape closes the whole menu from any view and hands focus back to the
- *  trigger — and never reaches the panel's own Escape handler, which would
- *  have closed the thread. Arrows move between the usable items, wrapping past
- *  a disabled one. Enter picks through the item's own click. */
 function onMenuKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation();
@@ -86,8 +58,6 @@ function onMenuKeydown(e: KeyboardEvent): void {
     return;
   }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  // In the new-project view the field and the colour group own their own keys;
-  // walking out of a half-written name would strand it.
   if (formRef.value?.contains(document.activeElement)) return;
   e.preventDefault();
   const items = Array.from(menuRef.value?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
@@ -106,14 +76,11 @@ function chooseRename(): void {
   emit('rename');
 }
 
-/* ── The project views ─────────────────────────────────────────────────── */
-
 function openProjects(): void {
   view.value = 'projects';
   focusFirstItem();
 }
 
-/** Back out of the projects view to the row that opened it. */
 function backToMain(): void {
   view.value = 'main';
   void nextTick(() => projectItemRef.value?.focus());
@@ -129,10 +96,6 @@ function openNewProject(): void {
   void nextTick(() => nameRef.value?.focus());
 }
 
-/** Filing the thread ends the menu's business: it closes, gives focus back to
- *  the trigger, and asks the session store to move the thread — which reports
- *  its own failure. Choosing what the thread is already under changes nothing,
- *  so it only closes. */
 function chooseProject(projectId: number | null): void {
   closeMenu();
   triggerRef.value?.focus();
@@ -142,28 +105,22 @@ function chooseProject(projectId: number | null): void {
 
 const name = ref('');
 const colour = ref<string>(PROJECT_COLOURS[0]);
-/** Why the last create was refused — the server's own words, or the store's. */
 const createError = ref('');
 const creating = ref(false);
 const canCreate = computed(() => name.value.trim() !== '' && !creating.value);
 
-/** A new name to try: an old refusal stops applying the moment it changes. */
 watch(name, () => {
   createError.value = '';
 });
 
-/** The colour keys read as words, not as identifiers. */
 const colourLabel = (key: string): string => key.charAt(0).toUpperCase() + key.slice(1);
 
-/** The swatch buttons by colour, so an arrow can follow the pick it just made. */
 const colourRefs = new Map<string, HTMLButtonElement>();
 function collectColourRef(key: string, el: unknown): void {
   if (el instanceof HTMLButtonElement) colourRefs.set(key, el);
   else colourRefs.delete(key);
 }
 
-/** Left/Right move the colour choice as a native radio group does, one tab
- *  stop for the whole group; the chosen swatch is the reachable one. */
 function onColourKeydown(e: KeyboardEvent): void {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   e.preventDefault();
@@ -174,9 +131,6 @@ function onColourKeydown(e: KeyboardEvent): void {
   void nextTick(() => colourRefs.get(colour.value)?.focus());
 }
 
-/** `projects.create` answers a refusal with its reason rather than throwing, so
- *  a string back is the thing to show the person; the project itself means the
- *  thread can be filed under it. */
 async function createProject(): Promise<void> {
   const trimmed = name.value.trim();
   if (!trimmed || creating.value) return;
@@ -195,12 +149,6 @@ async function createProject(): Promise<void> {
   void session.setThreadProject(props.turnId, props.type, created.id);
 }
 
-/* ── Open/closing ──────────────────────────────────────────────────────── */
-
-/** Where a click landed is read from its path, fixed when it was dispatched:
- *  choosing an item closes the menu and a view switch replaces the row clicked,
- *  so by the time the click reaches the document that row is not in the page —
- *  its path still names the wrap. */
 function onDocumentClick(e: MouseEvent): void {
   const wrap = wrapRef.value;
   if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
@@ -226,7 +174,7 @@ onBeforeUnmount(() => {
       :aria-expanded="menuOpen"
       @click.stop="toggleMenu"
     >
-      <Menu :size="16" aria-hidden="true" />
+      <Icon name="menu" :size="16" />
     </button>
 
     <div
@@ -238,7 +186,6 @@ onBeforeUnmount(() => {
       @keydown="onMenuKeydown"
     >
       <template v-if="view === 'main'">
-        <!-- An archived thread has one change left to make: restore it. -->
         <button
           type="button"
           class="thread-menu__item"
@@ -247,8 +194,8 @@ onBeforeUnmount(() => {
           :title="!archived && working ? 'Archive once it finishes' : undefined"
           @click="chooseArchive"
         >
-          <RotateCcw v-if="archived" :size="16" aria-hidden="true" />
-          <Archive v-else :size="16" aria-hidden="true" />
+          <Icon v-if="archived" name="rotate-ccw" :size="16" />
+          <Icon v-else name="archive" :size="16" />
           <span>{{ archived ? 'Restore' : 'Archive' }}</span>
         </button>
         <button
@@ -258,7 +205,7 @@ onBeforeUnmount(() => {
           role="menuitem"
           @click="chooseRename"
         >
-          <Pencil :size="16" aria-hidden="true" />
+          <Icon name="pencil" :size="16" />
           <span>Rename</span>
         </button>
         <button
@@ -270,18 +217,17 @@ onBeforeUnmount(() => {
           aria-haspopup="menu"
           @click="openProjects"
         >
-          <Folder :size="16" aria-hidden="true" />
+          <Icon name="folder" :size="16" />
           <span>Project</span>
-          <ChevronRight :size="16" aria-hidden="true" />
+          <Icon name="chevron-right" :size="16" />
         </button>
       </template>
 
       <template v-else-if="view === 'projects'">
         <button type="button" class="thread-menu__item thread-menu__item--back" role="menuitem" @click="backToMain">
-          <ChevronLeft :size="16" aria-hidden="true" />
+          <Icon name="chevron-left" :size="16" />
           <span>Back</span>
         </button>
-        <!-- Many projects scroll; the menu does not grow past the thread head. -->
         <div class="thread-menu__projects">
           <button
             type="button"
@@ -291,7 +237,7 @@ onBeforeUnmount(() => {
             @click="chooseProject(null)"
           >
             <span class="thread-menu__name">No project</span>
-            <Check v-if="projectId == null" :size="16" aria-hidden="true" />
+            <Icon v-if="projectId == null" name="check" :size="16" />
           </button>
           <button
             v-for="entry in projects.list"
@@ -304,7 +250,7 @@ onBeforeUnmount(() => {
           >
             <span class="thread-menu__swatch" :style="{ background: `var(--project-${entry.colour})` }" aria-hidden="true"></span>
             <span class="thread-menu__name">{{ entry.name }}</span>
-            <Check v-if="entry.id === projectId" :size="16" aria-hidden="true" />
+            <Icon v-if="entry.id === projectId" name="check" :size="16" />
           </button>
         </div>
         <button
@@ -314,14 +260,14 @@ onBeforeUnmount(() => {
           aria-haspopup="menu"
           @click="openNewProject"
         >
-          <Plus :size="16" aria-hidden="true" />
+          <Icon name="plus" :size="16" />
           <span>New project…</span>
         </button>
       </template>
 
       <template v-else>
         <button type="button" class="thread-menu__item thread-menu__item--back" role="menuitem" @click="backToProjects">
-          <ChevronLeft :size="16" aria-hidden="true" />
+          <Icon name="chevron-left" :size="16" />
           <span>Back</span>
         </button>
         <form ref="formRef" class="thread-menu__form" @submit.prevent="createProject">
@@ -364,8 +310,6 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-// The same footprint as a thread's archive control, so the header does not
-// shift when the button changes.
 .thread-menu__trigger {
   width: var(--control-h);
   height: var(--control-h);
@@ -377,10 +321,6 @@ onBeforeUnmount(() => {
   background: var(--cell);
 }
 
-// The model menu's layout, hung under the trigger and lined up with its right
-// edge. It floats over the thread, which is already the surface colour, so it
-// is set apart by the next fill up rather than a border. The cap is what makes
-// a long project name ellipsise instead of widening the menu.
 .thread-menu__menu {
   position: absolute;
   top: 100%;
@@ -412,7 +352,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-// A disabled item says so: no hover fill, no pointer.
 .thread-menu__item:not(:disabled):hover {
   background: var(--cell);
 }
@@ -422,12 +361,10 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
-// A row back is the way out, not another thing to do: quieter than the items.
 .thread-menu__item--back {
   color: var(--muted);
 }
 
-// The projects scroll in place; the menu's own size does not run away with it.
 .thread-menu__projects {
   display: flex;
   flex-direction: column;
@@ -436,8 +373,6 @@ onBeforeUnmount(() => {
   overflow-y: auto;
 }
 
-// The project's colour as a dot beside its name — the same fill its label and
-// the feed's group headers wear.
 .thread-menu__swatch {
   flex-shrink: 0;
   width: 12px;
@@ -452,8 +387,6 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
-// The new-project form sits in the menu's column, its controls inset from the
-// rows so it reads as one thing rather than a list of them.
 .thread-menu__form {
   display: flex;
   flex-direction: column;
@@ -479,7 +412,6 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 
-// The chosen colour is ringed, so the pick does not rest on the hue alone.
 .thread-menu__colour[aria-checked="true"] {
   outline: 2px solid var(--pink-text);
   outline-offset: 2px;

@@ -1,9 +1,8 @@
-<!-- Hamburger (mobile), collapse toggle (desktop), breadcrumb, search button. -->
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { useShellStore } from '../stores/shell';
-import { Menu, PanelLeft, Search } from '@lucide/vue';
 import { NAV } from './nav';
 
 const shell = useShellStore();
@@ -25,7 +24,7 @@ function handleSearchKeydown(e: KeyboardEvent): void {
 <template>
   <header class="topbar">
     <button class="icon-btn hamburger" aria-label="Open menu" @click="shell.openMobileSidebar()">
-      <Menu :size="16" />
+      <Icon name="menu" :size="16" />
     </button>
 
     <button
@@ -34,7 +33,7 @@ function handleSearchKeydown(e: KeyboardEvent): void {
       title="Toggle sidebar"
       @click="shell.toggleSidebar()"
     >
-      <PanelLeft :size="16" />
+      <Icon name="panel-left" :size="16" />
     </button>
 
     <div class="crumb">
@@ -54,7 +53,7 @@ function handleSearchKeydown(e: KeyboardEvent): void {
         @click="shell.openCommandPalette()"
         @keydown="handleSearchKeydown"
       >
-        <Search :size="16" />
+        <Icon name="search" :size="16" />
         <span class="topbar-search-text">Search…</span>
         <kbd>⌘K</kbd>
       </button>

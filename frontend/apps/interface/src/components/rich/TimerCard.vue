@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * TimerCard — two intentional divergences from the legacy timer:
- *   1. MutationObserver DOM-detach guard replaced with Vue onBeforeUnmount.
- *   2. The expiry alarm auto-silences ALARM_AUTO_STOP_MS after it starts so an
- *      unattended timer no longer bleeps forever (card stays "Done"; only audio
- *      + ring pulse stop). See onExpire / silenceAlarm.
- */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Pause, Play, Square } from '@lucide/vue';
 import { webPlatformAdapter } from '@chalie/shared';
 import { formatClock, formatDuration } from '../../utils/time';
 
@@ -17,23 +9,12 @@ export interface TimerPayload {
   duration_seconds: number;
 }
 
-/**
- * `createdAt` is the segment's wall-clock anchor (the tool call's moment, ISO-8601
- * UTC from the backend) — the instant the countdown runs from. It rides the
- * segment, not the payload: the payload IS the tool body the model reads, and a
- * literal timestamp in there is something a later ACT iteration would reason about.
- */
 const props = defineProps<{ payload: TimerPayload; synthesis?: string; createdAt?: string | null }>();
 
-/** pathLength / stroke-dasharray value for the SVG progress ring. */
 const RING_PATH_LENGTH = 100;
 
-/** Stale-reload grace: a timer that finished longer ago than this renders
- *  "Ended" silently instead of blasting the alarm on every page load. */
 const STALE_RELOAD_GRACE_MS = 60 * 1_000;
 
-/** How long the expiry alarm bleeps before auto-silencing (card stays "Done";
- *  audio + ring pulse stop) so an unattended timer doesn't bleep forever. */
 const ALARM_AUTO_STOP_MS = 30 * 1_000;
 
 function parseAnchor(s: string | undefined | null): number | null {
@@ -57,7 +38,6 @@ function startAlarm(): AlarmHandle {
   let burstTimer: ReturnType<typeof setTimeout> | null = null;
   let alive = true;
 
-  /** Schedule one 3-beep sine burst, then repeat every 1 400 ms via setTimeout. */
   const burst = (): void => {
     if (!alive) return;
     const now = ctx.currentTime;
@@ -113,36 +93,27 @@ function initialCardState(): CardState {
 }
 const state = ref<CardState>(initialCardState());
 
-/** SVG ring dashoffset (0 = empty, RING_PATH_LENGTH = full). */
 const ringOffset = ref<number>(RING_PATH_LENGTH);
 
 const timeHtml = ref<string>('');
 
-/** True once the alarm auto-silenced; drives `.timer-card--silenced`. */
 const silenced = ref<boolean>(false);
 
-// Mutable runtime below is not reactive (not rendered directly).
-
-/** Wall-clock ms at which the timer expires; recomputed on resume. */
 let endsAtMs: number = initialEndsAtMs;
 
-/** When paused, holds the remaining ms so resume can reconstruct endsAtMs. */
 let pausedRemainingMs: number | null = null;
 
 let displayId: ReturnType<typeof setInterval> | null = null;
 let alarmId: ReturnType<typeof setTimeout> | null = null;
 let alarm: AlarmHandle | null = null;
 
-/** Pending auto-silence timer scheduled by onExpire; cleared on stop/unmount. */
 let autoStopId: ReturnType<typeof setTimeout> | null = null;
 
-/** Set ring progress in [0, 1]: 0 → empty, 1 → full. */
 function setProgress(p: number): void {
   const clamped = Math.max(0, Math.min(1, p));
   ringOffset.value = RING_PATH_LENGTH * (1 - clamped);
 }
 
-/** Recompute ring + time line. Called every 1 s and on pause/resume. */
 function update(): void {
   const remainingMs = pausedRemainingMs ?? endsAtMs - Date.now();
   const remainingSeconds = Math.max(0, Math.ceil(remainingMs / 1_000));
@@ -162,11 +133,9 @@ function onExpire(): void {
   state.value = 'done';
   setProgress(1);
   alarm = startAlarm();
-  // Auto-silence after the grace window; pressing Stop earlier cancels via cleanup().
   autoStopId = setTimeout(silenceAlarm, ALARM_AUTO_STOP_MS);
 }
 
-/** Stop the alarm audio + cancel auto-stop; flip `silenced`. Idempotent. */
 function silenceAlarm(): void {
   if (autoStopId !== null) {
     clearTimeout(autoStopId);
@@ -179,7 +148,6 @@ function silenceAlarm(): void {
   silenced.value = true;
 }
 
-/** Tears down all timers and the AudioContext. Called on unmount and stop. */
 function cleanup(): void {
   if (displayId !== null) {
     clearInterval(displayId);
@@ -206,7 +174,6 @@ function onPause(): void {
     clearTimeout(alarmId);
     alarmId = null;
   }
-  // Stop alarm if it somehow started while transitioning
   if (alarm !== null) {
     alarm.stop();
     alarm = null;
@@ -241,7 +208,6 @@ const isStopDisabled = computed<boolean>(
 
 onMounted((): void => {
   if (isInvalid || isStale) {
-    // Stale: ring full + disabled. Error: nothing scheduled.
     if (isStale) {
       timeHtml.value = '<b>Ended</b>';
       setProgress(1);
@@ -249,8 +215,6 @@ onMounted((): void => {
     return;
   }
 
-  // If already past endsAtMs but within the grace window, fire onExpire
-  // synchronously so Done renders immediately.
   const remainingMs = endsAtMs - Date.now();
   if (remainingMs <= 0) {
     onExpire();
@@ -310,8 +274,8 @@ onBeforeUnmount((): void => {
         :disabled="isPauseDisabled"
         @click="state === 'paused' ? onResume() : onPause()"
       >
-        <Pause v-if="state !== 'paused'" fill="currentColor" aria-hidden="true" />
-        <Play v-else fill="currentColor" aria-hidden="true" />
+        <span v-if="state !== 'paused'" class="timer-card__glyph timer-card__glyph--pause" aria-hidden="true" />
+        <span v-else class="timer-card__glyph timer-card__glyph--play" aria-hidden="true" />
       </button>
 
       <button
@@ -322,14 +286,13 @@ onBeforeUnmount((): void => {
         :disabled="isStopDisabled"
         @click="onStop"
       >
-        <Square fill="currentColor" aria-hidden="true" />
+        <span class="timer-card__glyph timer-card__glyph--stop" aria-hidden="true" />
       </button>
     </div>
   </div>
 </template>
 
 <style scoped lang="scss">
-/* Card-specific rules only; base .rich-card chrome lives globally in base_card.css. */
 
 .rich-card.timer-card {
   display: grid;
@@ -367,12 +330,6 @@ onBeforeUnmount((): void => {
   animation: working 1.4s ease-in-out infinite;
 }
 
-/*
- * Compound `--done.--silenced` (specificity 0-3-0) deliberately outranks the
- * `--done` pulse rule (0-2-0) by specificity, not source order — a silenced
- * card always carries both classes — so it cancels the pulse while keeping the
- * done colour.
- */
 .timer-card--done.timer-card--silenced .timer-card__ring-fill {
   animation: none;
 }
@@ -435,11 +392,25 @@ onBeforeUnmount((): void => {
     cursor: not-allowed;
   }
 
-  svg {
-    width: var(--icon);
-    height: var(--icon);
-    display: block;
-  }
+}
+
+.timer-card__glyph {
+  display: block;
+  inline-size: var(--icon);
+  block-size: var(--icon);
+  background: currentColor;
+}
+
+.timer-card__glyph--pause {
+  clip-path: polygon(17% 12%, 42% 12%, 42% 88%, 17% 88%, 17% 12%, 58% 12%, 58% 88%, 83% 88%, 83% 12%, 58% 12%);
+}
+
+.timer-card__glyph--play {
+  clip-path: polygon(25% 10%, 85% 50%, 25% 90%);
+}
+
+.timer-card__glyph--stop {
+  clip-path: inset(12% round 2px);
 }
 
 .timer-card--stopped .timer-card__title {

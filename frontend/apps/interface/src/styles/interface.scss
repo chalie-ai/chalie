@@ -375,7 +375,7 @@ body {
   color: var(--muted);
 }
 
-.btn-action--attach svg { width: var(--icon); height: var(--icon); }
+.btn-action--attach .icon { font-size: var(--icon); }
 
 .btn-action--attach:hover {
   background: var(--cell);

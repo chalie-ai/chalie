@@ -1,10 +1,6 @@
-<!-- The quote blocks waiting in a composer, one row each above the message
-     field: the quote on one line, a tag when it carries a reply, and an × to
-     remove it before the message is sent. A row opens to read in full; it is
-     never edited. -->
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
-import { Quote, X } from '@lucide/vue';
 import type { QuoteBlock } from '../../utils/quoteBlocks';
 import QuoteDialog from './QuoteDialog.vue';
 
@@ -21,7 +17,7 @@ const openBlock = computed(() =>
   <ul v-if="blocks.length" class="quote-rows" aria-label="Quotes">
     <li v-for="(block, i) in blocks" :key="i" class="quote-rows__row">
       <button type="button" class="quote-rows__open" title="Open quote" @click="openIndex = i">
-        <Quote class="quote-rows__icon" :size="16" aria-hidden="true" />
+        <Icon name="quote" class="quote-rows__icon" :size="16" />
         <span class="quote-rows__quote">“{{ block.quote }}”</span>
         <span v-if="block.reply" class="tag quote-rows__tag">With reply</span>
       </button>
@@ -31,7 +27,7 @@ const openBlock = computed(() =>
         aria-label="Remove quote"
         @click="emit('remove', i)"
       >
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </li>
   </ul>
@@ -83,7 +79,6 @@ const openBlock = computed(() =>
   flex-shrink: 0;
 }
 
-// One line, cut with an ellipsis; a quote's own line breaks fold into it.
 .quote-rows__quote {
   flex: 1;
   min-width: 0;

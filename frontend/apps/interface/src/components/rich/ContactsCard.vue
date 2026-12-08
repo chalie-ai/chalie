@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
-import { Mail, Phone } from '@lucide/vue';
 
 export interface ContactPhone {
   value?: string;
@@ -20,7 +20,6 @@ export interface Contact {
   uid?: string;
   phones?: ContactPhone[];
   emails?: ContactEmail[];
-  /** Legacy flat fallbacks (some contacts carry { email, name } instead of arrays). */
   email?: string;
   name?: string;
   org?: string;
@@ -36,14 +35,9 @@ export interface ContactsPayload {
 
 const props = defineProps<{
   payload: ContactsPayload;
-  // synthesis satisfies the shared rich-card prop contract; not rendered here.
   synthesis?: string;
 }>();
 
-/**
- * Display initials, by priority: given+family first chars; else first+last
- * word of fn/name; else first char; else '?'. Always uppercased.
- */
 function initials(contact: Contact): string {
   const g: string = (contact.given_name ?? '').charAt(0);
   const f: string = (contact.family_name ?? '').charAt(0);
@@ -63,7 +57,6 @@ function primaryValue(arr: Array<{ value?: string }> | undefined): string | null
   return arr?.[0]?.value ?? null;
 }
 
-// payload.contact or a 1-item contacts list → single; ≥2 items → list.
 const singleContact = computed<Contact | null>(() => {
   if (props.payload.contact) return props.payload.contact;
   const cs = props.payload.contacts;
@@ -104,7 +97,7 @@ const listContacts = computed<Contact[]>(() => {
           class="ct__field"
           :href="`tel:${p.value}`"
         >
-          <Phone :size="16" />
+          <Icon name="phone" :size="16" />
           <span>{{ p.value }}</span>
         </a>
 
@@ -114,7 +107,7 @@ const listContacts = computed<Contact[]>(() => {
           class="ct__field"
           :href="`mailto:${e.value}`"
         >
-          <Mail :size="16" />
+          <Icon name="mail" :size="16" />
           <span>{{ e.value }}</span>
         </a>
 
@@ -123,7 +116,7 @@ const listContacts = computed<Contact[]>(() => {
           class="ct__field"
           :href="`mailto:${singleContact.email}`"
         >
-          <Mail :size="16" />
+          <Icon name="mail" :size="16" />
           <span>{{ singleContact.email }}</span>
         </a>
       </div>
@@ -137,7 +130,7 @@ const listContacts = computed<Contact[]>(() => {
       <span class="ct__row-name">{{ c.fn ?? c.name ?? '' }}</span>
 
       <a v-if="primaryValue(c.phones)" class="ct__field" :href="`tel:${primaryValue(c.phones)}`">
-        <Phone :size="16" />
+        <Icon name="phone" :size="16" />
         <span>{{ primaryValue(c.phones) }}</span>
       </a>
 
@@ -146,7 +139,7 @@ const listContacts = computed<Contact[]>(() => {
         class="ct__field"
         :href="`mailto:${primaryValue(c.emails) ?? c.email}`"
       >
-        <Mail :size="16" />
+        <Icon name="mail" :size="16" />
         <span>{{ primaryValue(c.emails) ?? c.email }}</span>
       </a>
     </div>
@@ -154,7 +147,6 @@ const listContacts = computed<Contact[]>(() => {
 </template>
 
 <style scoped lang="scss">
-/* .ct-namespaced rules only; base .rich-card chrome lives globally in base_card.css. */
 
 .rich-card.ct {
   max-width: 620px;
@@ -223,9 +215,6 @@ const listContacts = computed<Contact[]>(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  // A chip is a flex item, so it would rather push past the card than shrink
-  // under its own content: min-width: 0 hands the width back to the card and
-  // `anywhere` breaks a long e-mail or phone number inside the chip.
   max-width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -246,7 +235,7 @@ const listContacts = computed<Contact[]>(() => {
     translate: 0 1px;
   }
 
-  svg {
+  .icon {
     color: var(--muted);
     flex-shrink: 0;
   }

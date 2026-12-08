@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, ref, shallowRef, watch } from 'vue';
-import { X } from '@lucide/vue';
 import { LoadingSkeleton } from '@chalie/shared';
 import { conversation } from '../../api/conversation';
 import { callsOpen, setCallsOpen, summarizeCalls, thought, visibleCalls, type StepWork } from '../../utils/turnSteps';
@@ -74,7 +74,7 @@ watch([expanded, () => props.work.id, count], () => {
           <span class="step__summary">{{ summary.text }}</span>
           <template v-if="summary.failed">
             <span class="step__sep" aria-hidden="true">·</span>
-            <span class="step__failed"><X :size="16" aria-hidden="true" />{{ summary.failed }} failed</span>
+            <span class="step__failed"><Icon name="x" :size="16" />{{ summary.failed }} failed</span>
           </template>
           <span class="fold-chev" aria-hidden="true">›</span>
         </button>

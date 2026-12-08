@@ -1,23 +1,9 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
+import type { IconName } from '@chalie/shared';
 import { computed } from 'vue';
 import { renderMarkup } from '../../composables/useMarkup';
 import { DAYS, parseDate, formatClock } from '../../utils/time';
-import {
-  Cloud,
-  CloudDrizzle,
-  CloudFog,
-  CloudLightning,
-  CloudMoon,
-  CloudRain,
-  CloudSnow,
-  CloudSun,
-  Droplets,
-  Moon,
-  Sun,
-  Umbrella,
-  Wind,
-  type LucideIcon,
-} from '@lucide/vue';
 
 export interface WeatherPayload {
   location?: string;
@@ -43,7 +29,6 @@ const props = defineProps<{ payload: WeatherPayload; synthesis?: string }>();
 
 const now = new Date();
 
-/** Time-of-day phase from local hour + sunrise/sunset; coarse day/night when astro times missing. */
 function pickPhase(
   now: Date,
   sunrise: string | undefined,
@@ -67,7 +52,6 @@ const phase = computed<'dawn' | 'day' | 'sunset' | 'night'>(() =>
   pickPhase(now, props.payload.sunrise, props.payload.sunset),
 );
 
-/** The provider's is_daylight wins; when it is missing the local phase decides. */
 const isNight = computed<boolean>(() => {
   const daylight = props.payload.is_daylight;
   return daylight != null ? !daylight : phase.value === 'night';
@@ -79,8 +63,6 @@ const dayLabel = computed<string>(() => DAYS[now.getDay()]);
 
 const timeLabel = computed<string>(() => formatClock(now));
 
-/** The 12px line under the numeral: "<condition> · feels <n>°", the feels part
-    dropping out when feels_like_c is missing. */
 const subline = computed<string>(() => {
   const feels =
     props.payload.feels_like_c == null
@@ -104,44 +86,35 @@ const fallbackCaption = computed<string>(() => {
   return `${props.payload.condition || 'Steady weather'} in ${loc}.${feels}`;
 });
 
-/**
- * Provider condition free-text → glyph, by keyword. Thunder wins over the rain
- * or snow it comes with, "Mainly clear" over plain "clear" and "Partly cloudy"
- * over "cloud"; snow is checked before rain so "snow showers" lands on the snow
- * glyph (matching WMO 85/86).
- */
-const conditionIcon = computed<LucideIcon>(() => {
+const conditionIcon = computed<IconName>(() => {
   const t = (props.payload.condition || '').toLowerCase();
-  if (t.includes('thunder')) return CloudLightning;
-  if (t.includes('mainly clear') || t.includes('partly')) return isNight.value ? CloudMoon : CloudSun;
-  if (t.includes('clear') || t.includes('sunny')) return isNight.value ? Moon : Sun;
-  if (t.includes('overcast') || t.includes('cloud')) return Cloud;
-  if (t.includes('fog') || t.includes('mist')) return CloudFog;
-  if (t.includes('snow') || t.includes('sleet')) return CloudSnow;
-  if (t.includes('drizzle')) return CloudDrizzle;
-  if (t.includes('rain') || t.includes('shower')) return CloudRain;
-  return Cloud;
+  if (t.includes('thunder')) return 'cloud-lightning';
+  if (t.includes('mainly clear') || t.includes('partly')) return isNight.value ? 'cloud-moon' : 'cloud-sun';
+  if (t.includes('clear') || t.includes('sunny')) return isNight.value ? 'moon' : 'sun';
+  if (t.includes('overcast') || t.includes('cloud')) return 'cloud';
+  if (t.includes('fog') || t.includes('mist')) return 'cloud-fog';
+  if (t.includes('snow') || t.includes('sleet')) return 'cloud-snow';
+  if (t.includes('drizzle')) return 'cloud-drizzle';
+  if (t.includes('rain') || t.includes('shower')) return 'cloud-rain';
+  return 'cloud';
 });
 
-/** Minute of the day of a location-local "YYYY-MM-DDTHH:MM" sunrise/sunset — the
-    same clock as the hourly rail's hours — or the fallback when the provider sent none. */
 function astroMinute(s: string | undefined, fallbackHour: number): number {
   const m = /T(\d{2}):(\d{2})/.exec(s ?? '');
   return m ? Number(m[1]) * 60 + Number(m[2]) : fallbackHour * 60;
 }
 
-/** WMO code → glyph for the hourly rail, moon-lit outside daylight; null means no code, no glyph. */
-function wmoGlyph(code: number | undefined, night: boolean): LucideIcon | null {
+function wmoGlyph(code: number | undefined, night: boolean): IconName | null {
   if (code == null) return null;
-  if (code === 0) return night ? Moon : Sun;
-  if (code === 1 || code === 2) return night ? CloudMoon : CloudSun;
-  if (code === 3) return Cloud;
-  if (code === 45 || code === 48) return CloudFog;
-  if (code >= 51 && code <= 57) return CloudDrizzle;
-  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return CloudRain;
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return CloudSnow;
-  if (code >= 95 && code <= 99) return CloudLightning;
-  return Cloud;
+  if (code === 0) return night ? 'moon' : 'sun';
+  if (code === 1 || code === 2) return night ? 'cloud-moon' : 'cloud-sun';
+  if (code === 3) return 'cloud';
+  if (code === 45 || code === 48) return 'cloud-fog';
+  if (code >= 51 && code <= 57) return 'cloud-drizzle';
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return 'cloud-rain';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'cloud-snow';
+  if (code >= 95 && code <= 99) return 'cloud-lightning';
+  return 'cloud';
 }
 
 interface HourCell {
@@ -149,7 +122,7 @@ interface HourCell {
   temp_c: number;
   isCurrent: boolean;
   isPeak: boolean;
-  icon: LucideIcon | null;
+  icon: IconName | null;
 }
 
 const hourCells = computed<HourCell[]>(() => {
@@ -158,7 +131,6 @@ const hourCells = computed<HourCell[]>(() => {
 
   const max = Math.max(...hourly.map((h) => h.temp_c));
   const currentHour = now.getHours();
-  // An hour reads as night when it starts before sunrise or at/after sunset.
   const rise = astroMinute(props.payload.sunrise, 6);
   const set = astroMinute(props.payload.sunset, 20);
 
@@ -171,20 +143,19 @@ const hourCells = computed<HourCell[]>(() => {
   }));
 });
 
-/** Stat chips, in display order — each only when its field is present. */
-const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
+const chips = computed<Array<{ icon: IconName; label: string }>>(() => {
   const p = props.payload;
-  const out: Array<{ icon: LucideIcon; label: string }> = [];
+  const out: Array<{ icon: IconName; label: string }> = [];
   if (p.wind_kmh != null) {
     out.push({
-      icon: Wind,
+      icon: 'wind',
       label: `${p.wind_kmh} km/h${p.wind_direction ? ` ${p.wind_direction}` : ''}`,
     });
   }
-  if (p.humidity_pct != null) out.push({ icon: Droplets, label: `${p.humidity_pct}%` });
-  if (p.uv_index != null) out.push({ icon: Sun, label: `UV ${p.uv_index}` });
+  if (p.humidity_pct != null) out.push({ icon: 'droplets', label: `${p.humidity_pct}%` });
+  if (p.uv_index != null) out.push({ icon: 'sun', label: `UV ${p.uv_index}` });
   if (p.forecast_tomorrow_precip_chance_pct != null) {
-    out.push({ icon: Umbrella, label: `${p.forecast_tomorrow_precip_chance_pct}% tmrw` });
+    out.push({ icon: 'umbrella', label: `${p.forecast_tomorrow_precip_chance_pct}% tmrw` });
   }
   return out;
 });
@@ -205,26 +176,17 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
         </div>
       </div>
 
-      <!-- Caption: synthesis (HTML) or fallback plain text -->
       <div v-if="synthesis" class="weather-card__caption" v-html="captionHtml" />
       <div v-else class="weather-card__caption">{{ fallbackCaption }}</div>
 
-      <!-- Stat chips: each only when its field is present -->
       <div v-if="chips.length" class="weather-card__chips">
         <span v-for="chip in chips" :key="chip.label" class="weather-card__chip">
-          <component :is="chip.icon" :size="14" aria-hidden="true" />
+          <Icon :name="chip.icon" :size="14" />
           {{ chip.label }}
         </span>
       </div>
 
-      <!-- Oversized condition glyph as corner artwork, cropped off the body -->
-      <component
-        :is="conditionIcon"
-        class="weather-card__art"
-        :size="320"
-        :stroke-width="1"
-        aria-hidden="true"
-      />
+      <Icon :name="conditionIcon" class="weather-card__art" :size="320" />
     </div>
 
     <div v-if="hourCells.length" class="weather-card__rail">
@@ -238,13 +200,7 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
         }"
       >
         <b class="weather-card__hour-temp">{{ cell.temp_c }}°</b>
-        <component
-          :is="cell.icon"
-          v-if="cell.icon"
-          class="weather-card__hour-icon"
-          :size="18"
-          aria-hidden="true"
-        />
+        <Icon v-if="cell.icon" :name="cell.icon" class="weather-card__hour-icon" :size="18" />
         <span class="weather-card__hour-label">{{ cell.hour }}</span>
       </div>
     </div>
@@ -252,7 +208,6 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
 </template>
 
 <style scoped lang="scss">
-/* Card-specific rules only; base .rich-card chrome lives globally in base_card.css. */
 
 .rich-card.weather-card {
   padding: 0;
@@ -262,8 +217,6 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
   margin-bottom: var(--space-md);
 }
 
-/* Neon sky: a pink → violet gradient over --bg, deeper at night. The weather card is
-   the one surface the flat foundation lets carry a gradient and a glow. */
 .weather-card__body {
   position: relative;
   overflow: hidden;
@@ -288,7 +241,6 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
   );
 }
 
-/* Readout, chips and caption sit above the corner artwork. */
 .weather-card__readout,
 .weather-card__chips,
 .weather-card__caption {
@@ -365,7 +317,7 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
   font-size: var(--fs-mono);
   color: var(--text);
 
-  svg {
+  .icon {
     color: var(--muted);
   }
 }
@@ -377,7 +329,6 @@ const chips = computed<Array<{ icon: LucideIcon; label: string }>>(() => {
   color: var(--text);
 }
 
-/* Oversized condition glyph as glowing artwork, cropped off the bottom-right corner. */
 .weather-card__art {
   position: absolute;
   right: -90px;

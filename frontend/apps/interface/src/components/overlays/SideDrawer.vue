@@ -1,18 +1,6 @@
 <script setup lang="ts">
-/**
- * Side drawer shell — the scrim, right-anchored panel, header (title + close),
- * and scrollable list region shared by every right-side overlay (the Activity
- * drawer, the Scheduler dock).
- * Consumers pass a title and their list rows via the default slot; this
- * component owns showing and hiding and Escape-to-close, so the rows are all a
- * consumer has to think about.
- *
- * Controlled: `open` shows or hides the panel at once; a close request (scrim,
- * close button, or Escape) is reported via `close` — the parent flips its own
- * state, which flows back down through `open`.
- */
+import { Icon } from '@chalie/shared';
 import { onBeforeUnmount, onMounted } from 'vue';
-import { X } from '@lucide/vue';
 
 const props = defineProps<{
   open: boolean;
@@ -37,7 +25,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- Scrim -->
   <div
     class="side-drawer__scrim"
     :class="{ hidden: !open }"
@@ -45,7 +32,6 @@ onBeforeUnmount(() => {
     @click="emit('close')"
   ></div>
 
-  <!-- Panel -->
   <aside class="side-drawer" :class="{ hidden: !open }" :aria-label="title">
     <div class="side-drawer__header">
       <h2 class="side-drawer__title">{{ title }}</h2>
@@ -54,7 +40,7 @@ onBeforeUnmount(() => {
         :aria-label="`Close ${title.toLowerCase()} panel`"
         @click="emit('close')"
       >
-        <X :size="16" aria-hidden="true" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
 
@@ -65,8 +51,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
-// ── Scrim ──────────────────────────────────────────────────────────────────────
-// A transparent click-catcher: a click anywhere outside the panel closes it.
 
 .side-drawer__scrim {
   position: fixed;
@@ -77,8 +61,6 @@ onBeforeUnmount(() => {
     display: none;
   }
 }
-
-// ── Drawer panel ───────────────────────────────────────────────────────────────
 
 .side-drawer {
   position: fixed;
@@ -120,8 +102,6 @@ onBeforeUnmount(() => {
     color: var(--text);
   }
 }
-
-// ── List ───────────────────────────────────────────────────────────────────────
 
 .side-drawer__list {
   flex: 1;

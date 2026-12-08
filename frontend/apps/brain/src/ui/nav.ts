@@ -1,15 +1,4 @@
-import type { FunctionalComponent } from 'vue';
-import {
-  Brain,
-  Calendar,
-  DatabaseBackup,
-  LayoutGrid,
-  List,
-  Network,
-  Server,
-  Settings,
-  ShieldCheck,
-} from '@lucide/vue';
+import type { IconName } from '@chalie/shared';
 
 export interface SubItem {
   id: string;
@@ -19,17 +8,17 @@ export interface SubItem {
 export interface NavItem {
   id: string;
   label: string;
-  icon: FunctionalComponent;
+  icon: IconName;
   group: 'cognition' | 'system';
   sub?: SubItem[];
 }
 
 export const NAV: NavItem[] = [
-  { id: 'providers', label: 'Providers', icon: LayoutGrid, group: 'cognition' },
+  { id: 'providers', label: 'Providers', icon: 'layout-grid', group: 'cognition' },
   {
     id: 'cognition',
     label: 'Cognition',
-    icon: Brain,
+    icon: 'brain',
     group: 'cognition',
     sub: [
       { id: 'memory', label: 'Memory' },
@@ -40,13 +29,13 @@ export const NAV: NavItem[] = [
       { id: 'usage', label: 'Usage' },
     ],
   },
-  { id: 'scheduler', label: 'Scheduler', icon: Calendar, group: 'cognition' },
-  { id: 'lists', label: 'Lists', icon: List, group: 'cognition' },
-  { id: 'capabilities', label: 'Capabilities', icon: Settings, group: 'system' },
+  { id: 'scheduler', label: 'Scheduler', icon: 'calendar', group: 'cognition' },
+  { id: 'lists', label: 'Lists', icon: 'list', group: 'cognition' },
+  { id: 'capabilities', label: 'Capabilities', icon: 'settings', group: 'system' },
   {
     id: 'policies',
     label: 'Policies',
-    icon: ShieldCheck,
+    icon: 'shield-check',
     group: 'system',
     sub: [
       { id: 'chat', label: 'Chat' },
@@ -54,7 +43,7 @@ export const NAV: NavItem[] = [
       { id: 'external', label: 'External agent' },
     ],
   },
-  { id: 'mcp', label: 'MCP', icon: Server, group: 'system' },
-  { id: 'import-export', label: 'Import / Export', icon: DatabaseBackup, group: 'system' },
-  { id: 'system', label: 'System', icon: Network, group: 'system' },
+  { id: 'mcp', label: 'MCP', icon: 'server', group: 'system' },
+  { id: 'import-export', label: 'Import / Export', icon: 'database-backup', group: 'system' },
+  { id: 'system', label: 'System', icon: 'network', group: 'system' },
 ];

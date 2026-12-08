@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, ref, watch } from 'vue';
-import { Search } from '@lucide/vue';
 import { useArtifactsStore } from '../../stores/artifacts';
 import SideDrawer from './SideDrawer.vue';
 
@@ -25,7 +25,7 @@ watch(
   <SideDrawer :open="artifacts.drawerOpen" title="Artifacts" @close="artifacts.closeDrawer()">
     <div class="artifacts-drawer__search">
       <div class="artifacts-drawer__field">
-        <Search :size="16" aria-hidden="true" />
+        <Icon name="search" :size="16" />
         <input
           v-model="query"
           class="artifacts-drawer__input"

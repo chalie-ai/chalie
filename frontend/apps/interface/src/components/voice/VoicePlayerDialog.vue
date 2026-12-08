@@ -1,5 +1,4 @@
 <template>
-  <!-- Non-modal: opened with show(), never showModal(). A row of the input dock. -->
   <dialog ref="dialogEl" class="voice-player">
     <LoadingSkeleton
       v-if="uiState === 'loading'"
@@ -23,7 +22,7 @@
         aria-label="Close player"
         @click.stop="_close"
       >
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
 
@@ -34,8 +33,8 @@
         :aria-label="isPlaying ? 'Pause' : 'Play'"
         @click="_togglePlayPause"
       >
-        <Pause v-if="isPlaying" :size="16" />
-        <Play v-else :size="16" />
+        <Icon v-if="isPlaying" name="pause" :size="16" />
+        <Icon v-else name="play" :size="16" />
       </button>
 
       <input
@@ -58,38 +57,21 @@
         aria-label="Close player"
         @click="_close"
       >
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
   </dialog>
 </template>
 
 <script setup lang="ts">
-/**
- * VoicePlayerDialog — non-modal TTS player row, mounted inside an InputDock.
- *
- * Every dock mounts one (the main composer's and an open thread's reply dock
- * coexist), and only the one whose `dockScope` matches the scope the speaker
- * button was pressed in reacts: the main feed carries no `data-dock-scope`
- * (null), a thread panel's rows carry its thread id — the same value the
- * panel's dock is mounted with as `turnId`.
- *
- * Player state is kept in local refs (not the Pinia voice store) because the
- * row is self-contained — it only talks to itself and the event bus.
- */
+import { Icon } from '@chalie/shared';
 
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { Pause, Play, X } from '@lucide/vue';
 import type { WakeLockHandle } from '@chalie/shared';
 import { webPlatformAdapter, LoadingSkeleton } from '@chalie/shared';
 import { on } from '../../composables/useEventBus';
 import { voice } from '../../api/voice';
 
-/**
- * `dockScope` is this dock's lane: the InputDock passes its `turnId` — the
- * thread id of an in-panel reply dock, null for the main composer — which is
- * exactly what the row's `data-dock-scope` resolves to.
- */
 const props = withDefaults(defineProps<{ dockScope?: number | null }>(), {
   dockScope: null,
 });
@@ -98,7 +80,6 @@ const dialogEl = ref<HTMLDialogElement | null>(null);
 const playBtnEl = ref<HTMLButtonElement | null>(null);
 const progressEl = ref<HTMLInputElement | null>(null);
 
-/** 'idle' = controls visible, 'loading' = skeleton visible */
 const uiState = ref<'idle' | 'loading'>('idle');
 const errorMsg = ref<string | null>(null);
 const isPlaying = ref(false);
@@ -106,15 +87,11 @@ const duration = ref(0);
 const progressValue = ref(0);
 const timeLabel = ref('0:00 / 0:00');
 
-// Generation counter: bumped on every open()/close() so stale fetches from
-// superseded sessions are discarded.
 let _openGeneration = 0;
 let _fetchAbort: AbortController | null = null;
 
-// AudioContext — created lazily on first open, reused thereafter.
 let _audioCtx: AudioContext | null = null;
 
-// Removal closure for the statechange listener on _audioCtx.
 let _ctxStateUnbind: (() => void) | null = null;
 
 let _buffer: AudioBuffer | null = null;
@@ -126,16 +103,12 @@ let _pausedOffset = 0;
 let _progressTimer: ReturnType<typeof setInterval> | null = null;
 let _wakeLock: WakeLockHandle | null = null;
 
-// Held for add/removeEventListener symmetry.
 let _boundKeydown: ((e: KeyboardEvent) => void) | null = null;
 
 let _unsubSpeak: (() => void) | null = null;
 
 onMounted(() => {
   _unsubSpeak = on('chalie:speak-message', ({ transcriptId, dockScope }) => {
-    // Only the dock the play was started in shows the player: the event carries
-    // the row's `data-dock-scope`, this instance carries its own. A play started
-    // elsewhere stops this one, so only one plays at a time.
     if (dockScope !== props.dockScope) {
       _close();
       return;
@@ -152,12 +125,6 @@ onBeforeUnmount(() => {
   _unbindKeyboard();
 });
 
-/**
- * Returns the shared AudioContext, creating it when missing. On creation a
- * 'statechange' listener is attached (removal closure stored in
- * _ctxStateUnbind) so an OS audio-session loss mid-playback — e.g. the screen
- * locking — is noticed and can be recovered from.
- */
 function _ensureContext(): AudioContext {
   if (_audioCtx) return _audioCtx;
   const ctx = webPlatformAdapter.createAudioContext();
@@ -168,7 +135,6 @@ function _ensureContext(): AudioContext {
   return ctx;
 }
 
-/** Resume a context in any non-running state ('suspended', 'interrupted', …). */
 async function _resumeContext(ctx: AudioContext): Promise<boolean> {
   if ((ctx.state as string) === 'running') return true;
   try {
@@ -179,15 +145,9 @@ async function _resumeContext(ctx: AudioContext): Promise<boolean> {
   return (ctx.state as string) === 'running';
 }
 
-/**
- * Return a playable (running) context. When the current session is
- * unrecoverable (e.g. the OS took it while the screen was locked), tear it
- * down and build a fresh one; otherwise return null.
- */
 async function _revivedContext(): Promise<AudioContext | null> {
   const ctx = _ensureContext();
   if (await _resumeContext(ctx)) return ctx;
-  // Session is unrecoverable — tear it down and build a fresh one.
   _ctxStateUnbind?.();
   _ctxStateUnbind = null;
   void ctx.close().catch(() => {});
@@ -196,10 +156,8 @@ async function _revivedContext(): Promise<AudioContext | null> {
   return (await _resumeContext(fresh)) ? fresh : null;
 }
 
-/** The OS took the audio session mid-playback (e.g. the screen locked). */
 function _onCtxStateChange(): void {
   if (_audioCtx && (_audioCtx.state as string) !== 'running' && isPlaying.value) {
-    // Park playback honestly so the next tap resumes from where it stopped.
     _pausedOffset = _currentPosition();
     _stopCurrentSource();
     _paused = true;
@@ -212,14 +170,11 @@ async function _open(transcriptId: number): Promise<void> {
   _openGeneration += 1;
   const gen = _openGeneration;
 
-  // Abort any in-flight fetch from a previous session.
   _fetchAbort?.abort();
   _fetchAbort = new AbortController();
 
   _resetPlayback();
 
-  // The resume call must be reached synchronously from the click so the
-  // user gesture is preserved (mobile browsers gate audio on gestures).
   _ensureContext();
   void _revivedContext();
 
@@ -253,9 +208,6 @@ async function _open(transcriptId: number): Promise<void> {
   }
 }
 
-/** Promise wrapper around AudioContext.decodeAudioData (callback form for iOS compat;
- *  newer engines also return a promise that rejects alongside `reject`, so it is
- *  routed there rather than left unhandled). */
 function _decodeAudio(arrayBuffer: ArrayBuffer): Promise<AudioBuffer> {
   return new Promise<AudioBuffer>((resolve, reject) => {
     if (!_audioCtx) {
@@ -267,7 +219,7 @@ function _decodeAudio(arrayBuffer: ArrayBuffer): Promise<AudioBuffer> {
 }
 
 function _close(): void {
-  _openGeneration += 1; // discard any in-flight fetch
+  _openGeneration += 1;
   _fetchAbort?.abort();
   _resetPlayback();
   const d = dialogEl.value;
@@ -296,8 +248,6 @@ async function _playBufferFrom(buffer: AudioBuffer, offset: number): Promise<voi
   if (!ctx) {
     isPlaying.value = false;
     _stopProgressTimer();
-    // Showing an error hides the controls, so point at the speaker button on
-    // the message rather than the play button the user can no longer see.
     errorMsg.value = 'Audio is blocked — tap the speaker again';
     return;
   }
@@ -310,8 +260,6 @@ async function _playBufferFrom(buffer: AudioBuffer, offset: number): Promise<voi
     if (source !== _currentSource) return;
     _currentSource = null;
     if (_paused) return;
-    // Natural end-of-playback: stop the timer, leave the buffer so the user
-    // can press play to restart from the beginning.
     isPlaying.value = false;
     _stopProgressTimer();
     progressValue.value = buffer.duration || 0;
@@ -342,14 +290,10 @@ function _stopCurrentSource(): void {
   _currentSource.onended = null;
   try {
     _currentSource.stop();
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   try {
     _currentSource.disconnect();
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   _currentSource = null;
 }
 
@@ -366,7 +310,6 @@ function _togglePlayPause(): void {
     return;
   }
   if (!_currentSource) {
-    // Finished — clicking play restarts from the beginning.
     void _playBufferFrom(_buffer, 0);
     return;
   }
@@ -417,7 +360,7 @@ function _fmt(s: number): string {
 
 function _showDialog(): void {
   const d = dialogEl.value;
-  if (d && !d.open) d.show(); // non-modal
+  if (d && !d.open) d.show();
 }
 
 function _bindKeyboard(): void {
@@ -450,13 +393,7 @@ function _unbindKeyboard(): void {
 </script>
 
 <style scoped lang="scss">
-/* A row of the input dock, stacked above the compose row. Its box matches
-   .input-dock__outer's — same dock width, auto-centred — less the 2px padding
-   of .input-dock__inner, so its edges are the mic button's left edge and the
-   send button's right edge. */
 .voice-player {
-  // A dialog's UA sheet gives it position:absolute with insets, fit-content
-  // sizing, a border and a 1em padding — none of which belong in a flow row.
   position: static;
   inset: auto;
   width: calc(var(--dock-width) - 4px);
@@ -475,8 +412,6 @@ function _unbindKeyboard(): void {
   gap: 0.5rem;
 }
 
-/* Our `display: flex` overrides the UA `dialog:not([open]){display:none}` rule,
-   so a closed player would still hold its row in the dock. Re-gate on `open`. */
 .voice-player:not([open]) {
   display: none;
 }

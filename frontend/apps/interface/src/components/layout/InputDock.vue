@@ -5,6 +5,7 @@ const activeDockKey = ref<string>('main');
 </script>
 
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { storeToRefs } from 'pinia';
 import {
   ConfigType,
@@ -36,7 +37,6 @@ import {
 import OffScreenAsks from './OffScreenAsks.vue';
 import DockError from './DockError.vue';
 import VoicePlayerDialog from '../voice/VoicePlayerDialog.vue';
-import { Plus, Mic, Send, ChevronDown, ChevronLeft, ChevronRight } from '@lucide/vue';
 
 const props = withDefaults(defineProps<{ dockId: string; turnId?: number | null; type?: string }>(), {
   turnId: null,
@@ -394,7 +394,7 @@ onBeforeUnmount(() => {
           :data-state="recorderState"
           @click="voiceStore.toggleRecording()"
         >
-          <Mic class="voice-rec-btn__mic" :size="16" />
+          <Icon name="mic" class="voice-rec-btn__mic" :size="16" />
           <span class="voice-rec-btn__dot" aria-hidden="true"></span>
           <span class="voice-rec-btn__spinner" aria-hidden="true"></span>
         </button>
@@ -405,7 +405,7 @@ onBeforeUnmount(() => {
           aria-label="Attach"
           @click="openFilePicker"
         >
-          <Plus :size="16" />
+          <Icon name="plus" :size="16" />
         </button>
 
         <textarea
@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
           :disabled="!canSend"
           @click="handleSend()"
         >
-          <Send :size="16" />
+          <Icon name="send" :size="16" />
         </button>
       </div>
     </div>
@@ -456,7 +456,7 @@ onBeforeUnmount(() => {
         >
           <span class="model-select__swirl" aria-hidden="true"></span>
           <span id="modelLabel" class="model-select__value">{{ triggerLabel }}</span>
-          <ChevronDown :size="16" style="opacity: 0.6" />
+          <Icon name="chevron-down" :size="16" style="opacity: 0.6" />
         </button>
         <div
           v-if="menuOpen"
@@ -469,7 +469,7 @@ onBeforeUnmount(() => {
         >
           <template v-if="menuModel">
             <button class="model-select__item model-select__item--back" type="button" role="menuitem" @click="backToModels">
-              <ChevronLeft :size="16" aria-hidden="true" />
+              <Icon name="chevron-left" :size="16" />
               <span class="model-select__name">{{ modelName(menuModel) }}</span>
             </button>
             <button
@@ -499,7 +499,7 @@ onBeforeUnmount(() => {
               @click="openLevels(model)"
             >
               <span class="model-select__name">{{ modelName(model) }}</span>
-              <ChevronRight :size="16" aria-hidden="true" />
+              <Icon name="chevron-right" :size="16" />
             </button>
           </template>
         </div>

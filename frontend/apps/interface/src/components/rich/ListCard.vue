@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
-import { Check } from '@lucide/vue';
 import { toggleItem } from '../../api/lists';
 
 export interface ListData {
@@ -11,7 +11,6 @@ export interface ListData {
 }
 
 export interface ListPayload extends ListData {
-  /** Some payloads nest the list under `list`; both shapes must render. */
   list?: ListData;
 }
 
@@ -19,7 +18,6 @@ interface ListItem {
   id: string | number;
   content: string;
   checked: boolean;
-  /** In-flight guard — blocks re-toggling a row while its action is pending. */
   busy?: boolean;
 }
 
@@ -27,7 +25,6 @@ const props = defineProps<{ payload: ListPayload; synthesis?: string }>();
 
 const listData = computed<ListData>(() => props.payload.list ?? props.payload);
 
-// Local reactive copy for optimistic UI; `?? []` guards a malformed payload.
 const items = ref<ListItem[]>((listData.value.items ?? []).map((i) => ({ ...i })));
 
 const doneCount = computed<number>(() => items.value.filter((i) => i.checked).length);
@@ -40,7 +37,6 @@ async function onToggle(item: ListItem): Promise<void> {
   if (item.busy) return;
   const newState = !item.checked;
 
-  // Optimistic flip — revert on backend error.
   item.checked = newState;
   item.busy = true;
 
@@ -78,7 +74,7 @@ async function onToggle(item: ListItem): Promise<void> {
         @click="onToggle(item)"
       >
         <span class="list-card__check" aria-hidden="true">
-          <Check :stroke-width="3.5" />
+          <Icon name="check" />
         </span>
         <span class="list-card__text">{{ item.content }}</span>
       </button>
@@ -158,9 +154,9 @@ async function onToggle(item: ListItem): Promise<void> {
   margin-top: 1px;
   flex-shrink: 0;
 
-  svg {
-    width: 11px;
-    height: 11px;
+  .icon {
+    font-size: 11px;
+    -webkit-text-stroke: 0.06em currentColor;
     opacity: 0;
     color: var(--on-pink);
   }
@@ -171,7 +167,7 @@ async function onToggle(item: ListItem): Promise<void> {
     background: var(--pink);
     border-color: var(--pink);
 
-    svg {
+    .icon {
       opacity: 1;
     }
   }

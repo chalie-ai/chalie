@@ -1,23 +1,8 @@
-<!-- Opened by ⌘K/Ctrl-K or the topbar search button; visibility driven by shell.commandPaletteOpen. -->
 <script setup lang="ts">
-import type { FunctionalComponent } from 'vue';
+import { Icon } from '@chalie/shared';
+import type { IconName } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import {
-  Calendar,
-  ChartLine,
-  DatabaseBackup,
-  Globe,
-  History,
-  LayoutGrid,
-  List,
-  Server,
-  Settings,
-  ShieldCheck,
-  Sparkles,
-  TriangleAlert,
-  Wrench,
-} from '@lucide/vue';
 import { useShellStore } from '../stores/shell';
 
 const shell = useShellStore();
@@ -30,36 +15,36 @@ const inputRef = ref<HTMLInputElement | null>(null);
 interface CPItem {
   kind: string;
   label: string;
-  icon: FunctionalComponent;
+  icon: IconName;
   path: string;
 }
 
 const ALL_ITEMS: CPItem[] = [
-  { kind: 'Jump', label: 'Providers', icon: LayoutGrid, path: '/providers' },
-  { kind: 'Jump', label: 'Cognition · Memory', icon: History, path: '/cognition/memory' },
-  { kind: 'Jump', label: 'Cognition · Tools', icon: Wrench, path: '/cognition/tools' },
-  { kind: 'Jump', label: 'Cognition · World state', icon: Globe, path: '/cognition/world' },
+  { kind: 'Jump', label: 'Providers', icon: 'layout-grid', path: '/providers' },
+  { kind: 'Jump', label: 'Cognition · Memory', icon: 'history', path: '/cognition/memory' },
+  { kind: 'Jump', label: 'Cognition · Tools', icon: 'wrench', path: '/cognition/tools' },
+  { kind: 'Jump', label: 'Cognition · World state', icon: 'globe', path: '/cognition/world' },
   {
     kind: 'Jump',
     label: 'Cognition · Personality',
-    icon: Sparkles,
+    icon: 'sparkles',
     path: '/cognition/personality',
   },
-  { kind: 'Jump', label: 'Cognition · Errors', icon: TriangleAlert, path: '/cognition/errors' },
-  { kind: 'Jump', label: 'Cognition · Usage', icon: ChartLine, path: '/cognition/usage' },
-  { kind: 'Jump', label: 'Scheduler', icon: Calendar, path: '/scheduler' },
-  { kind: 'Jump', label: 'Lists', icon: List, path: '/lists' },
-  { kind: 'Jump', label: 'Capabilities', icon: Settings, path: '/capabilities' },
-  { kind: 'Jump', label: 'Policies · Chat', icon: ShieldCheck, path: '/policies/chat' },
-  { kind: 'Jump', label: 'Policies · Background', icon: ShieldCheck, path: '/policies/background' },
+  { kind: 'Jump', label: 'Cognition · Errors', icon: 'triangle-alert', path: '/cognition/errors' },
+  { kind: 'Jump', label: 'Cognition · Usage', icon: 'chart-line', path: '/cognition/usage' },
+  { kind: 'Jump', label: 'Scheduler', icon: 'calendar', path: '/scheduler' },
+  { kind: 'Jump', label: 'Lists', icon: 'list', path: '/lists' },
+  { kind: 'Jump', label: 'Capabilities', icon: 'settings', path: '/capabilities' },
+  { kind: 'Jump', label: 'Policies · Chat', icon: 'shield-check', path: '/policies/chat' },
+  { kind: 'Jump', label: 'Policies · Background', icon: 'shield-check', path: '/policies/background' },
   {
     kind: 'Jump',
     label: 'Policies · External agent',
-    icon: ShieldCheck,
+    icon: 'shield-check',
     path: '/policies/external',
   },
-  { kind: 'Jump', label: 'MCP', icon: Server, path: '/mcp' },
-  { kind: 'Jump', label: 'Import / Export', icon: DatabaseBackup, path: '/import-export' },
+  { kind: 'Jump', label: 'MCP', icon: 'server', path: '/mcp' },
+  { kind: 'Jump', label: 'Import / Export', icon: 'database-backup', path: '/import-export' },
 ];
 
 const filtered = computed(() => {
@@ -143,7 +128,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onGlobalKeydown));
             :data-sub="item.path.split('/')[2] || ''"
             @click="selectItem(item)"
           >
-            <span class="cp-icon"><component :is="item.icon" :size="16" /></span>
+            <span class="cp-icon"><Icon :name="item.icon" :size="16" /></span>
             <span>{{ item.label }}</span>
             <span v-if="idx === selectedIdx" class="cp-hint">↵</span>
           </div>

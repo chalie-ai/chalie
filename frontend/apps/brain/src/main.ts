@@ -1,4 +1,5 @@
 import '@chalie/shared/styles/main.scss';
+import 'virtual:icon-font.css';
 import './styles/brain.scss';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
@@ -10,8 +11,6 @@ import { useToast } from './composables/useToast';
 const app = createApp(App).use(createPinia()).use(router);
 registerReplyFailureReporter((message) => useToast().show(message, 'error'));
 
-// isReady() resolves after the async beforeEach gate settles. Skip mount on a
-// hard redirect so the shell never flashes before navigating away.
 router.isReady().finally(() => {
   if (!authGateRedirected()) app.mount('#app');
 });

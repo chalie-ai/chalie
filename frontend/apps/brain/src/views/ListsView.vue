@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, reactive, ref } from 'vue';
 import type { List, ListItem } from '../api/lists';
 import { lists as listsApi } from '../api/lists';
@@ -7,7 +8,6 @@ import { useBrainAction } from '../composables/useBrainAction';
 import { useConfirm } from '../composables/useConfirm';
 import { useBrainResource } from '../composables/useBrainResource';
 import BrainModal from '../ui/BrainModal.vue';
-import { ChevronDown, ChevronRight, List as ListIcon, Plus, X } from '@lucide/vue';
 import { HttpError, LoadingSkeleton } from '@chalie/shared';
 
 const { show: showToast } = useToast();
@@ -38,7 +38,6 @@ function counts(list: List): { done: number; total: number } {
   return { done, total };
 }
 
-// Reuses the same `list` reference from listsData so toggle/fetchListDetail mutations still apply.
 const decoratedLists = computed(() => listsData.value.map((list) => ({ list, c: counts(list) })));
 
 async function fetchListDetail(list: List): Promise<void> {
@@ -77,7 +76,6 @@ async function addItem(list: List, text: string): Promise<void> {
     await listsApi.addItem(list.id, text);
     await fetchListDetail(list);
   } catch (e) {
-    // silent on non-ok; toast only on network error
     if (!(e instanceof HttpError)) showToast('Failed to add item', 'error');
   }
 }
@@ -138,7 +136,7 @@ async function deleteList(list: List): Promise<void> {
         newListName = '';
       "
     >
-      <Plus :size="16" /> New List
+      <Icon name="plus" :size="16" /> New List
     </button>
   </div>
 
@@ -146,7 +144,7 @@ async function deleteList(list: List): Promise<void> {
 
   <div v-else-if="listsData.length === 0" class="empty-state">
     <div class="empty-icon">
-      <ListIcon :size="40" />
+      <Icon name="list" :size="40" />
     </div>
     <h3>No lists</h3>
     <p>Create your first list to get started.</p>
@@ -162,7 +160,7 @@ async function deleteList(list: List): Promise<void> {
           @click="toggle(list)"
         >
           <span class="list-chev">
-            <component :is="expanded[String(list.id)] ? ChevronDown : ChevronRight" :size="16" />
+            <Icon :name="expanded[String(list.id)] ? 'chevron-down' : 'chevron-right'" :size="16" />
           </span>
           <span>{{ list.name }}</span>
           <span class="list-count">{{ c.done }}/{{ c.total }}</span>
@@ -200,7 +198,7 @@ async function deleteList(list: List): Promise<void> {
     <div class="modal-header">
       <h3>New List</h3>
       <button class="btn-close" @click="showNew = false">
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
     <form @submit.prevent="createList">
@@ -226,7 +224,7 @@ async function deleteList(list: List): Promise<void> {
     <div class="modal-header">
       <h3>Rename List</h3>
       <button class="btn-close" @click="showRename = false">
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
     <form @submit.prevent="renameList">

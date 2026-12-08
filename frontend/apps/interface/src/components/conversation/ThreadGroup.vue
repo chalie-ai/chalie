@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ConfigType } from '@chalie/shared';
-import { ChevronRight, Plus } from '@lucide/vue';
 import { conversation as convoApi } from '../../api/conversation';
 import type { ConversationTurnBlock } from '../../api/conversation';
 import { useProjectsStore } from '../../stores/projects';
@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
         :aria-controls="bodyId"
         @click="toggle"
       >
-        <ChevronRight class="thread-group__chevron" :size="14" aria-hidden="true" />
+        <Icon name="chevron-right" class="thread-group__chevron" :size="14" />
         <span class="thread-group__title">{{ title }}</span>
       </button>
       <button
@@ -166,7 +166,7 @@ onBeforeUnmount(() => {
         :title="`New thread in ${title}`"
         @click="session.openNewThread(projectId)"
       >
-        <Plus :size="14" aria-hidden="true" />
+        <Icon name="plus" :size="14" />
       </button>
     </div>
     <div v-show="open" :id="bodyId" class="thread-group__body">

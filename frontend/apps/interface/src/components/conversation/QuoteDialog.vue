@@ -1,12 +1,6 @@
 <script setup lang="ts">
-/**
- * QuoteDialog — a quote block in the composer, opened to read in full: the
- * quoted text, then the reply to it. Read-only; a block is never edited, only
- * removed from its row. Closes on the ×, a click outside, or Escape — which
- * goes no further, so it never closes the thread panel behind it.
- */
+import { Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { X } from '@lucide/vue';
 import type { QuoteBlock } from '../../utils/quoteBlocks';
 
 const props = defineProps<{ block: QuoteBlock }>();
@@ -20,7 +14,6 @@ const quoted = computed(() =>
 );
 
 const closeRef = ref<HTMLButtonElement | null>(null);
-// Focus goes back to whatever opened the dialog — the row it was read from.
 const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
 function onKeydown(e: KeyboardEvent): void {
@@ -53,7 +46,7 @@ onBeforeUnmount(() => opener?.focus());
             aria-label="Close"
             @click="emit('close')"
           >
-            <X :size="16" />
+            <Icon name="x" :size="16" />
           </button>
         </header>
         <div class="quote-dialog__body">
@@ -119,7 +112,6 @@ onBeforeUnmount(() => opener?.focus());
   }
 }
 
-// The quote and its reply under one rule down the left, drawn as a fill.
 .quote-dialog__body {
   display: flex;
   flex-direction: column;

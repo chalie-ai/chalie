@@ -1,9 +1,7 @@
-<!-- One plain borderless row per tool call: the tool's icon, the summary,
-     then whether it succeeded. Each row opens to what the call did, under it. -->
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
+import type { IconName } from '@chalie/shared';
 import { useId } from 'vue';
-import { Check, Minus, X } from '@lucide/vue';
-import type { LucideIcon } from '@lucide/vue';
 import { callKind } from '../../utils/toolCatalog';
 import { detailOpen, toggleDetail } from '../../utils/toolCallDetails';
 import { callLabel, callMark, type StepCall } from '../../utils/turnSteps';
@@ -11,14 +9,13 @@ import ToolCallDetail from './ToolCallDetail.vue';
 
 const props = defineProps<{
   calls: StepCall[];
-  /** The caller's subagents reply late (see `callMark`). */
   repliesLate?: boolean;
 }>();
 
-const STATUS: Record<StepCall['state'], { icon: LucideIcon; label: string }> = {
-  done: { icon: Check, label: 'succeeded' },
-  error: { icon: X, label: 'failed' },
-  started: { icon: Minus, label: 'running' },
+const STATUS: Record<StepCall['state'], { icon: IconName; label: string }> = {
+  done: { icon: 'check', label: 'succeeded' },
+  error: { icon: 'x', label: 'failed' },
+  started: { icon: 'minus', label: 'running' },
 };
 
 const listId = useId();
@@ -37,13 +34,14 @@ const mark = (c: StepCall): StepCall['state'] => callMark(c, props.repliesLate);
         :aria-controls="detailId(c)"
         @click="toggleDetail(c.id)"
       >
-        <component :is="callKind(c).icon" class="call__icon" :size="16" aria-hidden="true" />
+        <Icon :name="callKind(c).icon" class="call__icon" :size="16" />
         <span class="call__summary">{{ callLabel(c) }}</span>
-        <component
-          :is="STATUS[mark(c)].icon"
+        <Icon
+          :name="STATUS[mark(c)].icon"
           class="call__mark"
           :size="16"
           role="img"
+          aria-hidden="false"
           :aria-label="STATUS[mark(c)].label"
         />
       </button>

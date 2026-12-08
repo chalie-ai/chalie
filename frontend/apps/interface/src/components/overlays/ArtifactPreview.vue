@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowLeft, Check, Copy, ExternalLink, Globe, Lock, Trash2 } from '@lucide/vue';
 import { useArtifactsStore } from '../../stores/artifacts';
 import { useSessionStore } from '../../stores/session';
 import type { ArtifactVisibility } from '../../api/artifacts';
@@ -108,16 +108,16 @@ onBeforeUnmount(() => {
         title="Close"
         @click="artifacts.closePreview()"
       >
-        <ArrowLeft :size="16" aria-hidden="true" />
+        <Icon name="arrow-left" :size="16" />
       </button>
       <span class="artifact-preview__name" :title="name">{{ name }}</span>
       <div class="artifact-preview__actions">
         <button type="button" class="btn artifact-preview__action" @click="copyLink">
-          <Copy :size="16" aria-hidden="true" />
+          <Icon name="copy" :size="16" />
           Copy link
         </button>
         <button type="button" class="btn artifact-preview__action" @click="openTab">
-          <ExternalLink :size="16" aria-hidden="true" />
+          <Icon name="external-link" :size="16" />
           Open
         </button>
         <button
@@ -125,7 +125,7 @@ onBeforeUnmount(() => {
           class="btn btn-danger artifact-preview__action"
           @click="removeArtifact"
         >
-          <Trash2 :size="16" aria-hidden="true" />
+          <Icon name="trash-2" :size="16" />
           Delete
         </button>
         <div ref="shareWrapRef" class="artifact-preview__share">
@@ -136,8 +136,8 @@ onBeforeUnmount(() => {
             :aria-expanded="shareOpen"
             @click.stop="toggleShare"
           >
-            <Globe v-if="visibility === 'public'" :size="16" aria-hidden="true" />
-            <Lock v-else :size="16" aria-hidden="true" />
+            <Icon v-if="visibility === 'public'" name="globe" :size="16" />
+            <Icon v-else name="lock" :size="16" />
             Share
           </button>
           <div
@@ -154,9 +154,9 @@ onBeforeUnmount(() => {
               :aria-checked="visibility === 'private'"
               @click="chooseVisibility('private')"
             >
-              <Lock :size="16" aria-hidden="true" />
+              <Icon name="lock" :size="16" />
               <span class="artifact-preview__menu-label">Private</span>
-              <Check v-if="visibility === 'private'" :size="16" aria-hidden="true" />
+              <Icon v-if="visibility === 'private'" name="check" :size="16" />
             </button>
             <button
               type="button"
@@ -166,9 +166,9 @@ onBeforeUnmount(() => {
               :aria-checked="visibility === 'public'"
               @click="chooseVisibility('public')"
             >
-              <Globe :size="16" aria-hidden="true" />
+              <Icon name="globe" :size="16" />
               <span class="artifact-preview__menu-label">Public</span>
-              <Check v-if="visibility === 'public'" :size="16" aria-hidden="true" />
+              <Icon v-if="visibility === 'public'" name="check" :size="16" />
             </button>
           </div>
         </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
-import { ArrowLeft, PanelLeft, Square, X } from '@lucide/vue';
 import { ConfigType } from '@chalie/shared';
 import type { DelegateRef } from '@chalie/shared';
 import type { ConversationTurnBlock, DelegateTurnBlock } from '../../api/conversation';
@@ -492,7 +492,7 @@ onBeforeUnmount(() => {
           :aria-expanded="sidebarShowing"
           @click="toggleSidebar"
         >
-          <PanelLeft :size="16" aria-hidden="true" />
+          <Icon name="panel-left" :size="16" />
         </button>
         <ProjectThreadsMenu v-if="project" :project="project" />
         <input
@@ -525,7 +525,7 @@ onBeforeUnmount(() => {
           :aria-label="`Back to thread: ${parentTitle}`"
           @click="openParentThread"
         >
-          <ArrowLeft :size="16" />
+          <Icon name="arrow-left" :size="16" />
           <span>{{ parentTitle }}</span>
         </button>
         <span class="thread-panel__title">{{ heading }}</span>
@@ -537,7 +537,7 @@ onBeforeUnmount(() => {
           title="Stop subagent"
           @click="stopSubagent"
         >
-          <Square :size="12" fill="currentColor" aria-hidden="true" />
+          <span class="thread-panel__stop-glyph" aria-hidden="true" />
           <span>Stop subagent</span>
         </button>
         <button
@@ -547,7 +547,7 @@ onBeforeUnmount(() => {
           aria-label="Close subagent"
           @click="closePopOut"
         >
-          <X :size="16" />
+          <Icon name="x" :size="16" />
         </button>
       </template>
     </header>
@@ -710,6 +710,14 @@ onBeforeUnmount(() => {
   font:
     500 var(--fs-body) var(--font-ui);
   cursor: pointer;
+}
+
+.thread-panel__stop-glyph {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 2px;
+  background: currentColor;
+  flex-shrink: 0;
 }
 
 .thread-panel__stop:hover {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { Bot, Brain, CalendarClock, FileCode, Globe, Moon, Search, Sun } from '@lucide/vue';
 import { useSessionStore } from '../../stores/session';
 import { useBrowserStore } from '../../stores/browser';
 import { useAgentsStore } from '../../stores/agents';
@@ -67,7 +67,7 @@ onBeforeUnmount(() => {
         title="Search threads (⌘K)"
         @click="session.openSearch()"
       >
-        <Search :size="16" aria-hidden="true" />
+        <Icon name="search" :size="16" />
       </button>
       <button
         id="schedulerDockBtn"
@@ -77,7 +77,7 @@ onBeforeUnmount(() => {
         title="Schedules"
         @click="session.openSchedulerDock()"
       >
-        <CalendarClock :size="16" aria-hidden="true" />
+        <Icon name="calendar-clock" :size="16" />
       </button>
       <button
         id="artifactsBtn"
@@ -87,7 +87,7 @@ onBeforeUnmount(() => {
         title="Artifacts"
         @click="artifacts.toggleDrawer()"
       >
-        <FileCode :size="16" aria-hidden="true" />
+        <Icon name="file-code" :size="16" />
       </button>
       <button
         v-if="agents.active.length > 0"
@@ -97,7 +97,7 @@ onBeforeUnmount(() => {
         title="Activity"
         @click="agents.open()"
       >
-        <Bot :size="16" aria-hidden="true" />
+        <Icon name="bot" :size="16" />
       </button>
       <button
         id="browserBtn"
@@ -108,10 +108,10 @@ onBeforeUnmount(() => {
         title="Browser"
         @click="toggleBrowser"
       >
-        <Globe :size="16" aria-hidden="true" />
+        <Icon name="globe" :size="16" />
       </button>
       <button id="settingsBtn" class="btn-icon" aria-label="Settings" @click="handleSettings">
-        <Brain :size="16" />
+        <Icon name="brain" :size="16" />
       </button>
       <button
         id="themeBtn"
@@ -120,8 +120,8 @@ onBeforeUnmount(() => {
         title="Toggle light / dark"
         @click="handleThemeToggle"
       >
-        <Moon v-if="theme === 'dark'" :size="16" aria-hidden="true" />
-        <Sun v-else :size="16" aria-hidden="true" />
+        <Icon v-if="theme === 'dark'" name="moon" :size="16" />
+        <Icon v-else name="sun" :size="16" />
       </button>
     </div>
   </header>

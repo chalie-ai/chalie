@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
 import { describeCron, LoadingSkeleton } from '@chalie/shared';
 import type { ScheduleInput, ScheduleItem } from '../../api/scheduler';
@@ -9,7 +10,6 @@ import { useToast } from '../../composables/useToast';
 import { useConfirm } from '../../composables/useConfirm';
 import { useBrainResource } from '../../composables/useBrainResource';
 import ToggleSwitch from '../../ui/ToggleSwitch.vue';
-import { Calendar, ChevronLeft, Plus } from '@lucide/vue';
 
 const { show: showToast } = useToast();
 const { confirm } = useConfirm();
@@ -27,10 +27,6 @@ const formMode = ref<'list' | 'form'>('list');
 const editingId = ref<number | null>(null);
 const formMsg = ref('');
 const formStart = ref('');
-// Crontab fields — free-text expressions (`*`, `N`, `N-M`, `*/S`, comma-lists);
-// `*` = every. There is no every-prefix invariant any more, so no cross-field
-// coupling or auto-correction: each field stands alone and the backend
-// validates the full 5-field shape on save.
 const formMinute = ref('*');
 const formHour = ref('*');
 const formDay = ref('*');
@@ -38,8 +34,6 @@ const formMonth = ref('*');
 const formWeekday = ref('*');
 const formEnabled = ref(true);
 
-// Live human-readable preview as the user edits — the same describeCron the
-// interface uses, so a schedule reads identically on both surfaces.
 const cronPreview = computed(() =>
   describeCron(formMinute.value, formHour.value, formDay.value, formMonth.value, formWeekday.value),
 );
@@ -61,8 +55,6 @@ function openForm(item: ScheduleItem | null): void {
   formMode.value = 'form';
 }
 
-// A blank field is normalized to '*' so an empty input reads as "every" rather
-// than failing validation; the backend is the sole authority on cron validity.
 function cronField(v: string): string {
   return v.trim() || '*';
 }
@@ -92,10 +84,6 @@ async function save(): Promise<void> {
   }
 }
 
-// Quick-toggle from the list: reuse the update path with just the enabled flag
-// flipped. start_at/cron fields are left untouched — the poller re-evaluates
-// them against the wall clock on every cycle, so re-enabling simply lets the
-// next matching minute fire again (no recompute needed).
 async function toggleEnabled(s: ScheduleItem, next: boolean): Promise<void> {
   try {
     await scheduler.update(s.id, {
@@ -114,9 +102,6 @@ async function toggleEnabled(s: ScheduleItem, next: boolean): Promise<void> {
   }
 }
 
-// Delete = hard delete — the row (and its id) is gone for good, so its
-// schedule thread can never be re-entered. Distinct from Disable, which pauses
-// firing but keeps the row (and the id reusable for re-enabling).
 async function cancelSchedule(s: ScheduleItem): Promise<void> {
   const ok = await confirm({
     title: 'Delete Schedule',
@@ -139,7 +124,7 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
   <div class="panel-header">
     <h2>Scheduler</h2>
     <button class="btn btn-primary" @click="openForm(null)">
-      <Plus :size="16" /> New Schedule
+      <Icon name="plus" :size="16" /> New Schedule
     </button>
   </div>
 
@@ -148,7 +133,7 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
   <div v-else-if="formMode === 'form'" class="provider-form-page">
     <div class="form-page-header">
       <button class="btn btn-sm back-btn" @click="formMode = 'list'">
-        <ChevronLeft :size="16" /> Back
+        <Icon name="chevron-left" :size="16" /> Back
       </button>
       <h3>{{ editingId != null ? 'Edit Schedule' : 'New Schedule' }}</h3>
     </div>
@@ -212,7 +197,7 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
 
   <div v-else-if="items.length === 0" class="empty-state">
     <div class="empty-icon">
-      <Calendar :size="40" />
+      <Icon name="calendar" :size="40" />
     </div>
     <h3>No schedules</h3>
     <p>Create your first scheduled task.</p>
@@ -264,7 +249,6 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
   color: var(--muted);
 }
 
-/* Crontab field grid — five compact expression inputs on one row. */
 .cron-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);

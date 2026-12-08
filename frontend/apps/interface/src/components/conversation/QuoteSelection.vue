@@ -1,19 +1,9 @@
 <script setup lang="ts">
-/**
- * QuoteSelection — quoting a piece of Chalie's reply. Text selected within one
- * reply, on a surface with a composer, floats a Quote button over it; Quote
- * opens a one-line reply field in its place, and Enter hands the quote and the
- * reply to that surface's composer as a quote block. Escape or a click outside
- * drops it. Mounted once: each surface names its composer's dock in a
- * `data-quote-dock` attribute around its replies.
- */
+import { Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Quote } from '@lucide/vue';
 import { QUOTE_BLOCK_EVENT, type QuoteBlockEventDetail } from '../../utils/quoteBlocks';
 
 const GAP = 8;
-// How long a selection must hold still, when no pointer drags it (the keyboard,
-// a touch screen's handles), before the Quote button follows it.
 const SETTLE_MS = 150;
 
 const mode = ref<'idle' | 'bar' | 'reply'>('idle');
@@ -39,9 +29,6 @@ function elementOf(node: Node): Element | null {
   return node instanceof Element ? node : node.parentElement;
 }
 
-/** The selection, when it starts in the text of one of Chalie's replies on a
- *  surface with a composer and stays in that reply: its text, its range and
- *  that composer's dock. */
 function readSelection(): { text: string; range: Range; dockId: string } | null {
   const sel = document.getSelection();
   if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
@@ -52,8 +39,6 @@ function readSelection(): { text: string; range: Range; dockId: string } | null 
   const dock = bubble.closest<HTMLElement>('[data-quote-dock]')?.dataset.quoteDock;
   if (!dock) return null;
   if (!bubble.contains(r.endContainer)) {
-    // A triple-click carries the end past the reply; nothing but whitespace may
-    // lie beyond it, and the selection is cut back to the reply's end.
     const beyond = document.createRange();
     beyond.setStart(bubble, bubble.childNodes.length);
     beyond.setEnd(r.endContainer, r.endOffset);
@@ -74,11 +59,9 @@ function reset(): void {
   range = null;
 }
 
-/** Above the selection, or under it where there is no room; kept on screen. */
 function place(): void {
   const el = mode.value === 'reply' ? popRef.value : barRef.value;
   const rect = range?.getBoundingClientRect();
-  // A reply re-rendered under the selection leaves an empty range: stay put.
   if (!el || !rect || (!rect.width && !rect.height)) return;
   const { offsetWidth: w, offsetHeight: h } = el;
   const above = rect.top - GAP - h;
@@ -102,8 +85,6 @@ function schedule(ms: number): void {
   timer = setTimeout(evaluate, ms);
 }
 
-/** The field takes the focus once it is placed: a browser will not focus it
- *  while it is still hidden, waiting to be measured. */
 async function openReply(): Promise<void> {
   reply.value = '';
   mode.value = 'reply';
@@ -124,8 +105,6 @@ function commit(): void {
   document.dispatchEvent(new CustomEvent(QUOTE_BLOCK_EVENT, { detail }));
 }
 
-/** Enter adds the block; Escape drops it, and goes no further — it must not
- *  also close the thread panel the reply sits in. */
 function onReplyKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation();
@@ -180,7 +159,6 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <!-- Pressing the bar must not take focus or the selection from the reply. -->
     <div
       v-if="mode === 'bar'"
       ref="barRef"
@@ -190,7 +168,7 @@ onBeforeUnmount(() => {
       @mousedown.prevent
     >
       <button type="button" class="quote-bar__btn" @click="openReply">
-        <Quote :size="16" aria-hidden="true" />
+        <Icon name="quote" :size="16" />
         Quote
       </button>
     </div>
@@ -251,7 +229,6 @@ onBeforeUnmount(() => {
   padding: var(--space-sm);
 }
 
-// The quote cut to two lines, under a rule down its left drawn as a fill.
 .quote-pop__quote {
   display: -webkit-box;
   -webkit-line-clamp: 2;

@@ -1,22 +1,22 @@
-<!-- The plan the agent keeps while it works one message: its tasks in order on
-     a rounded card with a soft neon ground, each with a mark that moves with
-     the task — a dashed circle to do, a spinning arc in progress, a
-     check-circle drawn in when done, a slashed circle (the title struck
-     through) when cancelled. It stands under the message it plans while that
-     message is worked, and scrolls with its turn; a settled message shows no
-     plan. -->
 <script setup lang="ts">
-import { CircleDashed } from '@lucide/vue';
+import { Icon } from '@chalie/shared';
+import type { IconName } from '@chalie/shared';
 import type { PlanTask } from '../../api/conversation';
 
 defineProps<{ tasks: PlanTask[] }>();
 
-// The mark is decoration; the status is read out with the title.
 const STATUS_TEXT: Record<PlanTask['status'], string> = {
   todo: 'to do',
   in_progress: 'in progress',
   done: 'done',
   cancelled: 'cancelled',
+};
+
+const MARK: Record<PlanTask['status'], IconName> = {
+  todo: 'circle-dashed',
+  in_progress: 'loader-circle',
+  done: 'circle-check',
+  cancelled: 'circle-slash',
 };
 </script>
 
@@ -29,27 +29,7 @@ const STATUS_TEXT: Record<PlanTask['status'], string> = {
       :class="`plan-task--${t.status}`"
     >
       <span class="plan-task__mark" aria-hidden="true">
-        <CircleDashed v-if="t.status === 'todo'" :size="13" />
-        <svg
-          v-else
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <template v-if="t.status === 'in_progress'">
-            <circle class="plan-task__track" cx="12" cy="12" r="10" />
-            <path class="plan-task__spin" d="M22 12a10 10 0 0 0-10-10" />
-          </template>
-          <template v-else>
-            <circle cx="12" cy="12" r="10" />
-            <path :d="t.status === 'done' ? 'm8 12 3 3 5-6' : 'M8 16 16 8'" />
-          </template>
-        </svg>
+        <Icon :name="MARK[t.status]" :size="13" :class="{ 'plan-task__spin': t.status === 'in_progress' }" />
       </span>
       <span class="plan-task__title">{{ t.title }}</span>
       <span class="plan-task__status">, {{ STATUS_TEXT[t.status] }}</span>
@@ -58,7 +38,6 @@ const STATUS_TEXT: Record<PlanTask['status'], string> = {
 </template>
 
 <style scoped lang="scss">
-// Soft neon ground.
 .plan-card {
   width: 100%;
   margin: 0;
@@ -116,16 +95,10 @@ const STATUS_TEXT: Record<PlanTask['status'], string> = {
   color: var(--allow-text);
 }
 
-.plan-task__track {
-  opacity: 0.22;
-}
-
 .plan-task__spin {
-  transform-origin: 12px 12px;
   animation: plan-spin 1s linear infinite;
 }
 
-// Read by screen readers only — the mark carries it visually.
 .plan-task__status {
   position: absolute;
   width: 1px;
