@@ -1,36 +1,10 @@
-"""
-Text Extractor — Shared text extraction library for files and HTML strings.
-
-Pure functions — no database, no MemoryStore, no Chalie services.
-Used by the file-ingest pipeline and the `read` innate skill
-(URL fetch + local file read).
-
-TEXT ONLY. An image carries no text to extract — it is DESCRIBED by
-``services.image_description.ImageDescription`` (the vision tool's describe core),
-and the file-ingest pipeline routes it there on mime before ever reaching this module.
-Images are rejected loudly here rather than silently plain-read (see extract_text).
-
-Supported formats (heavy-library imports are lazy):
-    PDF(pdfplumber), DOCX(python-docx), PPTX(python-pptx),
-    HTML(trafilatura), plain text/markdown.
-"""
-
 import logging
 import mimetypes
 
 logger = logging.getLogger(__name__)
 
 
-# ─── Public API ──────────────────────────────────────────────────────────────
-
 def extract_text(file_path: str, mime_type: str | None = None) -> str:
-    """Dispatches to format-specific extractors by MIME type.
-
-    Raises ValueError for any image/* type: an image has no text to extract, and
-    the plain-read fallback below would otherwise decode its binary as UTF-8
-    mojibake and return that as a 'successful' extraction. Callers that may hold
-    an image must fork on mime first and route it to ImageDescription().
-    """
     if not mime_type:
         mime_type = detect_mime_type(file_path)
 
@@ -44,7 +18,6 @@ def extract_text(file_path: str, mime_type: str | None = None) -> str:
         'application/pdf': _extract_pdf,
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document': _extract_docx,
         'application/vnd.openxmlformats-officedocument.presentationml.presentation': _extract_pptx,
-        'text/html': _extract_html_file,
         'text/plain': _extract_plain,
         'text/markdown': _extract_plain,
     }
@@ -53,7 +26,6 @@ def extract_text(file_path: str, mime_type: str | None = None) -> str:
     if extractor:
         return extractor(file_path)
 
-    # Fallback: any text/* type (code files, CSV, etc.)
     if mime_type.startswith('text/'):
         return _extract_plain(file_path)
 
@@ -62,11 +34,6 @@ def extract_text(file_path: str, mime_type: str | None = None) -> str:
 
 
 def extract_html(html: str, url: str | None = None) -> str:
-    """
-    Extract clean, readable text from an HTML string via trafilatura.
-
-    Returns empty string if extraction fails or produces no content.
-    """
     if not html or not html.strip():
         return ''
 
@@ -81,21 +48,12 @@ def extract_html(html: str, url: str | None = None) -> str:
     return ''
 
 
-
 def detect_mime_type(file_path: str) -> str:
-    """
-    Detect MIME type from file extension using stdlib mimetypes.
-
-    Falls back to 'text/plain' for unknown extensions.
-    """
     mime_type, _ = mimetypes.guess_type(file_path)
     return mime_type or 'text/plain'
 
 
-# ─── Format-specific extractors (internal) ───────────────────────────────────
-
 def _extract_pdf(path: str) -> str:
-    """Extract text from PDF using pdfplumber with table detection."""
     try:
         import pdfplumber
     except ImportError:
@@ -128,7 +86,6 @@ def _extract_pdf(path: str) -> str:
 
 
 def _extract_docx(path: str) -> str:
-    """Extract text from DOCX with paragraph and table support."""
     try:
         from docx import Document
     except ImportError:
@@ -174,7 +131,6 @@ def _extract_docx(path: str) -> str:
 
 
 def _extract_pptx(path: str) -> str:
-    """Extract text from PowerPoint slides as labelled sections."""
     try:
         from pptx import Presentation
     except ImportError:
@@ -203,19 +159,7 @@ def _extract_pptx(path: str) -> str:
         return ''
 
 
-def _extract_html_file(path: str) -> str:
-    """Extract text from an HTML file on disk. Delegates to extract_html()."""
-    try:
-        with open(path, 'r', encoding='utf-8', errors='replace') as f:
-            raw = f.read()
-        return extract_html(raw)
-    except Exception as e:
-        logger.exception(f'[TEXT EXTRACTOR] HTML file extraction failed: {e}')
-        return ''
-
-
 def _extract_plain(path: str) -> str:
-    """Read a plain text file with UTF-8 encoding, replacing undecodable bytes."""
     try:
         with open(path, 'r', encoding='utf-8', errors='replace') as f:
             return f.read()
