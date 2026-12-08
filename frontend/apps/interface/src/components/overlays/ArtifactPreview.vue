@@ -71,8 +71,8 @@ watch(
   () => artifacts.previewName,
   async (opened) => {
     shareOpen.value = false;
-    if (opened) document.addEventListener('keydown', onKeydown);
-    else document.removeEventListener('keydown', onKeydown);
+    if (opened) window.addEventListener('keydown', onKeydown, true);
+    else window.removeEventListener('keydown', onKeydown, true);
     if (!opened) return;
     if (!artifacts.items.some((item) => item.name === opened)) void artifacts.load();
     await nextTick();
@@ -82,11 +82,11 @@ watch(
 
 onMounted(() => {
   document.addEventListener('click', onDocumentClick);
-  if (artifacts.previewName) document.addEventListener('keydown', onKeydown);
+  if (artifacts.previewName) window.addEventListener('keydown', onKeydown, true);
 });
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick);
-  document.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keydown', onKeydown, true);
 });
 </script>
 
