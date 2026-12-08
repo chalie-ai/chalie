@@ -1,7 +1,3 @@
-<!-- An opened tool-call row: only what matters for its kind of call, read on
-     its own the first time the row opens, again once a running call settles,
-     and again once the subagent a call started ends. A call that started a
-     subagent ends on the way into that subagent's transcript. -->
 <script setup lang="ts">
 import { computed, shallowRef, watch } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
@@ -19,10 +15,6 @@ const detail = shallowRef(lastDetail(props.call.id));
 const failed = shallowRef(false);
 const view = computed(() => (detail.value ? toolDetailView(detail.value) : null));
 const delegate = computed(() => detail.value?.delegate ?? props.call.delegate);
-/** Whether the subagent this call started still runs, as the call's mark
- *  reads it (`delegateState`): from the call as the
- *  turn was last drawn — which a reconnect re-reads after a dropped socket
- *  loses the frames — else from this call's own newest read. */
 const subagentRunning = computed(() => {
   const d = props.call.delegate ?? detail.value?.delegate;
   return d ? delegateState(d) === 'working' : undefined;
@@ -56,7 +48,7 @@ watch(
       <pre v-if="view.kind === 'command'" class="call-detail__box call-detail__code">{{ view.command }}</pre>
       <template v-else-if="view.kind === 'read'">
         <p class="call-detail__text">{{ view.source }}</p>
-        <p v-if="view.lines" class="call-detail__label">{{ view.lines }}</p>
+        <p v-if="view.chars" class="call-detail__label">{{ view.chars }}</p>
       </template>
       <template v-else-if="view.kind === 'edit' || view.kind === 'write'">
         <p class="call-detail__text">{{ view.path }}</p>

@@ -16,7 +16,7 @@ export type ToolDetailView =
   | { kind: 'command'; command: string }
   | { kind: 'edit'; path: string; diff: DiffLine[] }
   | { kind: 'write'; path: string; contents: string; diff: DiffLine[] }
-  | { kind: 'read'; source: string; lines: string }
+  | { kind: 'read'; source: string; chars: string }
   | { kind: 'browser'; heading: string; fields: DetailField[]; pages: ToolCallPage[] }
   | { kind: 'browse'; fields: DetailField[]; pages: ToolCallPage[] }
   | { kind: 'delegate'; fields: DetailField[] }
@@ -45,7 +45,7 @@ const BUILDERS: Record<CallView, (detail: ToolCallDetail, kind: CallKind) => Too
   read: ({ params }) => ({
     kind: 'read',
     source: text(params.source),
-    lines: lineRange(text(params.start_line), text(params.end_line)),
+    chars: charWindow(text(params.offset), text(params.length)),
   }),
   browser: ({ params, pages }, kind) => ({
     kind: 'browser',
@@ -91,9 +91,13 @@ function text(value: unknown): string {
   return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
 }
 
-function lineRange(start: string, end: string): string {
-  if (!end) return start ? `from line ${start}` : '';
-  return `lines ${start || 1}–${end}`;
+function charWindow(offset: string, length: string): string {
+  const start = Number(offset) || 0;
+  const count = Number(length) || 0;
+  if (!start && !count) return '';
+  if (!count) return `from char ${start}`;
+  if (!start) return `first ${count} chars`;
+  return `chars ${start}–${start + count}`;
 }
 
 function createdFile(result: string | null): boolean {

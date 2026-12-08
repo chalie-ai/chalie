@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from configs.enums.param_key import Keys
 from services.tmp_storage import new_tmp_path
 
 if TYPE_CHECKING:
@@ -54,7 +55,10 @@ def download(payload: "str | Mapping[str, object] | Sequence[object]", name: str
     )
     path = new_tmp_path(f"{name}_{sha256(text.encode()).hexdigest()[:16]}.md")
     Path(path).write_text(text, encoding="utf-8")
-    return f"Result is too large. Result saved at {path}. Use {ReadAbility.NAME} to read it in chunks."
+    return (
+        f"Result is too large. Result saved at {path}. Use {ReadAbility.NAME} again with "
+        f"{Keys.offset} and {Keys.length} to read it in smaller chunks."
+    )
 
 
 @dataclass(frozen=True, slots=True)

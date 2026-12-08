@@ -62,20 +62,22 @@ class ReadAbility(Ability[ReadParamsBag]):
                     "The alias 'path' is also accepted."
                 ),
             },
-            Keys.start_line: {
+            Keys.offset: {
                 "type": "integer",
-                "minimum": 1,
+                "minimum": 0,
                 "description": (
-                    "First line to read, counting from 1. "
+                    "Character position to start reading at, counted from 0. "
                     "Leave out to start at the beginning of the file."
                 ),
             },
-            Keys.end_line: {
+            Keys.length: {
                 "type": "integer",
                 "minimum": 1,
+                "maximum": READ_CAP_CHARS,
                 "description": (
-                    "Last line to read; this line is included in the result. "
-                    "Leave out to read to the end of the file."
+                    f"How many characters to read from the offset, up to "
+                    f"{READ_CAP_CHARS} characters. Leave out to read to the end "
+                    f"of the file."
                 ),
             },
         },
@@ -125,55 +127,47 @@ class ReadAbility(Ability[ReadParamsBag]):
         except NoTextContent as e:
             return ToolResult.err(str(e), code="no-text-content", source=source)
 
-        return self._filter_text(text, params, source=source)
+        return self._read_window(text, params, source=source)
 
-    def _filter_text(
+    def _read_window(
         self,
         text: str,
         params: ReadParamsBag,
         *,
         source: str,
     ) -> ToolResult:
-        lines = text.splitlines(keepends=True)
-        total = len(lines)
+        offset = params.offset
+        total = len(text)
 
-        if params.start_line is None and params.end_line is None:
-            if len(text) <= READ_CAP_CHARS:
-                return ToolResult.ok(text, source=source)
+        if offset >= total and text:
             return ToolResult.err(
-                (
-                    f"File is too large to load into context, select chunks of the "
-                    f"document by supplying `start_line`/`end_line`. The file has "
-                    f"{total} lines."
-                ),
-                code="too-large",
-                total_lines=total,
+                f"Offset {offset} is past the end of the file. "
+                f"The file is {total} characters long.",
+                code="offset-out-of-range",
                 source=source,
             )
 
-        start = params.start_line or 1
-        end = params.end_line or total
-        if start > total:
-            return ToolResult.err(
-                f"Line number {start} exceeds file length ({total} lines).",
-                code="line-out-of-range",
-                hint=f"The file has {total} lines.",
-                source=source,
-            )
-        if end > total:
-            end = total
-        chunk = "".join(lines[start - 1 : end])
+        chunk = text[offset : offset + params.length] if params.length is not None else text[offset:]
         if len(chunk) > READ_CAP_CHARS:
             return ToolResult.err(
                 (
-                    f"Selected range is over the {READ_CAP_CHARS}-character "
-                    f"limit. Please select a narrower range."
+                    f"This file can't be read because it exceeds {READ_CAP_CHARS} "
+                    f"character limit. The file is {total} characters long. Use the "
+                    f"{self.NAME} tool again with {Keys.offset} and {Keys.length} to "
+                    f"read it in smaller chunks."
                 ),
                 code="too-large",
-                total_lines=total,
+                total_chars=total,
                 source=source,
             )
-        window = f"{start}-{end}"
-        if start > 1 or end < total:
-            return ToolResult.ok(chunk, source=source, lines=window, total_lines=total, partial=True)
-        return ToolResult.ok(chunk, source=source, lines=window, total_lines=total)
+
+        if offset == 0 and len(chunk) == total:
+            return ToolResult.ok(text, source=source)
+        return ToolResult.ok(
+            chunk,
+            source=source,
+            offset=offset,
+            length=len(chunk),
+            total_chars=total,
+            partial=True,
+        )
