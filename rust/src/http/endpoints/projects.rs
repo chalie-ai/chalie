@@ -44,6 +44,14 @@ pub async fn all(
     Ok(Json(Paginator::new(items, total, per_page, page)))
 }
 
+pub async fn show(Params(id): Params<String>) -> laravel::Result<Json<ProjectResponse>> {
+    let Ok(number) = id.parse::<i64>() else {
+        laravel::abort!(404, "Not found");
+    };
+
+    Ok(Json(ProjectResponse::from(row(number).await?)))
+}
+
 pub async fn store(
     Params(id): Params<String>,
     Valid(body): Valid<ProjectRequest>,
@@ -85,7 +93,8 @@ pub async fn store(
 
     let created = create!(Project { name, colour }).await?;
 
-    Ok(Created(ProjectResponse::from(row(created.id).await?)).into_response())
+    Ok(Created(ProjectResponse::from(row(created.id).await?))
+        .with_header("Location", format!("/api/projects/{}", created.id)))
 }
 
 async fn clash(name: &str, except: Option<i64>) -> laravel::Result<bool> {

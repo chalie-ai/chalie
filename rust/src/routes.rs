@@ -69,6 +69,7 @@ pub fn api(route: &mut Router) {
 
         route.prefix("/projects").group(|route| {
             route.get("/all", endpoints::projects::all);
+            route.get("/{id}", endpoints::projects::show);
             route.post("/{id}", endpoints::projects::store);
         });
 
