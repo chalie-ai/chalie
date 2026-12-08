@@ -112,33 +112,45 @@ onBeforeUnmount(() => {
       </button>
       <span class="artifact-preview__name" :title="name">{{ name }}</span>
       <div class="artifact-preview__actions">
-        <button type="button" class="btn artifact-preview__action" @click="copyLink">
+        <button
+          type="button"
+          class="btn artifact-preview__action"
+          aria-label="Copy link"
+          @click="copyLink"
+        >
           <Icon name="copy" :size="16" />
-          Copy link
+          <span class="artifact-preview__label">Copy link</span>
         </button>
-        <button type="button" class="btn artifact-preview__action" @click="openTab">
+        <button
+          type="button"
+          class="btn artifact-preview__action"
+          aria-label="Open"
+          @click="openTab"
+        >
           <Icon name="external-link" :size="16" />
-          Open
+          <span class="artifact-preview__label">Open</span>
         </button>
         <button
           type="button"
           class="btn btn-danger artifact-preview__action"
+          aria-label="Delete"
           @click="removeArtifact"
         >
           <Icon name="trash-2" :size="16" />
-          Delete
+          <span class="artifact-preview__label">Delete</span>
         </button>
         <div ref="shareWrapRef" class="artifact-preview__share">
           <button
             type="button"
             class="btn artifact-preview__action"
+            aria-label="Share"
             aria-haspopup="menu"
             :aria-expanded="shareOpen"
             @click.stop="toggleShare"
           >
             <Icon v-if="visibility === 'public'" name="globe" :size="16" />
             <Icon v-else name="lock" :size="16" />
-            Share
+            <span class="artifact-preview__label">Share</span>
           </button>
           <div
             v-if="shareOpen"
@@ -230,6 +242,21 @@ onBeforeUnmount(() => {
 .artifact-preview__action {
   height: var(--control-h);
   padding: 0 var(--space-sm);
+}
+
+@media (max-width: 640px) {
+  .artifact-preview__bar {
+    padding: 0 var(--space-md);
+  }
+
+  .artifact-preview__action {
+    width: var(--control-h);
+    padding: 0;
+  }
+
+  .artifact-preview__label {
+    display: none;
+  }
 }
 
 .artifact-preview__share {
