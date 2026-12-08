@@ -1,30 +1,56 @@
-<!-- One step's work, one muted line under what it said: its thinking as a
-     "Thought" head that unfolds to the traces, then what its tool
-     calls did, "Wrote 2 files and read 1 file", that unfolds to one row per
-     call. The running step's head reads "Thinking…" (or the ask it is parked
-     on) and carries the turn's controls. -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { X } from '@lucide/vue';
+import { LoadingSkeleton } from '@chalie/shared';
+import { conversation } from '../../api/conversation';
 import { callsOpen, setCallsOpen, summarizeCalls, thought, visibleCalls, type StepWork } from '../../utils/turnSteps';
 import ToolCallList from './ToolCallList.vue';
 
 const props = defineProps<{
   work: StepWork;
-  /** Overrides the head — the ask a running step is parked on. */
   label?: string | null;
   live?: boolean;
-  /** The caller's subagents reply late (the person's chat): a subagent
-   *  call's mark follows its subagent (see `callMark`). */
   repliesLate?: boolean;
 }>();
 
 const expanded = ref(false);
-const traces = computed(() => props.work.thinking?.traces ?? []);
+const traces = shallowRef<string[] | null>(null);
+const failed = ref(false);
 const head = computed(() => props.label || thought(props.work.thinking) || (props.live ? 'Thinking…' : ''));
 const calls = computed(() => visibleCalls(props.work.tool_calls));
 const summary = computed(() => summarizeCalls(calls.value, props.repliesLate, props.live));
 const open = computed(() => callsOpen(calls.value));
+const count = computed(() => props.work.thinking?.count ?? 0);
+const unfoldable = computed(() => count.value > 0 && Boolean(props.work.id));
+
+let newest = 0;
+let readFor = '';
+
+watch(() => props.work.id, () => {
+  traces.value = null;
+  failed.value = false;
+  readFor = '';
+});
+
+watch([expanded, () => props.work.id, count], () => {
+  if (!expanded.value || !unfoldable.value || !props.work.id) return;
+  const id = props.work.id;
+  const key = `${id}:${count.value}`;
+  if (key === readFor && traces.value) return;
+  const read = ++newest;
+  failed.value = false;
+  conversation.thinking(id).then(
+    (next) => {
+      if (read !== newest) return;
+      traces.value = next;
+      readFor = key;
+    },
+    (err: unknown) => {
+      console.error(`Couldn't load thinking for ${id}`, err);
+      if (read === newest) failed.value = true;
+    },
+  );
+});
 </script>
 
 <template>
@@ -34,13 +60,13 @@ const open = computed(() => callsOpen(calls.value));
         v-if="head"
         type="button"
         class="fold"
-        :aria-expanded="traces.length ? expanded : undefined"
-        :disabled="!traces.length"
+        :aria-expanded="unfoldable ? expanded : undefined"
+        :disabled="!unfoldable"
         @click="expanded = !expanded"
       >
         <span v-if="live" class="activity__mark" />
         <span class="step__label">{{ head }}</span>
-        <span v-if="traces.length" class="fold-chev" aria-hidden="true">›</span>
+        <span v-if="unfoldable" class="fold-chev" aria-hidden="true">›</span>
       </button>
       <template v-if="calls.length">
         <span v-if="head" class="step__sep" aria-hidden="true">·</span>
@@ -56,13 +82,17 @@ const open = computed(() => callsOpen(calls.value));
       <slot />
     </div>
     <div
-      v-if="traces.length"
+      v-if="unfoldable"
       class="trace-body"
       :class="{ 'trace-body--open': expanded }"
       :inert="!expanded"
     >
-      <div class="trace-body__inner">
-        <pre v-for="(trace, i) in traces" :key="i" class="step__trace">{{ trace }}</pre>
+      <div v-if="expanded || traces" class="trace-body__inner">
+        <p v-if="failed" class="call-detail__note call-detail__note--error">Couldn't load this thinking.</p>
+        <LoadingSkeleton v-else-if="!traces" :rows="2" />
+        <template v-else>
+          <pre v-for="(trace, i) in traces" :key="i" class="step__trace">{{ trace }}</pre>
+        </template>
       </div>
     </div>
     <div v-if="calls.length" class="trace-body" :class="{ 'trace-body--open': open }" :inert="!open">

@@ -209,21 +209,6 @@ def _voice_states(rows: list[dict[str, object]]) -> dict[int, str]:
     }
 
 
-def _thinking_states(rows: list[dict[str, object]]) -> dict[int, list[dict[str, object]]]:
-    all_ids = [cast("int", r["id"]) for r in rows]
-    if not all_ids:
-        return {}
-    rows_data = TranscriptThinking.for_transcripts(all_ids)
-    by_id: dict[int, list[dict[str, object]]] = {}
-    for row in rows_data:
-        by_id.setdefault(row.transcript_id, []).append({
-            "thinking_trace": row.thinking_trace,
-            "duration_ms": row.duration_ms,
-            "tokens": row.tokens,
-        })
-    return by_id
-
-
 def _plan_states(rows: list[dict[str, object]]) -> dict[int, list[dict[str, object]]]:
     opener_ids = [cast("int", r["id"]) for r in rows if r["role"] == "user" and not r["joined"]]
     by_id: dict[int, list[dict[str, object]]] = {}
@@ -252,7 +237,7 @@ def _rows_to_messages(rows: list[dict[str, object]]) -> list[dict[str, object]]:
     delegates = _delegates(turn_calls)
 
     voice_states = _voice_states(rows)
-    thinking_states = _thinking_states(rows)
+    thinking_states = TranscriptThinking.summaries([cast("int", r["id"]) for r in rows])
     plan_states = _plan_states(rows)
     cycle_calls: list[dict[str, object]] = []
     for r in rows:
@@ -264,9 +249,9 @@ def _rows_to_messages(rows: list[dict[str, object]]) -> list[dict[str, object]]:
         own_thinking = thinking_states.get(cast("int", r['id']))
         if own_thinking is not None:
             msg["thinking"] = {
-                "traces": [t["thinking_trace"] for t in own_thinking],
-                "duration_ms": sum(cast("int", t["duration_ms"]) for t in own_thinking),
-                "tokens": sum(cast("int", t["tokens"]) for t in own_thinking),
+                "count": own_thinking.trace_count,
+                "duration_ms": own_thinking.duration_ms,
+                "tokens": own_thinking.tokens,
             }
         if r['role'] == 'user':
             cycle_calls = cycle_calls + own if r['joined'] else list(own)
@@ -379,6 +364,12 @@ class TurnSerializerService:
         record["delegate"] = delegate
         record["pages"] = _pages(call, delegate)
         return record
+
+    def thinking(self, transcript_id: int) -> list[str] | None:
+        rows = TranscriptThinking.for_transcripts([transcript_id])
+        if not rows:
+            return None
+        return [row.thinking_trace for row in rows]
 
 
 _default_service: TurnSerializerService | None = None

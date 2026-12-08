@@ -55,6 +55,7 @@ from .endpoints.projects import Projects
 from .endpoints.providers import Providers
 from .endpoints.scheduler import Scheduler
 from .endpoints.threads import ThreadsEndpoint
+from .endpoints.thinking import ThinkingEndpoint
 from .endpoints.tool_calls import ToolCallsEndpoint
 from .endpoints.wrappers import WrappersEndpoint
 
@@ -112,6 +113,8 @@ ROUTES: tuple[Endpoint, ...] = (
 
     SnapshotExportAction("snapshot", "export"),
     SnapshotImportAction("snapshot", "import"),
+
+    ThinkingEndpoint("thinking"),
 
     ThreadsEndpoint("threads"),
     ThreadsArchive("threads", "archive"),

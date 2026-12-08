@@ -55,7 +55,7 @@ export interface ConversationMessage {
   speaker?: string | null;
   reply_from?: { tool_name: string | null; summary: string | null; kind: 'message' | 'reply' | 'thread' } | null;
   voice_state?: 'pending' | 'ready' | 'failed' | null;
-  thinking?: { traces: string[]; duration_ms: number; tokens: number } | null;
+  thinking?: { count: number; duration_ms: number; tokens: number } | null;
   plan?: PlanTask[] | null;
 }
 
@@ -239,6 +239,12 @@ export const conversation = {
 
   toolCall(id: number): Promise<ToolCallDetail> {
     return api.get<SingleEnvelope<ToolCallDetail>>(`/api/tool-calls/${id}`).then((body) => body.result);
+  },
+
+  thinking(id: string): Promise<string[]> {
+    return api
+      .get<SingleEnvelope<{ transcript_id: number; traces: string[] }>>(`/api/thinking/${id}`)
+      .then((body) => body.result.traces);
   },
 
   delegateThread(turnId: number, channel: string, before?: string): Promise<DelegateTurnBlock> {

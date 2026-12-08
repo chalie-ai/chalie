@@ -1,15 +1,4 @@
 <script setup lang="ts">
-/**
- * ActivityLine — the running step of a still-working exchange: the same work a
- * settled row shows (ThinkingAndCalls), live — the stored row's thinking and
- * calls once a refetch returned it, then the act-trail pills running now — its
- * head carrying the turn's controls. Stop always; while the turn is parked on
- * an ask, a ticking "· waiting for you · Ns" note follows — aged from the
- * server's `asked_at` stamp, so it survives a reload. A permission or a
- * sign-in code ask is named on the head and answered there (Deny/Allow, the
- * code typed in); a question is answered on its card above the message box,
- * so the head reads on as the step does.
- */
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { readDomContext } from '../../utils/domContext';
 import { lastUserText } from '../../utils/turnDom';
@@ -28,20 +17,11 @@ import ThinkingAndCalls from './ThinkingAndCalls.vue';
 
 const props = withDefaults(
   defineProps<{
-    /** The exchange's live act-trail pills. */
     pills?: LiveToolPill[];
-    /** The stored row this step runs for, its live calls left out. */
     work?: StepWork | null;
-    /** False where a stop interrupts without handing anything back to undo (a
-     *  delegate's transcript). */
     undoable?: boolean;
-    /** False where this step's stop lives somewhere else: a subagent pop-out
-     *  owns its stop in the pop-out's header, so its live line says
-     *  "Thinking…" and offers no stop of its own. */
     stopControl?: boolean;
-    /** The permission ask, question or sign-in code ask this turn is parked on, if any. */
     ask?: InlineAsk | null;
-    /** The caller's subagents reply late (see `callMark`). */
     repliesLate?: boolean;
   }>(),
   { pills: () => [], work: null, undoable: true, stopControl: true, ask: null, repliesLate: false },
@@ -58,6 +38,7 @@ const askLabel = computed(() => {
 });
 
 const work = computed<StepWork>(() => ({
+  id: props.work?.id,
   thinking: props.work?.thinking,
   tool_calls: [
     ...(props.work?.tool_calls ?? []),
@@ -72,8 +53,6 @@ const work = computed<StepWork>(() => ({
   ],
 }));
 
-// The ask's "waiting" age ticks while it shows, and while this step shows it
-// the input dock leaves it out of its off-screen list.
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -95,10 +74,7 @@ onUnmounted(() => {
 
 async function onStop(): Promise<void> {
   const { turnId, type, channel, dockScope } = readDomContext(rootRef.value);
-  if (turnId == null) return; // Guard: never fire a stop without a target
-  // The restore text (D6) must come from the SAME rendered copy this stop
-  // button belongs to — the same turn_id can render different row sets on
-  // different surfaces (see lastUserText's own doc comment).
+  if (turnId == null) return;
   const turnHost = rootRef.value?.closest<HTMLElement>('[data-turn-id]') ?? null;
   const restoreText = turnHost ? lastUserText(turnHost) : '';
   const target = channel != null ? { channel, turn_id: turnId } : turnId;
