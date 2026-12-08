@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use laravel::db::{self, seeder};
 
-pub const POLICY_SEED_VERSION: &str = "1.4.1-1";
+pub const POLICY_SEED_VERSION: &str = "1.4.3-1";
 
 pub const POLICY_SEED_VERSION_KEY: &str = "policy_seed_version";
 
@@ -11,12 +11,17 @@ const BATCH: usize = 100;
 type Triple = (&'static str, &'static str, &'static str);
 
 const POLICY_SEED: &[Triple] = &[
+    ("chat", "artifact_modify.delete", "allow"),
+    ("chat", "artifact_modify.set_private", "allow"),
+    ("chat", "artifact_modify.set_public", "allow"),
+    ("chat", "artifact_search.glob", "allow"),
+    ("chat", "artifact_search.grep", "allow"),
     ("chat", "bash.compound", "ask"),
     ("chat", "bash.installation", "ask"),
-    ("chat", "bash.modify_file", "ask"),
+    ("chat", "bash.modify_file", "allow"),
     ("chat", "bash.read", "allow"),
     ("chat", "bash.remote_execution", "ask"),
-    ("chat", "bash.web_fetch", "ask"),
+    ("chat", "bash.web_fetch", "allow"),
     ("chat", "calendar.create_event", "ask"),
     ("chat", "calendar.delete_event", "ask"),
     ("chat", "calendar.get_event", "ask"),
@@ -60,7 +65,6 @@ const POLICY_SEED: &[Triple] = &[
     ("chat", "mcp_manager.enable", "internal"),
     ("chat", "mcp_manager.list", "internal"),
     ("chat", "programming_docs_search", "allow"),
-    ("chat", "question", "allow"),
     ("chat", "run_script", "allow"),
     ("chat", "schedule.cancel", "allow"),
     ("chat", "schedule.create", "allow"),
@@ -94,6 +98,11 @@ const POLICY_SEED: &[Triple] = &[
     ("chat", "user_device", "allow"),
     ("chat", "vision", "allow"),
     ("chat", "weather", "allow"),
+    ("external_agent", "artifact_modify.delete", "deny"),
+    ("external_agent", "artifact_modify.set_private", "allow"),
+    ("external_agent", "artifact_modify.set_public", "deny"),
+    ("external_agent", "artifact_search.glob", "allow"),
+    ("external_agent", "artifact_search.grep", "allow"),
     ("external_agent", "bash.compound", "deny"),
     ("external_agent", "bash.installation", "deny"),
     ("external_agent", "bash.modify_file", "deny"),
@@ -143,7 +152,6 @@ const POLICY_SEED: &[Triple] = &[
     ("external_agent", "mcp_manager.enable", "internal"),
     ("external_agent", "mcp_manager.list", "internal"),
     ("external_agent", "programming_docs_search", "allow"),
-    ("external_agent", "question", "allow"),
     ("external_agent", "run_script", "deny"),
     ("external_agent", "schedule.cancel", "deny"),
     ("external_agent", "schedule.create", "deny"),
@@ -177,6 +185,11 @@ const POLICY_SEED: &[Triple] = &[
     ("external_agent", "user_device", "deny"),
     ("external_agent", "vision", "allow"),
     ("external_agent", "weather", "allow"),
+    ("subconscious", "artifact_modify.delete", "allow"),
+    ("subconscious", "artifact_modify.set_private", "allow"),
+    ("subconscious", "artifact_modify.set_public", "allow"),
+    ("subconscious", "artifact_search.glob", "allow"),
+    ("subconscious", "artifact_search.grep", "allow"),
     ("subconscious", "bash.compound", "deny"),
     ("subconscious", "bash.installation", "deny"),
     ("subconscious", "bash.modify_file", "deny"),
@@ -226,7 +239,6 @@ const POLICY_SEED: &[Triple] = &[
     ("subconscious", "mcp_manager.enable", "internal"),
     ("subconscious", "mcp_manager.list", "internal"),
     ("subconscious", "programming_docs_search", "allow"),
-    ("subconscious", "question", "allow"),
     ("subconscious", "run_script", "deny"),
     ("subconscious", "schedule.cancel", "deny"),
     ("subconscious", "schedule.create", "deny"),

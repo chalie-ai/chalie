@@ -94,5 +94,17 @@ http/health: system.py:48
 http/spa: __init__.py:193, __init__.py:260, backend/api/__init__.py:176
 http/system: backend/api/system.py, system.py:575
 routes: __init__.py, backend/api/routes.py, system.py, system.py:48, user_auth.py
-target/debug/build/mime_guess-b9c5cda0a6393f70/out/mime_types_generated: vnd.ms-playready.media.py
-target/debug/build/mime_guess-d922f8f874a252ef/out/mime_types_generated: vnd.ms-playready.media.py
+
+## Re-baselined 8 Dec 22:05 against `d700ec8c` (61 commits past `cf9fa264`)
+Citations above are **at base and stay as written** — they are provenance, not a build list. What changed at the tip:
+- **Citations that no longer resolve (5):** `backend/api/actions/memory/search.py`, `backend/api/response/memory.py`, `backend/models/memory_map.py`, `backend/abilities/save_map.py`, `backend/models/episode.py`. Every one is memory-layer, every one was already condemned by decision 20 / Memory v4. Affects rows `dto/query/memory`, `dto/response/memory`, `http/gate` neighbours only.
+- **Looked gone, are not:** bare `preview.py` = `backend/api/actions/files/preview.py`, `transcribe.py` = `backend/api/actions/voice/transcribe.py`. Short forms are ambiguous; resolve against the tip tree before deleting a row.
+- **Route count at tip: 54 = 14 `Endpoint` + 40 `Action`** (base 51 = 12 + 39). Delta: `−memory/search`, `+settings/auto-archive`, `+threads/edit`, `+artifacts`, `+thinking`.
+- Two junk rows pointing at `target/debug/build/…mime_types_generated` were removed — build output, never a port target.
+
+## Forward rows (no Rust file yet — the map the next pass writes into)
+TODO(pass 15) http/artifacts: backend/api/endpoints/artifacts.py, api/request/artifacts.py, api/response/artifacts.py, services/artifact_service.py, contracts/params/artifact_params_bag.py, artifact_name_params_bag.py, artifact_modify_params_bag.py
+TODO(pass 1B) http/thinking: backend/api/endpoints/thinking.py, api/response/thinking.py, services/turn_serializer_service.py (aa177032 split the trace read out of the thread read — `dto/contract/message.rs` currently carries `thinking` inline, the old shape)
+TODO(pass 1B) http/threads: backend/api/thread_page.py (3347927a — a thread read returns the newest 20 exchanges, `limit` + `before` validated as positive ints), backend/services/turn_serializer_service.py
+TODO(pass 1B) http/envelope: backend/api/__init__.py (7cbafcd2 — zstd/brotli/gzip on JSON only); http/files: backend/api/actions/files/preview.py (7c91ca48 — `private, max-age=604800, must-revalidate` on images only)
+

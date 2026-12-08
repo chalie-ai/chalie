@@ -38,3 +38,15 @@ models/user_synthesis: backend/models/user_synthesis.py, user_synthesis.py:31, u
 models/vault_config: backend/services/vault_service.py:413, vault_service.py:413
 models/vault_secrets: services/vault_service.py
 models/wrapper_tokens: backend/services/wrapper_auth_service.py:46, wrapper_auth_service.py:178, wrapper_auth_service.py:61
+
+## Re-baselined 8 Dec 22:05 against `d700ec8c` (61 commits past `cf9fa264`)
+- **Rows whose v1 source is gone (4):** `models/episodes` (`backend/models/episode.py` deleted), `models/memory_map` (`backend/models/memory_map.py`, `abilities/save_map.py` deleted), and anything citing `services/memory_recall_service.py`. The tables those rows protect were deleted by decision 20 on 5 Dec — upstream independently deleted the same three six days later, so the rows are provenance for a decision already taken, not open work.
+- **`models/llm_call_log` is stale in shape, not in name.** At the tip the table is `id, provider, model, tokens_input, tokens_output, tokens_cache, created_at` — `type`, `channel`, `tokens_cache_read`, `tokens_cache_create`, `tokens_thinking`, `latency_ms`, `prefill_ms`, `decode_ms` and `idx_llm_call_log_channel` are **out** (`1e0d205d`). Our model and migration still carry the wide base shape, and `http/system.rs` aggregates over it in 4 places. Open fork — see the question in this turn.
+- **`db/seed/policy`** now also points at the tip asset: `backend/abilities/assets/policy_defaults.json` (261 triples / 87 perms). v2 keeps the seed inline as a Rust const — that difference is a decision, not drift. Upstream's `delete_unseeded()` reap has **no v2 counterpart**: our seeder only upserts.
+- **`models/transcript_thinking` gains a second life at the tip:** `api/endpoints/thinking.py` + `api/response/thinking.py` read it on demand by `transcript_id` (`aa177032`); the table definition is unchanged, the read path is new.
+
+## Forward rows (no Rust file yet)
+TODO(pass 8) models/memories: backend/models/memory.py (471 lines, new since base), schema.sql `memories(id, happened_on, line, body, created_at, updated_at)`
+TODO(pass 8) models/memory_keywords: schema.sql `memory_keywords(memory_id, keyword)` composite PK, `ON DELETE CASCADE` — `idx_memory_keywords_keyword`
+TODO(pass 8) models/memory_links: schema.sql `memory_links(from_id, to_id)` composite PK — **`from_id` CASCADEs, `to_id` does not**, so a delete must re-point incoming `[[id]]` links to `replaced_by` first
+TODO(pass 15) — artifacts: **no table, no migration, no model.** A file store: `data/artifacts/<private|public>/<name>.html`, name `fullmatch ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`, visibility switch by `os.replace`. Maps to `services/file_mapper_service.py` (path guard) + `services/artifact_service.py`

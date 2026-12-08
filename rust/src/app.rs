@@ -12,8 +12,8 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
         // Decision 33: production boots seed, not just `db:seed`. The seeders are
-        // idempotent — `policy_seed_version` gates the 249 triples — so a boot on an
-        // already-seeded DB is a no-op (measured: 249 rows after two runs, not 498).
+        // idempotent — `policy_seed_version` gates the 261 triples — so a boot on an
+        // already-seeded DB is a no-op (measured: 261 rows after two runs, not 522).
         //
         // Guarded, not unconditional: laravel-rust runs every `booted` hook before any
         // console command, so seeding on a schema-less DB makes `migrate` itself fail with
