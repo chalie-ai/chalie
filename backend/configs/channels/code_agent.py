@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
+from abilities.bash import BashAbility
 from abilities.delete import DeleteAbility
 from abilities.edit_file import EditFileAbility
 from abilities.make_dir import MakeDirAbility
@@ -42,6 +43,7 @@ _PINNED_TOOLS: tuple[str, ...] = (
     MoveAbility.NAME,
     EditFileAbility.NAME,
     RunScriptAbility.NAME,
+    BashAbility.NAME,
 )
 
 

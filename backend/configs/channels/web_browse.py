@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
+from abilities.bash import BashAbility
 from abilities.browser import BrowserAbility
 from abilities.memory_read import MemoryRead
 from abilities.memory_search import MemorySearch
@@ -29,6 +30,7 @@ _WEB_BROWSE_TOOLS: tuple[str, ...] = (
     WebFetchAbility.NAME,
     ReadAbility.NAME,
     VisionAbility.NAME,
+    BashAbility.NAME,
 )
 
 

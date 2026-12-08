@@ -40,7 +40,6 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.FILE_OPERATIONS
 
     def get_summary(self) -> str:
-        from abilities.bash import BashAbility  # noqa: PLC0415
         from abilities.read import ReadAbility  # noqa: PLC0415
 
         return (
@@ -49,8 +48,7 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
             "attachments, screenshots, PDFs — by their saved text, including "
             "what is in an image. Searches your home directory unless you pass "
             "a directory. "
-            f"Use this BEFORE reaching for {BashAbility.NAME} when you need to find a file you "
-            f"don't already know the path of. Use in conjunction with the `{ReadAbility.NAME}` "
+            f"Use in conjunction with the `{ReadAbility.NAME}` "
             "tool to then get a located file's contents into context."
         )
 

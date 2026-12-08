@@ -5,17 +5,22 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 from abilities._delegate import replies_late, reply_follow_up
+from abilities.bash import BashAbility
 from abilities.code_agent import CodeAgentAbility
+from abilities.edit_file import EditFileAbility
 from abilities.find_tools import FindToolsAbility
 from abilities.memory_write import MemoryWrite
 from abilities.message_parent import chat_turn, first_turn, later_turn
 from abilities.pim import PimAbility
 from abilities.plan import PlanAbility, plans
+from abilities.read import ReadAbility
+from abilities.search_files import SearchFilesAbility
 from abilities.subtask import SubtaskAbility, speaker
 from abilities.web_browse import WebBrowseAbility
 from abilities.web_search import WebSearchAbility
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
+from configs.enums.policy_channel import PolicyChannel
 from exceptions import UnroutedPromptChannel
 from models.agent import Agent
 from models.memory import MemoryRow
@@ -116,6 +121,13 @@ NEVER use markdown syntax. Use <b> not **, use <i> not _, use <h1> not #, use <u
 
 _PLAIN_TEXT_REPLY = "\n\nReply with plain text, no markdown, formatting of any kind."
 
+_SHELL_FILE_HINT = (
+    "\n\nYou may use your "
+    f"{BashAbility.NAME} tool to quickly find files, keywords with `grep`, `glob`, etc.. "
+    "or make small edits with `sed` or similar instead of relying on "
+    f"{ReadAbility.NAME}/{EditFileAbility.NAME}/{SearchFilesAbility.NAME}."
+)
+
 
 class PromptService:
     """Builds the turn's system/user/definition prompts and vision image payload,
@@ -133,12 +145,21 @@ class PromptService:
             base += _SAVING_MEMORIES
         if replies_late(self.mp.config.type()):
             base += _KEEPING_THE_CHAT_MOVING
+        if self._can_call_bash():
+            base += _SHELL_FILE_HINT
         if self.mp.config.RENDERS_HTML:
             subagent = delegate_type(self.mp.config.channel) is not None
             base += _PLAIN_TEXT_REPLY if subagent else _RESPONSE_FORMAT
         if locale := self.locale_line():
             base += f"\n\n{locale}"
         return self._substitute_content_field(base)
+
+    def _can_call_bash(self) -> bool:
+        config = self.mp.config
+        return BashAbility.NAME in config.always_available or (
+            FindToolsAbility.NAME in config.always_available
+            and config.policy_channel is not PolicyChannel.EXTERNAL_AGENT
+        )
 
     @staticmethod
     def locale_line() -> str:

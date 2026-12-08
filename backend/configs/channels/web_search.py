@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
+from abilities.bash import BashAbility
 from abilities.memory_read import MemoryRead
 from abilities.memory_search import MemorySearch
 from abilities.news import NewsAbility
@@ -29,6 +30,7 @@ _WEB_SEARCH_TOOLS: tuple[str, ...] = (
     NewsAbility.NAME,
     WebFetchAbility.NAME,
     ReadAbility.NAME,
+    BashAbility.NAME,
 )
 
 
