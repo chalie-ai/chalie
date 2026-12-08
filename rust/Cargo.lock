@@ -416,10 +416,12 @@ version = "2.0.0"
 dependencies = [
  "laravel-rust",
  "libsqlite3-sys",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
  "sqlite-vec",
+ "zeroize",
 ]
 
 [[package]]

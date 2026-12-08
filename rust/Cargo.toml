@@ -62,4 +62,18 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 
+# Vault envelope crypto (src/vault.rs): ring::pbkdf2 + ring::aead::AES_256_GCM.
+# Both lines grow Cargo.lock by zero packages — measured: ring 0.17.14 already
+# enters the graph through rustls 0.23.48 (reqwest -> hyper-rustls) and zeroize
+# 1.9.2 is a non-optional dependency of laravel-rust-core 0.2.0. The RustCrypto
+# alternative (aes-gcm 0.11.1, already present as laravel-rust-core's own cipher,
+# plus pbkdf2 for the KDF) measured 381 -> 382 lock packages, i.e. one genuinely
+# new crate, and no AEAD saving: both AES-GCM implementations are already linked
+# either way. laravel::crypt was rejected on format, not on quality — it is the
+# Laravel Encrypter (APP_KEY `base64:` keys, base64(JSON{iv,value,mac,tag})
+# payload, AES-CBC/GCM), which cannot reproduce v1's nonce||ct||tag over a
+# PBKDF2-wrapped DEK.
+ring = "0.17"
+zeroize = "1"
+
 [dev-dependencies]

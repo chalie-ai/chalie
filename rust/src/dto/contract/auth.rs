@@ -29,8 +29,12 @@ pub struct LoginRequest {
     pub password: laravel::hash::Password,
 }
 
+/// v1 `api/dto/auth.py:41-49` — `ok` is on the wire for all three auth verbs
+/// (`user_auth.py:135` register, `:188` login, `:220` logout), and `vault_state`
+/// is absent on logout, which the skip on the `Option` reproduces.
 #[derive(Debug, Clone, Serialize)]
 pub struct VaultResult {
+    pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vault_state: Option<String>,
 }
