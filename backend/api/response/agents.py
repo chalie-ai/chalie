@@ -1,24 +1,20 @@
-"""Outbound DTO for the agents endpoint group."""
-
 from __future__ import annotations
 
 from .response import Response
 
 
 class AgentResponse(Response):
-    """One ``agents`` row as plain data, plus what a surface draws it from: the
-    subagent's own ``channel`` and the ``summary`` of the call that started it
-    (``""`` when the call gave none). The same shape the ``agent_changed``
-    frame carries."""
+    """One ``agents`` row as plain data, plus the ``channel`` it runs on and the
+    ``summary`` of the call that started it."""
 
     agent_id: int
     spawned_by_channel: str
-    spawned_in_turn: int
+    spawned_in_thread: int
     type: str
     prompt: str
     status: str
     response_id: int | None
-    turn_id: int
+    thread_id: int
     context_id: int | None
     channel: str
     summary: str

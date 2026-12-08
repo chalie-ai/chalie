@@ -1,9 +1,3 @@
-<!-- One open ask as a row: where it came from, what it asks, how long it has
-     waited. A permission is answered right here (Deny/Allow), and so is a
-     sign-in code ask (its code typed in); a hand-off is answered with Done on
-     its browser tab. A question has a card of its own (QuestionCard). Open is
-     the caller's to act on: a hand-off always has one (its tab), a permission
-     or a code ask only when it has a turn the user can open. -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useAsksStore, type RowAsk } from '../stores/asks';
@@ -12,7 +6,6 @@ import AskCodeEntry from './AskCodeEntry.vue';
 
 const props = defineProps<{
   ask: RowAsk;
-  /** The clock the "waiting for you" age is read against. */
   now: number;
 }>();
 
@@ -31,7 +24,7 @@ const label = computed(() => {
   <div class="activity activity--docked">
     <span class="activity__lead">
       <span class="activity__mark" />
-      <span v-if="ask.data.origin" class="activity__origin">{{ originLabel(ask.data.origin) }} · #{{ ask.data.origin.turn_id }} ·</span>
+      <span v-if="ask.data.origin" class="activity__origin">{{ originLabel(ask.data.origin) }} · #{{ ask.data.origin.thread_id }} ·</span>
       <span class="activity__label">{{ label }}</span>
     </span>
     <span class="activity__controls">
@@ -63,10 +56,7 @@ const label = computed(() => {
 </template>
 
 <style>
-/* The chat app's live activity line (ActivityLine, ThinkingAndCalls) wears
-   these classes too, so they are not scoped. */
 
-/* The mark pulses pink while the turn works. */
 .activity__mark {
   flex-shrink: 0;
   width: 6px;
@@ -83,8 +73,6 @@ const label = computed(() => {
   color: var(--text);
 }
 
-/* An ask's lead and a running step's controls each hold together; the
-   action label ellipsizes. Controls wrap rather than run off a narrow screen. */
 .activity__lead,
 .activity__controls {
   display: inline-flex;
@@ -106,7 +94,6 @@ const label = computed(() => {
   white-space: nowrap;
 }
 
-/* Stop and Open are quiet text buttons that fill on hover. */
 .activity__stop {
   display: inline-flex;
   align-items: center;
@@ -139,8 +126,6 @@ const label = computed(() => {
   content: '· ';
 }
 
-/* Deny and Allow are one pair with the regular button's metrics: closer to
-   each other than to the words before them, and wrapping together with no indent. */
 .activity__answers {
   display: inline-flex;
   gap: var(--space-xs);
@@ -159,12 +144,10 @@ const label = computed(() => {
   translate: 0 1px;
 }
 
-/* A sign-in code ask's Send stays disabled until the code is complete. */
 .activity__answer:disabled {
   opacity: 0.45;
 }
 
-/* Allow is the screen's primary action, so it takes the one accent. */
 .activity__answer--allow {
   background: var(--pink);
   color: var(--on-pink);
@@ -183,8 +166,6 @@ const label = computed(() => {
   background: var(--cell);
 }
 
-/* A docked ask (the chat dock, the Brain's sticky dock) is a raised card whose
-   words read like the conversation and wrap instead of widening the page. */
 .activity--docked {
   display: flex;
   flex-wrap: wrap;
@@ -197,8 +178,6 @@ const label = computed(() => {
   background: var(--surface-2);
 }
 
-/* The card is Deny's own ground, so Deny steps up one fill to stay a button,
-   and Open fills on hover to that same step. */
 .activity--docked .activity__answer--deny,
 .activity--docked .activity__stop:hover {
   background: var(--cell);
@@ -214,7 +193,6 @@ const label = computed(() => {
   white-space: normal;
 }
 
-/* Wider than a phone, the answers sit at the card's right edge. */
 @media (min-width: 641px) {
   .activity--docked .activity__controls {
     margin-inline-start: auto;

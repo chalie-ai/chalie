@@ -34,13 +34,13 @@ const asks = useAsksStore();
 const pendingAsk = computed<InlineAsk | null>(() =>
   channel.value == null
     ? (asks.inline.find(
-        (a) => a.data.origin?.turn_id === props.block.turn_id && a.data.origin.type === props.type,
+        (a) => a.data.origin?.thread_id === props.block.thread_id && a.data.origin.type === props.type,
       ) ?? null)
     : null,
 );
 
 const liveLine = computed(() => ({
-  pills: props.block.working ? liveTrailsFor(channel.value ?? props.type, props.block.turn_id).flatMap((t) => t.pills) : [],
+  pills: props.block.working ? liveTrailsFor(channel.value ?? props.type, props.block.thread_id).flatMap((t) => t.pills) : [],
   undoable: channel.value == null,
   stopControl: channel.value == null,
   ask: pendingAsk.value,
@@ -217,7 +217,7 @@ interface RowEntry {
 const notedRows = computed<DisplayRow[]>(() => {
   if (channel.value != null) return displayRows.value;
   const rows = [...displayRows.value];
-  compaction.notesFor(props.type, props.block.turn_id).forEach((note, i) => {
+  compaction.notesFor(props.type, props.block.thread_id).forEach((note, i) => {
     const at = note.afterId == null ? rows.length : lastRowAtOrBefore(rows, note.afterId) + 1;
     rows.splice(at, 0, { kind: 'note', key: `note-${i}`, tokensSaved: note.tokensSaved });
   });
@@ -246,7 +246,7 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
 <template>
   <div
     class="turn-view"
-    :data-turn-id="block.turn_id"
+    :data-turn-id="block.thread_id"
     :data-type="channel ? undefined : type"
     :data-channel="channel ?? undefined"
     :data-subtasks-running="subtasksRunning || undefined"

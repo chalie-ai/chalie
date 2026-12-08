@@ -24,7 +24,7 @@ const loaded = ref(false);
 
 function noteBlock(block: ConversationTurnBlock): void {
   const keep = !!block.archived === session.listArchived;
-  const listed = groupsRef.value?.querySelector(`[data-turn-id="${block.turn_id}"]`) != null;
+  const listed = groupsRef.value?.querySelector(`[data-turn-id="${block.thread_id}"]`) != null;
   if (keep ? !listed && block.working : listed) void session.refreshArchivedCount();
 }
 

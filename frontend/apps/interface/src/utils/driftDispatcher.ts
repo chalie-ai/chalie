@@ -77,7 +77,7 @@ export function isTurnExecutionEvent(data: WsPushEvent): boolean {
   const exec = data as unknown as WsTurnExecutionEvent;
   return (
     typeof exec.state === 'string' && TURN_EXECUTION_STATES.has(exec.state)
-    && exec.turn_id != null && exec.started_at != null
+    && exec.thread_id != null && exec.started_at != null
   );
 }
 
@@ -90,7 +90,7 @@ export function dispatchDrift(data: WsPushEvent): void {
 
 function _dispatchToolCall(data: WsPushEvent): boolean {
   if (!isToolCallEvent(data)) return false;
-  const turnId = (data as { turn_id?: number | null }).turn_id ?? null;
+  const turnId = (data as { thread_id?: number | null }).thread_id ?? null;
   if (turnId == null) return true;
   const feed = delegateChannel(data) ?? resolveFrameType(turnId, (data as { type?: string | null }).type);
   if (feed == null) {
@@ -117,7 +117,7 @@ function _dispatchToolCall(data: WsPushEvent): boolean {
 function _dispatchTurnSignal(data: WsPushEvent): boolean {
   if (!isTurnSignal(data)) return false;
   const status = (data as { status?: string }).status;
-  const turnId = (data as { turn_id?: number | null }).turn_id ?? null;
+  const turnId = (data as { thread_id?: number | null }).thread_id ?? null;
   const channel = delegateChannel(data);
   switch (status) {
     case 'updated': {
@@ -195,43 +195,43 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   const exec = data as unknown as WsTurnExecutionEvent;
   const channel = delegateChannel(data);
   if (channel != null) {
-    _dispatchDelegateExecution(exec.turn_id, channel, exec.state);
+    _dispatchDelegateExecution(exec.thread_id, channel, exec.state);
     return true;
   }
-  const type = resolveFrameType(exec.turn_id, exec.type);
+  const type = resolveFrameType(exec.thread_id, exec.type);
   if (type == null) {
-    console.warn('[driftDispatcher] turn_execution frame for turn', exec.turn_id, 'has no resolvable type — dropped');
+    console.warn('[driftDispatcher] turn_execution frame for turn', exec.thread_id, 'has no resolvable type — dropped');
     return true;
   }
   const h = hooks();
 
   if (exec.state === 'working') {
-    setTurnWorking(exec.turn_id, type, true);
-    void _refetchAndUpsert(exec.turn_id, type);
+    setTurnWorking(exec.thread_id, type, true);
+    void _refetchAndUpsert(exec.thread_id, type);
     return true;
   }
 
   if (exec.state === 'cancelled') {
-    _dispatchCancelled(exec.turn_id, type);
+    _dispatchCancelled(exec.thread_id, type);
     return true;
   }
 
-  setTurnWorking(exec.turn_id, type, false);
-  clearLiveTurn(type, exec.turn_id);
-  void _refetchAndUpsert(exec.turn_id, type, { force: true }).catch((err: unknown) => {
-    console.warn('[driftDispatcher] settle refetch failed for turn', exec.turn_id, type, err);
+  setTurnWorking(exec.thread_id, type, false);
+  clearLiveTurn(type, exec.thread_id);
+  void _refetchAndUpsert(exec.thread_id, type, { force: true }).catch((err: unknown) => {
+    console.warn('[driftDispatcher] settle refetch failed for turn', exec.thread_id, type, err);
   });
   if (exec.state === 'crashed') {
     h.setErrorMessage('Turn failed unexpectedly');
   }
-  if (!isOpenPanelTurn(exec.turn_id, type)) {
-    setTurnDone(exec.turn_id, type, true);
+  if (!isOpenPanelTurn(exec.thread_id, type)) {
+    setTurnDone(exec.thread_id, type, true);
   } else {
-    void convoApi.markThreadRead(exec.turn_id, type).catch((err: unknown) => {
-      console.warn('[driftDispatcher] mark-read failed for turn', exec.turn_id, type, err);
+    void convoApi.markThreadRead(exec.thread_id, type).catch((err: unknown) => {
+      console.warn('[driftDispatcher] mark-read failed for turn', exec.thread_id, type, err);
     });
   }
-  void h.finishTurn(exec.turn_id, type);
+  void h.finishTurn(exec.thread_id, type);
   return true;
 }
 

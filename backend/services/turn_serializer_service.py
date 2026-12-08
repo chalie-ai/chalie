@@ -101,7 +101,6 @@ def _base_message(r: dict[str, object]) -> dict[str, object]:
         "content": r['content'] or "",
         "timestamp": format_date(cast("str", r['created_at']), CHAT_TIMESTAMP_FMT, for_ui=True) or "",
         "created_at": parse_utc(cast("str", r['created_at'])).isoformat(),
-        "turn_id": r['turn_id'],
     }
 
 
@@ -152,9 +151,9 @@ def _delegates(calls: list[dict[str, object]]) -> dict[int, dict[str, object]]:
         if AbilityRegistry.is_watchable_delegate(cast("str", c["tool_name"]))
     })
     for entry in delegates.values():
-        channel, turn_id = cast("str", entry["channel"]), cast("int", entry["turn_id"])
-        entry["working"] = TurnExecution.open_turn(channel, turn_id) is not None
-        entry.update(_end_state(TurnExecution.latest(channel, turn_id)))
+        channel, thread_id = cast("str", entry["channel"]), cast("int", entry["thread_id"])
+        entry["working"] = TurnExecution.open_turn(channel, thread_id) is not None
+        entry.update(_end_state(TurnExecution.latest(channel, thread_id)))
     return delegates
 
 
@@ -178,7 +177,7 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
     if call.tool_name != WebBrowseAbility.NAME or delegate is None:
         return []
     pages: list[dict[str, str]] = []
-    for child in ToolCall.by_turn(cast("str", delegate["channel"]), cast("int", delegate["turn_id"])):
+    for child in ToolCall.by_turn(cast("str", delegate["channel"]), cast("int", delegate["thread_id"])):
         if child.tool_name != BrowserAbility.NAME:
             continue
         page = _browser_page(child)
@@ -323,7 +322,7 @@ class TurnSerializerService:
 
         state = Thread.feed_states(channel, [turn_id]).get(turn_id)
         return {
-            "turn_id": turn_id,
+            "thread_id": turn_id,
             "gist": _bulk_gists(channel, [turn_id]).get(turn_id),
             "preview": cast("str", rows[0]["content"] or "")[:_PREVIEW_CHARS] if rows else "",
             "last_activity_at": rows[-1]["created_at"] if rows else None,
@@ -338,7 +337,7 @@ class TurnSerializerService:
             "unread": state.unread if state else False,
             "context_size": state.context_size if state else None,
             "questions": [] if config_type is None else [
-                ask.to_dict() for ask in AskUser.questions_on(Origin(type=config_type, turn_id=turn_id))
+                ask.to_dict() for ask in AskUser.questions_on(Origin(type=config_type, thread_id=turn_id))
             ],
             **_end_state(latest),
         }

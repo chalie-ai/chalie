@@ -131,7 +131,7 @@ class TurnExecutionService:
         children = Transcript.delegate_turns({cast("int", c.id): (c.created_at, None) for c in cancelled.calls})
         for entry in children.values():
             cls.cancel_turn(
-                cast("str", entry["channel"]), cast("int", entry["turn_id"]),
+                cast("str", entry["channel"]), cast("int", entry["thread_id"]),
                 stop_reason=STOP_REASON_PARENT_STOPPED,
             )
 

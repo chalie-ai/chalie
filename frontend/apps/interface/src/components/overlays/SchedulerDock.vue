@@ -1,11 +1,4 @@
 <script setup lang="ts">
-/**
- * Scheduler dock — side panel listing active prompt-schedule threads.
- * Each row shows the thread's gist/preview, a blinker driven by the schedule
- * feed's threadPhase, and opens the thread panel on click.
- *
- * Open/close is driven by session.schedulerDockOpen. Polling runs only while open.
- */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ConfigType, describeCron } from '@chalie/shared';
 import { useSessionStore } from '../../stores/session';
@@ -18,30 +11,23 @@ const POLL_INTERVAL_MS = 60_000;
 
 const session = useSessionStore();
 
-// ── Local state ───────────────────────────────────────────────────────────────
-
 const turns = ref<SchedulerTurn[]>([]);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
-// Scheduled turns don't render on the thread list, so `threadPhase` reads DOM
-// contract state globally (any rendered copy, e.g. an open thread panel) —
-// bumped on every 'turn-state-changed' so the dock's dots stay live.
 const activityTick = ref(0);
 function bumpActivity(): void {
   activityTick.value++;
 }
 function phase(turn: SchedulerTurn): 'working' | 'done' | null {
   void activityTick.value;
-  return threadPhase(turn.turn_id, ConfigType.SCHEDULED);
+  return threadPhase(turn.thread_id, ConfigType.SCHEDULED);
 }
-
-// ── Polling ───────────────────────────────────────────────────────────────────
 
 async function loadTurns(): Promise<void> {
   try {
     turns.value = await scheduler.turns();
+    // eslint-disable-next-line no-empty
   } catch {
-    /* keep stale rows rather than blanking on transient error */
   }
 }
 
@@ -59,7 +45,6 @@ function stopPolling(): void {
   }
 }
 
-// Polling runs only while the dock is open.
 watch(
   () => session.schedulerDockOpen,
   (open) => {
@@ -76,14 +61,11 @@ onBeforeUnmount(() => {
   stopPolling();
 });
 
-// ── Row interaction ───────────────────────────────────────────────────────────
-
 function openTurn(turn: SchedulerTurn): void {
-  session.openThreadPanel(turn.turn_id, ConfigType.SCHEDULED);
+  session.openThreadPanel(turn.thread_id, ConfigType.SCHEDULED);
   session.closeSchedulerDock();
 }
 
-/** Cadence sub-label for a dock row, derived from the schedule's cron fields. */
 function cadence(turn: SchedulerTurn): string {
   return describeCron(turn.minute, turn.hour, turn.day, turn.month, turn.weekday);
 }
@@ -99,7 +81,7 @@ function cadence(turn: SchedulerTurn): string {
 
     <button
       v-for="turn in turns"
-      :key="turn.turn_id"
+      :key="turn.thread_id"
       class="drawer-row"
       @click="openTurn(turn)"
     >

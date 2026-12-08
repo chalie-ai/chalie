@@ -12,7 +12,7 @@ from .response import Response
 class ThreadSummary(Response):
     """One collapsed feed row of the thread list."""
 
-    turn_id: int | None = None
+    thread_id: int | None = None
     last_activity_at: str | None = None
     preview: str
     row_count: int
@@ -26,7 +26,7 @@ class ThreadSummary(Response):
 class TurnBlock(Response):
     """One turn's block: the single read, every batch entry and the websocket refetch share this shape."""
 
-    turn_id: int
+    thread_id: int
     gist: str | None = None
     preview: str
     last_activity_at: str | None = None
@@ -56,34 +56,34 @@ class ThreadSettings(Response):
 
     provider_id: int | None
     thinking_level: str
-    turn_id: int | None
+    thread_id: int | None
 
 
 class ThreadArchive(Response):
     """``/api/threads/archive/<turn_id>`` body — whether the thread is now archived."""
 
-    turn_id: int
+    thread_id: int
     archived: bool
 
 
 class ThreadRename(Response):
     """``/api/threads/rename/<turn_id>`` body — the thread's new name."""
 
-    turn_id: int
+    thread_id: int
     gist: str
 
 
 class ThreadProject(Response):
     """``/api/threads/project/<turn_id>`` body — where the thread is filed."""
 
-    turn_id: int
+    thread_id: int
     project_id: int | None
 
 
 class ThreadRead(Response):
     """``/api/threads/read/<turn_id>`` body — the thread is read up to its newest row."""
 
-    turn_id: int
+    thread_id: int
     unread: bool
 
 
@@ -93,7 +93,7 @@ class TurnExecution(Response):
     id: int
     channel: str
     type: str | None
-    turn_id: int
+    thread_id: int
     started_at: datetime
     ended_at: datetime | None
     cancel_requested: bool
@@ -130,7 +130,7 @@ class ThreadQueue(Response):
 class ThreadQueueEdit(Response):
     """Result of ``POST /api/threads/edit/<turn_id>``: the lane whose waiting message was replaced."""
 
-    turn_id: int
+    thread_id: int
     message: str
 
 

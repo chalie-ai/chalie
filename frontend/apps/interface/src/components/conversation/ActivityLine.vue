@@ -77,7 +77,7 @@ async function onStop(): Promise<void> {
   if (turnId == null) return;
   const turnHost = rootRef.value?.closest<HTMLElement>('[data-turn-id]') ?? null;
   const restoreText = turnHost ? lastUserText(turnHost) : '';
-  const target = channel != null ? { channel, turn_id: turnId } : turnId;
+  const target = channel != null ? { channel, thread_id: turnId } : turnId;
   await session.requestStop(target, type, dockScope, restoreText);
 }
 </script>

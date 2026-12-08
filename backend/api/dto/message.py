@@ -7,8 +7,8 @@ from .segment import Segment
 
 
 class Thinking(DTO):
-    """One transcript row's thinking totals: how many traces it has, with their
-    summed ``duration_ms`` and ``tokens``; the texts come from a read of the row."""
+    """One transcript row's thinking totals: trace count, summed ``duration_ms``
+    and ``tokens``; the texts come from a read of the row."""
 
     count: int
     duration_ms: int
@@ -16,8 +16,7 @@ class Thinking(DTO):
 
 
 class PlanTask(DTO):
-    """One task of the plan the agent kept while working a message: its number,
-    title, task and status."""
+    """One task of the plan the agent kept while working a message."""
 
     number: int
     title: str
@@ -26,8 +25,7 @@ class PlanTask(DTO):
 
 
 class ReplyFrom(DTO):
-    """The subagent a late reply or a mid-run message came from, named by its
-    tool, the summary of the call that started it, and the kind of arrival."""
+    """The subagent a late reply or a mid-run message came from."""
 
     tool_name: str | None
     summary: str | None
@@ -43,7 +41,6 @@ class Message(DTO):
     content: str
     timestamp: str
     created_at: str
-    turn_id: int | None = None
     attachments: list[Attachment] | None = None
     tool_calls: list[Chip] | None = None
     segments: list[Segment] | None = None

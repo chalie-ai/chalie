@@ -57,7 +57,6 @@ const reply = {
   content: ${JSON.stringify(WIDE_REPLY)},
   timestamp: at,
   created_at: at,
-  turn_id: 5,
 };
 
 createApp({
@@ -162,7 +161,7 @@ function serve(route: Route): Promise<void> {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ success: true, result: { turn_id: -1, provider_id: 1, thinking_level: 'auto' } }),
+      body: JSON.stringify({ success: true, result: { thread_id: -1, provider_id: 1, thinking_level: 'auto' } }),
     });
   }
   return route.abort();

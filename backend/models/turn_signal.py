@@ -14,7 +14,7 @@ class TurnSignal(WsMessage):
 
     @classmethod
     def updated(cls, mp: "MessageProcessor") -> Self:
-        return cls(status="updated", turn_id=mp.turn_id, type=mp.config.type_value())
+        return cls(status="updated", thread_id=mp.turn_id, type=mp.config.type_value())
 
     @classmethod
     def message_queue(cls, mp: "MessageProcessor", thread_id: int) -> Self:
@@ -27,7 +27,7 @@ class TurnSignal(WsMessage):
     @classmethod
     def provider_retry(
         cls,
-        turn_id: int | None,
+        thread_id: int | None,
         type_: str | None,
         attempt: int,
         max_attempts: int,
@@ -35,7 +35,7 @@ class TurnSignal(WsMessage):
     ) -> Self:
         return cls(
             status="provider_retry",
-            turn_id=turn_id,
+            thread_id=thread_id,
             type=type_,
             attempt=attempt,
             max_attempts=max_attempts,
@@ -46,20 +46,20 @@ class TurnSignal(WsMessage):
     def context_size(cls, mp: "MessageProcessor", context_size: float) -> Self:
         return cls(
             status="context_size",
-            turn_id=mp.turn_id,
+            thread_id=mp.turn_id,
             type=mp.config.type_value(),
             context_size=context_size,
         )
 
     @classmethod
     def compacting(cls, mp: "MessageProcessor") -> Self:
-        return cls(status="compacting", turn_id=mp.turn_id, type=mp.config.type_value())
+        return cls(status="compacting", thread_id=mp.turn_id, type=mp.config.type_value())
 
     @classmethod
     def compacted(cls, mp: "MessageProcessor", tokens_saved: int | None, after_id: int | None) -> Self:
         return cls(
             status="compacted",
-            turn_id=mp.turn_id,
+            thread_id=mp.turn_id,
             type=mp.config.type_value(),
             tokens_saved=tokens_saved,
             after_id=after_id,

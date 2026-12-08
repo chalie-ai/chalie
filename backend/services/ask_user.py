@@ -37,7 +37,7 @@ class Origin(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     type: str
-    turn_id: int
+    thread_id: int
 
 
 class PermissionAsk(BaseModel):

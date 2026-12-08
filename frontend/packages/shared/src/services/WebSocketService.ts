@@ -1,7 +1,6 @@
 import type { GetHost } from './types';
 import { ConfigType } from '../config/configType';
 
-// Server → client inbound events, discriminated on `type`.
 export interface WsMessageEvent {
   type: 'message';
   [k: string]: unknown;
@@ -10,102 +9,46 @@ export interface WsPingEvent {
   type: 'ping';
 }
 
-/** Mid-turn progress signals — the sole WS turn chokepoint (MessageProcessor.broadcast).
- *  Discriminated on `status`; `type` carries the ProcessorConfig identity (`user` →
- *  the person's threads, `scheduled` → dock + that schedule's thread) the surface routes by.
- *  For `updated` the surface reacts by refetching the turn block over REST, so that
- *  frame carries only ids — never prose. `provider_retry` is the one status shown
- *  directly (a transient toast): a provider call failed mid-turn and the backend is
- *  resending, so the turn stays in flight (no error bubble). `context_size` is the
- *  one status carrying a *reading* rather than a poke — the share (0..1) of its
- *  thread's context window its last kept response filled, the same value the
- *  backend has just stored on that thread row, which is exactly when the fraction
- *  moves. It triggers no refetch. Turn
- *  *lifecycle* (working/done) is a separate frame (`WsTurnExecutionEvent`); a live
- *  tool call is another (`WsToolCallEvent`) — both below. */
 export type WsTurnStatus = 'updated' | 'provider_retry' | 'context_size';
 export interface WsTurnSignal {
   status: WsTurnStatus;
-  /** ConfigType — the ProcessorConfig identity the FE routes by. Absent on a
-   *  delegate turn's frames, which are addressed by `channel` instead. */
   type?: string | null;
-  /** Delegate turns only: the full transcript channel (`delegate:<name>:<agent_id>`). */
   channel?: string;
-  turn_id?: number | null;
-  /** `context_size` only — that thread's reading, the share of its context
-   *  window (0..1) its last kept response filled. Absent on every other status. */
+  thread_id?: number | null;
   context_size?: number;
   [k: string]: unknown;
 }
 
-/** One `tool_calls` row's live projection, pushed on every state flip (see
- *  services/act_trail.py). It carries no frame-kind tag of its own — `type` is the
- *  SAME ConfigType-identity field the turn frames carry, so a surface recognises this
- *  frame by the presence of `tool_name` (checked BEFORE `state` and `status`). One
- *  emit function fires all three phases: `started` the instant the call begins,
- *  `done` on success/placeholder return, `error` on a failure/denial/pre-validation
- *  bounce. `params` rides the frame; `result` never does — the surface refetches the
- *  turn block over REST for the persisted trail; this frame drives the live pill
- *  only. A delegate tool's frame is re-emitted, state unchanged, once the child
- *  turn it spawned exists, so `delegate` can arrive on a later frame for the same
- *  `id`. */
 export type WsToolCallState = 'started' | 'done' | 'error';
 export interface WsToolCallEvent {
   id: number;
   tool_name: string;
-  /** The arguments the call was made with. */
   params: Record<string, unknown> | null;
   summary: string;
   created_at: string;
   ended_at: string | null;
   state: WsToolCallState;
-  /** ConfigType — the ProcessorConfig identity the FE routes by. Absent on a
-   *  delegate turn's frames, which are addressed by `channel` instead. */
   type?: string | null;
-  /** Delegate turns only: the full transcript channel (`delegate:<name>:<agent_id>`). */
   channel?: string;
-  turn_id: number | null;
-  /** The transcript row this call anchors to. */
+  thread_id: number | null;
   transcript_row_id?: number | null;
-  /** The delegate turn this call spawned, once that turn has written rows. */
   delegate?: DelegateRef | null;
 }
 
-/** Address of one delegate (subagent) turn. A delegate's turn_id is allocated
- *  per channel, so it collides with user turn ids — the full channel
- *  (`delegate:<name>:<agent_id>`) is part of the identity, never optional. */
 export interface DelegateRef {
   channel: string;
-  turn_id: number;
-  /** Set only on a REST read's chip: whether that delegate turn still ran as
-   *  of the read (on the person's chat a subagent outlives the call that
-   *  started it). Live frames never carry it. */
+  thread_id: number;
   working?: boolean;
-  /** Set only on a REST read's chip, like `working`: that turn's most recent
-   *  run crashed, or was stopped — as on the turn's own block. Both false
-   *  while it runs. */
   crashed?: boolean;
   cancelled?: boolean;
 }
 
-/** One `turn_executions` row, pushed whole on every state flip (see
- *  services/execution_tracker.py). It carries no frame-kind tag of its own —
- *  `type` here is the SAME ConfigType-identity field `WsTurnSignal.type` carries,
- *  so a surface recognises this frame by the presence of `state` instead, exactly
- *  as it recognises a `WsTurnSignal` by the presence of `status`. `working` is the
- *  sole non-terminal state; `completed` / `cancelled` / `crashed` all settle the
- *  turn the same way — a crash now reaches the surface too, so a turn that dies
- *  before producing a reply never leaves a spinner hanging. */
 export type TurnExecutionState = 'working' | 'completed' | 'cancelled' | 'crashed';
 export interface WsTurnExecutionEvent {
   id: number;
-  /** The transcript channel the turn runs on (`user`, a scheduled channel, or
-   *  `delegate:<name>:<agent_id>` for a delegate turn). */
   channel: string;
-  /** ConfigType — the ProcessorConfig identity the FE routes by. Absent on a
-   *  delegate turn's frames, which are addressed by `channel` instead. */
   type?: string | null;
-  turn_id: number;
+  thread_id: number;
   started_at: string;
   ended_at: string | null;
   cancel_requested: boolean;
@@ -113,11 +56,6 @@ export interface WsTurnExecutionEvent {
   stop_reason: string | null;
 }
 
-/** Push family — content/side-channel frames routed through the drift handler,
- *  discriminated on `type` (distinct from the turn signals above, keyed on `status`).
- *  The scheduler runs prompts only now, so a fire is an ordinary turn lifecycle
- *  frame on the `scheduled` type — there is no separate `notification`/`reminder`
- *  push. */
 export type WsPushType =
   | 'task'
   | 'ask_opened'
@@ -130,9 +68,6 @@ export interface WsPushEvent {
   [k: string]: unknown;
 }
 
-/** What `POST /api/threads/<id>` answers (always 200). `queued: true` means the
- *  lane was busy: the server kept the message for the lane's next turn and
- *  `execution` is null. Otherwise `execution` is the turn the send opened. */
 export interface TurnSendResult {
   queued: boolean;
   thread_id: number;
@@ -150,11 +85,6 @@ export type WsInboundEvent =
 type Timer = ReturnType<typeof setTimeout>;
 type Interval = ReturnType<typeof setInterval>;
 
-/**
- * WebSocket client — receive-only server→client push channel. Client→server
- * requests go over HTTP (POST /api/threads/<turn_id>, DELETE /api/threads/<turn_id>);
- * the only client→server WS frame is `pong`.
- */
 export class WebSocketService {
   private ws: WebSocket | null = null;
   private reconnectDelay = 1000;
@@ -166,15 +96,10 @@ export class WebSocketService {
   private connected = false;
   private intentionallyClosed = false;
 
-  // Half-open detection: backend pings every 60s of client silence; fire only on
-  // full silence past 90s.
   private readonly staleThresholdMs = 90000;
   private readonly livenessCheckMs = 30000;
   private lastInboundAt = 0;
   private livenessTimer: Interval | null = null;
-  // The watchdog's timers are throttled while the tab is in the background and
-  // stop while the machine sleeps, so a refocused window checks at once. One
-  // function, so adding it on every connect() registers it once.
   private readonly onFocus = (): void => this.ensureAlive();
 
   constructor(private readonly getHost: GetHost) {}
@@ -184,8 +109,6 @@ export class WebSocketService {
     return host ? host.replace(/\/$/, '') : globalThis.location.origin;
   }
   private buildWsUrl(): string {
-    // The session cookie rides the handshake — no credential is ever carried in
-    // the URL, where it would leak into reverse-proxy/access logs and history.
     return this.baseUrl().replace(/^http/, 'ws') + '/ws';
   }
   private buildHttpUrl(path: string): string {
@@ -221,7 +144,6 @@ export class WebSocketService {
     }
     this.ws = ws;
 
-    // This connect() owns the socket, so a pending backoff reconnect is redundant.
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -234,8 +156,8 @@ export class WebSocketService {
       this.startLivenessWatch();
       try {
         this.connectHandler?.();
+        // eslint-disable-next-line no-empty
       } catch {
-        /* never break onopen */
       }
     };
     ws.onmessage = (event: MessageEvent) => {
@@ -255,7 +177,6 @@ export class WebSocketService {
       if (!this.intentionallyClosed) this.scheduleReconnect();
     };
     ws.onerror = () => {
-      /* onclose fires after onerror — reconnect handled there */
     };
   }
 
@@ -317,15 +238,14 @@ export class WebSocketService {
       stale.onerror = null;
       try {
         stale.close();
+        // eslint-disable-next-line no-empty
       } catch {
-        /* already dead */
       }
     }
     this.notifyDisconnect();
     this.connect();
   }
 
-  /** Heal the connection if it has silently died (window refocus). */
   private ensureAlive(): void {
     if (!this.isConnected) {
       this.connect();
@@ -334,20 +254,9 @@ export class WebSocketService {
     if (Date.now() - this.lastInboundAt > this.staleThresholdMs) this.forceReconnect();
   }
 
-  /** Fire a user turn. Signal-only: the turn's render flows entirely through the
-   *  `updated` broadcast signal plus the `turn_execution` lifecycle frame
-   *  (→ drift handler → REST refetch), so no callbacks are bound. `onSendFailure`
-   *  reports ONLY a local send failure (offline / POST rejected) — the case where
-   *  no signal will ever arrive — so the surface can release its send guard.
-   *
-   *  Resolves with the POST result, so the caller learns at once whether the
-   *  message opened a turn (no WS round-trip needed). A busy lane keeps the
-   *  message queued server-side and the result says so (`queued: true`, no
-   *  execution). */
   send(
     text: string,
     onSendFailure: (message: string) => void = () => {
-      /* no-op */
     },
     files: File[] = [],
     threadId: number | null = null,
@@ -371,11 +280,6 @@ export class WebSocketService {
     form.append('text', text);
     form.append('type', type);
     for (const file of files) form.append('files', file, file.name);
-    // POST /api/threads/<turn_id> — -1 creates a new thread, a real id replies
-    // into it. Always answers 200 with a TurnSendResult under the standard
-    // {success, result} envelope — the caller reads it the moment the server
-    // answers, with no WS round-trip. ``type``
-    // is the ProcessorConfig identity the server resolves to a transcript channel.
     const path = `/api/threads/${threadId ?? -1}`;
     return fetch(this.buildHttpUrl(path), {
       method: 'POST',
@@ -401,8 +305,6 @@ export class WebSocketService {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'pong' }));
       return;
     }
-    // Receive-only signal bus: every server frame is a turn signal. It carries no
-    // content — the drift handler reacts by refetching the turn over REST.
     this.driftHandler?.(data as WsPushEvent);
   }
 }

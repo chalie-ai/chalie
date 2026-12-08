@@ -1,20 +1,3 @@
-<!-- The thread's project as a header control. A thread filed under nothing
-     offers nothing here — no placeholder and no way back to the list (the
-     thread sidebar's toggle in the same header is that way). Clicking the
-     project's name hangs a menu under it: the other threads of THAT project,
-     the newest ten first, "Show older" listing the next ten above — the very
-     read and paging the home list's project group does (`/api/threads/all` with
-     the project and its archived flag). The thread already open is marked
-     current; choosing another opens it in the panel this header belongs to, and
-     the menu goes with it.
-
-     Opening and closing follow the thread's own menu (ThreadMenu.vue) and
-     InputDock's model menu: the trigger toggles, a click outside is read from
-     the click's own path (choosing a row opens a thread, which re-renders the
-     menu mid-click — by then the row clicked is no longer in the page, but its
-     path still names this wrap), and Escape stops here: it closes the menu and
-     hands focus back to the trigger, never reaching the panel's Escape, which
-     would close the thread. -->
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ConfigType } from '@chalie/shared';
@@ -33,17 +16,11 @@ const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLElement | null>(null);
 const menuOpen = ref(false);
 
-/** The threads the menu lists, oldest read first — the same newest-first page
- *  order the home list reads, shown top-down here. */
 const threads = ref<ConversationThread[]>([]);
-/** More pages are out: the newest ten are listed and the project holds more. */
 const hasMore = ref(false);
-/** A page is in flight, and "Show older" is disabled while it is. */
 const loadingMore = ref(false);
-/** The read came back, with nothing in it. */
 const loaded = ref(false);
 
-/** A page at a time, exactly as the home list's project groups page themselves. */
 const PAGE_SIZE = 10;
 
 function closeMenu(): void {
@@ -71,15 +48,12 @@ function toggleMenu(): void {
   void openMenu();
 }
 
-/** One page of this project's threads: `not archived`, filed under this project,
- *  the same call a home-list group of the same project makes. */
 async function readPage(offset: number): Promise<void> {
   const page = await convoApi.threads(PAGE_SIZE, offset, undefined, ConfigType.USER, false, props.project.id);
   threads.value = [...threads.value, ...page.threads];
   hasMore.value = page.has_more;
 }
 
-/** "Show older": the next ten, below the ones already listed. */
 async function showOlder(): Promise<void> {
   if (loadingMore.value) return;
   loadingMore.value = true;
@@ -90,24 +64,18 @@ async function showOlder(): Promise<void> {
   }
 }
 
-/** The thread open in the panel this header belongs to: its row is the current
- *  one, and that row is what a person is already reading. */
 function isCurrent(thread: ConversationThread): boolean {
   return (
-    session.panelThreadId === thread.turn_id &&
+    session.panelThreadId === thread.thread_id &&
     session.panelType === (thread.type ?? ConfigType.USER)
   );
 }
 
-/** Choose a row: open that thread in this panel, and put the menu away — the
- *  panel now holds what the menu pointed at. */
 function openThread(thread: ConversationThread): void {
   closeMenu();
-  session.openThreadPanel(thread.turn_id as number, thread.type ?? ConfigType.USER);
+  session.openThreadPanel(thread.thread_id as number, thread.type ?? ConfigType.USER);
 }
 
-// The panel moving to another thread closes the menu, however it moved: a row
-// of this menu, the sidebar, a search hit, or a schedule.
 watch(
   () => [session.panelThreadId, session.panelType],
   () => {
@@ -115,8 +83,6 @@ watch(
   },
 );
 
-/** A thread's one-line name, as the list names it: its gist, else the first
- *  line of its preview. */
 function title(thread: ConversationThread): string {
   return thread.gist?.trim() || quotePreview(thread.preview) || 'Thread';
 }
@@ -126,8 +92,6 @@ async function focusFirstItem(): Promise<void> {
   menuRef.value?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
 }
 
-/** Escape closes the menu and returns focus to the trigger, and stops there:
- *  the panel's own Escape closes the thread. Arrows walk the rows. */
 async function onMenuKeydown(e: KeyboardEvent): Promise<void> {
   if (e.key === 'Escape') {
     e.stopPropagation();
@@ -143,10 +107,6 @@ async function onMenuKeydown(e: KeyboardEvent): Promise<void> {
   items[(at + step + items.length) % items.length]?.focus();
 }
 
-/** Where a click landed, read from the click's own path: choosing a row opens a
- *  thread and the watch above closes the menu, so by the time the click reaches
- *  the document the row clicked is gone from the page — its path still names
- *  this wrap. */
 function onDocumentClick(e: MouseEvent): void {
   const wrap = wrapRef.value;
   if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
@@ -182,12 +142,12 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
       <p v-if="loaded && !threads.length" class="project-threads__empty">No threads here.</p>
       <button
         v-for="thread in threads"
-        :key="`${thread.type}:${thread.turn_id}`"
+        :key="`${thread.type}:${thread.thread_id}`"
         type="button"
         role="menuitem"
         class="project-threads__item"
         :class="{ 'project-threads__item--current': isCurrent(thread) }"
-        :data-turn-id="thread.turn_id"
+        :data-turn-id="thread.thread_id"
         :aria-current="isCurrent(thread) ? 'true' : undefined"
         @click="openThread(thread)"
       >
@@ -207,8 +167,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
 </template>
 
 <style scoped lang="scss">
-// The chip is the label the head used to wear for the project — same fill, same
-// type — now a control.
 .project-threads {
   position: relative;
   flex-shrink: 0;
@@ -232,8 +190,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
   filter: brightness(0.96);
 }
 
-// Hung under the chip, left-aligned with it (the head's left edge), on the next
-// fill up from the panel's surface — the thread menu's treatment.
 .project-threads__menu {
   position: absolute;
   top: 100%;
@@ -272,8 +228,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
   background: var(--cell);
 }
 
-// The thread already open: it is where the reader is, so it is named as the
-// current one rather than another row to reach for.
 .project-threads__item--current {
   background: var(--cell);
   font-weight: 600;

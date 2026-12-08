@@ -15,18 +15,18 @@ const asks = useAsksStore();
 
 const hasAsk = computed<boolean>(() =>
   asks.inline.some(
-    (a) => a.data.origin?.turn_id === props.block.turn_id && a.data.origin.type === props.type,
+    (a) => a.data.origin?.thread_id === props.block.thread_id && a.data.origin.type === props.type,
   ),
 );
 
 const title = computed(() => props.block.gist || quotePreview(props.block.preview) || 'Conversation');
 
 const isCurrent = computed(
-  () => session.panelThreadId === props.block.turn_id && session.panelType === props.type,
+  () => session.panelThreadId === props.block.thread_id && session.panelType === props.type,
 );
 
 function open(): void {
-  session.openThreadPanel(props.block.turn_id, props.type);
+  session.openThreadPanel(props.block.thread_id, props.type);
 }
 </script>
 
@@ -36,7 +36,7 @@ function open(): void {
     :class="{ 'thread-row--ask': hasAsk, 'thread-row--current': isCurrent }"
     role="button"
     tabindex="0"
-    :data-turn-id="block.turn_id"
+    :data-turn-id="block.thread_id"
     :data-type="type"
     :aria-current="isCurrent ? 'true' : undefined"
     @click="open"

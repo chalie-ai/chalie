@@ -1,14 +1,3 @@
-"""``/api/threads/settings/<turn_id>`` — the model and thinking level a thread runs on.
-
-Covers:
-- GET  → the settings the thread's next message runs on. ``-1`` reads the
-  channel's latest thread — the main chat box's thread; on a channel with no
-  thread yet it reads the default with a null ``turn_id``, and there is
-  nothing to change until the first message makes one.
-- POST → change a thread's settings with a plain update of its row; they apply
-  from its next message. ``-1`` changes the channel's latest thread.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -38,8 +27,6 @@ class ThreadsSettings(Action):
     }
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        """Read the settings the thread's next message runs on: its model, or
-        the default when that is unset or no longer configured, and its level."""
         channel = ThreadScope.from_query().channel
         turn_id = cast("int", id)
         if self.is_create(turn_id):
@@ -50,7 +37,6 @@ class ThreadsSettings(Action):
         return self._body(thread)
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
-        """Change the thread's settings, from its next message on."""
         channel = ThreadScope.from_query().channel
         change = cast("ThreadSettingsChange", data)
         turn_id = cast("int", id)
@@ -65,11 +51,9 @@ class ThreadsSettings(Action):
 
     @staticmethod
     def _body(thread: Thread | None) -> ResponseReturnValue:
-        """The settings *thread*'s next message runs on; the default model at
-        ``auto`` with a null ``turn_id`` when there is no thread."""
         provider = ProviderCacheService.chat_provider(thread.provider_id if thread else None)
         return ThreadSettings(
             provider_id=cast("int | None", provider.get("id")),
             thinking_level=thread.thinking_level if thread else "auto",
-            turn_id=thread.turn_id if thread else None,
+            thread_id=thread.turn_id if thread else None,
         ).single()

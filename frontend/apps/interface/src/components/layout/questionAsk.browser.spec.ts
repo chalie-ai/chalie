@@ -62,7 +62,7 @@ const ASK = {
     question: QUESTION,
     answers: ANSWERS.map(([label, description]) => ({ label, description })),
     multi_select: false,
-    origin: { type: 'user', turn_id: 7 },
+    origin: { type: 'user', thread_id: 7 },
   },
 };
 

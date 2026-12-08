@@ -87,7 +87,7 @@ function serve(route: Route): Promise<void> {
       thread = request.postDataJSON() as Settings;
       saves.push({ path: url.pathname + url.search, body: thread });
     }
-    return json(route, { success: true, result: { ...thread, turn_id: THREAD } });
+    return json(route, { success: true, result: { ...thread, thread_id: THREAD } });
   }
   return json(route, { error: 'unrouted' }, 404);
 }

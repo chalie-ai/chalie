@@ -5,12 +5,12 @@ export type AgentStatus = 'running' | 'waiting' | 'done' | 'cancelled' | 'failed
 export interface Agent {
   agent_id: number;
   spawned_by_channel: string;
-  spawned_in_turn: number;
+  spawned_in_thread: number;
   type: string;
   prompt: string;
   status: AgentStatus;
   response_id: number | null;
-  turn_id: number;
+  thread_id: number;
   channel: string;
   summary: string;
 }

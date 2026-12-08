@@ -1,23 +1,3 @@
-/**
- * Browser store — the server browser's open tabs and the browser panel that
- * shows one of them live.
- *
- * The tab list is read over REST only: `refresh()` runs on every WS connect,
- * on each `browser_tabs_changed` frame, and after every change made here.
- * Only the newest read applies, so a read that started before a change can
- * never undo it.
- *
- * Hand-offs (Chalie giving a tab to the user for a login or a captcha) are
- * asks, kept in the shared asks store; a new one re-reads the tabs. Each read
- * is compared with the tabs and hand-offs the last one listed: a tab Chalie
- * opened for a turn on screen opens the panel on it, and so does an open
- * hand-off asked by one, each once, whichever read first lists it, so one
- * that came while the socket was down still opens. A tab Chalie opened for a
- * turn off screen is only selected, and only while the panel is closed. The
- * first read after a page load opens nothing but an open hand-off. The input
- * dock lists every hand-off the panel is not showing, so one the user closed
- * the panel on still waits there until the user is done with it.
- */
 import { defineStore } from 'pinia';
 import { HttpError, ConfigType, readOrigin, useAsksStore } from '@chalie/shared';
 import type { AskOrigin, HandoffAsk } from '@chalie/shared';
@@ -25,39 +5,28 @@ import { browser as browserApi } from '../api';
 import type { BrowserHistoryAction, BrowserTab } from '../api/browser';
 import { showToast } from '../utils/toast';
 
-/** The turn the thread panel shows, if any. */
 export interface PanelView {
   turnId: number | null;
   type: string;
 }
 
-/** A thread or a scheduled task is on screen only while the thread panel shows it. */
 export function originOnScreen(origin: AskOrigin, panel: PanelView): boolean {
-  return panel.turnId === origin.turn_id && panel.type === origin.type;
+  return panel.turnId === origin.thread_id && panel.type === origin.type;
 }
 
-/** An origin as the server sent it, on screen; one that is missing or malformed is not. */
 function rawOnScreen(raw: unknown, panel: PanelView): boolean {
   const origin = readOrigin(raw);
   return origin != null && originOnScreen(origin, panel);
 }
 
-/** The open hand-offs whose tab `tabs` lists, oldest first. */
 function listedHandoffs(tabs: BrowserTab[]): HandoffAsk[] {
   return useAsksStore().handoffs.filter((a) => tabs.some((t) => t.id === a.data.tab_id));
 }
 
-/** A browsing run's page, or a popup kept from one. */
 function isChalies(tab: BrowserTab): boolean {
   return tab.opener === 'chalie' || tab.origin != null;
 }
 
-/**
- * What the thread panel shows now. The session store registers the reader
- * from its `init()`, as it does the drift dispatcher's hooks: it imports this
- * store, so this store cannot import it. Until then the thread list shows and
- * no turn is on screen.
- */
 let readPanelView: () => PanelView = () => ({ turnId: null, type: ConfigType.USER });
 
 export function registerPanelView(read: () => PanelView): void {
@@ -69,12 +38,10 @@ function reportFailure(action: string, err: unknown): void {
   showToast(err instanceof HttpError && err.error ? err.error : `Couldn't ${action}`);
 }
 
-/** A 404 on close: the tab is already gone, which is what was asked for. */
 function alreadyGone(err: unknown): boolean {
   return err instanceof HttpError && err.status === 404;
 }
 
-/** Bumped by every read and every local change; a read whose number is stale is dropped. */
 let refreshSeq = 0;
 
 export const useBrowserStore = defineStore('browser', {
@@ -82,9 +49,7 @@ export const useBrowserStore = defineStore('browser', {
     open: false,
     tabs: [] as BrowserTab[],
     selectedTabId: null as string | null,
-    /** A read has applied since the page loaded. */
     listed: false,
-    /** The tab and hand-off ask ids the last applied read listed; any other id a read lists is new. */
     seenTabIds: [] as string[],
     seenHandoffIds: [] as string[],
   }),
@@ -93,15 +58,9 @@ export const useBrowserStore = defineStore('browser', {
     selectedTab(state): BrowserTab | null {
       return state.tabs.find((t) => t.id === state.selectedTabId) ?? null;
     },
-    /** Some tab is waiting for the user — the top bar's browser button carries the cue. */
     waiting(state): boolean {
       return listedHandoffs(state.tabs).length > 0;
     },
-    /**
-     * The dock's hand-off rows, given what the thread panel shows: every open
-     * hand-off on a listed tab while the browser panel is closed, and while it
-     * is open those whose turn is not on screen.
-     */
     awayFrom(state): (panel: PanelView) => HandoffAsk[] {
       return (panel) =>
         listedHandoffs(state.tabs).filter(
@@ -111,11 +70,6 @@ export const useBrowserStore = defineStore('browser', {
   },
 
   actions: {
-    /**
-     * Re-read the tabs, showing what is new and moving the selection off a
-     * tab that closed. Best-effort: a failed read leaves everything as it
-     * was; the next connect or frame retries.
-     */
     async refresh(): Promise<void> {
       const seq = ++refreshSeq;
       let tabs: BrowserTab[];
@@ -131,14 +85,6 @@ export const useBrowserStore = defineStore('browser', {
       this.reconcileSelection();
     },
 
-    /**
-     * Act on the tabs and hand-offs the read just applied lists that the one
-     * before did not, given what the thread panel shows. A hand-off asked by
-     * a turn on screen opens the panel on its tab; failing that, so does the
-     * newest tab Chalie opened for a turn on screen. Failing both, the newest
-     * tab Chalie opened becomes the selection while the panel is closed. The
-     * first read after a page load counts no tab as new.
-     */
     showArrivals(panel: PanelView): void {
       const opened = this.listed
         ? this.tabs.filter((t) => isChalies(t) && !this.seenTabIds.includes(t.id))
@@ -160,14 +106,12 @@ export const useBrowserStore = defineStore('browser', {
       this.seenHandoffIds = handoffs.map((a) => a.ask_id);
     },
 
-    /** Keep the selected tab if it is still open, else prefer one waiting for the user, else the first. */
     reconcileSelection(): void {
       if (this.tabs.some((t) => t.id === this.selectedTabId)) return;
       const asks = useAsksStore();
       this.selectedTabId = (this.tabs.find((t) => asks.handoffOn(t.id)) ?? this.tabs[0])?.id ?? null;
     },
 
-    /** Show the panel on `tabId`; without one, on the selection, unless it is not waiting for the user and another tab is. */
     openPanel(tabId?: string): void {
       this.open = true;
       if (tabId) {
@@ -189,11 +133,6 @@ export const useBrowserStore = defineStore('browser', {
       this.selectedTabId = tabId;
     },
 
-    /**
-     * Open a user tab, on `url` when given, and show it. Null when the server
-     * refused. The re-read that follows the change starts in the same tick,
-     * so it drops any read already in flight; so does `closeTab`'s.
-     */
     async createTab(url?: string): Promise<BrowserTab | null> {
       let tab: BrowserTab;
       try {
@@ -238,11 +177,6 @@ export const useBrowserStore = defineStore('browser', {
       }
     },
 
-    /**
-     * The user chose to proceed past the certificate warning: drop the warning
-     * at once, then re-read the tabs, which brings it back if the server did
-     * not take it. A read already in flight was taken before, so it is dropped.
-     */
     async proceed(tabId: string): Promise<void> {
       const tab = this.tabs.find((t) => t.id === tabId);
       const refused = tab?.certificate_error;
@@ -257,7 +191,6 @@ export const useBrowserStore = defineStore('browser', {
       void this.refresh();
     },
 
-    /** Mirror the live stream's address and title onto the tab strip. */
     patchTab(tabId: string, url: string, title: string): void {
       const tab = this.tabs.find((t) => t.id === tabId);
       if (!tab) return;

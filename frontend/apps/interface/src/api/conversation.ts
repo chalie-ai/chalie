@@ -46,7 +46,6 @@ export interface ConversationMessage {
   content: string;
   timestamp: string;
   created_at: string;
-  turn_id: number | null;
   attachments?: ConversationAttachment[] | null;
   segments?: ConversationSegment[] | null;
   tool_calls?: ToolCallChip[] | null;
@@ -67,7 +66,7 @@ export interface PlanTask {
 }
 
 export interface ConversationThread {
-  turn_id: number | null;
+  thread_id: number | null;
   last_activity_at: string | null;
   row_count: number;
   preview: string;
@@ -86,7 +85,7 @@ export interface ConversationQueuedMessage {
 }
 
 export interface ConversationTurnBlock {
-  turn_id: number;
+  thread_id: number;
   gist: string | null;
   preview: string;
   last_activity_at: string | null;
@@ -124,12 +123,12 @@ export interface SingleEnvelope<T> {
 }
 
 function rememberContextSizes(
-  rows: { type: string | null; turn_id: number | null; context_size: number | null }[],
+  rows: { type: string | null; thread_id: number | null; context_size: number | null }[],
 ): void {
   const sizes = useContextSizeStore();
   for (const row of rows) {
-    if (row.type == null || row.turn_id == null) continue;
-    sizes.set(row.type, row.turn_id, row.context_size ?? null);
+    if (row.type == null || row.thread_id == null) continue;
+    sizes.set(row.type, row.thread_id, row.context_size ?? null);
   }
 }
 
@@ -164,18 +163,18 @@ export const conversation = {
     });
   },
 
-  archive(turnId: number, archived: boolean, type: string): Promise<{ turn_id: number; archived: boolean }> {
+  archive(turnId: number, archived: boolean, type: string): Promise<{ thread_id: number; archived: boolean }> {
     return api
-      .post<SingleEnvelope<{ turn_id: number; archived: boolean }>>(
+      .post<SingleEnvelope<{ thread_id: number; archived: boolean }>>(
         `/api/threads/archive/${turnId}?type=${encodeURIComponent(type)}`,
         { archived },
       )
       .then((body) => body.result);
   },
 
-  rename(turnId: number, name: string, type: string): Promise<{ turn_id: number; gist: string }> {
+  rename(turnId: number, name: string, type: string): Promise<{ thread_id: number; gist: string }> {
     return api
-      .post<SingleEnvelope<{ turn_id: number; gist: string }>>(
+      .post<SingleEnvelope<{ thread_id: number; gist: string }>>(
         `/api/threads/rename/${turnId}?type=${encodeURIComponent(type)}`,
         { name },
       )
@@ -186,9 +185,9 @@ export const conversation = {
     turnId: number,
     projectId: number | null,
     type: string,
-  ): Promise<{ turn_id: number; project_id: number | null }> {
+  ): Promise<{ thread_id: number; project_id: number | null }> {
     return api
-      .post<SingleEnvelope<{ turn_id: number; project_id: number | null }>>(
+      .post<SingleEnvelope<{ thread_id: number; project_id: number | null }>>(
         `/api/threads/project/${turnId}?type=${encodeURIComponent(type)}`,
         { project_id: projectId },
       )
@@ -197,7 +196,7 @@ export const conversation = {
 
   markThreadRead(turnId: number, type: string): Promise<void> {
     return api
-      .post<SingleEnvelope<{ turn_id: number; unread: boolean }>>(
+      .post<SingleEnvelope<{ thread_id: number; unread: boolean }>>(
         `/api/threads/read/${turnId}?type=${encodeURIComponent(type)}`,
       )
       .then(() => undefined);
@@ -228,9 +227,9 @@ export const conversation = {
     turnId: number,
     message: string,
     type: string,
-  ): Promise<{ turn_id: number; message: string }> {
+  ): Promise<{ thread_id: number; message: string }> {
     return api
-      .post<SingleEnvelope<{ turn_id: number; message: string }>>(
+      .post<SingleEnvelope<{ thread_id: number; message: string }>>(
         `/api/threads/edit/${turnId}?type=${encodeURIComponent(type)}`,
         { message },
       )
@@ -265,7 +264,7 @@ export const conversation = {
     const [turnId, params] =
       typeof target === 'number'
         ? [target, type ? `?type=${encodeURIComponent(type)}` : '']
-        : [target.turn_id, `?channel=${encodeURIComponent(target.channel)}`];
+        : [target.thread_id, `?channel=${encodeURIComponent(target.channel)}`];
     return api.del<SingleEnvelope<TurnStopResult>>(`/api/threads/${turnId}${params}`).then((body) => {
       const ack = body.result;
       if (ack?.cancelled !== true && ack?.reason !== 'no_active_turn') {

@@ -93,7 +93,7 @@ async function fetchPage(): Promise<void> {
   if (disposed) return;
   hasMore.value = has_more;
 
-  const ids = threads.map((t) => t.turn_id).filter((id): id is number => id != null);
+  const ids = threads.map((t) => t.thread_id).filter((id): id is number => id != null);
   if (ids.length) {
     const ticket = nextTicket();
     const { blocks } = await convoApi.batch(ids, ConfigType.USER);

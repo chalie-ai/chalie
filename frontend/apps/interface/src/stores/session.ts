@@ -86,7 +86,7 @@ export const useSessionStore = defineStore('session', {
           .refreshOpen()
           .then(() => useBrowserStore().refresh());
         const delegate = this.panelDelegate;
-        if (delegate) void refetchDelegate(delegate.turn_id, delegate.channel);
+        if (delegate) void refetchDelegate(delegate.thread_id, delegate.channel);
       });
 
       ws.onDisconnect(() => {
@@ -220,8 +220,8 @@ export const useSessionStore = defineStore('session', {
     ): Promise<void> {
       if (target != null && typeof target === 'object') {
         if (!(await this._stop(target, type, "Couldn't stop the subagent. Try again."))) return;
-        clearLiveTurn(target.channel, target.turn_id);
-        await refetchDelegate(target.turn_id, target.channel, { force: true });
+        clearLiveTurn(target.channel, target.thread_id);
+        await refetchDelegate(target.thread_id, target.channel, { force: true });
         return;
       }
 
@@ -270,7 +270,7 @@ export const useSessionStore = defineStore('session', {
       try {
         const block = typeof target === 'number'
           ? await convoApi.thread(target, type)
-          : await convoApi.delegateThread(target.turn_id, target.channel);
+          : await convoApi.delegateThread(target.thread_id, target.channel);
         return !block.working;
       } catch (err) {
         console.error('[Session] Stop re-read failed:', err);
@@ -320,7 +320,7 @@ export const useSessionStore = defineStore('session', {
 
     openDelegatePanel(ref: DelegateRef, title = ''): void {
       this.panelDelegateTitle = title;
-      this.panelDelegate = { channel: ref.channel, turn_id: ref.turn_id };
+      this.panelDelegate = { channel: ref.channel, thread_id: ref.thread_id };
     },
 
     closeDelegatePanel(): void {

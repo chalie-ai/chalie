@@ -236,7 +236,7 @@ class Transcript(Model):
             sql += " AND created_at <= ?"
             params.append(max(_row_time(e, _CHILD_ROW_LAG) for e in ended))
         rows = cls._bound_connection().execute(sql, params).fetchall()
-        return {int(r[0]): {"channel": r[1], "turn_id": r[2]} for r in rows}
+        return {int(r[0]): {"channel": r[1], "thread_id": r[2]} for r in rows}
 
     @classmethod
     def turn_scope_ids(cls, ids: list[int]) -> list[int]:

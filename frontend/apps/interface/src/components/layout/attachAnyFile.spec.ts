@@ -20,12 +20,12 @@ function json(body: unknown, status = 200): Response {
 async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input), 'http://chalie.test');
   if (url.pathname.startsWith('/api/threads/settings/')) {
-    return json({ success: true, result: { provider_id: 1, thinking_level: 'auto', turn_id: null } });
+    return json({ success: true, result: { provider_id: 1, thinking_level: 'auto', thread_id: null } });
   }
   if (init?.method === 'POST' && /^\/api\/threads\/-?\d+$/.test(url.pathname)) {
     const form = init.body as FormData;
     posts.push({ path: url.pathname, files: form.getAll('files') as File[] });
-    return json({ success: true, result: { turn_id: 7, type: 'user' } });
+    return json({ success: true, result: { thread_id: 7, type: 'user' } });
   }
   return json({ error: 'unrouted' }, 404);
 }

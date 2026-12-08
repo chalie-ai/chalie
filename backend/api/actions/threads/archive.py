@@ -1,19 +1,3 @@
-"""``/api/threads/archive/<turn_id>`` — make a thread read-only, or bring it back.
-
-Covers:
-- POST → archive the thread (``archived: true``) or restore it (``false``).
-  Archiving hides the thread from the list and closes it: a turn already
-  working keeps working and nothing is deleted, but the thread takes nothing
-  new — no message from the user, no late answer from a subagent — and
-  nothing brings it back except restoring it. Archiving is refused while the
-  thread is still working, or while an answer is still to come from a
-  subagent — one it spawned, or one it sent a message to, whether it is
-  working or waiting for its caller's reply — and those two refusals are the
-  owning rule of :meth:`~services.thread_archive_service.ThreadArchiveService.
-  refusal`, which the hourly idle sweep applies to the same threads. The list
-  itself is ``GET /api/threads/all``; ``archived=1`` reads the archived threads.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -45,7 +29,6 @@ class ThreadsArchive(Action):
     }
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
-        """Archive the thread, or bring it back to the thread list."""
         channel = ThreadScope.from_query().channel
         change = cast("ThreadArchiveChange", data)
         turn_id = cast("int", id)
@@ -55,4 +38,4 @@ class ThreadsArchive(Action):
                 raise ConflictError(reason)
         if not Thread.set_archived(channel, turn_id, change.archived):
             raise NotFoundError("Thread not found")
-        return ThreadArchive(turn_id=turn_id, archived=change.archived).single()
+        return ThreadArchive(thread_id=turn_id, archived=change.archived).single()

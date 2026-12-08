@@ -36,7 +36,6 @@ class AgentService:
 
     @classmethod
     def end(cls, channel: str, turn_id: int, state: str, response_id: int | None = None) -> Agent | None:
-        """Invoked by TurnExecutionService when a subagent's turn ends."""
         from abilities.message_parent import ended_on_message_parent  # noqa: PLC0415
 
         agent = cls.on_turn(channel, turn_id)
@@ -62,7 +61,6 @@ class AgentService:
 
     @staticmethod
     def fail_running() -> list[Agent]:
-        """Invoked by TurnExecutionService.sweep_orphaned at boot."""
         ended = (
             Agent.by_id(a.agent_id)
             for a in Agent.running()
@@ -109,7 +107,10 @@ class AgentService:
 
     @classmethod
     def view(cls, agent: Agent) -> dict[str, object]:
-        return {**agent.to_dict(), "channel": agent.channel, "summary": cls.summary(agent)}
+        row = agent.to_dict()
+        row["thread_id"] = row.pop("turn_id")
+        row["spawned_in_thread"] = row.pop("spawned_in_turn")
+        return {**row, "channel": agent.channel, "summary": cls.summary(agent)}
 
     @classmethod
     def frame(cls, agent: Agent) -> WsMessage:

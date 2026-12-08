@@ -61,7 +61,7 @@ const questions = computed<QuestionAsk[]>(() =>
   props.turnId == null
     ? []
     : asks.questions.filter(
-        (q) => q.data.origin?.turn_id === props.turnId && q.data.origin.type === props.type,
+        (q) => q.data.origin?.thread_id === props.turnId && q.data.origin.type === props.type,
       ),
 );
 const questionNow = useWaitClock(() => questions.value.length);
@@ -180,7 +180,7 @@ async function loadSettings(): Promise<void> {
     const r = await system.threadSettings(props.type, props.turnId ?? -1);
     level.value = asLevel(r.thinking_level);
     providerId.value = r.provider_id;
-    hasThread.value = r.turn_id != null;
+    hasThread.value = r.thread_id != null;
   } catch {
     level.value = 'auto';
   }

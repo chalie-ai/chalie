@@ -3,10 +3,9 @@ import { api } from '../composables/useApiClient';
 import { HttpError } from '../services/ApiClient';
 import type { WsPushEvent } from '../services/WebSocketService';
 
-/** The turn an ask belongs to, as the backend stamps it on the ask. */
 export interface AskOrigin {
   type: string;
-  turn_id: number;
+  thread_id: number;
 }
 
 export interface PermissionAskData {
@@ -101,8 +100,8 @@ const idOf = (item: unknown): unknown => (item as { ask_id?: unknown } | null)?.
 export function readOrigin(raw: unknown): AskOrigin | null {
   if (raw == null || typeof raw !== 'object') return null;
   const o = raw as Partial<AskOrigin>;
-  if (typeof o.type !== 'string' || typeof o.turn_id !== 'number') return null;
-  return { type: o.type, turn_id: o.turn_id };
+  if (typeof o.type !== 'string' || typeof o.thread_id !== 'number') return null;
+  return { type: o.type, thread_id: o.thread_id };
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');

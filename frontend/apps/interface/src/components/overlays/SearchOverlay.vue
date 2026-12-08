@@ -9,7 +9,6 @@ import { quotePreview } from '../../utils/quoteBlocks';
 
 const session = useSessionStore();
 
-/** Thread search — a direct GET /api/threads/all?q=, no client-side cache. */
 async function searchThreads(q: string): Promise<ConversationThread[]> {
   if (!q.trim()) return [];
   try {
@@ -54,8 +53,8 @@ function onKey(e: KeyboardEvent): void {
 }
 
 function pick(item: ConversationThread): void {
-  if (item.turn_id === null) return;
-  session.openThreadPanel(item.turn_id, item.type);
+  if (item.thread_id === null) return;
+  session.openThreadPanel(item.thread_id, item.type);
   session.closeSearch();
 }
 </script>
@@ -88,9 +87,9 @@ function pick(item: ConversationThread): void {
 
           <button
             v-for="item in results"
-            :key="item.turn_id ?? item.preview"
+            :key="item.thread_id ?? item.preview"
             class="result-row"
-            :disabled="item.turn_id === null"
+            :disabled="item.thread_id === null"
             @click="pick(item)"
           >
             <span class="result-body">

@@ -26,7 +26,7 @@ from tools.browser import session, tabs
 
 pytestmark = pytest.mark.e2e
 
-_ORIGIN: dict[str, object] = {"type": "user", "turn_id": 7}
+_ORIGIN: dict[str, object] = {"type": "user", "thread_id": 7}
 
 
 # Bug reported on 2026-11-09: the browser panel did not open while Chalie browsed; only a hand-off opened it

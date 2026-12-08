@@ -14,7 +14,7 @@ const browserAway = computed(() =>
 const now = useWaitClock(() => asks.offScreen.length + browserAway.value.length);
 
 function openTurn(ask: InlineAsk): void {
-  if (ask.data.origin) session.openThreadPanel(ask.data.origin.turn_id, ask.data.origin.type);
+  if (ask.data.origin) session.openThreadPanel(ask.data.origin.thread_id, ask.data.origin.type);
 }
 </script>
 

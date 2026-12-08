@@ -1,12 +1,3 @@
-"""Scheduler turns action — nested resource under /api/scheduler/turns.
-
-Covers:
-- GET /api/scheduler/turns  → get (prompt-schedule threads, one row per schedule)
-
-Only the sentinel/id-less form is meaningful — an id-addressed call 404s,
-matching the discoverable-tools precedent (api/actions/mcp_clients/discoverable.py).
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -27,19 +18,12 @@ class SchedulerTurns(Action):
     response_dto = {"get": DocumentedResponse(SchedulerTurn, listing=True)}
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        """List prompt-schedule threads, one row per schedule (§13.5).
-
-        Every live schedule is its own thread — ``turn_id`` is simply the
-        schedule's own ``id`` (no series ``group_id`` to collapse occurrences
-        into). The gist is the schedule thread's own label — read separately
-        and merged here.
-        """
         self.require_create_sentinel(id)
         schedules = ScheduledItem.recent()
         gists = Thread.summaries(ScheduledItem.SCHEDULE_CHANNEL, [cast(int, s.id) for s in schedules])
         items = [
             SchedulerTurn(
-                turn_id=cast(int, s.id),
+                thread_id=cast(int, s.id),
                 gist=gists.get(cast(int, s.id)),
                 preview=s.message,
                 minute=s.cron_minute,

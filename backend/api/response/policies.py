@@ -1,5 +1,3 @@
-"""Response DTOs for the policies endpoint — migrated from the legacy namespace."""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -20,9 +18,6 @@ class PolicyResponse(Response):
 class BlockedEntryResponse(Response):
     """Read shape for one blocked-action log entry."""
 
-    # A permission name (e.g. "bash.modify_file"), not a row id: the DDL column
-    # is TEXT and PolicyBlockedLog derives its Policy link from
-    # ``action_id == permission``.
     action_id: str
     context: str
     reason: str
@@ -30,8 +25,7 @@ class BlockedEntryResponse(Response):
 
 
 class PermissionOriginResponse(Response):
-    """The interactive turn an open ask or a browsing run's tab belongs to — where
-    the interface shows it (its thread or its scheduled task)."""
+    """Where an open ask or a browsing run's tab belongs — the thread it shows on."""
 
     type: str
-    turn_id: int
+    thread_id: int

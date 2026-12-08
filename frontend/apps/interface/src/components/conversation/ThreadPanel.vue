@@ -113,24 +113,24 @@ const agent = computed(() =>
     : null,
 );
 
-const parent = computed<{ turn_id: number; type: string } | null>(() => {
+const parent = computed<{ thread_id: number; type: string } | null>(() => {
   if (!delegateMode) return null;
   const row = agent.value;
   if (row != null) {
     return {
-      turn_id: row.spawned_in_turn,
+      thread_id: row.spawned_in_thread,
       type: row.spawned_by_channel === 'schedule' ? ConfigType.SCHEDULED : ConfigType.USER,
     };
   }
   return session.panelThreadId == null
     ? null
-    : { turn_id: session.panelThreadId, type: session.panelType };
+    : { thread_id: session.panelThreadId, type: session.panelType };
 });
 
 const parentTitle = computed(() => {
   const p = parent.value;
   if (p == null) return '';
-  return p.turn_id === session.panelThreadId && p.type === session.panelType
+  return p.thread_id === session.panelThreadId && p.type === session.panelType
     ? session.panelTitle.trim() || 'Thread'
     : 'Thread';
 });
@@ -145,7 +145,7 @@ function openParentThread(): void {
   const p = parent.value;
   if (p == null) return;
   session.closeDelegatePanel();
-  session.openThreadPanel(p.turn_id, p.type);
+  session.openThreadPanel(p.thread_id, p.type);
 }
 
 async function stopSubagent(): Promise<void> {
@@ -262,7 +262,7 @@ async function _openTurn(turnId: number, type: string): Promise<void> {
 
 function isOpenDelegate(target: DelegateRef): boolean {
   const current = session.panelDelegate;
-  return current != null && current.channel === target.channel && current.turn_id === target.turn_id;
+  return current != null && current.channel === target.channel && current.thread_id === target.thread_id;
 }
 
 async function _openDelegate(target: DelegateRef): Promise<void> {
@@ -277,12 +277,12 @@ async function _openDelegate(target: DelegateRef): Promise<void> {
     channel: target.channel,
     container: turnsRef.value,
     component: TurnView,
-    accepts: (id) => id === target.turn_id,
+    accepts: (id) => id === target.thread_id,
   });
 
   const ticket = nextTicket();
   try {
-    const block = await convoApi.delegateThread(target.turn_id, target.channel);
+    const block = await convoApi.delegateThread(target.thread_id, target.channel);
     if (!isOpenDelegate(target)) return;
     hydrated.value = true;
     blockWorking.value = block.working;
@@ -290,7 +290,7 @@ async function _openDelegate(target: DelegateRef): Promise<void> {
     if (!expired.value) upsertDelegateTurn(block, { ticket });
   } catch (err) {
     if (!isOpenDelegate(target)) return;
-    console.warn('[ThreadPanel] delegate turn', target.turn_id, 'on', target.channel, 'failed to load', err);
+    console.warn('[ThreadPanel] delegate turn', target.thread_id, 'on', target.channel, 'failed to load', err);
     hydrated.value = true;
     session.errorMessage = 'Failed to load this transcript';
   }
@@ -332,7 +332,7 @@ if (delegateMode) {
 function isPanelTurn(detail: { turnId: number; type?: string; channel?: string }): boolean {
   if (delegateMode) {
     const target = session.panelDelegate;
-    return target != null && detail.channel === target.channel && detail.turnId === target.turn_id;
+    return target != null && detail.channel === target.channel && detail.turnId === target.thread_id;
   }
   return detail.turnId === session.panelThreadId && detail.type === session.panelType;
 }
@@ -386,7 +386,7 @@ function onBodyScroll(): void {
 function fetchOlder(before: string): Promise<ConversationTurnBlock | DelegateTurnBlock> | null {
   if (delegateMode) {
     const target = session.panelDelegate;
-    return target ? convoApi.delegateThread(target.turn_id, target.channel, before) : null;
+    return target ? convoApi.delegateThread(target.thread_id, target.channel, before) : null;
   }
   const turnId = session.panelThreadId;
   return turnId == null ? null : convoApi.thread(turnId, session.panelType, before);

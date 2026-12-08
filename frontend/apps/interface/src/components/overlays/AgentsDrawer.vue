@@ -1,19 +1,4 @@
 <script setup lang="ts">
-/**
- * Activity drawer — a slide-out panel listing, under the title "Agents", every
- * subagent still running or waiting for a reply, oldest first, from the agents
- * store.
- *
- * A row is its type's icon and the one-line summary of the call that started
- * it — the type's name when the call has none, never the tool name or number —
- * then the pulsing dot while it runs, or the word "waiting" while it waits for
- * a reply; it opens its transcript under that title.
- *
- * The trigger button lives in PresenceBar.vue and shows only while the list has
- * rows; the drawer shell (scrim, panel, close, show/hide) is SideDrawer. The
- * hint appears on the first open with rows, and the panel closes itself when
- * the last row clears.
- */
 import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { DelegateRef } from '@chalie/shared';
@@ -33,7 +18,7 @@ const rows = computed(() =>
   agents.active.map((agent) => {
     const kind = subagentKind(agent.type);
     return {
-      delegate: { channel: agent.channel, turn_id: agent.turn_id },
+      delegate: { channel: agent.channel, thread_id: agent.thread_id },
       key: agent.agent_id,
       icon: kind.icon,
       title: agent.summary.trim() || kind.name,
@@ -42,7 +27,6 @@ const rows = computed(() =>
   }),
 );
 
-/** Open a subagent's transcript from its row, then close the drawer. */
 function openSubagent(delegate: DelegateRef, title: string): void {
   session.openDelegatePanel(delegate, title);
   agents.close();
@@ -50,7 +34,6 @@ function openSubagent(delegate: DelegateRef, title: string): void {
 
 const hintShown = ref(webPlatformAdapter.getItem(HINT_KEY) === '1');
 
-/** Show the first-time hint only when the drawer is open with rows. */
 const showHint = computed(() => !hintShown.value && isOpen.value && rows.value.length > 0);
 
 watch(isOpen, (open) => {
@@ -91,7 +74,6 @@ watch(
 </template>
 
 <style scoped lang="scss">
-// The list's title, small and uppercase like the search overlay's tags.
 .agents-drawer__section {
   margin: 0;
   padding: 12px 16px 4px;
@@ -103,7 +85,6 @@ watch(
   color: var(--muted);
 }
 
-// Stands in for the working dot while an agent waits for a reply.
 .agents-drawer__status {
   font-family: var(--font-ui);
   font-size: var(--fs-mono);

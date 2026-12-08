@@ -276,7 +276,7 @@ class MessageProcessor:
         if inherited is not None:
             return cast("dict[str, object]", inherited)
         if self.config.BROADCASTS_STATE and self.turn_id != -1:
-            return {"type": self.config.type_value(), "turn_id": self.turn_id}
+            return {"type": self.config.type_value(), "thread_id": self.turn_id}
         return None
 
     @classmethod
@@ -967,7 +967,6 @@ class MessageProcessor:
             )
 
     def queue_follow_on(self, name: str, params: dict[str, object]) -> None:
-        """Invoked by DelegateAbility.delegate() and _setup when a delegate's answer reaches this turn."""
         self._follow_ons.append((name, params))
 
     def _run_follow_ons(self) -> None:

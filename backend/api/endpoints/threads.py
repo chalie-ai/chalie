@@ -53,7 +53,6 @@ class ThreadsEndpoint(Endpoint):
     _PROJECT_UNCATEGORISED = "none"
 
     def get_all(self, page: int = 1, limit: int = 20) -> ResponseReturnValue:
-        """Invoked by Endpoint dispatch for GET /api/threads/all"""
         scope = ThreadScope.from_query()
         query = request.args.get("q", "")
         raw = request.args.get("archived")
@@ -79,14 +78,12 @@ class ThreadsEndpoint(Endpoint):
         )
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        """Invoked by Endpoint dispatch for GET /api/threads/<id>"""
         channel, config_type = ThreadScope.turn_target()
         page = ThreadPage.from_query()
         block = _serializer().serialize(channel, cast("int", id), config_type, page.limit, page.before)
         return TurnBlock.model_validate(block).single()
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
-        """Invoked by Endpoint dispatch for POST /api/threads/<id>"""
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
         scope = ThreadScope.from_form()
@@ -104,11 +101,12 @@ class ThreadsEndpoint(Endpoint):
             return TurnSendResult(queued=True, thread_id=thread_id).single()
         if mp.execution is None:
             return Response.failure("Failed to open turn execution"), 500
-        execution = TurnExecution.model_validate(mp.execution.to_dict())
+        execution_row = mp.execution.to_dict()
+        execution_row["thread_id"] = execution_row.pop("turn_id")
+        execution = TurnExecution.model_validate(execution_row)
         return TurnSendResult(queued=False, thread_id=mp.turn_id, execution=execution).single()
 
     def delete(self, id: int | str) -> ResponseReturnValue:
-        """Invoked by Endpoint dispatch for DELETE /api/threads/<id>"""
         channel, _config_type = ThreadScope.turn_target()
         if TurnExecutionService.cancel_turn(channel, cast("int", id)) is None:
             return TurnStopResult(reason="no_active_turn").single()
@@ -140,7 +138,7 @@ class ThreadsEndpoint(Endpoint):
             state = states.get(turn_id) if turn_id is not None else None
             summaries.append(
                 ThreadSummary(
-                    turn_id=turn_id,
+                    thread_id=turn_id,
                     last_activity_at=cast("str | None", t.get("last_activity_at")),
                     preview=cast("str", t.get("preview") or ""),
                     row_count=cast("int", t["row_count"]),

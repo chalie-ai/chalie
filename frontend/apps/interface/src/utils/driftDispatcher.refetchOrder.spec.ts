@@ -25,14 +25,14 @@ const STARTED_AT = '2026-01-01T00:00:00Z';
 
 function msg(id: string, role: ConversationMessage['role'], content: string, settled = false): ConversationMessage {
   return {
-    id, role, content, timestamp: '2026-01-01 00:00:00', created_at: '2026-01-01T00:00:00Z', turn_id: TURN,
+    id, role, content, timestamp: '2026-01-01 00:00:00', created_at: '2026-01-01T00:00:00Z',
     ...(settled ? { settled: true } : {}),
   };
 }
 
 function userBlock(working: boolean, messages: ConversationMessage[]): ConversationTurnBlock {
   return {
-    turn_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
+    thread_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
     working, duration_ms: 0, messages, has_more: false, type: 'user',
     context_size: null,
   };
@@ -40,7 +40,7 @@ function userBlock(working: boolean, messages: ConversationMessage[]): Conversat
 
 function delegateBlock(working: boolean, messages: ConversationMessage[]): DelegateTurnBlock {
   return {
-    turn_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
+    thread_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
     working, duration_ms: 0, messages, has_more: false, type: null, channel: CH,
     context_size: null,
   };
@@ -120,8 +120,8 @@ describe('a refetch that answers after the settle cannot repaint the turn as run
     const reply = msg('71', 'assistant', 'It opens at nine.', true);
     expect(thinking(w.spine)).not.toBeNull();
 
-    w.send({ status: 'updated', turn_id: TURN, type: 'user' });
-    w.send({ state: 'completed', turn_id: TURN, started_at: STARTED_AT, type: 'user' });
+    w.send({ status: 'updated', thread_id: TURN, type: 'user' });
+    w.send({ state: 'completed', thread_id: TURN, started_at: STARTED_AT, type: 'user' });
     await flushPromises();
     expect(reads.map((r) => r.url.pathname)).toEqual([`/api/threads/${TURN}`, `/api/threads/${TURN}`]);
 

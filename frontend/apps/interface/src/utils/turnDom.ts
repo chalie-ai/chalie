@@ -175,19 +175,19 @@ export function upsertTurn(
   options: UpsertOptions = {},
   order: SurfaceOrder = 'asc',
 ): HTMLElement | null {
-  const host = placeHost(getTurnEl(block.turn_id, type, container), container, block, options, order);
+  const host = placeHost(getTurnEl(block.thread_id, type, container), container, block, options, order);
   if (!host) return null;
   const merged = withLoadedHistory(host, block);
   mount(host, component, { block: merged, type });
   stampWorking(host, merged, type);
-  notifyUpserted({ turnId: block.turn_id, type, block: merged });
+  notifyUpserted({ turnId: block.thread_id, type, block: merged });
   return host;
 }
 
 function placeHost(
   existing: HTMLElement | null,
   container: HTMLElement,
-  block: Pick<ConversationTurnBlock, 'turn_id' | 'messages'>,
+  block: Pick<ConversationTurnBlock, 'thread_id' | 'messages'>,
   options: UpsertOptions,
   order: SurfaceOrder = 'asc',
 ): HTMLElement | null {
@@ -197,26 +197,26 @@ function placeHost(
     const currentVersion = Number.parseInt(host.dataset.version ?? '-1', 10);
     if (!options.force && currentVersion > version) return null;
     host.dataset.version = String(version);
-    if (order === 'activity') insertInOrder(container, host, block.turn_id, order);
+    if (order === 'activity') insertInOrder(container, host, block.thread_id, order);
     return host;
   }
   const host = document.createElement('div');
   host.dataset.version = String(version);
-  insertInOrder(container, host, block.turn_id, order);
+  insertInOrder(container, host, block.thread_id, order);
   return host;
 }
 
 function stampWorking(host: HTMLElement, block: ConversationTurnBlock, type: string): void {
-  const el = getTurnEl(block.turn_id, type, host);
+  const el = getTurnEl(block.thread_id, type, host);
   if (!el) return;
-  const key = workingKey(block.turn_id, type);
+  const key = workingKey(block.thread_id, type);
   const working = block.working || _liveWorking.has(key);
   if (working) {
     el.setAttribute('data-working', 'true');
   } else {
     el.removeAttribute('data-working');
   }
-  const unseen = block.unread === true && !isOpenPanelTurn(block.turn_id, type);
+  const unseen = block.unread === true && !isOpenPanelTurn(block.thread_id, type);
   if (_liveDone.has(key) || unseen) {
     el.setAttribute('data-done', 'true');
   } else if (block.unread === false) {
@@ -235,20 +235,20 @@ export function upsertTurnToSurfaces(
   type: string,
   options: UpsertOptions = {},
 ): void {
-  if (!admitTicket(workingKey(block.turn_id, type), options.ticket)) return;
+  if (!admitTicket(workingKey(block.thread_id, type), options.ticket)) return;
 
   clearLiveTurnsForToolCallsResolved(
     type,
-    block.turn_id,
+    block.thread_id,
     block.messages.some((m) => m.tool_calls?.length),
   );
 
   let applied = false;
   for (const surface of _surfaces.values()) {
     if (surface.type !== type) continue;
-    if (surface.accepts && !surface.accepts(block.turn_id)) continue;
+    if (surface.accepts && !surface.accepts(block.thread_id)) continue;
     if (surface.keeps && !surface.keeps(block)) {
-      dropTurn(block.turn_id, type, surface.container);
+      dropTurn(block.thread_id, type, surface.container);
       continue;
     }
     if (upsertTurn(block, type, surface.container, surface.component, options, surface.order)) {
@@ -256,7 +256,7 @@ export function upsertTurnToSurfaces(
     }
   }
 
-  if (applied) _turnLandedHook?.(block.turn_id, type);
+  if (applied) _turnLandedHook?.(block.thread_id, type);
 }
 
 export function hasDelegateSurface(channel: string, turnId: number): boolean {
@@ -270,21 +270,21 @@ export function hasDelegateSurface(channel: string, turnId: number): boolean {
 
 export function upsertDelegateTurn(block: DelegateTurnBlock, options: UpsertOptions = {}): void {
   const { channel } = block;
-  if (!admitTicket(workingKey(block.turn_id, channel), options.ticket)) return;
+  if (!admitTicket(workingKey(block.thread_id, channel), options.ticket)) return;
   clearLiveTurnsForToolCallsResolved(
     channel,
-    block.turn_id,
+    block.thread_id,
     block.messages.some((m) => m.tool_calls?.length),
   );
   for (const surface of _surfaces.values()) {
     if (surface.channel !== channel) continue;
-    if (surface.accepts && !surface.accepts(block.turn_id)) continue;
-    const existing = getDelegateTurnEl(block.turn_id, channel, surface.container);
+    if (surface.accepts && !surface.accepts(block.thread_id)) continue;
+    const existing = getDelegateTurnEl(block.thread_id, channel, surface.container);
     const host = placeHost(existing, surface.container, block, options, surface.order);
     if (!host) continue;
     const merged = withLoadedHistory(host, block);
     mount(host, surface.component, { block: merged });
-    notifyUpserted({ turnId: block.turn_id, channel, block: merged });
+    notifyUpserted({ turnId: block.thread_id, channel, block: merged });
   }
 }
 
@@ -321,8 +321,8 @@ export function mountedBlock(container: HTMLElement): AnyTurnBlock | null {
 export function prependOlderMessages<B extends AnyTurnBlock>(page: B, container: HTMLElement): B | null {
   const el =
     page.type === null
-      ? getDelegateTurnEl(page.turn_id, page.channel, container)
-      : getTurnEl(page.turn_id, page.type, container);
+      ? getDelegateTurnEl(page.thread_id, page.channel, container)
+      : getTurnEl(page.thread_id, page.type, container);
   const host = el?.parentElement;
   const current = host ? _mounted.get(host) : undefined;
   if (!host || !current) return null;
