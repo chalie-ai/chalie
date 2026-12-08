@@ -82,8 +82,6 @@ Files SHOULD be created and modified inside {workspace} unless the task says oth
 
 Prefer {EditFileAbility.NAME} for targeted edits — all edits to a file in one call — and {WriteFileAbility.NAME} for full rewrites; verify your own work by running it before declaring done.
 
-When reading a file always extract a reference sheet of that file with very terse descriptions of those references. This reference sheet should only contain references to files you need to refer to for completing the provided task. If you read a file and it doesn't look like it will need to be re-read or modified simply take note of that file path and why it may be irrelevant. Store these references in a temporary scratchpad file so that when you run into compaction cycles you will only need to refer to the reference sheet rather than re-reading whole files. Keep the cheat sheets updated as you go and delete it once you're done with your task.
-
 Your final answer is a hand-off — the caller sees only what you write, so it must stand alone. It must ALWAYS be one of the following:
 - If you created a new script, describe in detail what it does and how it works.
 - If you updated an existing script, describe precisely what changed: behavior, input and outcome.
