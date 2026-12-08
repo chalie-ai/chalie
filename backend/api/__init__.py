@@ -8,6 +8,7 @@ from typing import cast
 
 from flask import Flask, Blueprint, Response, g, redirect, send_file, send_from_directory
 from flask.typing import ResponseReturnValue
+from flask_compress import Compress
 from flask_cors import CORS
 from flask_restx import Api, Namespace
 
@@ -74,6 +75,9 @@ def _configure_app(app: Flask) -> None:
     setattr(app, 'wsgi_app', ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1))
 
     CORS(app, origins=_deployment_origins(), supports_credentials=True)
+
+    app.config['COMPRESS_MIMETYPES'] = ['application/json']
+    Compress(app)
 
     @app.after_request
     def _apply_security_headers(response: Response) -> Response:
