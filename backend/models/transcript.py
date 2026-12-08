@@ -51,6 +51,8 @@ class Transcript(Model):
 
     _TURN_KEY: ClassVar[str] = "COALESCE(turn_id, -id)"
 
+    _TURN_START: ClassVar[str] = "(role = 'user' OR tool_call_id IS NOT NULL) AND joined = 0"
+
     _PREVIEW_CHARS: ClassVar[int] = 200
 
     UNCATEGORISED: ClassVar[str] = "none"
@@ -239,28 +241,54 @@ class Transcript(Model):
         return {int(r[0]): {"channel": r[1], "thread_id": r[2]} for r in rows}
 
     @classmethod
-    def turn_scope_ids(cls, ids: list[int]) -> list[int]:
-        if not ids:
-            return []
+    def turn_starts(cls, channel: str, thread_id: int, limit: int | None,
+                    before: int | None) -> tuple[list[int], bool]:
         conn = cls._bound_connection()
-        placeholders = cls._placeholders(len(ids))
-        channel_turn_rows = conn.execute(
-            f"SELECT DISTINCT channel, turn_id FROM transcript "
-            f"WHERE id IN ({placeholders}) AND turn_id IS NOT NULL",
-            tuple(ids),
-        ).fetchall()
-        if not channel_turn_rows:
-            return list(ids)
-        scope_placeholders = ",".join("(?,?)" for _ in channel_turn_rows)
-        scope_ids = conn.execute(
-            f"SELECT id FROM transcript "
-            f"WHERE (channel, turn_id) IN ({scope_placeholders}) "
-            f"ORDER BY id",
-            tuple(c for pair in channel_turn_rows for c in pair),
-        ).fetchall()
-        if not scope_ids:
-            return list(ids)
-        return [int(r[0]) for r in scope_ids]
+        bound = "" if before is None else " AND id < ?"
+        sql = (
+            f"SELECT id FROM transcript WHERE channel = ? AND turn_id = ? AND {cls._TURN_START}{bound} "
+            f"UNION SELECT MIN(id) FROM transcript WHERE channel = ? AND turn_id = ?{bound} "
+            "ORDER BY id DESC LIMIT ?"
+        )
+        branch: list[str | int] = [channel, thread_id, *([] if before is None else [before])]
+        params = [*branch, *branch, -1 if limit is None else limit + 1]
+        ids = [int(r[0]) for r in conn.execute(sql, params).fetchall() if r[0] is not None]
+        has_more = limit is not None and len(ids) > limit
+        return list(reversed(ids[:limit])), has_more
+
+    @classmethod
+    def turn_rows(cls, turn_id: int) -> list[dict[str, object]]:
+        head = cls.get(turn_id)
+        if head is None or head.turn_id is None:
+            return []
+        channel, thread_id = head.channel, head.turn_id
+        nxt = cls._bound_connection().execute(
+            "SELECT MIN(id) FROM transcript WHERE channel = ? AND turn_id = ? AND id > ? "
+            f"AND {cls._TURN_START}",
+            (channel, thread_id, turn_id),
+        ).fetchone()
+        query = (
+            cls.filter("channel", channel).filter("turn_id", thread_id).filter("id", turn_id, ">=")
+        )
+        if nxt is not None and nxt[0] is not None:
+            query = query.filter("id", int(nxt[0]), "<")
+        return [row.to_dict() for row in query.order_by("id ASC").get()]
+
+    @classmethod
+    def thread_span(
+        cls, channel: str, thread_id: int, below: int | None = None,
+    ) -> tuple[str, str, str, int] | None:
+        scope = "channel = ? AND turn_id = ?" + ("" if below is None else " AND id < ?")
+        row = cls._bound_connection().execute(
+            f"SELECT (SELECT content FROM transcript WHERE {scope} ORDER BY id LIMIT 1), "
+            f"(SELECT created_at FROM transcript WHERE {scope} ORDER BY id LIMIT 1), "
+            f"(SELECT created_at FROM transcript WHERE {scope} ORDER BY id DESC LIMIT 1), "
+            f"(SELECT MAX(id) FROM transcript WHERE {scope})",
+            (channel, thread_id, *([] if below is None else [below])) * 4,
+        ).fetchone()
+        if row is None or row[1] is None or row[2] is None:
+            return None
+        return cast("str", row[0] or ""), cast("str", row[1]), cast("str", row[2]), int(row[3])
 
     _CANCELLED_ORPHAN_HAVING: ClassVar[str] = (
         "NOT (MAX(CASE WHEN role != 'user' OR joined = 1 THEN 1 ELSE 0 END) = 0 "

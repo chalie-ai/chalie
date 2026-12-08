@@ -6,7 +6,7 @@ import { conversation as convoApi } from '../api/conversation';
 import { dispatchDrift, refetchDelegate, registerSessionHooks } from '../utils/driftDispatcher';
 import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
-import { blockSpeechText } from '../utils/speech';
+import { turnSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
 import { showToast } from '../utils/toast';
 import {
@@ -91,8 +91,8 @@ export const useSessionStore = defineStore('session', {
 
       ws.onDisconnect(() => {
         for (const key of liveWorkingKeys()) this._offlineWorking.add(key);
-        for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-working][data-turn-id]'))) {
-          const turnId = Number(el.getAttribute('data-turn-id'));
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-working][data-thread-id]'))) {
+          const turnId = Number(el.getAttribute('data-thread-id'));
           const type = el.getAttribute('data-type') ?? ConfigType.USER;
           if (!Number.isNaN(turnId)) this._offlineWorking.add(`${type}:${turnId}`);
         }
@@ -102,8 +102,8 @@ export const useSessionStore = defineStore('session', {
           const turnId = Number(key.slice(idx + 1));
           setTurnWorking(turnId, type, false);
         }
-        for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-subtasks-running][data-turn-id][data-type]'))) {
-          this._offlineSubtaskTurns.add(`${el.getAttribute('data-type')}:${el.getAttribute('data-turn-id')}`);
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-subtasks-running][data-thread-id][data-type]'))) {
+          this._offlineSubtaskTurns.add(`${el.getAttribute('data-type')}:${el.getAttribute('data-thread-id')}`);
         }
         clearDelegateFeeds();
         useVoiceTranscriptsStore().forgetPending();
@@ -203,8 +203,8 @@ export const useSessionStore = defineStore('session', {
     async _finishTurn(turnId: number, type: string = ConfigType.USER): Promise<void> {
       if (!document.hasFocus()) {
         try {
-          const block = await convoApi.thread(turnId, type);
-          const t = blockSpeechText(block);
+          const last = (await convoApi.thread(turnId, type)).turns.at(-1);
+          const t = last == null ? '' : turnSpeechText((await convoApi.turn(last)).messages);
           if (t) this._notifyBackground(t);
         } catch (err) {
           console.warn('[Session] Background notification read failed:', turnId, type, err);

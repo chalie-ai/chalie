@@ -23,8 +23,8 @@ class ThreadSummary(Response):
     context_size: float | None = None
 
 
-class TurnBlock(Response):
-    """One turn's block: the single read, every batch entry and the websocket refetch share this shape."""
+class ThreadBlock(Response):
+    """One thread's head: its state and the ids of its newest turns, oldest first."""
 
     thread_id: int
     gist: str | None = None
@@ -32,7 +32,8 @@ class TurnBlock(Response):
     last_activity_at: str | None = None
     working: bool
     duration_ms: int
-    messages: list[Message]
+    turns: list[int]
+    last_row_id: int = 0
     has_more: bool = False
     type: str | None
     channel: str | None = None
@@ -46,9 +47,17 @@ class TurnBlock(Response):
 
 
 class ThreadBatch(Response):
-    """``GET /api/threads/batch`` body — many turn blocks in one round-trip."""
+    """``GET /api/threads/batch`` body — many thread heads in one round-trip."""
 
-    blocks: list[TurnBlock]
+    blocks: list[ThreadBlock]
+
+
+class Turn(Response):
+    """One turn: its opening message and every step until the model stopped answering it."""
+
+    turn_id: int
+    thread_id: int
+    messages: list[Message]
 
 
 class ThreadSettings(Response):

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
-import type { ConversationTurnBlock } from '../../api/conversation';
+import type { ThreadBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { useProjectsStore } from '../../stores/projects';
 import { useThreadSidebarStore } from '../../stores/threadSidebar';
@@ -22,9 +22,9 @@ const groupRefs = ref<InstanceType<typeof ThreadGroup>[]>([]);
 const hasRows = ref(false);
 const loaded = ref(false);
 
-function noteBlock(block: ConversationTurnBlock): void {
+function noteBlock(block: ThreadBlock): void {
   const keep = !!block.archived === session.listArchived;
-  const listed = groupsRef.value?.querySelector(`[data-turn-id="${block.thread_id}"]`) != null;
+  const listed = groupsRef.value?.querySelector(`[data-thread-id="${block.thread_id}"]`) != null;
   if (keep ? !listed && block.working : listed) void session.refreshArchivedCount();
 }
 
@@ -99,7 +99,7 @@ watch(
 function onTurnUpserted(): void {
   const c = groupsRef.value;
   if (!c) return;
-  hasRows.value = c.querySelector('[data-turn-id]') !== null;
+  hasRows.value = c.querySelector('[data-thread-id]') !== null;
   if (_stuck && sidebar.visible) _scrollToBottom();
 }
 

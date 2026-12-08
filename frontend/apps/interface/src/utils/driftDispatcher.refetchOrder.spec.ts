@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import type { WsPushEvent } from '@chalie/shared';
-import type { ConversationMessage, ConversationTurnBlock, DelegateTurnBlock } from '../api/conversation';
+import type { ConversationMessage, ConversationTurn, DelegateThreadBlock, ThreadBlock } from '../api/conversation';
 
 const reads: Array<{ url: URL; answer: (block: unknown) => void }> = [];
 
@@ -30,20 +30,24 @@ function msg(id: string, role: ConversationMessage['role'], content: string, set
   };
 }
 
-function userBlock(working: boolean, messages: ConversationMessage[]): ConversationTurnBlock {
+function userBlock(working: boolean, lastRowId: number): ThreadBlock {
   return {
-    thread_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
-    working, duration_ms: 0, messages, has_more: false, type: 'user',
+    thread_id: TURN, gist: null, preview: '', last_activity_at: null,
+    working, duration_ms: 0, turns: [70], last_row_id: lastRowId, has_more: false, type: 'user',
     context_size: null,
   };
 }
 
-function delegateBlock(working: boolean, messages: ConversationMessage[]): DelegateTurnBlock {
+function delegateBlock(working: boolean): DelegateThreadBlock {
   return {
-    thread_id: TURN, gist: null, preview: messages[0]?.content ?? '', last_activity_at: null,
-    working, duration_ms: 0, messages, has_more: false, type: null, channel: CH,
+    thread_id: TURN, gist: null, preview: '', last_activity_at: null,
+    working, duration_ms: 0, turns: [80], last_row_id: 80, has_more: false, type: null, channel: CH,
     context_size: null,
   };
+}
+
+function turn(turnId: number, messages: ConversationMessage[]): ConversationTurn {
+  return { turn_id: turnId, thread_id: TURN, messages };
 }
 
 const QUESTION = msg('70', 'user', 'When does the museum open?');
@@ -64,7 +68,7 @@ async function makeWorld() {
   const turnDom = await import('./turnDom');
   const liveActTrail = await import('./liveActTrail');
   const { dispatchDrift, registerSessionHooks } = await import('./driftDispatcher');
-  const { default: TurnView } = await import('../components/conversation/TurnView.vue');
+  const { default: ThreadView } = await import('../components/conversation/ThreadView.vue');
   registerSessionHooks({
     getPanelThreadId: () => null,
     getPanelType: () => 'user',
@@ -74,14 +78,18 @@ async function makeWorld() {
 
   const spine = document.body.appendChild(document.createElement('div'));
   const panel = document.body.appendChild(document.createElement('div'));
-  turnDom.registerSurface({ id: 'spine', type: 'user', container: spine, component: TurnView });
+  turnDom.registerSurface({ id: 'spine', type: 'user', container: spine, component: ThreadView });
   turnDom.registerSurface({
-    id: 'panel', channel: CH, container: panel, component: TurnView,
+    id: 'panel', channel: CH, container: panel, component: ThreadView,
     accepts: (id) => id === TURN,
   });
-  turnDom.upsertTurnToSurfaces(userBlock(true, [QUESTION]), 'user');
+  turnDom.upsertTurnToSurfaces(userBlock(true, 70), 'user');
   turnDom.setTurnWorking(TURN, 'user', true);
-  turnDom.upsertDelegateTurn(delegateBlock(true, [TASK]));
+  turnDom.upsertDelegateTurn(delegateBlock(true));
+  await flushPromises();
+  reads[0]!.answer(turn(70, [QUESTION]));
+  reads[1]!.answer(turn(80, [TASK]));
+  await flushPromises();
 
   const world = {
     turnDom,
@@ -120,14 +128,15 @@ describe('a refetch that answers after the settle cannot repaint the turn as run
     const reply = msg('71', 'assistant', 'It opens at nine.', true);
     expect(thinking(w.spine)).not.toBeNull();
 
-    w.send({ status: 'updated', thread_id: TURN, type: 'user' });
-    w.send({ state: 'completed', thread_id: TURN, started_at: STARTED_AT, type: 'user' });
+    w.send({ status: 'updated', thread_id: TURN, turn_id: 70, type: 'user' });
+    w.send({ state: 'completed', thread_id: TURN, turn_id: 70, started_at: STARTED_AT, type: 'user' });
     await flushPromises();
-    expect(reads.map((r) => r.url.pathname)).toEqual([`/api/threads/${TURN}`, `/api/threads/${TURN}`]);
+    expect(reads.slice(2).map((r) => r.url.pathname)).toEqual(['/api/turns/70', '/api/turns/70', `/api/threads/${TURN}`]);
 
-    await answer(1, userBlock(false, [QUESTION, reply]));
+    await answer(4, userBlock(false, 71));
+    await answer(3, turn(70, [QUESTION, reply]));
     expect(thinking(w.spine)).toBeNull();
-    await answer(0, userBlock(true, [QUESTION, replyInFlight]));
+    await answer(2, turn(70, [QUESTION, replyInFlight]));
 
     expect(w.spine.textContent).toContain('It opens at nine.');
     expect(thinking(w.spine)).toBeNull();

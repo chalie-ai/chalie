@@ -1,31 +1,40 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { ConfigType, useAsksStore } from '@chalie/shared';
+import { computed, onBeforeUnmount } from 'vue';
+import { ConfigType, LoadingSkeleton, useAsksStore } from '@chalie/shared';
 import type { InlineAsk } from '@chalie/shared';
-import type {
-  ConversationMessage,
-  ConversationTurnBlock,
-  DelegateTurnBlock,
-  PlanTask,
-} from '../../api/conversation';
-import { delegateState, liveTrailsFor } from '../../utils/liveActTrail';
+import type { ConversationMessage, PlanTask } from '../../api/conversation';
+import { liveTrailsFor } from '../../utils/liveActTrail';
 import { didWork, mergeWork, showsWork } from '../../utils/turnSteps';
 import UserBubble from './UserBubble.vue';
 import ChalieBubble from './ChalieBubble.vue';
 import ActivityLine from './ActivityLine.vue';
 import BubbleFooter from './BubbleFooter.vue';
 import PlanCard from './PlanCard.vue';
-import { useCompactionStore } from '../../stores/compaction';
+import type { CompactionNote } from '../../stores/compaction';
+import { useTurnsStore } from '../../stores/turns';
 
 const props = withDefaults(
   defineProps<{
-    block: ConversationTurnBlock | DelegateTurnBlock;
+    turnId: number;
+    threadId: number;
     type?: string;
+    channel?: string | null;
+    live?: boolean;
+    crashed?: boolean;
+    stopped?: boolean;
+    notes?: CompactionNote[];
   }>(),
-  { type: ConfigType.USER },
+  { type: ConfigType.USER, channel: null, live: false, crashed: false, stopped: false, notes: () => [] },
 );
 
-const channel = computed(() => props.block.channel ?? null);
+const channel = computed(() => props.channel);
+
+const turns = useTurnsStore();
+turns.show(props.turnId, props.channel ?? props.type);
+onBeforeUnmount(() => turns.hide(props.turnId));
+
+const turn = computed(() => turns.byId[props.turnId] ?? null);
+const messages = computed<ConversationMessage[]>(() => turn.value?.messages ?? []);
 
 const repliesLate = computed(() => channel.value == null && props.type === ConfigType.USER);
 
@@ -34,25 +43,18 @@ const asks = useAsksStore();
 const pendingAsk = computed<InlineAsk | null>(() =>
   channel.value == null
     ? (asks.inline.find(
-        (a) => a.data.origin?.thread_id === props.block.thread_id && a.data.origin.type === props.type,
+        (a) => a.data.origin?.thread_id === props.threadId && a.data.origin.type === props.type,
       ) ?? null)
     : null,
 );
 
 const liveLine = computed(() => ({
-  pills: props.block.working ? liveTrailsFor(channel.value ?? props.type, props.block.thread_id).flatMap((t) => t.pills) : [],
+  pills: props.live ? liveTrailsFor(channel.value ?? props.type, props.threadId).flatMap((t) => t.pills) : [],
   undoable: channel.value == null,
   stopControl: channel.value == null,
   ask: pendingAsk.value,
   repliesLate: repliesLate.value,
 }));
-
-const subtasksRunning = computed(() =>
-  [
-    ...liveLine.value.pills.map((pill) => pill.delegate),
-    ...props.block.messages.flatMap((message) => (message.tool_calls ?? []).map((chip) => chip.delegate)),
-  ].some((delegate) => delegate != null && delegateState(delegate) === 'working'),
-);
 
 interface ActivityRow {
   kind: 'activity';
@@ -87,8 +89,6 @@ interface NoteRow {
 
 type DisplayRow = MsgRow | ActivityRow | FooterRow | PlanRow | NoteRow;
 
-const compaction = useCompactionStore();
-
 function rowMessageId(row: DisplayRow): number | null {
   return (row.kind === 'msg' || row.kind === 'footer' || row.kind === 'activity') && row.message
     ? Number(row.message.id)
@@ -109,10 +109,10 @@ function savedThousands(tokens: number): string {
 
 const droppedOnCancel = computed<Set<string>>(() => {
   const ids = new Set<string>();
-  if (!props.block.working) return ids;
-  const messages = props.block.messages;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
+  if (!props.live) return ids;
+  const list = messages.value;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const message = list[i];
     if (message.role !== 'user' || message.joined) break;
     ids.add(message.id);
   }
@@ -140,7 +140,7 @@ const displayRows = computed<DisplayRow[]>(() => {
     rows.push(...body);
   };
 
-  for (const stored of props.block.messages) {
+  for (const stored of messages.value) {
     const calls = stored.tool_calls ?? [];
     const kept = calls.filter((c) => !liveIds.has(String(c.id)));
     const message = kept.length === calls.length ? stored : { ...stored, tool_calls: kept };
@@ -193,8 +193,8 @@ const displayRows = computed<DisplayRow[]>(() => {
     }
   }
 
-  if (props.block.working && !settled && plan.length > 0) rows.push({ kind: 'plan', key: 'plan', tasks: plan });
-  if (props.block.working && !activity.message) {
+  if (props.live && !settled && plan.length > 0) rows.push({ kind: 'plan', key: 'plan', tasks: plan });
+  if (props.live && !activity.message) {
     if (run) {
       activity.message = run.row.message;
       body[run.at] = activity;
@@ -202,7 +202,7 @@ const displayRows = computed<DisplayRow[]>(() => {
       body.push(activity);
     }
   }
-  flush(props.block.working);
+  flush(props.live);
   return rows;
 });
 
@@ -217,7 +217,7 @@ interface RowEntry {
 const notedRows = computed<DisplayRow[]>(() => {
   if (channel.value != null) return displayRows.value;
   const rows = [...displayRows.value];
-  compaction.notesFor(props.type, props.block.thread_id).forEach((note, i) => {
+  props.notes.forEach((note, i) => {
     const at = note.afterId == null ? rows.length : lastRowAtOrBefore(rows, note.afterId) + 1;
     rows.splice(at, 0, { kind: 'note', key: `note-${i}`, tokensSaved: note.tokensSaved });
   });
@@ -236,21 +236,18 @@ const rowEntries = computed<RowEntry[]>(() => {
 });
 
 const showCrashNote = computed<boolean>(() =>
-  (props.block.crashed ?? false)
+  props.crashed
   && !displayRows.value.some((r) => r.kind === 'msg' && r.message.role === 'assistant' && r.message.content.trim() !== ''),
 );
 
-const showStoppedNote = computed<boolean>(() => channel.value != null && (props.block.cancelled ?? false));
 </script>
 
 <template>
-  <div
-    class="turn-view"
-    :data-turn-id="block.thread_id"
-    :data-type="channel ? undefined : type"
-    :data-channel="channel ?? undefined"
-    :data-subtasks-running="subtasksRunning || undefined"
-  >
+  <div class="turn-view" :data-turn-id="turnId">
+    <LoadingSkeleton v-if="!turn && !turns.failed[turnId]" class="turn-view__loading" :rows="3" label="Loading turn" />
+    <div v-else-if="!turn" class="msg-row msg-row--chalie msg-row--lead">
+      <p class="turn-crashed">This turn could not be loaded.</p>
+    </div>
     <div
       v-for="ar in rowEntries"
       :key="ar.row.key"
@@ -287,7 +284,7 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
     <div v-if="showCrashNote" class="msg-row msg-row--chalie msg-row--lead">
       <p class="turn-crashed">This turn ended unexpectedly.</p>
     </div>
-    <div v-if="showStoppedNote" class="msg-row msg-row--chalie msg-row--lead">
+    <div v-if="stopped" class="msg-row msg-row--chalie msg-row--lead">
       <p class="turn-stopped">This subagent was stopped.</p>
     </div>
   </div>
@@ -297,6 +294,11 @@ const showStoppedNote = computed<boolean>(() => channel.value != null && (props.
 .turn-view {
   display: flex;
   flex-direction: column;
+}
+
+.turn-view__loading {
+  max-width: var(--dock-width);
+  margin: var(--read-gap-lg, 30px) auto 0;
 }
 
 .msg-row {

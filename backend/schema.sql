@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS transcript (
 CREATE INDEX IF NOT EXISTS idx_transcript_channel ON transcript(channel, created_at);
 CREATE INDEX IF NOT EXISTS idx_transcript_channel_created_desc ON transcript(channel, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_transcript_channel_turn ON transcript(channel, turn_id);
+CREATE INDEX IF NOT EXISTS idx_transcript_turn_starts ON transcript(channel, turn_id, id) WHERE (role = 'user' OR tool_call_id IS NOT NULL) AND joined = 0;
 
 CREATE TABLE IF NOT EXISTS tool_calls (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,

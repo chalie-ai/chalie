@@ -228,10 +228,7 @@ def _rows_to_messages(rows: list[dict[str, object]]) -> list[dict[str, object]]:
         conn, [cast("int", r['id']) for r in rows if r['role'] == 'user']
     )
 
-    turn_scope_ids = Transcript.turn_scope_ids(
-        [cast("int", r['id']) for r in rows]
-    )
-    turn_calls = _fetch_tool_calls_for_transcripts(turn_scope_ids)
+    turn_calls = _fetch_tool_calls_for_transcripts([cast("int", r['id']) for r in rows])
     calls_by_transcript = _group_calls_by_transcript(turn_calls)
     delegates = _delegates(turn_calls)
 
@@ -275,25 +272,27 @@ def _bulk_gists(channel: str, turn_ids: list[int]) -> dict[int, str]:
     return mp.gist_service.bulk_get(channel, turn_ids)
 
 
-def _drop_trailing_cancelled_orphan(
-    rows: list[dict[str, object]], latest: TurnExecution | None,
-) -> list[dict[str, object]]:
-    return rows[:TurnExecution.cancelled_orphan_cutoff(
-        [(cast("str", r["role"]), bool(r["joined"])) for r in rows], latest,
-    )]
+def _relabel_roles(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    for r in rows:
+        if r["tool_call_id"] is not None or r["joined"]:
+            r["role"] = "user"
+    return rows
 
 
-def _page(
-    rows: list[dict[str, object]], limit: int | None, before: int | None,
-) -> tuple[list[dict[str, object]], bool]:
-    if before is not None:
-        rows = [r for r in rows if cast("int", r["id"]) < before]
-    if limit is None:
-        return rows, False
-    starts = [i for i, r in enumerate(rows) if i == 0 or (r["role"] == "user" and not r["joined"])]
-    if len(starts) <= limit:
-        return rows, False
-    return rows[starts[-limit]:], True
+def _drop_trailing_cancelled_orphans(
+    turns: list[int], latest: TurnExecution | None,
+) -> list[int]:
+    kept = list(turns)
+    while kept and TurnExecution.drops_orphans(latest):
+        rows = _relabel_roles(Transcript.turn_rows(kept[-1]))
+        if TurnExecution.cancelled_orphan_cutoff([(cast("str", r["role"]), bool(r["joined"])) for r in rows], latest):
+            break
+        kept.pop()
+    return kept
+
+
+def _duration_ms(span: tuple[str, str, str, int]) -> int:
+    return int((parse_utc(span[2]) - parse_utc(span[1])).total_seconds() * 1000)
 
 
 class TurnSerializerService:
@@ -307,28 +306,21 @@ class TurnSerializerService:
         before: int | None = None,
     ) -> dict[str, object]:
         latest = TurnExecution.latest(channel, turn_id)
-        rows = Transcript.by_turn(channel, turn_id)
-        rows = _drop_trailing_cancelled_orphan(rows, latest)
-        for r in rows:
-            if r["tool_call_id"] is not None or r["joined"]:
-                r["role"] = "user"
-        page, has_more = _page(rows, limit, before)
-        messages = _rows_to_messages(page)
-
-        duration_ms = 0
-        if len(rows) >= 2:
-            span = parse_utc(cast("str", rows[-1]["created_at"])) - parse_utc(cast("str", rows[0]["created_at"]))
-            duration_ms = int(span.total_seconds() * 1000)
+        turns, has_more = Transcript.turn_starts(channel, turn_id, limit, before)
+        kept = turns if before is not None else _drop_trailing_cancelled_orphans(turns, latest)
+        dropped = turns[len(kept)] if len(kept) < len(turns) else None
+        span = None if turns and not kept else Transcript.thread_span(channel, turn_id, dropped)
 
         state = Thread.feed_states(channel, [turn_id]).get(turn_id)
         return {
             "thread_id": turn_id,
             "gist": _bulk_gists(channel, [turn_id]).get(turn_id),
-            "preview": cast("str", rows[0]["content"] or "")[:_PREVIEW_CHARS] if rows else "",
-            "last_activity_at": rows[-1]["created_at"] if rows else None,
+            "preview": span[0][:_PREVIEW_CHARS] if span else "",
+            "last_activity_at": span[2] if span else None,
+            "last_row_id": span[3] if span else 0,
             "working": TurnExecution.open_turn(channel, turn_id) is not None,
-            "duration_ms": duration_ms,
-            "messages": messages,
+            "duration_ms": _duration_ms(span) if span else 0,
+            "turns": kept,
             "has_more": has_more,
             "type": config_type,
             "channel": channel if config_type is None else None,
@@ -340,6 +332,16 @@ class TurnSerializerService:
                 ask.to_dict() for ask in AskUser.questions_on(Origin(type=config_type, thread_id=turn_id))
             ],
             **_end_state(latest),
+        }
+
+    def turn(self, turn_id: int) -> dict[str, object] | None:
+        rows = Transcript.turn_rows(turn_id)
+        if not rows:
+            return None
+        return {
+            "turn_id": turn_id,
+            "thread_id": cast("int", rows[0]["turn_id"]),
+            "messages": _rows_to_messages(_relabel_roles(rows)),
         }
 
     def bulk_gists(self, channel: str, turn_ids: list[int]) -> dict[int, str]:

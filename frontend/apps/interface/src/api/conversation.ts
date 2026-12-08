@@ -84,7 +84,13 @@ export interface ConversationQueuedMessage {
   reply_from?: ConversationMessage['reply_from'];
 }
 
-export interface ConversationTurnBlock {
+export interface ConversationTurn {
+  turn_id: number;
+  thread_id: number;
+  messages: ConversationMessage[];
+}
+
+export interface ThreadBlock {
   thread_id: number;
   gist: string | null;
   preview: string;
@@ -96,7 +102,8 @@ export interface ConversationTurnBlock {
   unread?: boolean;
   project_id?: number | null;
   duration_ms: number;
-  messages: ConversationMessage[];
+  turns: number[];
+  last_row_id: number;
   has_more: boolean;
   type: string;
   channel?: null;
@@ -104,7 +111,7 @@ export interface ConversationTurnBlock {
   questions?: Ask[];
 }
 
-export type DelegateTurnBlock = Omit<ConversationTurnBlock, 'type' | 'channel'> & { type: null; channel: string };
+export type DelegateThreadBlock = Omit<ThreadBlock, 'type' | 'channel'> & { type: null; channel: string };
 
 export interface TurnStopResult {
   cancelled: true | null;
@@ -132,11 +139,11 @@ function rememberContextSizes(
   }
 }
 
-export const THREAD_PAGE_EXCHANGES = 20;
+export const THREAD_PAGE_TURNS = 5;
 
-function pageQuery(before?: string): URLSearchParams {
-  const q = new URLSearchParams({ limit: String(THREAD_PAGE_EXCHANGES) });
-  if (before) q.set('before', before);
+function pageQuery(before?: number): URLSearchParams {
+  const q = new URLSearchParams({ limit: String(THREAD_PAGE_TURNS) });
+  if (before != null) q.set('before', String(before));
   return q;
 }
 
@@ -202,12 +209,12 @@ export const conversation = {
       .then(() => undefined);
   },
 
-  thread(turnId: number, type?: string, before?: string): Promise<ConversationTurnBlock> {
+  thread(turnId: number, type?: string, before?: number): Promise<ThreadBlock> {
     const q = pageQuery(before);
     if (type) q.set('type', type);
     return useAsksStore()
       .gather(
-        () => api.get<SingleEnvelope<ConversationTurnBlock>>(`/api/threads/${turnId}?${q.toString()}`),
+        () => api.get<SingleEnvelope<ThreadBlock>>(`/api/threads/${turnId}?${q.toString()}`),
         (body) => body.result.questions ?? [],
       )
       .then((body) => {
@@ -240,17 +247,21 @@ export const conversation = {
     return api.get<SingleEnvelope<ToolCallDetail>>(`/api/tool-calls/${id}`).then((body) => body.result);
   },
 
+  turn(id: number): Promise<ConversationTurn> {
+    return api.get<SingleEnvelope<ConversationTurn>>(`/api/turns/${id}`).then((body) => body.result);
+  },
+
   thinking(id: string): Promise<string[]> {
     return api
       .get<SingleEnvelope<{ transcript_id: number; traces: string[] }>>(`/api/thinking/${id}`)
       .then((body) => body.result.traces);
   },
 
-  delegateThread(turnId: number, channel: string, before?: string): Promise<DelegateTurnBlock> {
+  delegateThread(turnId: number, channel: string, before?: number): Promise<DelegateThreadBlock> {
     const q = pageQuery(before);
     q.set('channel', channel);
     return api
-      .get<SingleEnvelope<DelegateTurnBlock>>(`/api/threads/${turnId}?${q.toString()}`)
+      .get<SingleEnvelope<DelegateThreadBlock>>(`/api/threads/${turnId}?${q.toString()}`)
       .then((body) => {
         const block = body.result;
         if (block.channel !== channel) {
@@ -274,13 +285,13 @@ export const conversation = {
     });
   },
 
-  batch(turnIds: number[], type?: string): Promise<{ blocks: ConversationTurnBlock[] }> {
+  batch(turnIds: number[], type?: string): Promise<{ blocks: ThreadBlock[] }> {
     const q = pageQuery();
     for (const id of turnIds) q.append('id[]', String(id));
     if (type) q.set('type', type);
     return useAsksStore()
       .gather(
-        () => api.get<SingleEnvelope<{ blocks: ConversationTurnBlock[] }>>(`/api/threads/batch?${q.toString()}`),
+        () => api.get<SingleEnvelope<{ blocks: ThreadBlock[] }>>(`/api/threads/batch?${q.toString()}`),
         (body) => body.result.blocks.flatMap((block) => block.questions ?? []),
       )
       .then((body) => {

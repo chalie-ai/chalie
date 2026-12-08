@@ -7,7 +7,7 @@ from flask.typing import ResponseReturnValue
 
 from api.action import Action
 from api.endpoint import DocumentedResponse
-from api.response.threads import ThreadBatch, TurnBlock
+from api.response.threads import ThreadBatch, ThreadBlock
 from api.thread_page import ThreadPage
 from api.thread_scope import ThreadScope
 from services.turn_serializer_service import get_service as _serializer
@@ -25,7 +25,7 @@ class ThreadsBatch(Action):
         turn_ids = [int(t) for t in request.args.getlist("id[]") if t.isdigit()]
         page = ThreadPage.from_query()
         blocks = [
-            TurnBlock.model_validate(
+            ThreadBlock.model_validate(
                 _serializer().serialize(scope.channel, turn_id, scope.type, page.limit, page.before),
             )
             for turn_id in turn_ids

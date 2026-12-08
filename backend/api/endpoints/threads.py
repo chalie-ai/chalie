@@ -11,7 +11,7 @@ from flask.typing import ResponseReturnValue
 from api.endpoint import DocumentedResponse, Endpoint
 from api.request import Request
 from api.response.response import Response
-from api.response.threads import ThreadSummary, TurnBlock, TurnExecution, TurnSendResult, TurnStopResult
+from api.response.threads import ThreadSummary, ThreadBlock, TurnExecution, TurnSendResult, TurnStopResult
 from api.thread_page import ThreadPage
 from api.thread_scope import ThreadScope
 from exceptions import EndpointError
@@ -33,7 +33,7 @@ class ThreadsEndpoint(Endpoint):
 
     response_dto = {
         "get_all": DocumentedResponse(ThreadSummary, listing=True),
-        "get": DocumentedResponse(TurnBlock, not_found=False),
+        "get": DocumentedResponse(ThreadBlock, not_found=False),
         "post": DocumentedResponse(
             TurnSendResult,
             extras=(
@@ -81,7 +81,7 @@ class ThreadsEndpoint(Endpoint):
         channel, config_type = ThreadScope.turn_target()
         page = ThreadPage.from_query()
         block = _serializer().serialize(channel, cast("int", id), config_type, page.limit, page.before)
-        return TurnBlock.model_validate(block).single()
+        return ThreadBlock.model_validate(block).single()
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415

@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } f
 import { LoadingSkeleton } from '@chalie/shared';
 import { ConfigType } from '@chalie/shared';
 import type { DelegateRef } from '@chalie/shared';
-import type { ConversationTurnBlock, DelegateTurnBlock } from '../../api/conversation';
+import type { ThreadBlock, DelegateThreadBlock } from '../../api/conversation';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { usePendingStore } from '../../stores/pending';
 import { useCompactionStore } from '../../stores/compaction';
@@ -18,14 +18,14 @@ import {
   clearSurfaceContainer,
   mountedBlock,
   nextTicket,
-  prependOlderMessages,
+  prependOlderTurns,
   upsertDelegateTurn,
   upsertTurnToSurfaces,
 } from '../../utils/turnDom';
 import { delegateName, subagentKind } from '../../utils/delegateChannel';
 import { quotePreview } from '../../utils/quoteBlocks';
-import { preloadRichCards } from '../rich/richRegistry';
-import TurnView from './TurnView.vue';
+import ThreadView from './ThreadView.vue';
+import { useScrollAnchor } from '../../composables/useScrollAnchor';
 import PendingMessages from './PendingMessages.vue';
 import ThreadMenu from './ThreadMenu.vue';
 import ProjectThreadsMenu from './ProjectThreadsMenu.vue';
@@ -74,12 +74,13 @@ let saving = false;
 
 const bodyRef = ref<HTMLElement | null>(null);
 const turnsRef = ref<HTMLElement | null>(null);
+useScrollAnchor(bodyRef, turnsRef, '.turn-view', () => onBodyScroll());
 const TOP_SLACK_PX = 64;
 let openSeq = 0;
 let pagerArmed = false;
 let loadingOlder = false;
 let hasOlder = false;
-let oldestId: string | null = null;
+let oldestId: number | null = null;
 const backRef = ref<HTMLButtonElement | null>(null);
 const toggleRef = ref<HTMLButtonElement | null>(null);
 const closeRef = ref<HTMLButtonElement | null>(null);
@@ -154,7 +155,7 @@ async function stopSubagent(): Promise<void> {
   await session.requestStop(target);
 }
 
-function applyBlock(block: ConversationTurnBlock): void {
+function applyBlock(block: ThreadBlock): void {
   heading.value = block.gist || quotePreview(block.preview) || 'Thread';
   archived.value = !!block.archived;
   projectId.value = block.project_id ?? null;
@@ -223,7 +224,7 @@ async function _openTurn(turnId: number, type: string): Promise<void> {
     id: surfaceId,
     type,
     container: turnsRef.value,
-    component: TurnView,
+    component: ThreadView,
     accepts: (id) => id === turnId,
   });
 
@@ -245,8 +246,6 @@ async function _openTurn(turnId: number, type: string): Promise<void> {
       );
     }
     applyBlock(block);
-    await preloadRichCards(block.messages.flatMap((m) => m.segments ?? []));
-    if (session.panelThreadId !== turnId || session.panelType !== type) return;
     upsertTurnToSurfaces(block, block.type, { ticket });
     hydrated.value = true;
   } catch {
@@ -276,7 +275,7 @@ async function _openDelegate(target: DelegateRef): Promise<void> {
     id: surfaceId,
     channel: target.channel,
     container: turnsRef.value,
-    component: TurnView,
+    component: ThreadView,
     accepts: (id) => id === target.thread_id,
   });
 
@@ -286,7 +285,7 @@ async function _openDelegate(target: DelegateRef): Promise<void> {
     if (!isOpenDelegate(target)) return;
     hydrated.value = true;
     blockWorking.value = block.working;
-    expired.value = block.messages.length === 0;
+    expired.value = block.turns.length === 0;
     if (!expired.value) upsertDelegateTurn(block, { ticket });
   } catch (err) {
     if (!isOpenDelegate(target)) return;
@@ -337,7 +336,7 @@ function isPanelTurn(detail: { turnId: number; type?: string; channel?: string }
   return detail.turnId === session.panelThreadId && detail.type === session.panelType;
 }
 
-function isDelegateBlock(block: ConversationTurnBlock | DelegateTurnBlock): block is DelegateTurnBlock {
+function isDelegateBlock(block: ThreadBlock | DelegateThreadBlock): block is DelegateThreadBlock {
   return block.type === null;
 }
 
@@ -348,7 +347,7 @@ function onTurnUpserted(e: Event): void {
       turnId: number;
       type?: string;
       channel?: string;
-      block?: ConversationTurnBlock | DelegateTurnBlock;
+      block?: ThreadBlock | DelegateThreadBlock;
     }>
   ).detail;
   if (!isPanelTurn(detail)) return;
@@ -371,7 +370,7 @@ function onTurnUpserted(e: Event): void {
 function trackLoaded(): void {
   const block = turnsRef.value ? mountedBlock(turnsRef.value) : null;
   hasOlder = block?.has_more ?? false;
-  oldestId = block?.messages[0]?.id ?? null;
+  oldestId = block?.turns[0] ?? null;
 }
 
 function atTop(el: HTMLElement): boolean {
@@ -383,7 +382,7 @@ function onBodyScroll(): void {
   if (pagerArmed && el && atTop(el)) void loadOlder();
 }
 
-function fetchOlder(before: string): Promise<ConversationTurnBlock | DelegateTurnBlock> | null {
+function fetchOlder(before: number): Promise<ThreadBlock | DelegateThreadBlock> | null {
   if (delegateMode) {
     const target = session.panelDelegate;
     return target ? convoApi.delegateThread(target.thread_id, target.channel, before) : null;
@@ -396,6 +395,7 @@ async function loadOlder(): Promise<void> {
   const el = bodyRef.value;
   const container = turnsRef.value;
   if (loadingOlder || !hasOlder || oldestId == null || !el || !container) return;
+  if (container.querySelector('.loading-skeleton')) return;
   const request = fetchOlder(oldestId);
   if (!request) return;
   const seq = openSeq;
@@ -403,12 +403,8 @@ async function loadOlder(): Promise<void> {
   try {
     const page = await request;
     if (seq !== openSeq) return;
-    await preloadRichCards(page.messages.flatMap((m) => m.segments ?? []));
-    if (seq !== openSeq) return;
-    const fromBottom = el.scrollHeight - el.scrollTop;
-    prependOlderMessages(page, container);
+    prependOlderTurns(page, container);
     trackLoaded();
-    el.scrollTop = el.scrollHeight - fromBottom;
   } catch (err) {
     if (seq !== openSeq) return;
     console.warn('[ThreadPanel] older messages failed to load', err);
@@ -771,6 +767,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: var(--space-md) 0 var(--space-lg);
 }
 

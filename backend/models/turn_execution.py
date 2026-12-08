@@ -81,8 +81,12 @@ class TurnExecution(Model):
         return cls.filter("ended_at", None, "IS").get()
 
     @classmethod
+    def drops_orphans(cls, latest: "TurnExecution | None") -> bool:
+        return latest is not None and latest.state == cls.CANCELLED and delegate_type(latest.channel) is None
+
+    @classmethod
     def cancelled_orphan_cutoff(cls, rows: Sequence[tuple[str, bool]], latest: "TurnExecution | None") -> int:
-        if latest is None or latest.state != cls.CANCELLED or delegate_type(latest.channel) is not None:
+        if not cls.drops_orphans(latest):
             return len(rows)
         cutoff = len(rows)
         while cutoff > 0 and rows[cutoff - 1] == ("user", False):

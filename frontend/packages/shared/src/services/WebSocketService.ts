@@ -49,6 +49,7 @@ export interface WsTurnExecutionEvent {
   channel: string;
   type?: string | null;
   thread_id: number;
+  turn_id: number | null;
   started_at: string;
   ended_at: string | null;
   cancel_requested: boolean;
@@ -156,7 +157,6 @@ export class WebSocketService {
       this.startLivenessWatch();
       try {
         this.connectHandler?.();
-        // eslint-disable-next-line no-empty
       } catch {
       }
     };
@@ -238,7 +238,6 @@ export class WebSocketService {
       stale.onerror = null;
       try {
         stale.close();
-        // eslint-disable-next-line no-empty
       } catch {
       }
     }

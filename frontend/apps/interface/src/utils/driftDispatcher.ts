@@ -20,6 +20,7 @@ import { useCompactionStore } from '../stores/compaction';
 import { useVoiceTranscriptsStore } from '../stores/voiceTranscripts';
 import { usePendingStore } from '../stores/pending';
 import { useAgentsStore } from '../stores/agents';
+import { useTurnsStore } from '../stores/turns';
 import type { Agent } from '../api/agents';
 
 export interface SessionHooks {
@@ -114,6 +115,13 @@ function _dispatchToolCall(data: WsPushEvent): boolean {
   return true;
 }
 
+function reloadShownTurn(turnId: number | null | undefined, feed: string): boolean {
+  const turns = useTurnsStore();
+  if (turnId == null || !turns.isShown(turnId)) return false;
+  void turns.load(turnId, feed);
+  return true;
+}
+
 function _dispatchTurnSignal(data: WsPushEvent): boolean {
   if (!isTurnSignal(data)) return false;
   const status = (data as { status?: string }).status;
@@ -122,7 +130,9 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
   switch (status) {
     case 'updated': {
       if (turnId == null) return true;
+      const changed = (data as { turn_id?: number | null }).turn_id;
       if (channel != null) {
+        if (reloadShownTurn(changed, channel)) return true;
         if (hasDelegateSurface(channel, turnId)) void refetchDelegate(turnId, channel);
         return true;
       }
@@ -131,6 +141,7 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
         console.warn('[driftDispatcher] turn_signal "updated" for turn', turnId, 'has no resolvable type — dropped');
         return true;
       }
+      if (reloadShownTurn(changed, type)) return true;
       void _refetchAndUpsert(turnId, type);
       return true;
     }
@@ -195,7 +206,7 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   const exec = data as unknown as WsTurnExecutionEvent;
   const channel = delegateChannel(data);
   if (channel != null) {
-    _dispatchDelegateExecution(exec.thread_id, channel, exec.state);
+    _dispatchDelegateExecution(exec.thread_id, channel, exec.state, exec.turn_id);
     return true;
   }
   const type = resolveFrameType(exec.thread_id, exec.type);
@@ -218,6 +229,7 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
 
   setTurnWorking(exec.thread_id, type, false);
   clearLiveTurn(type, exec.thread_id);
+  reloadShownTurn(exec.turn_id, type);
   void _refetchAndUpsert(exec.thread_id, type, { force: true }).catch((err: unknown) => {
     console.warn('[driftDispatcher] settle refetch failed for turn', exec.thread_id, type, err);
   });
@@ -235,10 +247,18 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   return true;
 }
 
-function _dispatchDelegateExecution(turnId: number, channel: string, state: TurnExecutionState): void {
+function _dispatchDelegateExecution(
+  turnId: number,
+  channel: string,
+  state: TurnExecutionState,
+  changed: number | null,
+): void {
   const terminal = state !== 'working';
   setDelegateState(channel, turnId, state);
-  if (terminal) clearLiveTurn(channel, turnId);
+  if (terminal) {
+    clearLiveTurn(channel, turnId);
+    reloadShownTurn(changed, channel);
+  }
   if (!hasDelegateSurface(channel, turnId)) return;
   void refetchDelegate(turnId, channel, { force: terminal });
 }
@@ -251,7 +271,7 @@ export async function refetchDelegate(
   const ticket = nextTicket();
   try {
     const block = await convoApi.delegateThread(turnId, channel);
-    if (block.messages.length) upsertDelegateTurn(block, { ...options, ticket });
+    if (block.turns.length) upsertDelegateTurn(block, { ...options, ticket });
   } catch (err) {
     console.warn('[driftDispatcher] delegate refetch failed for turn', turnId, channel, err);
   }

@@ -363,7 +363,7 @@ onBeforeUnmount(() => {
     ref="footerRef"
     class="input-dock"
     :class="{ 'input-dock--inline': turnId != null }"
-    :data-turn-id="turnId"
+    :data-thread-id="turnId"
     :data-type="type"
     @focusin="markActive"
     @pointerdown="markActive"

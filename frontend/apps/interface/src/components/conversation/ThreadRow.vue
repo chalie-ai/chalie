@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ConfigType, useAsksStore } from '@chalie/shared';
-import type { ConversationTurnBlock } from '../../api/conversation';
+import type { ThreadBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { quotePreview } from '../../utils/quoteBlocks';
 
 const props = withDefaults(
-  defineProps<{ block: ConversationTurnBlock; type?: string }>(),
+  defineProps<{ block: ThreadBlock; type?: string }>(),
   { type: ConfigType.USER },
 );
 
@@ -36,7 +36,7 @@ function open(): void {
     :class="{ 'thread-row--ask': hasAsk, 'thread-row--current': isCurrent }"
     role="button"
     tabindex="0"
-    :data-turn-id="block.thread_id"
+    :data-thread-id="block.thread_id"
     :data-type="type"
     :aria-current="isCurrent ? 'true' : undefined"
     @click="open"

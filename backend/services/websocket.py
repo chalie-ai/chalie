@@ -52,7 +52,10 @@ class Websocket:
             return
         payload_dict = json.loads(instance.to_json())
         thread_id = _thread_id(instance)
-        payload_dict.pop("turn_id", None)
+        if getattr(instance, "thread_id", None) is None:
+            payload_dict.pop("turn_id", None)
+        if "input_id" in payload_dict:
+            payload_dict["turn_id"] = payload_dict.pop("input_id")
         if thread_id is not None:
             payload_dict["thread_id"] = thread_id
             type_val = getattr(instance, "type", None)

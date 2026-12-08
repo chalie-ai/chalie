@@ -147,7 +147,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
         role="menuitem"
         class="project-threads__item"
         :class="{ 'project-threads__item--current': isCurrent(thread) }"
-        :data-turn-id="thread.thread_id"
+        :data-thread-id="thread.thread_id"
         :aria-current="isCurrent(thread) ? 'true' : undefined"
         @click="openThread(thread)"
       >

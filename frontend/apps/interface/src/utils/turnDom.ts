@@ -1,8 +1,7 @@
 import { createVNode, render } from 'vue';
 import type { App, AppContext, Component } from 'vue';
-import TurnView from '../components/conversation/TurnView.vue';
-import type { ConversationTurnBlock, DelegateTurnBlock } from '../api/conversation';
-import { clearLiveTurnsForToolCallsResolved } from './liveActTrail';
+import ThreadView from '../components/conversation/ThreadView.vue';
+import type { ThreadBlock, DelegateThreadBlock } from '../api/conversation';
 import { isOpenPanelTurn } from './driftDispatcher';
 
 let appContext: AppContext | null = null;
@@ -17,12 +16,12 @@ export function getTurnEl(
   container?: ParentNode,
 ): HTMLElement | null {
   const scope: ParentNode = container ?? document;
-  return scope.querySelector<HTMLElement>(`[data-turn-id="${turnId}"][data-type="${type}"]`);
+  return scope.querySelector<HTMLElement>(`[data-thread-id="${turnId}"][data-type="${type}"]`);
 }
 
 export function findTurnType(turnId: number): string | null {
   return (
-    document.querySelector<HTMLElement>(`[data-turn-id="${turnId}"][data-type]`)?.dataset.type ??
+    document.querySelector<HTMLElement>(`[data-thread-id="${turnId}"][data-type]`)?.dataset.type ??
     null
   );
 }
@@ -33,13 +32,13 @@ function getDelegateTurnEl(
   container: ParentNode,
 ): HTMLElement | null {
   return container.querySelector<HTMLElement>(
-    `[data-turn-id="${turnId}"][data-channel="${CSS.escape(channel)}"]`,
+    `[data-thread-id="${turnId}"][data-channel="${CSS.escape(channel)}"]`,
   );
 }
 
 function getAllTurnEls(turnId: number, type: string): HTMLElement[] {
   return Array.from(
-    document.querySelectorAll<HTMLElement>(`[data-turn-id="${turnId}"][data-type="${type}"]`),
+    document.querySelectorAll<HTMLElement>(`[data-thread-id="${turnId}"][data-type="${type}"]`),
   );
 }
 
@@ -98,7 +97,7 @@ interface SurfaceBase {
   container: HTMLElement;
   component: Component;
   accepts?: (turnId: number) => boolean;
-  keeps?: (block: ConversationTurnBlock) => boolean;
+  keeps?: (block: ThreadBlock) => boolean;
   order?: SurfaceOrder;
 }
 export type Surface = SurfaceBase &
@@ -158,20 +157,11 @@ function admitTicket(key: string, ticket: number | undefined): boolean {
   return true;
 }
 
-function blockVersion(block: Pick<ConversationTurnBlock, 'messages'>): number {
-  let v = 0;
-  for (const m of block.messages) {
-    const n = Number.parseInt(m.id, 10);
-    if (n > v) v = n;
-  }
-  return v;
-}
-
 export function upsertTurn(
-  block: ConversationTurnBlock,
+  block: ThreadBlock,
   type: string,
   container: HTMLElement,
-  component: Component = TurnView,
+  component: Component = ThreadView,
   options: UpsertOptions = {},
   order: SurfaceOrder = 'asc',
 ): HTMLElement | null {
@@ -187,11 +177,11 @@ export function upsertTurn(
 function placeHost(
   existing: HTMLElement | null,
   container: HTMLElement,
-  block: Pick<ConversationTurnBlock, 'thread_id' | 'messages'>,
+  block: Pick<ThreadBlock, 'thread_id' | 'last_row_id'>,
   options: UpsertOptions,
   order: SurfaceOrder = 'asc',
 ): HTMLElement | null {
-  const version = blockVersion(block);
+  const version = block.last_row_id;
   if (existing) {
     const host = existing.parentElement!;
     const currentVersion = Number.parseInt(host.dataset.version ?? '-1', 10);
@@ -206,7 +196,7 @@ function placeHost(
   return host;
 }
 
-function stampWorking(host: HTMLElement, block: ConversationTurnBlock, type: string): void {
+function stampWorking(host: HTMLElement, block: ThreadBlock, type: string): void {
   const el = getTurnEl(block.thread_id, type, host);
   if (!el) return;
   const key = workingKey(block.thread_id, type);
@@ -231,17 +221,11 @@ export function onTurnLanded(hook: TurnLandedHook): void {
 }
 
 export function upsertTurnToSurfaces(
-  block: ConversationTurnBlock,
+  block: ThreadBlock,
   type: string,
   options: UpsertOptions = {},
 ): void {
   if (!admitTicket(workingKey(block.thread_id, type), options.ticket)) return;
-
-  clearLiveTurnsForToolCallsResolved(
-    type,
-    block.thread_id,
-    block.messages.some((m) => m.tool_calls?.length),
-  );
 
   let applied = false;
   for (const surface of _surfaces.values()) {
@@ -268,14 +252,9 @@ export function hasDelegateSurface(channel: string, turnId: number): boolean {
   return false;
 }
 
-export function upsertDelegateTurn(block: DelegateTurnBlock, options: UpsertOptions = {}): void {
+export function upsertDelegateTurn(block: DelegateThreadBlock, options: UpsertOptions = {}): void {
   const { channel } = block;
   if (!admitTicket(workingKey(block.thread_id, channel), options.ticket)) return;
-  clearLiveTurnsForToolCallsResolved(
-    channel,
-    block.thread_id,
-    block.messages.some((m) => m.tool_calls?.length),
-  );
   for (const surface of _surfaces.values()) {
     if (surface.channel !== channel) continue;
     if (surface.accepts && !surface.accepts(block.thread_id)) continue;
@@ -288,29 +267,25 @@ export function upsertDelegateTurn(block: DelegateTurnBlock, options: UpsertOpti
   }
 }
 
-type AnyTurnBlock = ConversationTurnBlock | DelegateTurnBlock;
+type AnyThreadBlock = ThreadBlock | DelegateThreadBlock;
 
 interface Mounted {
   component: Component;
-  props: Record<string, unknown> & { block: AnyTurnBlock };
+  props: Record<string, unknown> & { block: AnyThreadBlock };
 }
 
 const _mounted = new WeakMap<HTMLElement, Mounted>();
 
-function messageId(message: { id: string }): number {
-  return Number.parseInt(message.id, 10);
-}
-
-function withLoadedHistory<B extends AnyTurnBlock>(host: HTMLElement, block: B): B {
+function withLoadedHistory<B extends AnyThreadBlock>(host: HTMLElement, block: B): B {
   const previous = _mounted.get(host)?.props.block;
-  if (!previous || !block.has_more || !block.messages.length) return block;
-  const floor = messageId(block.messages[0]);
-  const older = previous.messages.filter((m) => messageId(m) < floor);
-  if (!older.length || older.length === previous.messages.length) return block;
-  return { ...block, messages: [...older, ...block.messages], has_more: previous.has_more };
+  if (!previous || !block.has_more || !block.turns.length) return block;
+  const floor = block.turns[0];
+  const older = previous.turns.filter((id) => id < floor);
+  if (!older.length || older.length === previous.turns.length) return block;
+  return { ...block, turns: [...older, ...block.turns], has_more: previous.has_more };
 }
 
-export function mountedBlock(container: HTMLElement): AnyTurnBlock | null {
+export function mountedBlock(container: HTMLElement): AnyThreadBlock | null {
   for (const host of Array.from(container.children)) {
     const mounted = host instanceof HTMLElement ? _mounted.get(host) : undefined;
     if (mounted) return mounted.props.block;
@@ -318,7 +293,7 @@ export function mountedBlock(container: HTMLElement): AnyTurnBlock | null {
   return null;
 }
 
-export function prependOlderMessages<B extends AnyTurnBlock>(page: B, container: HTMLElement): B | null {
+export function prependOlderTurns<B extends AnyThreadBlock>(page: B, container: HTMLElement): B | null {
   const el =
     page.type === null
       ? getDelegateTurnEl(page.thread_id, page.channel, container)
@@ -327,9 +302,9 @@ export function prependOlderMessages<B extends AnyTurnBlock>(page: B, container:
   const current = host ? _mounted.get(host) : undefined;
   if (!host || !current) return null;
   const loaded = current.props.block as B;
-  const ceiling = loaded.messages.length ? messageId(loaded.messages[0]) : Number.POSITIVE_INFINITY;
-  const older = page.messages.filter((m) => messageId(m) < ceiling);
-  const merged = { ...loaded, messages: [...older, ...loaded.messages], has_more: page.has_more };
+  const ceiling = loaded.turns[0] ?? Number.POSITIVE_INFINITY;
+  const older = page.turns.filter((id) => id < ceiling);
+  const merged = { ...loaded, turns: [...older, ...loaded.turns], has_more: page.has_more };
   mount(host, current.component, { ...current.props, block: merged });
   if (merged.type !== null) stampWorking(host, merged, merged.type);
   return merged;
@@ -344,8 +319,8 @@ function mount(host: HTMLElement, component: Component, props: Mounted['props'])
 
 function notifyUpserted(
   detail:
-    | { turnId: number; type: string; block?: ConversationTurnBlock }
-    | { turnId: number; channel: string; block?: DelegateTurnBlock },
+    | { turnId: number; type: string; block?: ThreadBlock }
+    | { turnId: number; channel: string; block?: DelegateThreadBlock },
 ): void {
   document.dispatchEvent(new CustomEvent('turn-upserted', { detail }));
 }
@@ -392,8 +367,8 @@ function readVersion(el: Element): number | null {
 
 function readTurnId(el: Element): number | null {
   const attr =
-    el.getAttribute('data-turn-id') ??
-    el.querySelector('[data-turn-id]')?.getAttribute('data-turn-id') ??
+    el.getAttribute('data-thread-id') ??
+    el.querySelector('[data-thread-id]')?.getAttribute('data-thread-id') ??
     null;
   if (attr === null) return null;
   const num = Number(attr);

@@ -75,7 +75,7 @@ onUnmounted(() => {
 async function onStop(): Promise<void> {
   const { turnId, type, channel, dockScope } = readDomContext(rootRef.value);
   if (turnId == null) return;
-  const turnHost = rootRef.value?.closest<HTMLElement>('[data-turn-id]') ?? null;
+  const turnHost = rootRef.value?.closest<HTMLElement>('[data-thread-id]') ?? null;
   const restoreText = turnHost ? lastUserText(turnHost) : '';
   const target = channel != null ? { channel, thread_id: turnId } : turnId;
   await session.requestStop(target, type, dockScope, restoreText);

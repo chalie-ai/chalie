@@ -3,7 +3,7 @@ import { Icon } from '@chalie/shared';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ConfigType } from '@chalie/shared';
 import { conversation as convoApi } from '../../api/conversation';
-import type { ConversationTurnBlock } from '../../api/conversation';
+import type { ThreadBlock } from '../../api/conversation';
 import { useProjectsStore } from '../../stores/projects';
 import { useSessionStore } from '../../stores/session';
 import { lsGet, lsSet } from '../../utils/storage';
@@ -24,7 +24,7 @@ const props = defineProps<{
   colour: string | null;
 }>();
 
-const emit = defineEmits<{ block: [ConversationTurnBlock] }>();
+const emit = defineEmits<{ block: [ThreadBlock] }>();
 
 const PAGE_SIZE = 10;
 
@@ -64,7 +64,7 @@ function toggle(): void {
   lsSet(FOLDED_KEY, JSON.stringify([...folded]));
 }
 
-function keeps(block: ConversationTurnBlock): boolean {
+function keeps(block: ThreadBlock): boolean {
   const projectId = block.project_id ?? null;
   if (projectId !== null && projects.byId(projectId) === undefined) void projects.load();
   if (projectId !== props.projectId) return false;
@@ -73,7 +73,7 @@ function keeps(block: ConversationTurnBlock): boolean {
 }
 
 function refreshHasRows(): void {
-  hasRows.value = rowsRef.value?.querySelector('[data-turn-id]') != null;
+  hasRows.value = rowsRef.value?.querySelector('[data-thread-id]') != null;
 }
 
 function onTurnUpserted(): void {

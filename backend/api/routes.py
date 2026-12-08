@@ -57,6 +57,7 @@ from .endpoints.scheduler import Scheduler
 from .endpoints.threads import ThreadsEndpoint
 from .endpoints.thinking import ThinkingEndpoint
 from .endpoints.tool_calls import ToolCallsEndpoint
+from .endpoints.turns import TurnsEndpoint
 from .endpoints.wrappers import WrappersEndpoint
 
 ROUTES: tuple[Endpoint, ...] = (
@@ -127,6 +128,8 @@ ROUTES: tuple[Endpoint, ...] = (
     ThreadsEdit("threads", "edit"),
 
     ToolCallsEndpoint("tool-calls"),
+
+    TurnsEndpoint("turns"),
 
     VoiceHealthAction("voice", "health"),
     VoiceTranscribeAction("voice", "transcribe"),
