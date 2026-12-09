@@ -224,9 +224,10 @@ onBeforeUnmount(() => {
 .quote-pop {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--space-md);
   width: min(360px, calc(100vw - 16px));
-  padding: var(--space-sm);
+  padding: var(--space-md);
+  background: var(--surface-2);
 }
 
 .quote-pop__quote {
@@ -237,7 +238,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   margin: 0;
   padding-left: 10px;
-  background: linear-gradient(var(--line), var(--line)) left / 2px 100% no-repeat;
+  border-left: 2px solid color-mix(in srgb, var(--muted) 40%, transparent);
   color: var(--muted);
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -246,5 +247,9 @@ onBeforeUnmount(() => {
 
 .quote-pop__input {
   width: 100%;
+
+  &:focus-visible {
+    outline: none;
+  }
 }
 </style>
