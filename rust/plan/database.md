@@ -42,6 +42,18 @@ rust/
 4. A `#[laravel::test]` that boots the app, refreshes the database and round-trips one row in every table. **SQLite cost:** Laravel's per-test numbered database copies (`laravel_test_1`, `laravel_test_2`, …) are PostgreSQL/MySQL only; on SQLite the harness falls back to a single never-committed transaction, so **the suite runs serially** and sequence state is not reset → expect slower-than-Python runs until worked around → python-surface.md.
 5. No reference anywhere in `rust/` to `schema.sql`, `VersionedDatabaseService` or `migrations/runner.py`.
 6. Every raw-SQL search statement has at least one test, because `db::query!` does not type-check SQL text and the FTS5/`vec0` DDL is invisible to the schema builder.
+### Amendment 9 Dec — the acceptance instrument (D11, applied under default B, overrulable)
+Decision 34 forbids a Rust test unless a bug is filed at `dylangrech/chalie-issues`. Items 4 and 6 as written therefore cannot be signed off. Until Dylan rules otherwise the instrument is a manual run, in this order, at the tree being signed off:
+
+1. `cargo fmt --all -- --check`
+2. `cargo clippy --all-targets -- -D warnings`
+3. `cargo check --all-targets` (covers `agent/`, `tools/`, `examples/`)
+4. `cargo run -- migrate` from a deleted DB, then `cargo run -- migrate:status` — an in-order ledger, batch 1. This is the step that exercises the FTS5 and `vec0` DDL that items 2 and 6 were worried about; the schema builder cannot see those tables, the migrator can.
+5. `cargo run -- route:list` — the single named instrument for route counts.
+6. `cargo run --example agent_smoke` — the hand-run proof that the turn-loop seams execute (kept under D20's default).
+
+Item 4 **struck**, superseded by 4–6 above. Item 6 **struck**, same reason; a `#[laravel::test]` version stays available behind a filed bug. The instrument is re-run at every phase sign-off — last full run at `a92f341d`: fmt/clippy/check exit 0, "9 migrations ran", ledger in order, table on disk exactly 7 columns, both token aggregates executed against fixture rows.
+
 - `/health` and `/ready` must be named as acceptance items too — a contract with the shipping desktop app → desktop.md.
 
 
