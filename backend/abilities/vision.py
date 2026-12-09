@@ -22,17 +22,32 @@ from configs.enums.ability_category import AbilityCategory
 logger = logging.getLogger(__name__)
 
 _FIT_NOTE = (
-    " The image was larger than {max_side}×{max_side}, so it was shrunk to fit; the "
-    "original is at {path}. Use zoom to look closer at any area."
+    " The original at {path} is {width}×{height} pixels; you see it shrunk to "
+    "{shown_width}×{shown_height}. Use zoom to look closer at any area: its area is in "
+    "the original's pixels, so multiply positions you see by {scale:.2f}."
 )
+_SIDEWAYS = frozenset({5, 6, 7, 8})
 
 
 def _note(fitted: str, image_path: str, max_side: int) -> str:
     from PIL import Image  # noqa: PLC0415
 
     with Image.open(image_path) as original:
-        shrunk = original.width > max_side or original.height > max_side
-    return _FIT_NOTE.format(max_side=max_side, path=image_path) if shrunk else ""
+        width, height = original.size
+        if original.getexif().get(0x0112) in _SIDEWAYS:
+            width, height = height, width
+    if width <= max_side and height <= max_side:
+        return ""
+    with Image.open(fitted) as shown:
+        shown_width, shown_height = shown.size
+    return _FIT_NOTE.format(
+        path=image_path,
+        width=width,
+        height=height,
+        shown_width=shown_width,
+        shown_height=shown_height,
+        scale=width / shown_width,
+    )
 
 
 class VisionAbility(Ability[VisionParamsBag]):
