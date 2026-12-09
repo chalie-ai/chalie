@@ -3,6 +3,7 @@ import { Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { ConversationAttachment, ConversationMessage } from '../../api/conversation';
 import ImagePreviewModal from '../overlays/ImagePreviewModal.vue';
+import { imageBasename, visionImageSrc, type VisionCall } from '../../utils/visionCalls';
 import { subagentKind } from '../../utils/delegateChannel';
 import { parseQuoteBlocks } from '../../utils/quoteBlocks';
 import QuoteBlocks from './QuoteBlocks.vue';
@@ -11,7 +12,8 @@ const props = withDefaults(defineProps<{
   message: ConversationMessage;
   label?: string | null;
   collapsible?: boolean;
-}>(), { label: null, collapsible: false });
+  visionCalls?: VisionCall[];
+}>(), { label: null, collapsible: false, visionCalls: () => [] });
 
 const parsed = computed(() => parseQuoteBlocks(props.message.content));
 
@@ -62,6 +64,38 @@ watch(
 
 const previewSrc = ref<string | null>(null);
 const previewAlt = ref('');
+
+const PREVIEW_PREFIX = '/api/files/preview/';
+
+function relativePath(url: string): string {
+  const encoded = url.slice(PREVIEW_PREFIX.length);
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded;
+  }
+}
+
+function coveredByThumbnail(att: ConversationAttachment): boolean {
+  if (!att.url.startsWith(PREVIEW_PREFIX)) return false;
+  const relpath = relativePath(att.url);
+  return props.visionCalls.some((call) => call.image.endsWith(relpath));
+}
+
+const attachmentChips = computed<ConversationAttachment[]>(
+  () => (props.message.attachments ?? []).filter((att) => !coveredByThumbnail(att)),
+);
+
+const brokenThumbs = ref<Record<string, boolean>>({});
+
+function thumbFailed(call: VisionCall): boolean {
+  return call.failed || brokenThumbs.value[call.id] === true;
+}
+
+function openVision(call: VisionCall): void {
+  previewSrc.value = visionImageSrc(call.id);
+  previewAlt.value = imageBasename(call.image);
+}
 
 function openAttachment(att: ConversationAttachment): void {
   if (!att.url) return;
@@ -125,11 +159,31 @@ function openAttachment(att: ConversationAttachment): void {
       {{ collapsed ? 'show more' : 'show less' }}
     </button>
 
-    <ul v-if="message.attachments && message.attachments.length" v-show="showBody" class="user-attachments">
-      <li v-for="att in message.attachments" :key="att.filename">
+    <ul v-if="attachmentChips.length" v-show="showBody" class="user-attachments">
+      <li v-for="att in attachmentChips" :key="att.filename">
         <button type="button" class="user-attachments__item" @click="openAttachment(att)">
           <Icon :name="att.is_image ? 'image' : 'file-text'" class="user-attachments__icon" :size="16" />
           <span class="user-attachments__name">{{ att.filename || 'attachment' }}</span>
+        </button>
+      </li>
+    </ul>
+
+    <ul v-if="visionCalls.length" v-show="showBody" class="user-vision">
+      <li v-for="call in visionCalls" :key="call.id">
+        <button
+          type="button"
+          class="user-vision__thumb"
+          :class="{ 'user-vision__thumb--failed': thumbFailed(call) }"
+          :aria-label="thumbFailed(call) ? `Vision failed on ${imageBasename(call.image)}` : undefined"
+          @click="openVision(call)"
+        >
+          <img
+            loading="lazy"
+            :src="visionImageSrc(call.id)"
+            :alt="imageBasename(call.image)"
+            @error="brokenThumbs[call.id] = true"
+          />
+          <Icon v-if="thumbFailed(call)" name="triangle-alert" class="user-vision__mark" :size="16" />
         </button>
       </li>
     </ul>

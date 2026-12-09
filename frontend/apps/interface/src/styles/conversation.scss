@@ -149,6 +149,50 @@
   white-space: nowrap;
 }
 
+.user-vision {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.user-vision__thumb {
+  position: relative;
+  display: block;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+
+.user-vision__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.user-vision__thumb--failed img {
+  filter: blur(4px);
+  transform: scale(1.15);
+}
+
+.user-vision__mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  padding: var(--space-xs);
+  background: var(--surface);
+  border-radius: var(--radius);
+  color: var(--deny-text);
+}
+
 .speech-form__meta-wrap {
   position: relative;
 

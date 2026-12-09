@@ -5,6 +5,7 @@ import type { InlineAsk } from '@chalie/shared';
 import type { ConversationMessage, PlanTask } from '../../api/conversation';
 import { liveTrailsFor } from '../../utils/liveActTrail';
 import { didWork, mergeWork, showsWork } from '../../utils/turnSteps';
+import { visionCallsByMessage } from '../../utils/visionCalls';
 import UserBubble from './UserBubble.vue';
 import ChalieBubble from './ChalieBubble.vue';
 import ActivityLine from './ActivityLine.vue';
@@ -55,6 +56,8 @@ const liveLine = computed(() => ({
   ask: pendingAsk.value,
   repliesLate: repliesLate.value,
 }));
+
+const visionByMessage = computed(() => visionCallsByMessage(messages.value, liveLine.value.pills));
 
 interface ActivityRow {
   kind: 'activity';
@@ -269,6 +272,7 @@ const showCrashNote = computed<boolean>(() =>
       <UserBubble
         v-else-if="ar.role === 'user'"
         :message="(ar.row as MsgRow).message"
+        :vision-calls="visionByMessage.get((ar.row as MsgRow).message.id) ?? []"
         :label="(ar.row as MsgRow).message.speaker ?? (channel ? 'Task from Chalie' : null)"
         :collapsible="channel == null && (ar.row as MsgRow).message.reply_from != null"
         :data-dropped-on-cancel="droppedOnCancel.has((ar.row as MsgRow).message.id) || undefined"

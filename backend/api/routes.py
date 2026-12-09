@@ -40,6 +40,7 @@ from .actions.threads.queue import ThreadsQueue
 from .actions.threads.read import ThreadsRead
 from .actions.threads.rename import ThreadsRename
 from .actions.threads.settings import ThreadsSettings
+from .actions.tool_calls.image import ToolCallsImage
 from .actions.voice.health import VoiceHealthAction
 from .actions.voice.transcribe import VoiceTranscribeAction
 from .actions.voice.transcript import VoiceTranscriptAction
@@ -128,6 +129,7 @@ ROUTES: tuple[Endpoint, ...] = (
     ThreadsEdit("threads", "edit"),
 
     ToolCallsEndpoint("tool-calls"),
+    ToolCallsImage("tool-calls", "image"),
 
     TurnsEndpoint("turns"),
 

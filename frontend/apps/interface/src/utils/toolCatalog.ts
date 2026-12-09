@@ -32,6 +32,10 @@ const agent = (key: string, view: CallView): CallKind => ({
   running: { one: 'spawning 1 agent', many: 'spawning {n} agents' },
 });
 
+export const VISION_KEY = 'vision';
+
+export const VISION_IMAGE_FIELD = 'image';
+
 const KINDS: CallKind[] = [
   { ...times('plan', 'list-todo', 'updated the plan'), hidden: true },
   { ...kind('bash', 'square-terminal', 'ran 1 command', 'ran {n} commands'), view: 'command' },
@@ -49,7 +53,7 @@ const KINDS: CallKind[] = [
   kind('artifact_modify.set_public', 'globe', 'made 1 artifact public', 'made {n} artifacts public', 'name'),
   kind('artifact_modify.set_private', 'lock', 'hid 1 artifact', 'hid {n} artifacts', 'name'),
   kind('artifact_modify.delete', 'trash-2', 'deleted 1 artifact', 'deleted {n} artifacts', 'name'),
-  kind('vision', 'eye', 'looked at 1 image', 'looked at {n} images', 'image'),
+  kind(VISION_KEY, 'eye', 'looked at 1 image', 'looked at {n} images', VISION_IMAGE_FIELD),
   kind('web_fetch', 'file-down', 'fetched 1 page', 'fetched {n} pages', 'url'),
   times('search_files', 'file-search', 'searched files'),
   times('search', 'search', 'searched the web'),
