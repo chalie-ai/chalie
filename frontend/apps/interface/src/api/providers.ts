@@ -5,6 +5,8 @@ export interface Provider {
   name: string;
   model: string;
   context_window: number | null;
+  attach_limit: number;
+  image_limit: number;
 }
 
 export const providers = {

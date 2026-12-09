@@ -55,6 +55,7 @@ const reloadModelsBtn = ref<HTMLButtonElement | null>(null);
 const MODEL_FETCH_DEBOUNCE_MS = 600;
 
 const testing = ref(false);
+const saving = ref(false);
 
 const needsHost = computed(() => !!preset.value?.needs_host);
 
@@ -85,6 +86,10 @@ function avatar(name: string): string {
 
 function platformLabel(platform: string): string {
   return catalog.value.find((c) => c.platform === platform)?.name || platform;
+}
+
+function imageLimitLabel(p: Provider): string {
+  return p.image_limit > 0 ? `Images per request: ${p.image_limit}` : "Can't see images";
 }
 
 onMounted(async () => {
@@ -393,6 +398,7 @@ async function testConnection(): Promise<void> {
 }
 
 async function saveProvider(): Promise<void> {
+  if (saving.value) return;
   if (!preset.value || !formModel.value) {
     showToast('Select a model first', 'error');
     return;
@@ -418,22 +424,27 @@ async function saveProvider(): Promise<void> {
   }
 
   const id = editingId.value;
-  const { ok } = await run(
-    () => (id !== null ? providers.update(id, body) : providers.create(body)),
-    {
-      success: id !== null ? 'Provider updated' : 'Provider added',
-      failMsg: 'Save failed',
-    },
-  );
-  if (ok) {
-    await load();
-    mode.value = 'list';
-    if (shell.providersOnly) {
-      try {
-        const sd = await system.authStatus();
-        if (sd.has_providers) shell.liftProvidersOnly();
-      } catch {}
+  saving.value = true;
+  try {
+    const { ok } = await run(
+      () => (id !== null ? providers.update(id, body) : providers.create(body)),
+      {
+        success: id !== null ? 'Provider updated' : 'Provider added',
+        failMsg: 'Save failed',
+      },
+    );
+    if (ok) {
+      await load();
+      mode.value = 'list';
+      if (shell.providersOnly) {
+        try {
+          const sd = await system.authStatus();
+          if (sd.has_providers) shell.liftProvidersOnly();
+        } catch {}
+      }
     }
+  } finally {
+    saving.value = false;
   }
 }
 </script>
@@ -502,6 +513,9 @@ async function saveProvider(): Promise<void> {
                 title="Verified image understanding"
                 >Vision</span
               >
+              <span title="Measured automatically when the provider is saved — not editable">{{
+                imageLimitLabel(p)
+              }}</span>
               <span>{{ p.model || 'no model' }}</span>
             </div>
             <div v-if="p.host" class="provider-host">{{ p.host }}</div>
@@ -701,8 +715,15 @@ async function saveProvider(): Promise<void> {
           >
             {{ testing ? 'Testing…' : 'Test' }}
           </button>
-          <button type="submit" class="btn btn-primary" :disabled="saveDisabled">Save</button>
+          <button type="submit" class="btn btn-primary" :disabled="saveDisabled || saving">
+            <Icon v-if="saving" name="loader-circle" :size="16" class="spinning" />
+            {{ saving ? 'Checking…' : 'Save' }}
+          </button>
         </div>
+
+        <p v-if="saving" class="form-hint" aria-live="polite">
+          Checking the model: context window, vision and image limit. This can take a while.
+        </p>
       </form>
     </div>
   </template>

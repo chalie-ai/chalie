@@ -3,6 +3,8 @@ import { Icon } from '@chalie/shared';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useAttachmentsStore } from '../../stores/attachments';
 
+const props = defineProps<{ limit: number }>();
+
 const attachments = useAttachmentsStore();
 
 const hasPreviews = computed(() => attachments.previews.length > 0);
@@ -32,12 +34,14 @@ function onDragLeave(ev: DragEvent): void {
 function onDrop(ev: DragEvent): void {
   ev.preventDefault();
   dragging.value = false;
+  if (!props.limit) return;
   const files = ev.dataTransfer?.files;
   if (!files?.length) return;
-  void attachments.addFiles(files);
+  void attachments.addFiles(files, props.limit);
 }
 
 function onPaste(ev: ClipboardEvent): void {
+  if (!props.limit) return;
   const items = ev.clipboardData?.items;
   if (!items) return;
   for (let i = 0; i < items.length; i++) {
@@ -46,7 +50,7 @@ function onPaste(ev: ClipboardEvent): void {
       const file = item.getAsFile();
       if (!file) continue;
       ev.preventDefault();
-      void attachments.addFiles([file]);
+      void attachments.addFiles([file], props.limit);
       return;
     }
   }

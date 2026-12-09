@@ -97,14 +97,17 @@ class ProviderService:
     def selected_provider(self) -> ProviderClient:
         return self._resolve(ProviderType.CHAT)
 
-    def can_see(self) -> bool:
-        from services.provider_db_service import ProviderDbService  # noqa: PLC0415
+    def image_limit(self) -> int:
+        from services.provider_db_service import ProviderDbService, effective_image_limit  # noqa: PLC0415
 
         provider_id = self._select(self.mp.provider_type()).get("id")
         if not isinstance(provider_id, int):
-            return False
+            return 0
         row = ProviderDbService().get_provider_by_id(provider_id)
-        return bool(row and row.get("supports_vision"))
+        return effective_image_limit(row) if row else 0
+
+    def can_see(self) -> bool:
+        return self.image_limit() > 0
 
     def resolve_thinking_mode(self) -> str | None:
         return cast(

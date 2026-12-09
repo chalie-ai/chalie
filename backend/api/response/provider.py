@@ -1,13 +1,8 @@
-"""Response DTO for the providers endpoint group.
-
-Mirrors the field shape of the DTO this endpoint group replaced, so the wire
-format stays identical. ``api_key`` is never included — the read shape never
-carries the secret back to the client.
-"""
-
 from __future__ import annotations
 
 from typing import cast
+
+from services.provider_db_service import ProviderDbService, effective_image_limit
 
 from .response import Response
 
@@ -23,11 +18,12 @@ class Provider(Response):
     dimensions: int | None
     timeout: int | None
     supports_vision: bool
+    image_limit: int
+    attach_limit: int
     context_window: int | None
 
     @classmethod
     def from_row(cls, row: dict[str, object]) -> "Provider":
-        """Build a Provider DTO from a ProviderDbService row dict, stripping api_key."""
         return cls(
             id=cast(int, row["id"]),
             name=cast(str, row["name"]),
@@ -37,5 +33,7 @@ class Provider(Response):
             dimensions=cast("int | None", row.get("dimensions")),
             timeout=cast("int | None", row.get("timeout")),
             supports_vision=bool(row.get("supports_vision")),
+            image_limit=effective_image_limit(row),
+            attach_limit=ProviderDbService().attach_limit(row),
             context_window=cast("int | None", row.get("context_window")),
         )

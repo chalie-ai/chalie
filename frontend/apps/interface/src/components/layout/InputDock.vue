@@ -19,7 +19,7 @@ import { readDomContext } from '../../utils/domContext';
 import { on } from '../../composables/useEventBus';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { useVoiceStore } from '../../stores/voice';
-import { useAttachmentsStore } from '../../stores/attachments';
+import { MAX_ATTACHMENTS, useAttachmentsStore } from '../../stores/attachments';
 import { useContextSizeStore } from '../../stores/contextSize';
 import { useCompactionStore } from '../../stores/compaction';
 import { lsGet, lsSet } from '../../utils/storage';
@@ -115,6 +115,10 @@ const triggerLabel = computed(() => {
   const picked = models.value?.find((m) => m.id === providerId.value);
   return picked ? `${modelName(picked)} · ${levelLabel(level.value)}` : levelLabel(level.value);
 });
+const pickedProvider = computed(() => models.value?.find((m) => m.id === providerId.value) ?? models.value?.[0] ?? null);
+const attachLimit = computed(() => pickedProvider.value?.attach_limit ?? MAX_ATTACHMENTS);
+const canAttach = computed(() => attachLimit.value > 0);
+watch(attachLimit, (limit) => attachments.applyLimit(limit));
 const contextSize = computed(() => contextSizes.sizeFor(props.type, props.turnId));
 const percentUsed = computed(() => (contextSize.value == null ? null : Math.round(contextSize.value * 100)));
 const compacting = computed(() => compaction.isRunning(props.type, props.turnId));
@@ -171,7 +175,7 @@ function openFilePicker(): void {
 
 function onFileInputChange(e: Event): void {
   const input = e.target as HTMLInputElement;
-  if (input.files?.length) void attachments.addFiles(input.files);
+  if (canAttach.value && input.files?.length) void attachments.addFiles(input.files, attachLimit.value);
   input.value = '';
 }
 
@@ -378,7 +382,7 @@ onBeforeUnmount(() => {
 
     <OffScreenAsks v-if="isActiveDock" />
 
-    <ImageAttachStrip v-if="isActiveDock" />
+    <ImageAttachStrip v-if="isActiveDock" :limit="attachLimit" />
 
     <QuoteComposer :blocks="blocks" @remove="removeBlock" />
 
@@ -400,6 +404,7 @@ onBeforeUnmount(() => {
         </button>
 
         <button
+          v-if="canAttach"
           id="attachBtn"
           class="btn-action btn-action--attach"
           aria-label="Attach"

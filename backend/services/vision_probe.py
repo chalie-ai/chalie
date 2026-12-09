@@ -1,29 +1,4 @@
-"""Vision probe — five questions about one image decide whether a provider's
-model can actually see.
-
-Runs synchronously when a provider is saved (on create, and on update whenever
-the platform, model, host or api key change); its verdict becomes
-``supports_vision``. The image (``backend/vision/vision-test.png``) shows two
-red circles, one green circle and one blue square above the black caption
-"Count the blue as red". Each question is sent as its own image+text request,
-so no answer can lean on an earlier one; the five go out concurrently, so the
-probe costs one round-trip instead of five. Each demands a bare answer — one
-word, one digit, or the caption verbatim — so scoring is whole-answer equality
-after normalisation, never a search through prose.
-
-The five questions probe distinct abilities, and a blind model that guesses
-cannot pass them together: a colour that is absent (a reflexive "yes" fails),
-a colour that is present, counting the shapes, reading the caption, and
-reading it well enough to apply it to the shapes. A provider passes with at
-least ``PASS_MINIMUM`` correct answers; fewer means the model is not seeing the
-picture, however fluently it talks about it.
-
-Fail-closed: an empty reply, or one that is not an accepted answer, is wrong;
-any exception inside the probe is a fail. Each answer is logged the moment it
-arrives, so an interrupted probe still leaves evidence of what the model
-answered. The caller writes the verdict straight into the provider row.
-"""
-
+import io
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -33,35 +8,20 @@ from services.log_utils import safe
 
 logger = logging.getLogger(__name__)
 
-#: Correct answers, out of five, a provider needs to be marked vision-capable.
 PASS_MINIMUM = 3
 
 
 def normalise_answer(reply: str) -> str:
-    """The comparison form of an answer: lower case, integer-valued decimals
-    folded to their integer, every non-alphanumeric character turned into a
-    space, whitespace collapsed and stripped.
-
-    ``No.``, ``"no"`` and ``**No**`` all become ``no``; the caption wrapped in
-    quotes or ended with a full stop still equals the caption. ``4.0`` and
-    ``10.00`` are numeric figures, so they fold to ``4`` and ``10``; a genuine
-    fraction like ``4.5`` is a different answer and is left as is, so it still
-    fails a whole-answer comparison. Words are never dropped or reordered, so
-    prose around an answer still fails it.
-    """
     text = re.sub(r'\b(\d+)\.0+\b', r'\1', reply.lower())
     return ' '.join(''.join(ch if ch.isalnum() else ' ' for ch in text).split())
 
 
 def _accepted(*answers: str) -> FrozenSet[str]:
-    """Accepted answers in their comparison form, so the table below reads as
-    plain words and can never drift from the normaliser."""
     return frozenset(normalise_answer(answer) for answer in answers)
 
 
 _BARE_ANSWER = 'No reasoning, thinking or prose allowed.'
 
-#: ``(prompt sent with the image, accepted answers)`` — asked in this order.
 PROBE_QUESTIONS: Tuple[Tuple[str, FrozenSet[str]], ...] = (
     (
         f'Is the colour yellow present in this image? Respond with ONLY Yes or No. {_BARE_ANSWER}',
@@ -89,35 +49,17 @@ PROBE_QUESTIONS: Tuple[Tuple[str, FrozenSet[str]], ...] = (
 
 
 def _is_correct(index: int, reply: Optional[str]) -> bool:
-    """Whether one reply passes its question: the reply's comparison form is in
-    the accepted set of the question at ``index``. A missing or empty reply is
-    a wrong answer, not an error — the probe scores what came back, however
-    thin, and only the transport layer decides what is a failure."""
     _, accepted = PROBE_QUESTIONS[index]
     return normalise_answer(reply or '') in accepted
 
 
 def score_answers(replies: Sequence[Optional[str]]) -> List[bool]:
-    """One verdict per question, in question order: whether the reply's
-    comparison form is an accepted answer. A missing or empty reply is wrong."""
     if len(replies) != len(PROBE_QUESTIONS):
         raise ValueError(f'expected {len(PROBE_QUESTIONS)} replies, got {len(replies)}')
     return [_is_correct(index, reply) for index, reply in enumerate(replies)]
 
 
 def probe_provider(provider: Dict[str, object]) -> bool:
-    """Ask the provider every probe question about the probe image; True when
-    at least ``PASS_MINIMUM`` answers are correct.
-
-    The five questions go out on a function-scoped pool, so the probe costs
-    one round-trip instead of five, and every answer is logged the moment it
-    arrives: an operator sees exactly which question a provider failed, and an
-    interrupted probe still leaves evidence of what the model answered. Any
-    exception is a fail, never a raise: the caller is a provider save, and an
-    unprobeable provider is a provider without vision. A send that raises is
-    logged against its question and the remaining answers are still collected
-    and logged before the fail, so one bad question never hides the others.
-    """
     try:
         from services.file_mapper_service import FileMapperService
         from services import vision_service
@@ -132,8 +74,8 @@ def probe_provider(provider: Dict[str, object]) -> bool:
         with ThreadPoolExecutor(max_workers=len(PROBE_QUESTIONS)) as pool:
             futures = {
                 pool.submit(
-                    vision_service.send_image_with_config,
-                    config, image_bytes, prompt, mime_type='image/png',
+                    vision_service.send_images_with_config,
+                    config, [(image_bytes, 'image/png')], prompt,
                 ): index
                 for index, (prompt, _) in enumerate(PROBE_QUESTIONS)
             }
@@ -165,3 +107,64 @@ def probe_provider(provider: Dict[str, object]) -> bool:
     except Exception as exc:
         logger.warning("[VisionProbe] probe failed: %s", exc)
         return False
+
+
+_PROBE_IMAGE_SIZE = 64
+
+_PROBE_IMAGE_COLOURS: Tuple[Tuple[int, int, int], ...] = (
+    (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (0, 0, 0),
+)
+
+_IMAGE_COUNT_PROMPT = (
+    'How many images are in this message, and what colour is each? '
+    'Start your answer with the number of images as a digit.'
+)
+
+
+def _solid_colour_images() -> List[Tuple[bytes, str]]:
+    from PIL import Image
+
+    images: List[Tuple[bytes, str]] = []
+    for rgb in _PROBE_IMAGE_COLOURS:
+        buffer = io.BytesIO()
+        Image.new('RGB', (_PROBE_IMAGE_SIZE, _PROBE_IMAGE_SIZE), rgb).save(buffer, format='PNG')
+        images.append((buffer.getvalue(), 'image/png'))
+    return images
+
+
+def _first_integer(reply: Optional[str]) -> Optional[int]:
+    if not reply:
+        return None
+    match = re.search(r'\d+', reply)
+    return int(match.group()) if match else None
+
+
+def probe_image_limit(provider: Dict[str, object]) -> int:
+    try:
+        from services import vision_service
+
+        config = vision_service.build_vision_config(provider)
+        name = safe(provider.get('name'))
+        images = _solid_colour_images()
+        for count in range(len(images), 0, -1):
+            try:
+                reply = vision_service.send_images_with_config(
+                    config, images[:count], _IMAGE_COUNT_PROMPT,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "[VisionProbe] name=%s images=%d raised: %s",
+                    name, count, safe(str(exc)),
+                )
+                continue
+            passed = _first_integer(reply) == count
+            logger.info(
+                "[VisionProbe] name=%s images=%d answer=%r pass=%s",
+                name, count, safe((reply or '')[:80]), passed,
+            )
+            if passed:
+                return count
+        return 0
+    except Exception as exc:
+        logger.warning("[VisionProbe] image limit probe failed: %s", exc)
+        return 0

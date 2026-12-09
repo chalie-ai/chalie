@@ -204,6 +204,7 @@ class MessageProcessor:
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
         self._pending_images: list[tuple[str, dict[str, str]]] = []
+        self._turn_image_limit: int | None = None
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
         self._context_limit_hits: int = 0
@@ -921,6 +922,7 @@ class MessageProcessor:
                 default=self.turn_compacted_call_id,
             )
             self._conversation = [message]
+            self._fit_images()
         return list(self._conversation)
 
     def _append_reply(self, response: "ProviderResponse", text: str) -> None:
@@ -986,6 +988,29 @@ class MessageProcessor:
             data = base64.b64encode(fh.read()).decode()
         self._pending_images.append((label, {"data": data, "mime_type": mime_type}))
 
+    def _image_limit(self) -> int:
+        if self._turn_image_limit is None:
+            self._turn_image_limit = self.provider_service.image_limit()
+        return self._turn_image_limit
+
+    def _fit_images(self) -> None:
+        carrying: list[tuple[dict[str, object], list[object]]] = []
+        for message in self._conversation:
+            images = message.get("images")
+            if isinstance(images, list) and images:
+                carrying.append((message, images))
+        if not carrying:
+            return
+        excess = sum(len(images) for _, images in carrying) - self._image_limit()
+        for message, images in carrying:
+            if excess <= 0:
+                return
+            drop = min(excess, len(images))
+            del images[:drop]
+            excess -= drop
+            if not images:
+                del message["images"]
+
     def _flush_images(self) -> None:
         if not self._pending_images:
             return
@@ -995,6 +1020,7 @@ class MessageProcessor:
             "images": [payload for _, payload in self._pending_images],
         })
         self._pending_images = []
+        self._fit_images()
 
     def _run_follow_ons(self) -> None:
         while self._follow_ons:

@@ -128,7 +128,7 @@ class VisionAbility(Ability[VisionParamsBag]):
 
         from services.provider_db_service import ProviderDbService  # noqa: PLC0415
 
-        if not ProviderDbService().get_vision_provider():
+        if not ProviderDbService().seeing_vision_provider():
             return ToolResult.err(
                 "Vision not supported",
                 code="vision-unsupported",

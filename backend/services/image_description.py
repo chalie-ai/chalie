@@ -46,7 +46,7 @@ class ImageDescription:
         media_type = image_media_type(self._file_path)
         if media_type is None:
             raise RuntimeError("Not an image Chalie can read")
-        if not ProviderDbService().get_vision_provider():
+        if not ProviderDbService().seeing_vision_provider():
             raise RuntimeError("Vision not supported")
 
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415

@@ -1,6 +1,6 @@
 import base64
 import logging
-from typing import Optional, Dict, cast
+from typing import List, Optional, Dict, Tuple, cast
 
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
@@ -12,7 +12,6 @@ _VISION_SYSTEM = (
 )
 
 _PROBE_MAX_TOKENS = 2048
-
 
 
 def build_vision_config(provider: Dict[str, object]) -> Dict[str, object]:
@@ -27,17 +26,19 @@ def build_vision_config(provider: Dict[str, object]) -> Dict[str, object]:
     return config
 
 
-def send_image_with_config(config: Dict[str, object], image_bytes: bytes,
-                           prompt: str, mime_type: str = 'image/png') -> Optional[str]:
+def send_images_with_config(config: Dict[str, object], images: List[Tuple[bytes, str]],
+                            prompt: str) -> Optional[str]:
     try:
         from services.provider_api import ProviderApiRequest  # noqa: PLC0415
         from services.provider_service import ProviderService  # noqa: PLC0415
 
-        b64 = base64.b64encode(image_bytes).decode('ascii')
         message = {
             'role': 'user',
             'content': prompt,
-            'image': {'data': b64, 'mime_type': mime_type},
+            'images': [
+                {'data': base64.b64encode(data).decode('ascii'), 'mime_type': mime_type}
+                for data, mime_type in images
+            ],
         }
         dto = ProviderApiRequest(
             system=_VISION_SYSTEM,
@@ -51,5 +52,5 @@ def send_image_with_config(config: Dict[str, object], image_bytes: bytes,
         text = (response.text or '').strip()
         return text or None
     except Exception as exc:
-        logger.warning("[Vision] send_image_with_config failed: %s", exc)
+        logger.warning("[Vision] send_images_with_config failed: %s", exc)
         return None

@@ -27,6 +27,13 @@ def missing_key_msg(platform: str) -> str:
     return f"{platform} provider requires 'api_key' field"
 
 
+def effective_image_limit(row: Dict[str, object]) -> int:
+    limit = row.get("image_limit")
+    if limit is not None:
+        return cast(int, limit)
+    return 1 if row.get("supports_vision") else 0
+
+
 class ProviderDbService:
 
     @staticmethod
@@ -57,6 +64,7 @@ class ProviderDbService:
             "dimensions": provider.dimensions,
             "timeout": provider.timeout,
             "supports_vision": bool(provider.supports_vision),
+            "image_limit": provider.image_limit,
             "context_window": provider.context_window,
         }
         if provider.api_key:
@@ -84,6 +92,7 @@ class ProviderDbService:
                 "dimensions": row["dimensions"],
                 "timeout": row["timeout"],
                 "supports_vision": bool(cast(int, row["supports_vision"])),
+                "image_limit": row["image_limit"],
                 "context_window": row.get("context_window"),
             }
             for row in ProviderModel.list_summaries()
@@ -126,9 +135,9 @@ class ProviderDbService:
                 safe(data.get('name')),
                 "codex_cli is chat-only" if platform == 'codex_cli' else "no api_key available",
             )
-            vision = 0
+            image_limit = 0
         else:
-            from services.vision_probe import probe_provider
+            from services.vision_probe import probe_image_limit, probe_provider
             probe_config = {
                 'platform': data.get('platform', ''),
                 'model': default_model,
@@ -136,7 +145,8 @@ class ProviderDbService:
                 'host': data.get('host'),
                 'name': data.get('name'),
             }
-            vision = 1 if probe_provider(probe_config) else 0
+            image_limit = probe_image_limit(probe_config) if probe_provider(probe_config) else 0
+        vision = 1 if image_limit > 0 else 0
 
         context_window = data.get("context_window")
         if context_window is not None:
@@ -157,6 +167,7 @@ class ProviderDbService:
                 dimensions=data.get("dimensions"),
                 timeout=data.get("timeout", 120),
                 supports_vision=vision,
+                image_limit=image_limit,
                 context_window=context_window,
             ).save()
         new_id = provider.id
@@ -188,19 +199,23 @@ class ProviderDbService:
             eff_api_key = data['api_key'] if 'api_key' in data else current.get('api_key')
             if eff_platform == 'codex_cli':
                 updates["supports_vision"] = 0
+                updates["image_limit"] = 0
             elif self._requires_key(eff_platform) and not eff_api_key:
                 logger.warning(
                     "[Provider] Skipping vision re-probe for id=%s — no api_key available",
                     provider_id,
                 )
+                updates["image_limit"] = 0
             else:
-                from services.vision_probe import probe_provider
+                from services.vision_probe import probe_image_limit, probe_provider
                 probe_config = {
                     'platform': eff_platform, 'model': eff_model,
                     'api_key': eff_api_key, 'host': eff_host,
                     'name': current.get('name'),
                 }
-                updates["supports_vision"] = 1 if probe_provider(probe_config) else 0
+                limit = probe_image_limit(probe_config) if probe_provider(probe_config) else 0
+                updates["image_limit"] = limit
+                updates["supports_vision"] = 1 if limit > 0 else 0
 
             if "context_window" not in data:
                 probed = self._probe_context_window(
@@ -387,6 +402,19 @@ class ProviderDbService:
     def get_vision_provider_status(self) -> Dict[str, object]:
         provider, source = self._resolve_vision_provider()
         return {'provider': provider, 'source': source}
+
+    def seeing_vision_provider(self) -> Optional[Dict[str, object]]:
+        provider = self.get_vision_provider()
+        if provider is None or effective_image_limit(provider) <= 0:
+            return None
+        return provider
+
+    def attach_limit(self, row: Dict[str, object]) -> int:
+        limit = effective_image_limit(row)
+        if limit > 0:
+            return limit
+        vision = self.seeing_vision_provider()
+        return effective_image_limit(vision) if vision is not None else 0
 
     def set_vision_provider(self, provider_id: Optional[int]) -> None:
         with Database.transaction():
