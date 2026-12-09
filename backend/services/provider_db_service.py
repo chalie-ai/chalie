@@ -128,6 +128,8 @@ class ProviderDbService:
         api_key_val = cast(Optional[str], data.get("api_key"))
         encrypted_key = self._seal_api_key(api_key_val) if api_key_val else None
 
+        vision: int
+        image_limit: Optional[int]
         if platform == 'codex_cli' or (self._requires_key(platform) and not api_key_val):
             logger.warning(
                 "[Provider] Skipping vision probe on create for '%s' — "
@@ -135,7 +137,7 @@ class ProviderDbService:
                 safe(data.get('name')),
                 "codex_cli is chat-only" if platform == 'codex_cli' else "no api_key available",
             )
-            image_limit = 0
+            vision, image_limit = 0, 0
         else:
             from services.vision_probe import probe_image_limit, probe_provider
             probe_config = {
@@ -145,8 +147,9 @@ class ProviderDbService:
                 'host': data.get('host'),
                 'name': data.get('name'),
             }
-            image_limit = probe_image_limit(probe_config) if probe_provider(probe_config) else 0
-        vision = 1 if image_limit > 0 else 0
+            quality = probe_provider(probe_config)
+            vision = 1 if quality else 0
+            image_limit = probe_image_limit(probe_config) if quality else 0
 
         context_window = data.get("context_window")
         if context_window is not None:
@@ -205,6 +208,7 @@ class ProviderDbService:
                     "[Provider] Skipping vision re-probe for id=%s — no api_key available",
                     provider_id,
                 )
+                updates["supports_vision"] = 0
                 updates["image_limit"] = 0
             else:
                 from services.vision_probe import probe_image_limit, probe_provider
@@ -213,9 +217,9 @@ class ProviderDbService:
                     'api_key': eff_api_key, 'host': eff_host,
                     'name': current.get('name'),
                 }
-                limit = probe_image_limit(probe_config) if probe_provider(probe_config) else 0
-                updates["image_limit"] = limit
-                updates["supports_vision"] = 1 if limit > 0 else 0
+                quality = probe_provider(probe_config)
+                updates["supports_vision"] = 1 if quality else 0
+                updates["image_limit"] = probe_image_limit(probe_config) if quality else 0
 
             if "context_window" not in data:
                 probed = self._probe_context_window(

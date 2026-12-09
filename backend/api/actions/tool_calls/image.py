@@ -17,6 +17,7 @@ from models.tool_call import ToolCall
 from services.image_description import image_media_type
 from services.image_fit import fit
 from services.pdf_image import PdfImage, is_pdf
+from services.tmp_storage import new_tmp_path
 
 
 def _image_path(call: ToolCall) -> str:
@@ -30,6 +31,18 @@ def _image_path(call: ToolCall) -> str:
     if not isinstance(image, str) or not os.path.isfile(image):
         raise NotFoundError("Not found")
     return image
+
+
+def _is_fresh(cache: str, source: str) -> bool:
+    try:
+        return os.path.getmtime(cache) >= os.path.getmtime(source)
+    except OSError:
+        return False
+
+
+def _served(cache: str, rendered: str) -> str:
+    os.replace(rendered, cache)
+    return cache
 
 
 class ToolCallsImage(Action):
@@ -52,16 +65,24 @@ class ToolCallsImage(Action):
         if call is None or call.tool_name != VisionAbility.NAME:
             raise NotFoundError("Not found")
 
-        path = _image_path(call)
-        if is_pdf(path):
-            path, mime = PdfImage(path).overview(), "image/png"
+        source = _image_path(call)
+        cache = new_tmp_path(f"thumb_{id}.png")
+        fresh = _is_fresh(cache, source)
+        if is_pdf(source):
+            path = cache if fresh else _served(cache, PdfImage(source).overview())
+            mime = "image/png"
         else:
-            sniffed = image_media_type(path)
+            sniffed = image_media_type(source)
             if sniffed is None:
                 raise NotFoundError("Not found")
-            fitted = fit(path)
-            mime = "image/png" if fitted != path else sniffed
-            path = fitted
+            if fresh:
+                path, mime = cache, "image/png"
+            else:
+                fitted = fit(source)
+                if fitted == source:
+                    path, mime = source, sniffed
+                else:
+                    path, mime = _served(cache, fitted), "image/png"
 
         response = send_file(path, mimetype=mime, as_attachment=False)
         response.headers["Content-Security-Policy"] = "sandbox"

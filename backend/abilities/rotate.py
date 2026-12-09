@@ -9,10 +9,10 @@
 from __future__ import annotations
 
 import logging
-import os
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
+from abilities._image_guard import image_source_error, vision_error
 from abilities._result import ToolResult
 from abilities.vision import VisionAbility
 from configs.enums.ability_category import AbilityCategory
@@ -20,9 +20,11 @@ from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.rotate_params_bag import RotateParamsBag
 
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
+
 logger = logging.getLogger(__name__)
 
-_ALPHA_MODES = frozenset({"RGBA", "LA", "PA"})
 _ASK = "Look at the rotated image"
 
 
@@ -88,24 +90,10 @@ class RotateAbility(Ability[RotateParamsBag]):
     def run(self, params: RotateParamsBag) -> ToolResult:
         image_path = params.image
 
-        if not os.path.isfile(image_path):
-            return ToolResult.err(
-                f"Image file not found: {image_path}",
-                code="not-found",
-                hint="Check the filepath and ensure the image exists on disk",
-            )
-
-        from services.image_description import image_media_type  # noqa: PLC0415
-
-        if image_media_type(image_path) is None:
-            return ToolResult.err(f"Not an image Chalie can read: {image_path}", code="not-an-image")
-
-        if self.mp is None:
-            return ToolResult.err(
-                "Rotate needs an active conversation to hand its result to vision.",
-                code="no-processor",
-                hint="call rotate from inside a turn, not standalone",
-            )
+        guarded = image_source_error(self.mp, image_path, self.NAME)
+        if guarded is not None:
+            return guarded
+        mp = cast("MessageProcessor", self.mp)
 
         try:
             turned = self._turned(params)
@@ -117,20 +105,24 @@ class RotateAbility(Ability[RotateParamsBag]):
                 hint="check the file is readable and try again",
             )
 
-        rendered = self.mp.dispatch_service.dispatch(VisionAbility.NAME, {
+        rendered = mp.dispatch_service.dispatch(VisionAbility.NAME, {
             "image": turned,
             "instructions": params.instructions or _ASK,
         })
+        failed = vision_error(rendered)
+        if failed is not None:
+            return ToolResult.err(
+                f"Saved the rotated image at {turned}, but the look at it failed: {failed}",
+                code="vision-failed",
+                hint="check the vision provider in the brain interface or try again",
+            )
         return ToolResult.ok(f"Saved the rotated image at {turned}.\n{rendered}")
 
     def _turned(self, params: RotateParamsBag) -> str:
         from PIL import Image  # noqa: PLC0415
-        from services.image_fit import save_fitted  # noqa: PLC0415
+        from services.image_fit import open_canvas, save_fitted  # noqa: PLC0415
 
-        with Image.open(params.image) as opened:
-            canvas = opened.convert(
-                "RGBA" if opened.mode in _ALPHA_MODES or "transparency" in opened.info else "RGB",
-            )
+        canvas = open_canvas(params.image)
         backdrop = (0, 0, 0, 0) if canvas.mode == "RGBA" else (255, 255, 255)
         return save_fitted(
             canvas.rotate(

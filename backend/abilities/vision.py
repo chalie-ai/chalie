@@ -28,7 +28,11 @@ _FIT_NOTE = (
 
 
 def _note(fitted: str, image_path: str, max_side: int) -> str:
-    return "" if fitted == image_path else _FIT_NOTE.format(max_side=max_side, path=image_path)
+    from PIL import Image  # noqa: PLC0415
+
+    with Image.open(image_path) as original:
+        shrunk = original.width > max_side or original.height > max_side
+    return _FIT_NOTE.format(max_side=max_side, path=image_path) if shrunk else ""
 
 
 class VisionAbility(Ability[VisionParamsBag]):

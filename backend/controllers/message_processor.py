@@ -110,6 +110,21 @@ _PREEMPTIVE_COMPACTION_AT = 0.85
 
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
 
+_IN_CONTEXT = "Image in context — {label}"
+
+_DROPPED = "Image dropped (over this model's limit of {limit} images per request) — {label}"
+
+
+def _mark_dropped(content: str, labels: list[str], limit: int) -> str:
+    lines = content.split("\n")
+    for label in labels:
+        line = _IN_CONTEXT.format(label=label)
+        if not label or line not in lines:
+            continue
+        lines[lines.index(line)] = _DROPPED.format(label=label, limit=limit)
+    return "\n".join(lines)
+
+
 def _without_echoed_calls(text: str, tool_calls: list[dict[str, object]]) -> str:
     names = {call["name"] for call in tool_calls}
     lines = (text or "").splitlines()
@@ -905,18 +920,22 @@ class MessageProcessor:
                 + self.memory_pointers
             )
             images: list[dict[str, str]] = []
+            labels: list[str] = []
             image = self.prompt_service.image()
             if image is not None:
                 images.append(image)
+                labels.append("")
             if self._pending_images:
                 images.extend(payload for _, payload in self._pending_images)
+                labels.extend(label for label, _ in self._pending_images)
                 content += "".join(
-                    f"\nImage in context — {label}" for label, _ in self._pending_images
+                    f"\n{_IN_CONTEXT.format(label=label)}" for label, _ in self._pending_images
                 )
                 self._pending_images = []
             message: dict[str, object] = {"role": "user", "content": content}
             if images:
                 message["images"] = images
+                message["image_labels"] = labels
             self.turn_compacted_call_id = max(
                 (cast("int", call.id) for call in self.tool_call_service.by_exchange()),
                 default=self.turn_compacted_call_id,
@@ -994,30 +1013,46 @@ class MessageProcessor:
         return self._turn_image_limit
 
     def _fit_images(self) -> None:
-        carrying: list[tuple[dict[str, object], list[object]]] = []
+        carrying: list[tuple[dict[str, object], list[object], list[str]]] = []
         for message in self._conversation:
             images = message.get("images")
             if isinstance(images, list) and images:
-                carrying.append((message, images))
+                carrying.append((message, images, self._labels(message, images)))
         if not carrying:
             return
-        excess = sum(len(images) for _, images in carrying) - self._image_limit()
-        for message, images in carrying:
+        limit = self._image_limit()
+        excess = sum(len(images) for _, images, _ in carrying) - limit
+        for message, images, labels in carrying:
             if excess <= 0:
                 return
             drop = min(excess, len(images))
+            content = message.get("content")
+            if isinstance(content, str):
+                message["content"] = _mark_dropped(content, labels[:drop], limit)
             del images[:drop]
+            del labels[:drop]
             excess -= drop
-            if not images:
+            if images:
+                message["image_labels"] = labels
+            else:
                 del message["images"]
+                message.pop("image_labels", None)
+
+    @staticmethod
+    def _labels(message: dict[str, object], images: list[object]) -> list[str]:
+        labels = message.get("image_labels")
+        if isinstance(labels, list) and len(labels) == len(images):
+            return cast("list[str]", labels)
+        return [""] * len(images)
 
     def _flush_images(self) -> None:
         if not self._pending_images:
             return
         self._conversation.append({
             "role": "user",
-            "content": "\n".join(f"Image in context — {label}" for label, _ in self._pending_images),
+            "content": "\n".join(_IN_CONTEXT.format(label=label) for label, _ in self._pending_images),
             "images": [payload for _, payload in self._pending_images],
+            "image_labels": [label for label, _ in self._pending_images],
         })
         self._pending_images = []
         self._fit_images()
@@ -1052,7 +1087,6 @@ class MessageProcessor:
                 "content": self.dispatch_service.dispatch_model_call(name, cast("dict[str, object]", call["input"])),
             })
         self._run_follow_ons()
-        self._flush_images()
 
 
     def _post_turn(self) -> None:

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, ClassVar, TypedDict, cast
 from urllib.parse import urlparse
 
 from abilities._ability import Ability
+from abilities._image_guard import vision_error
 from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.browser_params_bag import (
@@ -324,6 +325,14 @@ class BrowserAbility(Ability[BrowserParamsBag]):
             "image": saved_path,
             "instructions": f"Look at this screenshot of {page['url']}",
         })
+        failed = vision_error(rendered)
+        if failed is not None:
+            return ToolResult.err(
+                f"Saved the screenshot of {page['url']} at {saved_path}, but the look at it failed: {failed}",
+                code="vision-failed",
+                hint="check the vision provider in the brain interface or try again",
+                **_page_meta(page),
+            )
 
         return ToolResult.ok({
             "page": page,

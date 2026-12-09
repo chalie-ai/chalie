@@ -28,29 +28,29 @@ def build_vision_config(provider: Dict[str, object]) -> Dict[str, object]:
 
 def send_images_with_config(config: Dict[str, object], images: List[Tuple[bytes, str]],
                             prompt: str) -> Optional[str]:
-    try:
-        from services.provider_api import ProviderApiRequest  # noqa: PLC0415
-        from services.provider_service import ProviderService  # noqa: PLC0415
+    from services.provider_api import ProviderApiRequest  # noqa: PLC0415
+    from services.provider_service import ProviderService  # noqa: PLC0415
 
-        message = {
-            'role': 'user',
-            'content': prompt,
-            'images': [
-                {'data': base64.b64encode(data).decode('ascii'), 'mime_type': mime_type}
-                for data, mime_type in images
-            ],
-        }
-        dto = ProviderApiRequest(
-            system=_VISION_SYSTEM,
-            messages=[cast(dict[str, object], message)],
-            type=ProviderType.VISION,
-            thinking_mode=ThinkingLevel.NONE,
-            cache_prefix=False,
-            max_tokens=_PROBE_MAX_TOKENS,
-        )
+    message = {
+        'role': 'user',
+        'content': prompt,
+        'images': [
+            {'data': base64.b64encode(data).decode('ascii'), 'mime_type': mime_type}
+            for data, mime_type in images
+        ],
+    }
+    dto = ProviderApiRequest(
+        system=_VISION_SYSTEM,
+        messages=[cast(dict[str, object], message)],
+        type=ProviderType.VISION,
+        thinking_mode=ThinkingLevel.NONE,
+        cache_prefix=False,
+        max_tokens=_PROBE_MAX_TOKENS,
+    )
+    try:
         response = ProviderService.call(config, dto)
-        text = (response.text or '').strip()
-        return text or None
     except Exception as exc:
         logger.warning("[Vision] send_images_with_config failed: %s", exc)
-        return None
+        raise
+    text = (response.text or '').strip()
+    return text or None

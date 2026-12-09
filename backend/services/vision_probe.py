@@ -132,14 +132,22 @@ def _solid_colour_images() -> List[Tuple[bytes, str]]:
     return images
 
 
+_NUMBER_WORDS: Dict[str, int] = {
+    'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5,
+}
+
+
 def _first_integer(reply: Optional[str]) -> Optional[int]:
     if not reply:
         return None
-    match = re.search(r'\d+', reply)
-    return int(match.group()) if match else None
+    match = re.search(r'\d+|\b(?:one|two|three|four|five)\b', reply, re.IGNORECASE)
+    if match is None:
+        return None
+    token = match.group()
+    return int(token) if token.isdigit() else _NUMBER_WORDS[token.lower()]
 
 
-def probe_image_limit(provider: Dict[str, object]) -> int:
+def probe_image_limit(provider: Dict[str, object]) -> Optional[int]:
     try:
         from services import vision_service
 
@@ -156,7 +164,7 @@ def probe_image_limit(provider: Dict[str, object]) -> int:
                     "[VisionProbe] name=%s images=%d raised: %s",
                     name, count, safe(str(exc)),
                 )
-                continue
+                return None
             passed = _first_integer(reply) == count
             logger.info(
                 "[VisionProbe] name=%s images=%d answer=%r pass=%s",
@@ -167,4 +175,4 @@ def probe_image_limit(provider: Dict[str, object]) -> int:
         return 0
     except Exception as exc:
         logger.warning("[VisionProbe] image limit probe failed: %s", exc)
-        return 0
+        return None

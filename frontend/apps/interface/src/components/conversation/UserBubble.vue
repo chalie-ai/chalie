@@ -79,7 +79,7 @@ function relativePath(url: string): string {
 function coveredByThumbnail(att: ConversationAttachment): boolean {
   if (!att.url.startsWith(PREVIEW_PREFIX)) return false;
   const relpath = relativePath(att.url);
-  return props.visionCalls.some((call) => call.image.endsWith(relpath));
+  return props.visionCalls.some((call) => call.image.endsWith(`/${relpath}`));
 }
 
 const attachmentChips = computed<ConversationAttachment[]>(

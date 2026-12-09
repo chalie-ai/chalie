@@ -8,6 +8,7 @@ from PIL import Image
 from services.image_fit import MAX_SIDE, save_fitted
 
 FULL_SCALE = 150 / 72
+MAX_UPSCALE = 4.0
 
 
 def is_pdf(path: str) -> bool:
@@ -65,16 +66,22 @@ class PdfImage:
                 f"The area x={x} y={y} w={width} h={height} falls outside the "
                 f"{self.width}×{self.height} pixels of {self.path}.",
             )
-        canvas = Image.new("RGB", (self.width, bottom - top), "white")
+        area_width, area_height = right - left, bottom - top
+        scale = min(MAX_UPSCALE, min(size, MAX_SIDE) / max(area_width, area_height))
+        canvas = Image.new(
+            "RGB",
+            (max(1, round(area_width * scale)), max(1, round(area_height * scale))),
+            "white",
+        )
         with pdfium.PdfDocument(self.path) as document:
             for index, ((_, page_height), page_top) in enumerate(zip(self.sizes, self.tops)):
-                if page_top < bottom and page_top + page_height > top:
-                    canvas.paste(self._render(document, index, FULL_SCALE), (0, page_top - top))
-        region = canvas.crop((left, 0, right, bottom - top))
-        target = min(size, MAX_SIDE)
-        scale = target / max(region.width, region.height)
-        sides = (max(1, round(region.width * scale)), max(1, round(region.height * scale)))
-        return save_fitted(region.resize(sides, Image.Resampling.LANCZOS))
+                if page_top >= bottom or page_top + page_height <= top or page_height * scale < 1:
+                    continue
+                canvas.paste(
+                    self._render(document, index, FULL_SCALE * scale),
+                    (-round(left * scale), round((page_top - top) * scale)),
+                )
+        return save_fitted(canvas)
 
     def describe(self) -> str:
         parts = [
