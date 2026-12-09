@@ -18,9 +18,9 @@ impl RecordsQuery {
     }
 }
 
+/// v1 tip `api/system.py:280-291` takes one parameter only: `window`, default
+/// `day`. The old `type` filter went with the `type` column (decision 68).
 #[laravel::query]
 pub struct TokenUsageQuery {
     pub window: Option<String>,
-    #[serde(rename = "type")]
-    pub type_: Option<String>,
 }

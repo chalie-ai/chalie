@@ -225,19 +225,14 @@ pub async fn token_usage(Query(query): Query<TokenUsageQuery>) -> laravel::Resul
         ),
     };
 
-    let kind = query
-        .type_
-        .filter(|value| !value.is_empty())
-        .unwrap_or_default();
-
     let rows = db::query!(
-        "SELECT strftime({format}, created_at) AS bucket, type, model, provider,
-            SUM(tokens_input) AS tokens_input, SUM(tokens_output) AS tokens_output,
-            SUM(tokens_cache_read) AS tokens_cache_read, SUM(tokens_cache_create) AS tokens_cache_create,
-            SUM(tokens_thinking) AS tokens_thinking
+        "SELECT strftime({format}, created_at) AS bucket, model,
+            COALESCE(SUM(tokens_input), 0) AS tokens_input,
+            COALESCE(SUM(tokens_output), 0) AS tokens_output,
+            COALESCE(SUM(tokens_cache), 0) AS tokens_cache
         FROM llm_call_log
-        WHERE ({since} = '' OR created_at >= datetime('now', {since})) AND ({kind} = '' OR type = {kind})
-        GROUP BY bucket, type, model, provider ORDER BY bucket DESC"
+        WHERE ({since} = '' OR created_at >= datetime('now', {since}))
+        GROUP BY bucket, model ORDER BY bucket DESC"
     )
     .select()
     .await?;
@@ -247,19 +242,15 @@ pub async fn token_usage(Query(query): Query<TokenUsageQuery>) -> laravel::Resul
         .map(|row| {
             json!({
                 "bucket": text(row, "bucket"),
-                "type": text(row, "type"),
                 "model": text(row, "model"),
-                "provider": text(row, "provider"),
                 "tokens_input": number(row, "tokens_input"),
                 "tokens_output": number(row, "tokens_output"),
-                "tokens_cache_read": number(row, "tokens_cache_read"),
-                "tokens_cache_create": number(row, "tokens_cache_create"),
-                "tokens_thinking": number(row, "tokens_thinking"),
+                "tokens_cache": number(row, "tokens_cache"),
             })
         })
         .collect::<Vec<Value>>();
 
-    let summary = summarize(&entries, &kind).await?;
+    let summary = summarize(&entries).await?;
 
     Ok(Json(json!({
         "generated_at": rest::utc_now(),
@@ -269,7 +260,7 @@ pub async fn token_usage(Query(query): Query<TokenUsageQuery>) -> laravel::Resul
     })))
 }
 
-async fn summarize(entries: &[Value], kind: &str) -> laravel::Result<Value> {
+async fn summarize(entries: &[Value]) -> laravel::Result<Value> {
     let total = |name: &str| -> i64 {
         entries
             .iter()
@@ -279,17 +270,14 @@ async fn summarize(entries: &[Value], kind: &str) -> laravel::Result<Value> {
 
     let input = total("tokens_input");
     let output = total("tokens_output");
-    let cache_read = total("tokens_cache_read");
-    let cache_create = total("tokens_cache_create");
-    let thinking = total("tokens_thinking");
+    let cache = total("tokens_cache");
 
-    let has_cache_data = cache_read + cache_create > 0;
-    let prompt_total = input + cache_read;
+    let prompt_total = input + cache;
 
-    let cache_hit_pct = if !has_cache_data {
+    let cache_hit_pct = if cache == 0 {
         Value::Null
     } else if prompt_total > 0 {
-        let pct = cache_read as f64 / prompt_total as f64 * 100.0;
+        let pct = cache as f64 / prompt_total as f64 * 100.0;
         json!((pct * 10.0).round() / 10.0)
     } else {
         json!(0.0)
@@ -321,14 +309,14 @@ async fn summarize(entries: &[Value], kind: &str) -> laravel::Result<Value> {
     }
 
     let row = db::query!(
-        "SELECT COALESCE(SUM(tokens_input + tokens_output + tokens_cache_read + tokens_cache_create + tokens_thinking), 0) AS total
-        FROM llm_call_log WHERE created_at >= date('now') AND ({kind} = '' OR type = {kind})"
+        "SELECT COALESCE(SUM(tokens_input + tokens_output + tokens_cache), 0) AS total
+        FROM llm_call_log WHERE created_at >= date('now')"
     )
     .select_one()
     .await?;
 
     Ok(json!({
-        "total_tokens": input + output + cache_read + cache_create + thinking,
+        "total_tokens": input + output + cache,
         "cache_hit_pct": cache_hit_pct,
         "tokens_today": row.as_ref().map_or(0, |row| number(row, "total")),
         "most_active_model": models

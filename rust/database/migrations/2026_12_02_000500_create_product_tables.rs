@@ -67,28 +67,19 @@ CREATE TABLE IF NOT EXISTS emails_sent (
         r#"
 CREATE TABLE IF NOT EXISTS llm_call_log (
     id INTEGER PRIMARY KEY,
-    type TEXT NOT NULL DEFAULT 'background',
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
-    channel TEXT,
+    -- v1 LlmLogService.record() folds cache_create into tokens_input and
+    -- cache_read into tokens_cache; latency and thinking tokens are not logged.
     tokens_input INTEGER NOT NULL DEFAULT 0,
     tokens_output INTEGER NOT NULL DEFAULT 0,
-    tokens_cache_read INTEGER NOT NULL DEFAULT 0,
-    tokens_cache_create INTEGER NOT NULL DEFAULT 0,
-    tokens_thinking INTEGER NOT NULL DEFAULT 0,
-    latency_ms INTEGER NOT NULL DEFAULT 0,
-    prefill_ms REAL,                         -- NULL = provider reported no timing split; never 0-coerced
-    decode_ms REAL,                          -- NULL = provider reported no timing split; never 0-coerced
+    tokens_cache INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 "#,
         r#"
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_created
     ON llm_call_log (created_at);
-"#,
-        r#"
-CREATE INDEX IF NOT EXISTS idx_llm_call_log_channel
-    ON llm_call_log (channel, id);
 "#,
     ];
 
