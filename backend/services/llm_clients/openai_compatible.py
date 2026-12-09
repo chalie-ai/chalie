@@ -130,15 +130,16 @@ def _openai_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
                 "content": msg.get('content', ''),
             })
         else:
-            img = cast("_Msg", msg.get('image'))
-            if img:
+            images = cast("list[_Msg]", msg.get('images') or [])
+            if images:
                 parts: "list[_Msg]" = []
                 if msg.get('content'):
                     parts.append({"type": "text", "text": msg['content']})
-                parts.append({
-                    "type": "image_url",
-                    "image_url": {"url": f"data:{img['mime_type']};base64,{img['data']}"},
-                })
+                for img in images:
+                    parts.append({
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{img['mime_type']};base64,{img['data']}"},
+                    })
                 result.append({"role": msg['role'], "content": parts})
             else:
                 result.append(without_native(msg))

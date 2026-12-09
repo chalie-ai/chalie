@@ -103,10 +103,9 @@ def _gemini_assistant_parts(msg: dict[str, object]) -> dict[str, object]:
 
 def _gemini_plain_parts(msg: dict[str, object], role: str) -> dict[str, object]:
     parts: list[dict[str, object]] = [{"text": msg.get('content', '')}]
-    img = msg.get('image')
-    if img:
+    for img in cast(list[dict[str, object]], msg.get('images') or []):
         parts.append({
-            "inline_data": {"mime_type": cast(dict[str, object], img)['mime_type'], "data": cast(dict[str, object], img)['data']},
+            "inline_data": {"mime_type": img['mime_type'], "data": img['data']},
         })
     return {"role": role, "parts": parts}
 

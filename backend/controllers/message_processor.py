@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -202,6 +203,7 @@ class MessageProcessor:
         self._empty_completions: int = 0
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
+        self._pending_images: list[tuple[str, dict[str, str]]] = []
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
         self._context_limit_hits: int = 0
@@ -496,7 +498,7 @@ class MessageProcessor:
             raise ValueError("Invalid turn_id specified")
         self.uid = self._open_input_row()
         level = self.metadata.get("thinking_level")
-        if isinstance(level, str) and self._provider_type() is ProviderType.CHAT:
+        if isinstance(level, str) and self.provider_type() is ProviderType.CHAT:
             ThreadRow.set_settings(self.channel, self.turn_id, cast("int | None", self.metadata.get("provider_id")), level)
         self.current_transcript_id = self.uid
         if self.uid is not None:
@@ -637,7 +639,7 @@ class MessageProcessor:
         occupied = response.context_tokens
         if occupied is None:
             return
-        window = self.provider_service.context_limit(self._provider_type())
+        window = self.provider_service.context_limit(self.provider_type())
         if not window:
             return
         context_size = min(1.0, occupied / window)
@@ -653,7 +655,7 @@ class MessageProcessor:
         occupied = response.context_tokens
         if occupied is None:
             return
-        window = self.provider_service.context_limit(self._provider_type())
+        window = self.provider_service.context_limit(self.provider_type())
         if not window:
             return
         previous = self._context_occupied
@@ -714,7 +716,10 @@ class MessageProcessor:
                         "role": "tool", "tool_call_id": TurnCompaction.NAME,
                         "name": TurnCompaction.NAME, "content": rendered,
                     },
-                    *(message for message in self._conversation[1:] if message["role"] == "user"),
+                    *(
+                        message for message in self._conversation[1:]
+                        if message["role"] == "user" and not message.get("images")
+                    ),
                 ]
             return
         if not self.transcript_service.read():
@@ -879,13 +884,13 @@ class MessageProcessor:
         return ProviderRequest(
             system=self._system,
             messages=self._build_messages(),
-            type=self._provider_type(),
+            type=self.provider_type(),
             tools=tools or None,
             thinking_mode=level,
             cache_prefix=True,
         )
 
-    def _provider_type(self) -> ProviderType:
+    def provider_type(self) -> ProviderType:
         if self.config.uses_vision_provider:
             return ProviderType.VISION
         if self.config.uses_delegate_provider:
@@ -894,16 +899,23 @@ class MessageProcessor:
 
     def _build_messages(self) -> list[dict[str, object]]:
         if not self._conversation:
-            message: dict[str, object] = {
-                "role": "user",
-                "content": (
-                    self.compaction_service.checkpoint(self.prompt_service.user_prompt())
-                    + self.memory_pointers
-                ),
-            }
+            content = (
+                self.compaction_service.checkpoint(self.prompt_service.user_prompt())
+                + self.memory_pointers
+            )
+            images: list[dict[str, str]] = []
             image = self.prompt_service.image()
             if image is not None:
-                message["image"] = image
+                images.append(image)
+            if self._pending_images:
+                images.extend(payload for _, payload in self._pending_images)
+                content += "".join(
+                    f"\nImage in context — {label}" for label, _ in self._pending_images
+                )
+                self._pending_images = []
+            message: dict[str, object] = {"role": "user", "content": content}
+            if images:
+                message["images"] = images
             self.turn_compacted_call_id = max(
                 (cast("int", call.id) for call in self.tool_call_service.by_exchange()),
                 default=self.turn_compacted_call_id,
@@ -969,6 +981,21 @@ class MessageProcessor:
     def queue_follow_on(self, name: str, params: dict[str, object]) -> None:
         self._follow_ons.append((name, params))
 
+    def attach_image(self, label: str, path: str, mime_type: str) -> None:
+        with open(path, "rb") as fh:
+            data = base64.b64encode(fh.read()).decode()
+        self._pending_images.append((label, {"data": data, "mime_type": mime_type}))
+
+    def _flush_images(self) -> None:
+        if not self._pending_images:
+            return
+        self._conversation.append({
+            "role": "user",
+            "content": "\n".join(f"Image in context — {label}" for label, _ in self._pending_images),
+            "images": [payload for _, payload in self._pending_images],
+        })
+        self._pending_images = []
+
     def _run_follow_ons(self) -> None:
         while self._follow_ons:
             name, params = self._follow_ons.pop(0)
@@ -984,6 +1011,8 @@ class MessageProcessor:
             self._conversation.append({
                 "role": "tool", "tool_call_id": call_id, "name": name, "content": rendered,
             })
+        if self._conversation:
+            self._flush_images()
 
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
         for call in tool_calls:
@@ -997,6 +1026,7 @@ class MessageProcessor:
                 "content": self.dispatch_service.dispatch_model_call(name, cast("dict[str, object]", call["input"])),
             })
         self._run_follow_ons()
+        self._flush_images()
 
 
     def _post_turn(self) -> None:

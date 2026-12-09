@@ -1,25 +1,3 @@
-"""
-Codex CLI thin client — shells out to the locally-installed `codex` CLI.
-
-Subprocess-based, chat-only. One turn = one ``codex exec`` invocation.
-
-Auth model: subscription / OAuth via ``~/.codex/auth.json``. No ``api_key``
-and no ``host`` required — codex_cli is the ONLY platform with zero
-credentials. Removing ``OPENAI_API_KEY`` / ``OPENAI_BASE_URL`` from the
-child env forces codex onto its local auth flow.
-
-Native size-rejection signal: none. codex reports a size rejection as an
-ordinary failure — a non-zero exit or a JSONL error event — with nothing in the
-exit code or event type to tell it apart from any other failure, so both paths
-fall back to matching the message prose (``is_token_limit_message``) to raise
-``ContextLimit`` instead of ``ProviderResponseError``. A miss is not silent: it
-propagates as a normal provider error and the MessageProcessor retries.
-Confirmed against codex-cli 0.143.0 (JSONL stdout, ``-o`` output file).
-
-Depends on: services.provider_api (contract).
-Consumed by: services.llm_clients.factory (platform dispatch).
-"""
-
 from __future__ import annotations
 
 import json
@@ -48,19 +26,11 @@ from services.provider_api import (
 logger = logging.getLogger(__name__)
 
 
-# ── Module-level helpers (single source of truth) ────────────────────────────
-
-
 def _codex_home() -> Path:
-    """Return the ``CODEX_HOME`` directory (env override or ``~/.codex``)."""
     return Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
 
 
 def list_codex_models() -> list[dict[str, str | None]]:
-    """Return the list of models known to codex from its local cache.
-
-    Safe: returns ``[]`` on any error (missing file, malformed JSON, etc.).
-    """
     try:
         cache_path = _codex_home() / "models_cache.json"
         if not cache_path.is_file():
@@ -81,12 +51,6 @@ def list_codex_models() -> list[dict[str, str | None]]:
 
 
 def codex_model_context_window(slug: str | None) -> int | None:
-    """Return the context window (tokens) for a codex model slug.
-
-    Returns None when the local cache has no entry for the slug, instead of
-    guessing. The caller is responsible for falling back to a documented
-    default.
-    """
     if not slug:
         return None
     try:
@@ -105,11 +69,7 @@ def codex_model_context_window(slug: str | None) -> int | None:
         return None
 
 
-# ── Prompt flattening ────────────────────────────────────────────────────────
-
-
 def _extract_text(content: object) -> str:
-    """Extract a plain-text string from a message's content field."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -120,10 +80,6 @@ def _extract_text(content: object) -> str:
 
 
 def _flatten_prompt(system: str, messages: list[dict[str, object]]) -> str:
-    """Flatten system + messages into a single prompt string for codex.
-
-    Images and tool_calls are dropped (chat-only) with a logged warning.
-    """
     parts: list[str] = []
     if system:
         parts.append(f"System instructions:\n{system}\n")
@@ -133,14 +89,12 @@ def _flatten_prompt(system: str, messages: list[dict[str, object]]) -> str:
         content = msg.get("content", "")
         text = _extract_text(content)
 
-        # Drop images — codex exec is chat-only.
-        if msg.get("image"):
+        if msg.get("images"):
             logger.warning(
-                "[CodexCliClient] Dropping image from message (role=%s) — codex_cli is chat-only",
+                "[CodexCliClient] Dropping images from message (role=%s) — codex_cli is chat-only",
                 role,
             )
 
-        # Drop tool_calls — codex exec does not return tool calls we can execute.
         if msg.get("tool_calls"):
             logger.warning(
                 "[CodexCliClient] Dropping tool_calls from message (role=%s) — codex_cli is chat-only",
@@ -154,20 +108,7 @@ def _flatten_prompt(system: str, messages: list[dict[str, object]]) -> str:
     return "\n\n".join(parts)
 
 
-# ── JSONL parser ─────────────────────────────────────────────────────────────
-
-
 def _parse_jsonl(stdout: str) -> tuple[str, dict[str, Optional[int]], list[str], Optional[str]]:
-    """Parse codex JSONL stdout.
-
-    Returns (agent_text, usage, errors, thinking_block) where:
-      - agent_text: concatenated agent_message text (or empty string)
-      - usage: dict with keys tokens_input, tokens_output, tokens_thinking,
-        tokens_cache_read (values may be None)
-      - errors: list of error messages found (type==error or turn.failed)
-      - thinking_block: concatenated reasoning text from reasoning items
-        (or None when absent/empty)
-    """
     agent_text = ""
     usage: dict[str, Optional[int]] = {
         "tokens_input": None,
@@ -192,7 +133,6 @@ def _parse_jsonl(stdout: str) -> tuple[str, dict[str, Optional[int]], list[str],
 
         obj_type = obj.get("type")
 
-        # Agent message text
         if obj_type == "item.completed":
             item = obj.get("item")
             if isinstance(item, dict) and item.get("type") == "agent_message":
@@ -204,12 +144,9 @@ def _parse_jsonl(stdout: str) -> tuple[str, dict[str, Optional[int]], list[str],
                 if isinstance(text, str) and text:
                     thinking_parts.append(text)
 
-        # Turn completion → token usage (usage sits at the top level of the event)
         elif obj_type == "turn.completed":
             usage_data = obj.get("usage", {})
             if isinstance(usage_data, dict):
-                # input_tokens includes cached_input_tokens; the response
-                # contract keeps the two disjoint.
                 input_tokens = usage_data.get("input_tokens")
                 cached = usage_data.get("cached_input_tokens")
                 usage["tokens_input"] = (
@@ -219,7 +156,6 @@ def _parse_jsonl(stdout: str) -> tuple[str, dict[str, Optional[int]], list[str],
                 usage["tokens_thinking"] = usage_data.get("reasoning_output_tokens")
                 usage["tokens_cache_read"] = cached
 
-        # Upstream errors
         elif obj_type == "error":
             msg = obj.get("message", "")
             if isinstance(msg, str) and msg:
@@ -235,15 +171,11 @@ def _parse_jsonl(stdout: str) -> tuple[str, dict[str, Optional[int]], list[str],
     return agent_text, usage, errors, thinking_block
 
 
-# ── Client ───────────────────────────────────────────────────────────────────
-
-
 class CodexCliClient(ProviderClient):
     CONTENT_FIELD_LABEL: ClassVar[str] = "item.completed.text"
 
     PLATFORM: ClassVar[str] = 'codex_cli'
     LABEL: ClassVar[str] = 'Codex CLI (OpenAI)'
-    # A local binary, already signed in: nothing for the user to supply.
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REQUIRES_KEY: ClassVar[bool] = False
     REQUIRES_HOST: ClassVar[bool] = False
@@ -252,7 +184,6 @@ class CodexCliClient(ProviderClient):
     def fetch_models(
         cls, host: str, api_key: str,
     ) -> tuple[list[dict[str, str | None]] | None, str | None]:
-        """Asks the local binary — no network call, no credential."""
         from services.provider_probe import fetch_codex_models  # noqa: PLC0415
         return fetch_codex_models()
 
@@ -264,7 +195,6 @@ class CodexCliClient(ProviderClient):
         self._aborted = False
 
     def abort(self) -> None:
-        """End this client's in-flight call from another thread."""
         with self._lock:
             self._aborted = True
             proc = self._proc
@@ -272,17 +202,13 @@ class CodexCliClient(ProviderClient):
             proc.kill()
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        """Transform DTO → ``codex exec`` subprocess → ProviderApiResponse."""
         start = time.time()
 
-        # (a) Flatten system + messages into a single prompt.
         prompt = _flatten_prompt(dto.system, dto.messages)
 
-        # (b) Create an isolated working directory and output file.
         tmpdir = tempfile.mkdtemp(prefix="chalie-codex-")
         outfile = Path(tmpdir) / "out.txt"
 
-        # (c) Build argv — NO shell=True.
         codex_bin = os.environ.get("CODEX_BIN", "codex")
         argv: list[str] = [
             codex_bin, "exec", "--json", "--skip-git-repo-check",
@@ -291,21 +217,17 @@ class CodexCliClient(ProviderClient):
         ]
         if self.model:
             argv += ["-m", self.model]
-        # LOW is absent from the map — no override, codex uses its own default.
         effort = CODEX_REASONING_EFFORTS.get(dto.thinking_mode)
         if effort:
             argv += ["-c", f"model_reasoning_effort={effort}"]
         argv.append("-")
 
-        # (d) Spawn subprocess with sanitized env.
         env = os.environ.copy()
         env.pop("OPENAI_API_KEY", None)
         env.pop("OPENAI_BASE_URL", None)
 
         proc: Optional[subprocess.Popen[str]] = None
         try:
-            # Spawned under the lock so an abort() cannot slip between the
-            # check and the spawn and leave the process running unseen.
             with self._lock:
                 if self._aborted:
                     raise ProviderResponseError("codex exec aborted", response_code=0, provider='codex_cli')
@@ -328,9 +250,6 @@ class CodexCliClient(ProviderClient):
 
         latency_ms = int((time.time() - start) * 1000)
 
-        # (g) Non-zero return code. codex has no size-fault exit code of its own,
-        # so a rejection for length is only distinguishable by its prose — match
-        # it here or the turn dies on retries instead of compacting.
         if proc is not None and proc.returncode != 0:
             err_text = (stderr or "").strip() or (stdout or "").strip() or f"codex exited {proc.returncode}"
             if is_token_limit_message(err_text):
@@ -345,10 +264,8 @@ class CodexCliClient(ProviderClient):
                 provider='codex_cli',
             )
 
-        # Always parse the JSONL stream for token usage (j) and upstream errors (i).
         jsonl_text, usage, errors, thinking_block = _parse_jsonl(stdout or "")
 
-        # (h) Prefer the -o output file for the agent text; fall back to JSONL.
         agent_text = ""
         try:
             if outfile.is_file() and outfile.stat().st_size > 0:
@@ -358,7 +275,6 @@ class CodexCliClient(ProviderClient):
         if not agent_text:
             agent_text = jsonl_text
 
-        # (i) Surface an upstream error only when no assistant text was produced.
         if errors and not agent_text:
             if is_token_limit_message(errors[0]):
                 raise ContextLimit(
@@ -372,13 +288,11 @@ class CodexCliClient(ProviderClient):
                 provider='codex_cli',
             )
 
-        # (j) Token usage from the turn.completed event.
         tokens_input = usage.get("tokens_input")
         tokens_output = usage.get("tokens_output")
         tokens_thinking = usage.get("tokens_thinking")
         tokens_cache_read = usage.get("tokens_cache_read")
 
-        # (k) Build response.
         log_fn = logger.info if (agent_text and agent_text.strip()) else logger.warning
         log_fn(
             "[CodexCliClient] model=%s tokens=%s+%s latency=%dms",
@@ -404,13 +318,6 @@ class CodexCliClient(ProviderClient):
         )
 
     def get_context_limit(self) -> int | None:
-        """Return the model's context window from codex's local cache.
-
-        The cache is authoritative when it knows the slug. When it does not, the
-        window still comes back measured — codex runs locally, so there is no
-        reachability question to answer, and a family default beats the loud
-        failure an unset window causes on every turn.
-        """
         cached = codex_model_context_window(self.model)
         if cached is not None:
             return cached

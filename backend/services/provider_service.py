@@ -97,6 +97,15 @@ class ProviderService:
     def selected_provider(self) -> ProviderClient:
         return self._resolve(ProviderType.CHAT)
 
+    def can_see(self) -> bool:
+        from services.provider_db_service import ProviderDbService  # noqa: PLC0415
+
+        provider_id = self._select(self.mp.provider_type()).get("id")
+        if not isinstance(provider_id, int):
+            return False
+        row = ProviderDbService().get_provider_by_id(provider_id)
+        return bool(row and row.get("supports_vision"))
+
     def resolve_thinking_mode(self) -> str | None:
         return cast(
             "str | None",

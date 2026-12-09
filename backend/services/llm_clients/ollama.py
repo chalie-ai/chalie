@@ -1,19 +1,3 @@
-"""
-Ollama thin client — wraps the Ollama /api/chat endpoint.
-
-Native size-rejection signal: HTTP 413 → ContextLimit.
-This client maps it to ContextLimit instead.
-
-Known quirk (preserved): the `think` flag is gated on model capability
-(via /api/show), NOT on ThinkingLevel. ThinkingLevel is effectively ignored
-for the on/off decision; only MEDIUM/HIGH/MAX enable the think flag at all,
-but whether it actually appears in the payload depends on the model.
-
-Depends on: services.provider_api (contract), services.llm_service
-(_app_user_agent).
-Consumed by: services.llm_clients.factory (platform dispatch).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -45,17 +29,9 @@ from services.provider_api import (
 
 logger = logging.getLogger(__name__)
 
-# Model identifier accepts alphanumeric, dot, underscore, dash, slash, and the
-# `:cloud` / `:7b` size suffix separator. Validating in __init__ acts as a
-# CodeQL sanitisation barrier so logging the model name later does not
-# trip py/clear-text-logging-sensitive-data on the config-derived value.
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9._:\-/]+$")
 _ALLOWED_HOST_SCHEMES = frozenset({"http", "https"})
 
-# Recursive JSON value type mirroring requests' ``JsonType`` — the payload a
-# ``requests.post(json=...)`` call must carry. Local alias stays portable across
-# requests versions (``_types`` arrived only in 2.34, and its aliases exist only
-# under TYPE_CHECKING).
 _Json: TypeAlias = Union[
     None, bool, int, float, str,
     Sequence["_Json"], Mapping[str, "_Json"],
@@ -63,11 +39,6 @@ _Json: TypeAlias = Union[
 
 
 def _validate_model(raw_model: object) -> str:
-    """Reject Ollama model identifiers that contain anything but the canonical
-    name characters. Raising here acts as a CodeQL sanitisation barrier so
-    ``self.model`` is no longer treated as derived-from-config-dict tainted
-    data when it later lands in log calls.
-    """
     if raw_model is None:
         raise ValueError("Ollama config requires a 'model' field")
     text = str(raw_model)
@@ -77,9 +48,6 @@ def _validate_model(raw_model: object) -> str:
 
 
 def _validate_host(raw_host: object) -> str:
-    """Validate the Ollama host URL via ``urllib.parse.urlparse`` + scheme +
-    netloc gates. Same CodeQL-barrier rationale as ``_validate_model``.
-    """
     if raw_host is None:
         raise ValueError("Ollama config requires a 'host' field")
     text = str(raw_host)
@@ -90,7 +58,6 @@ def _validate_host(raw_host: object) -> str:
 
 
 def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Convert normalised messages to Ollama format (OpenAI-compatible)."""
     result: list[dict[str, object]] = []
     for msg in messages:
         native = native_message(msg, 'ollama')
@@ -108,12 +75,12 @@ def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
         elif msg['role'] == 'tool':
             result.append({"role": "tool", "content": msg.get('content', '')})
         else:
-            img = msg.get('image')
-            if img:
+            images = cast(list[dict[str, object]], msg.get('images') or [])
+            if images:
                 result.append({
                     "role": msg['role'],
                     "content": msg.get('content', ''),
-                    "images": [cast(dict[str, object], img)['data']],
+                    "images": [img['data'] for img in images],
                 })
             else:
                 result.append(without_native(msg))
@@ -121,7 +88,6 @@ def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
 
 
 def _parse_chat_response(data: dict[str, object], default_model: str) -> ProviderApiResponse:
-    """Build a ProviderApiResponse from a raw Ollama /api/chat response dict."""
     msg = cast(dict[str, object], data.get('message', {}))
     text = cast(str, msg.get('content', ''))
     thinking_block = cast(str, msg.get('thinking', '')) or None
@@ -137,9 +103,6 @@ def _parse_chat_response(data: dict[str, object], default_model: str) -> Provide
             }
             for tc in cast(list[object], raw_tool_calls)
         ]
-    # Ollama reports prompt_eval_duration and eval_duration in NANOSECONDS.
-    # Defensive read: keys may be absent on older versions or streaming
-    # responses; convert to float milliseconds only when present.
     _prompt_duration = data.get('prompt_eval_duration')
     prefill_ms = (_prompt_duration / 1e6) if isinstance(_prompt_duration, (int, float)) else None
     _eval_duration = data.get('eval_duration')
@@ -173,7 +136,6 @@ class OllamaClient(ProviderClient):
     def fetch_models(
         cls, host: str, api_key: str,
     ) -> tuple[list[dict[str, str | None]] | None, str | None]:
-        """Ollama lists what is pulled locally; it takes no credential."""
         from services.provider_probe import fetch_ollama_models  # noqa: PLC0415
         return fetch_ollama_models(host or cls.DEFAULT_BASE_URL)
 
@@ -185,7 +147,6 @@ class OllamaClient(ProviderClient):
         self._abort = SocketAbort()
 
     def abort(self) -> None:
-        """End this client's in-flight call from another thread."""
         self._abort.abort()
 
     def _user_agent(self) -> dict[str, str]:
@@ -193,11 +154,6 @@ class OllamaClient(ProviderClient):
         return {"User-Agent": _app_user_agent()}
 
     def _show(self) -> Optional[dict[str, object]]:
-        """POST ``/api/show`` for the configured model, one call per instance.
-
-        The capability and window reads share this response. Returns None —
-        never raises — when the host cannot be reached or refuses the model.
-        """
         if hasattr(self, '_show_payload'):
             return self._show_payload
         payload: Optional[dict[str, object]] = None
@@ -224,14 +180,11 @@ class OllamaClient(ProviderClient):
         return payload
 
     def _model_supports_thinking(self) -> bool:
-        """True if the configured model advertises thinking capability; False
-        on any error (safe default — the think flag simply won't be sent)."""
         payload = self._show() or {}
         return 'thinking' in cast(list[object], payload.get('capabilities', []))
 
     def _build_payload(self, system: str, api_messages: list[dict[str, object]], tools: Optional[list[dict[str, object]]],
                        thinking_mode: ThinkingLevel, max_tokens: int) -> dict[str, object]:
-        """Build the /api/chat payload dict."""
         payload: dict[str, object] = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}] + api_messages,
@@ -251,9 +204,6 @@ class OllamaClient(ProviderClient):
                 }
                 for t in tools
             ]
-        # Quirk preserved: think flag is binary and gated on model capability,
-        # NOT graduated by level. NONE sends an explicit False — Ollama enables
-        # thinking by default on capable models, so omission is not "off".
         think = OLLAMA_THINK.get(thinking_mode)
         if think is not None:
             if self._model_supports_thinking():
@@ -281,7 +231,6 @@ class OllamaClient(ProviderClient):
         raise ProviderResponseError(str(exc), response_code=status, provider='ollama') from exc
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        """Transform DTO → Ollama /api/chat → ProviderApiResponse."""
         url = f"{self.host}/api/chat"
         api_messages = _ollama_convert_messages(dto.messages)
         payload = self._build_payload(dto.system, api_messages, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
@@ -301,16 +250,6 @@ class OllamaClient(ProviderClient):
             raise  # pragma: no cover — _handle_http_error always raises
 
     def get_context_limit(self) -> int | None:
-        """Query Ollama for the model's context window size, cached per-instance.
-
-        ``/api/show`` answering is itself the liveness proof, so a host that
-        replies without a ``context_length`` in ``model_info`` still yields a
-        family-based default rather than nothing — an unmeasured provider raises
-        on every turn, which is strictly worse than a conservative window.
-
-        Returns None only when the host cannot be reached or refuses the model:
-        a briefly-down Ollama must not stamp a fabricated window onto its row.
-        """
         if hasattr(self, '_cached_context_limit'):
             return self._cached_context_limit
         raw_limit: int | None = None
