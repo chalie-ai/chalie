@@ -7,6 +7,12 @@ pub fn api(route: &mut Router) {
             route.get("/all", endpoints::agents::all);
         });
 
+        route.prefix("/artifacts").group(|route| {
+            route.get("/all", endpoints::artifacts::all);
+            route.post("/{id}", endpoints::artifacts::store);
+            route.delete("/{id}", endpoints::artifacts::destroy);
+        });
+
         route.prefix("/asks").group(|route| {
             route.post("/dismiss/{id?}", actions::asks::dismiss);
             route.get("/open/{id?}", actions::asks::open);

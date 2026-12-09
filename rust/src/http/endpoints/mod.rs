@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod artifacts;
 pub mod capabilities;
 pub mod lists;
 pub mod mcp_clients;

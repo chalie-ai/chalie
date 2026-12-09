@@ -108,3 +108,30 @@ TODO(pass 1B) http/thinking: backend/api/endpoints/thinking.py, api/response/thi
 TODO(pass 1B) http/threads: backend/api/thread_page.py (3347927a — a thread read returns the newest 20 exchanges, `limit` + `before` validated as positive ints), backend/services/turn_serializer_service.py
 TODO(pass 1B) http/envelope: backend/api/__init__.py (7cbafcd2 — zstd/brotli/gzip on JSON only); http/files: backend/api/actions/files/preview.py (7c91ca48 — `private, max-age=604800, must-revalidate` on images only)
 
+
+## Pass 15 — artifacts HTTP surface (8 Dec, opened at HEAD `e16e0299`, tree left dirty)
+
+**`TODO(pass 15) http/artifacts` above is HALF closed** — the three routes are live, the tool layer is not. Rows as the map wants them:
+
+```
+http/endpoints/artifacts: backend/api/endpoints/artifacts.py, services/artifact_service.py
+dto/request/artifacts: backend/api/request/artifacts.py
+dto/response/artifacts: backend/api/response/artifacts.py
+```
+
+**Storage is the filesystem, not a table — proven, no migration written.**
+- `backend/services/artifact_service.py:29` — `"""Filesystem store for artifacts: data/artifacts/<visibility>/<name>.html."""`
+- `:98` — `_path` = `FileMapperService.get_artifacts_path(visibility, f"{name}{_SUFFIX}")`; `file_mapper_service.py:204` — `base = cls._DATA_DIR / "artifacts"`, `:20` `_DATA_DIR = _CHALIE_ROOT / "data"`.
+- private/public switch = the DIRECTORY: `artifact_service.py:12` `VISIBILITIES = (PRIVATE, PUBLIC)`, `:65-76` `set_visibility` = `os.replace` between the two directories; `modified` is the file's `st_mtime` (`:102`), `list_all` = `glob("*.html")` over both dirs sorted `modified` desc (`:87-94`).
+- `backend/schema.sql` at tip: **zero** `artifact` matches. `backend/migrations/`: **zero** matches (`git grep -il artifact origin/rc-1.4.0 -- backend/migrations` → no output). v2 matches it with `laravel::config().app.storage_path("app/artifacts")` → `rust/storage/app/artifacts/<visibility>/<name>.html`, beside the one live DB (`src/config/database.rs:6`). Nothing under `rust/database/` was touched.
+
+**Wire shape, verified live 8 Dec** (throwaway DB in `/tmp`, three fixtures, both dirs, then deleted): `GET /api/artifacts/all` → 200 newest-first, `limit=0`→1, `page=3&limit=1`→200 empty, `limit=abc`→**400 `Invalid pagination`** (v1 `endpoint.py:313-322`). `POST /api/artifacts/{id}` → 200, `.html` suffix accepted and stripped, file really moved `private/`→`public/`; `{"visibility":"bogus"}` and `{}` → **422**; unknown name and a leading-dot name → **404 `Not found`**. `DELETE` → **204**, then **404**. Un-gated → 401. No `Location` header: v1 `_post_may_create = False` (`endpoints/artifacts.py:19`) so POST never 201s. No `rest::NEW` branch — POST here only re-visibilities, never creates. `..%2F` and `a%2Fn` ids 404, no path escape.
+
+**`modified` renders in the process timezone, UTC when `TZ` is unset.** v1 `api/response/artifacts.py:23` is `format_date(…, for_ui=True)`, i.e. the person's **telemetry** timezone (`locale_service.py:159-163`), which v2 still has no primitive for — the same open divergence already recorded at `src/http/turns.rs:190-194`. v1's own fallback when there is no heartbeat is UTC, and that is what v2 answers today.
+
+**NOT ported from the 13 v1 files — deferred to the turn-loop pass (decision 59), not this lane:**
+- `backend/abilities/artifact.py` (4151 B), `artifact_modify.py` (3621), `artifact_search.py` (3513), `artifact_share.py` (2992) — TOOL layer.
+- `backend/contracts/params/artifact_params_bag.py` (841), `artifact_name_params_bag.py` (678), `artifact_modify_params_bag.py` (1180) — the params bags those tools read.
+- `backend/configs/channels/artifact.py` (2769) — the `DELEGATE_ARTIFACT` subagent config; `_artifact_path` reads the spawning tool call, so it is turn-loop state, not HTTP.
+- `backend/abilities/assets/artifact_template.html` (963) + `ArtifactService.create_if_missing` (`artifact_service.py:48-62`) — the only creator of an artifact is the `artifact` tool, so v2's HTTP surface has no create path and nothing reads the template.
+- v1 `cookie_only_methods = {get_all, post, delete}` (`endpoints/artifacts.py:18`) — v2 has no per-route wrapper refusal yet (`src/http/gate.rs:58-81` resolves `wrapper_id` and nothing consults it). Not artifacts-specific: every cookie-only group in v1 waits for that pass.

@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod artifacts;
 pub mod asks;
 pub mod browser;
 pub mod capabilities;
