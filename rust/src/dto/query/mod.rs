@@ -1,5 +1,9 @@
 //! Query-string DTOs. Every paginated one of them goes through the ONE pair of
 //! helpers below, which reproduce v1's parse-then-clamp, including v1's 400s.
+//!
+//! A thread read pages differently — a turn window rather than a record window —
+//! so it goes through [`positive`], the other v1 paging parser, which has no
+//! clamp and no default at all.
 
 pub mod blocked;
 pub mod listing;
@@ -133,5 +137,36 @@ pub fn offset_only(raw: Option<&str>, message: &str) -> laravel::Result<i64> {
         Parsed::Bad => laravel::abort!(400, message),
         Parsed::Value(value) if value < 0 => laravel::abort!(400, message),
         Parsed::Value(value) => Ok(value),
+    }
+}
+
+/// v1 tip `api/thread_page.py:12-18` `_positive`, the parser both of a thread
+/// read's paging arguments go through. Unlike the two helpers above it is NOT a
+/// `int()` parse with a default: the argument is either absent — v1's `None`,
+/// which means "no bound", so for `limit` the WHOLE thread — or it must be all
+/// digits and at least 1. The 400 is worded after the argument's own name:
+/// `"<name> must be a positive integer"`.
+///
+/// `str.isdigit()` is the Unicode digit property, so [`char::is_numeric`] is the
+/// same test. Two divergences, stated rather than hidden:
+///   * Python's `int()` is unbounded and the value goes straight into SQL, while
+///     a driver-bound parameter is an `i64`: an all-digit argument wider than
+///     `i64` is a 400 here and an (necessarily empty) window in v1.
+///   * A digit `int()` cannot read at all — `'²'` passes `isdigit()` and raises
+///     `ValueError` — is a 500 in v1 and a 400 here.
+pub fn positive(name: &str, raw: Option<&str>) -> laravel::Result<Option<i64>> {
+    let Some(text) = raw else {
+        return Ok(None);
+    };
+
+    // `abort!` EXPANDS TO A `return`, so it cannot be tucked behind a closure:
+    // the `return` would leave the closure instead of the handler.
+    if text.is_empty() || !text.chars().all(char::is_numeric) {
+        laravel::abort!(400, format!("{name} must be a positive integer"));
+    }
+
+    match text.parse::<i64>() {
+        Ok(value) if value >= 1 => Ok(Some(value)),
+        _ => laravel::abort!(400, format!("{name} must be a positive integer")),
     }
 }

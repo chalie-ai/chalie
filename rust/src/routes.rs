@@ -136,6 +136,13 @@ pub fn api(route: &mut Router) {
             route.get("/{id}", endpoints::tool_calls::show);
         });
 
+        // v1 tip adds the turn resource (`api/routes.py`, `TurnsEndpoint`): one turn
+        // of a thread, read on its own, with `?fields=` narrowing the tool-call
+        // arguments its chips carry.
+        route.prefix("/turns").group(|route| {
+            route.get("/{id}", endpoints::turns::show);
+        });
+
         route.prefix("/voice").group(|route| {
             route.get("/health/{id?}", actions::voice::health);
             route.post("/transcribe/{id?}", actions::voice::transcribe);

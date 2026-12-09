@@ -22,6 +22,11 @@ pub struct ReplyFrom {
     pub kind: String,
 }
 
+/// One conversation row — v1 tip `api/dto/message.py:35-53` `Message`.
+///
+/// No thread id on the row: v1 `262279a8` dropped it ("thread messages no longer
+/// repeat the thread id on every row"). A message is reached through the turn it
+/// belongs to, never the other way round.
 #[derive(Debug, Clone, Serialize)]
 pub struct Message {
     pub id: String,
@@ -29,7 +34,6 @@ pub struct Message {
     pub content: String,
     pub timestamp: String,
     pub created_at: String,
-    pub turn_id: Option<i64>,
     pub attachments: Option<Vec<crate::dto::contract::attachment::Attachment>>,
     pub tool_calls: Option<Vec<crate::dto::contract::chip::Chip>>,
     pub segments: Option<Vec<crate::dto::contract::segment::Segment>>,

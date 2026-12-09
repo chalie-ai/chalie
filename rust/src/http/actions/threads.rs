@@ -1,6 +1,6 @@
 use crate::dto::contract::attachment::Attachment;
 use crate::dto::contract::message::ReplyFrom;
-use crate::dto::query::threads::{ThreadActionQuery, ThreadBatchQuery, TurnTargetQuery};
+use crate::dto::query::threads::{Paged, ThreadActionQuery, ThreadBatchQuery, TurnTargetQuery};
 use crate::dto::request::thread_settings::{
     ThreadArchiveChange, ThreadProjectChange, ThreadQueueEditChange, ThreadRenameChange,
     ThreadSettingsChange,
@@ -68,6 +68,11 @@ pub async fn batch(
     rest::addressed_by_type(query.channel.as_deref())?;
 
     let channel = rest::channel(query.type_.as_deref())?;
+    // One page shared by every part — v1 `ThreadsBatch.get`
+    // (`api/actions/threads/batch.py:23-33`) reads `ThreadPage.from_query()` once and
+    // hands the same `limit`/`before` to each `serialize()` call. An id that is not
+    // all digits is skipped, as v1's `isdigit()` filter skips it.
+    let page = query.page()?;
     let mut blocks = Vec::new();
 
     for part in query.id.unwrap_or_default() {
@@ -75,7 +80,7 @@ pub async fn batch(
             continue;
         };
 
-        blocks.push(turns::block(channel, turn_id).await?);
+        blocks.push(turns::block(channel, turn_id, &page).await?);
     }
 
     Ok(Json(ThreadBatch { blocks }))

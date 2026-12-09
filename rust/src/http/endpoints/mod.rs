@@ -10,4 +10,5 @@ pub mod providers;
 pub mod scheduler;
 pub mod threads;
 pub mod tool_calls;
+pub mod turns;
 pub mod wrappers;

@@ -1,5 +1,5 @@
-use crate::dto::query::threads::{ThreadListQuery, TurnTargetQuery};
-use crate::dto::response::threads::{ThreadSummary, TurnBlock, TurnSendResult, TurnStopResult};
+use crate::dto::query::threads::{Paged, ThreadListQuery, TurnTargetQuery};
+use crate::dto::response::threads::{ThreadBlock, ThreadSummary, TurnSendResult, TurnStopResult};
 use crate::http::turns::Filed;
 use crate::http::{rest, turns};
 use laravel::pagination::Paginator;
@@ -55,19 +55,25 @@ pub async fn all(
     )))
 }
 
-/// `GET /api/threads/{id}` — the one read that fully determines a turn's
-/// render. An unknown turn answers an empty block, never a 404.
+/// `GET /api/threads/{id}` — the thread's head: its state and the ids of its
+/// newest turns, no conversation. v1 tip `ThreadsEndpoint.get`
+/// (`api/endpoints/threads.py:82`) answers `ThreadPage.from_query()`'s window,
+/// so `?limit=` and `?before=` are read here through [`Paged::page`] and an
+/// unreadable one is a 400 naming the argument. An unknown thread answers a block
+/// of nothing, never a 404; each turn the block names is read by
+/// `GET /api/turns/{id}`.
 pub async fn show(
     Params(id): Params<String>,
     Query(scope): Query<TurnTargetQuery>,
-) -> laravel::Result<Json<TurnBlock>> {
+) -> laravel::Result<Json<ThreadBlock>> {
     let channel = rest::target(scope.type_.as_deref(), scope.channel.as_deref())?;
+    let page = scope.page()?;
 
-    let Ok(turn_id) = id.parse::<i64>() else {
+    let Ok(thread) = id.parse::<i64>() else {
         laravel::abort!(404, "Not found");
     };
 
-    Ok(Json(turns::block(&channel, turn_id).await?))
+    Ok(Json(turns::block(&channel, thread, &page).await?))
 }
 
 /// `POST /api/threads/{id}` — the send.

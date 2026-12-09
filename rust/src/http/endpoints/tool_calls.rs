@@ -1,27 +1,31 @@
-//! `GET /api/tool-calls/{id}` — v1 `api/endpoints/tool_calls.py:44-50`, which is a
-//! thin shell over `TurnSerializerService.tool_call()`
-//! (`services/turn_serializer_service.py:538-560`): the row, plus the `delegate`
-//! the call spawned and the `pages` a browsing call reached. The delegate lookup
-//! is the same bounded window `http/turns.rs` already uses for the chips, so the
-//! per-call read and the chips agree by construction; only the tool's own row is
-//! addressed here.
+//! `GET /api/tool-calls/{id}` — v1 tip `api/endpoints/tool_calls.py:34-46`, a thin
+//! shell over `TurnSerializerService.tool_call()`
+//! (`services/turn_serializer_service.py:344-360`): the row, plus the `delegate`
+//! the call spawned, the `pages` a browsing call reached and the `card` its result
+//! renders as. The read is the model's — `ToolCall::detail`
+//! (`models/tool_calls.rs`) — which is also where a turn read's chips come from, so
+//! both use one bounded delegate window and only THIS read touches `result`:
+//! upstream 7c41a42b's other half, a turn read no longer reads a call's result, so
+//! the full record is read only when its own row is opened.
 //!
-//! Two v1 behaviours are deliberately NOT reproduced and are noted rather than
-//! hidden: `json.loads(call.params)` (`:546`) and the unreadable-envelope path of
-//! `_browser_page` (`:262-266`) raise in Python and 500 the request, while here an
-//! unparseable `params` answers `null` and an unreadable envelope answers no page,
-//! which is the intent the service logs ("no page listed").
+//! Three v1 behaviours are deliberately NOT reproduced and are noted rather than
+//! hidden: `json.loads(call.params)` (`:348`) and the unreadable-envelope path of
+//! `_browser_page` (`turn_serializer_service.py:154-165`) raise in Python and 500
+//! the request, while here an unparseable `params` answers `null` and an
+//! unreadable envelope answers no page, which is the intent the service logs ("no
+//! page listed"); and `card` is always null, because the builder
+//! (`services/rich_media_parser.py:51` and its skill-tag parser) is not ported.
 
 use crate::dto::contract::chip::DelegateRef;
 use crate::dto::response::tool_calls::{Page, ToolCallDetail};
 use crate::http::rest;
-use laravel::db::{self, FromRow};
+use crate::models::tool_calls::{Detail, ToolCall, ToolCallRead};
+
 use laravel::prelude::*;
-use laravel::time::Timestamp;
 use serde_json::Value;
 
 /// v1 `BrowserAbility.NAME` and `WebBrowseAbility.NAME` — the only two tools that
-/// ever carry pages (`turn_serializer_service.py:267-285`). Both names are
+/// ever carry pages (`turn_serializer_service.py:167-181`). Both names are
 /// already constants of this crate (`http/endpoints/policies.rs:14,40`).
 const BROWSER: &str = "browser";
 const WEB_BROWSE: &str = "web_browse";
@@ -30,79 +34,34 @@ const WEB_BROWSE: &str = "web_browse";
 /// `[browser(status=…, url=…, title=…)]` (`services/dispatch_service.py:585-623`).
 const ENVELOPE: &str = "[browser(";
 
-#[derive(FromRow)]
-struct Row {
-    id: i64,
-    tool_name: String,
-    params: Option<String>,
-    result: Option<String>,
-    summary: Option<String>,
-    state: String,
-    created_at: Timestamp,
-    ended_at: Option<Timestamp>,
-    child: Option<String>,
-    child_turn: Option<i64>,
-    child_state: Option<String>,
-    child_open: Option<i64>,
-}
-
-#[derive(FromRow)]
-struct Child {
-    tool_name: String,
-    params: Option<String>,
-    result: Option<String>,
-}
-
 pub async fn show(Params(id): Params<String>) -> laravel::Result<Json<ToolCallDetail>> {
     let Some(number) = id.parse::<i64>().ok() else {
         laravel::abort!(404, "Not found");
     };
 
-    // The CTE is `Transcript.delegate_turns` (`models/transcript.py:338-348`)
-    // including its one-minute `_CHILD_ROW_LAG` (`transcript.py:28`), and the two
-    // execution subqueries are the `working` and end-state reads of `_delegates`
-    // (`turn_serializer_service.py:238-245`); the shape is the same one
-    // `http/turns.rs::project` now uses. v1 skips the lookup for anything that is
-    // not a watchable delegate ability (`AbilityRegistry.is_watchable_delegate`);
-    // the channel test does it instead, since only a delegate turn is ever
-    // stamped with `tool_call_id` on a `delegate:%` channel. A call with no child
-    // row keeps every `fc` column NULL, which is v1's "simply absent".
-    let found = db::query!(
-        "WITH first_child AS (
-            SELECT tc.id AS call_id, tr.channel AS child, tr.turn_id AS child_turn
-            FROM tool_calls tc
-            JOIN transcript tr ON tr.id = (
-                SELECT t2.id FROM transcript t2
-                WHERE t2.tool_call_id = CAST(tc.id AS TEXT)
-                    AND t2.channel LIKE 'delegate:%'
-                    AND t2.created_at >= tc.created_at
-                    AND (tc.ended_at IS NULL
-                        OR t2.created_at <= datetime(tc.ended_at, '+1 minute'))
-                ORDER BY t2.id ASC LIMIT 1)
-         )
-         SELECT tc.id AS id, tc.tool_name AS tool_name, tc.params AS params,
-            tc.result AS result, tc.summary AS summary, tc.state AS state,
-            tc.created_at AS created_at, tc.ended_at AS ended_at,
-            fc.child AS child, fc.child_turn AS child_turn,
-            (SELECT te.state FROM turn_executions te WHERE te.channel = fc.child
-                AND te.turn_id = fc.child_turn ORDER BY te.id DESC LIMIT 1) AS child_state,
-            (SELECT COUNT(*) FROM turn_executions te WHERE te.channel = fc.child
-                AND te.turn_id = fc.child_turn AND te.ended_at IS NULL) AS child_open
-         FROM tool_calls tc
-         LEFT JOIN first_child fc ON fc.call_id = tc.id
-         WHERE tc.id = {number}"
-    )
-    .select_one_as::<Row>()
-    .await?;
-
-    let Some(row) = found.as_ref() else {
+    // The whole read is the model's: `ToolCall::detail`
+    // (`models/tool_calls.rs`), whose CTE is `Transcript.delegate_turns`
+    // (`models/transcript.py:225-242`) with its one-minute `_CHILD_ROW_LAG`
+    // (`transcript.py:9`) and the `working`/end-state reads of `_delegates`
+    // (`turn_serializer_service.py:141-152`) — the same window `ToolCall::chips`
+    // uses, so an opened row and a turn's chips agree by construction. v1 skips the
+    // lookup for anything that is not a watchable delegate ability
+    // (`AbilityRegistry.is_watchable_delegate`); the channel test does it instead,
+    // since only a delegate turn is ever stamped with `tool_call_id` on a
+    // `delegate:%` channel. A call with no child row keeps every `fc` column NULL,
+    // which is v1's "simply absent". This is the ONLY read of `tool_calls.result`
+    // left on the HTTP read path.
+    let Some(row) = ToolCall::detail(number).await? else {
         laravel::abort!(404, "Not found");
     };
 
     let delegate = match (&row.child, row.child_turn) {
-        (Some(channel), Some(turn_id)) => Some(DelegateRef {
+        // v1 `_delegates` (`turn_serializer_service.py:141-152`) names the child by
+        // its channel and its THREAD id — `DelegateRef.thread_id`
+        // (`api/dto/chip.py`), the transcript `turn_id` the child turn belongs to.
+        (Some(channel), Some(thread_id)) => Some(DelegateRef {
             channel: channel.clone(),
-            turn_id,
+            thread_id,
             working: row.child_open.unwrap_or(0) > 0,
             crashed: row.child_state.as_deref() == Some("crashed"),
             cancelled: row.child_state.as_deref() == Some("cancelled"),
@@ -110,7 +69,7 @@ pub async fn show(Params(id): Params<String>) -> laravel::Result<Json<ToolCallDe
         _ => None,
     };
 
-    let pages = pages(row, delegate.as_ref()).await?;
+    let pages = pages(&row, delegate.as_ref()).await?;
 
     Ok(Json(ToolCallDetail {
         id: row.id,
@@ -121,17 +80,22 @@ pub async fn show(Params(id): Params<String>) -> laravel::Result<Json<ToolCallDe
         state: row.state.clone(),
         created_at: rest::iso(row.created_at),
         ended_at: row.ended_at.map(rest::iso),
+        // Not reproducible yet: v1 answers `card` from
+        // `services/rich_media_parser.py:51`, a skill-tag parser over the stored
+        // result (`turn_serializer_service.py:359`); that service is not ported, so
+        // the key v1 added at 7c41a42b is on the wire as null.
+        card: None,
         delegate,
         pages,
     }))
 }
 
-/// v1 `_pages` (`turn_serializer_service.py:267-285`): a `browser` call's own
+/// v1 `_pages` (`turn_serializer_service.py:167-181`): a `browser` call's own
 /// page; for a `web_browse` call the page of every `browser` call its child turn
-/// made — `ToolCall.by_turn` ordering, `models/tool_call.py:101-113` — with a page
+/// made — `ToolCall.by_turn` ordering, `models/tool_call.py:62-70` — with a page
 /// repeated back to back listed once. Empty for every other tool, and for a
 /// `web_browse` call whose child turn is not found.
-async fn pages(row: &Row, delegate: Option<&DelegateRef>) -> laravel::Result<Vec<Page>> {
+async fn pages(row: &Detail, delegate: Option<&DelegateRef>) -> laravel::Result<Vec<Page>> {
     if row.tool_name == BROWSER {
         return Ok(page_of(row.params.as_deref(), row.result.as_deref())
             .into_iter()
@@ -143,19 +107,13 @@ async fn pages(row: &Row, delegate: Option<&DelegateRef>) -> laravel::Result<Vec
     }
 
     let Some(DelegateRef {
-        channel, turn_id, ..
+        channel, thread_id, ..
     }) = delegate
     else {
         return Ok(Vec::new());
     };
 
-    let children = db::query!(
-        "SELECT tc.tool_name AS tool_name, tc.params AS params, tc.result AS result
-         FROM tool_calls tc JOIN transcript tr ON tr.id = tc.transcript_id
-         WHERE tr.channel = {channel} AND tr.turn_id = {turn_id} ORDER BY tc.id ASC"
-    )
-    .select_as::<Child>()
-    .await?;
+    let children = ToolCall::by_turn(channel, *thread_id).await?;
 
     let mut pages: Vec<Page> = Vec::new();
 
@@ -172,13 +130,13 @@ async fn pages(row: &Row, delegate: Option<&DelegateRef>) -> laravel::Result<Vec
     Ok(pages)
 }
 
-/// v1 `_browser_page` (`turn_serializer_service.py:256-266`): a finished call names
+/// v1 `_browser_page` (`turn_serializer_service.py:154-165`): a finished call names
 /// its page in the stored result; a running one has no result, so its page is the
 /// `url` it was opened with, when it was given one.
 fn page_of(params: Option<&str>, result: Option<&str>) -> Option<Page> {
     match result.filter(|value| !value.is_empty()) {
         // An envelope that cannot be read is a call with no page listed — v1
-        // logs it and moves on (`turn_serializer_service.py:262-266`).
+        // logs it and moves on (`turn_serializer_service.py:160-165`).
         Some(stored) => envelope(stored),
         None => serde_json::from_str::<Value>(params?)
             .ok()
