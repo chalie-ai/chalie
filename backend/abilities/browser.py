@@ -302,7 +302,7 @@ class BrowserAbility(Ability[BrowserParamsBag]):
         try:
             with open(tmp, "wb") as fh:
                 fh.write(cast("bytes", grabbed["png"]))
-            saved_path, extracted_text = FileParserService().ingest(
+            saved_path = FileParserService().place(
                 tmp,
                 name=f"screenshot-{host}.png",
                 subdir="screenshots",
@@ -319,11 +319,17 @@ class BrowserAbility(Ability[BrowserParamsBag]):
             if os.path.isfile(tmp):
                 os.remove(tmp)
 
+        rendered = self._bound_mp().dispatch_service.dispatch("vision", {
+            "image": saved_path,
+            "instructions": f"Look at this screenshot of {page['url']}",
+        })
+
         return ToolResult.ok({
             "page": page,
             "data": {
                 "name": os.path.basename(saved_path),
-                "vision": extracted_text,
+                "path": saved_path,
+                "vision": rendered,
             },
             "changed": {"navigated": False, "dialog": None, "popup": None, "summary": ""},
             "error": None,

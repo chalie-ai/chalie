@@ -1170,6 +1170,14 @@ class MessageProcessor:
     def _seed_upload_attachment(self, saved_path: str) -> None:
         import mimetypes
 
+        mime = mimetypes.guess_type(saved_path)[0] or ""
+        if mime.startswith("image/"):
+            self.dispatch_service.dispatch(
+                "vision",
+                {"image": saved_path, "instructions": "The user attached this image to their message."},
+            )
+            return
+
         from services.file_parser_service import FileParserService
 
         try:
@@ -1179,11 +1187,7 @@ class MessageProcessor:
                 "[MessageProcessor] indexing %s failed for turn-zero dispatch", saved_path,
             )
 
-        mime = mimetypes.guess_type(saved_path)[0] or ""
-        if mime.startswith("image/"):
-            self.dispatch_service.dispatch("vision", {"image": saved_path, "instructions": "Describe this image"})
-        else:
-            self.dispatch_service.dispatch("read", {"source": saved_path})
+        self.dispatch_service.dispatch("read", {"source": saved_path})
 
     def _maybe_fire_gist(self) -> None:
         try:
