@@ -9,7 +9,7 @@ const SETTLE_MS = 150;
 const mode = ref<'idle' | 'bar' | 'reply'>('idle');
 const quote = ref('');
 const reply = ref('');
-const pos = ref<{ top: number; left: number } | null>(null);
+const pos = ref<Partial<Record<'top' | 'bottom' | 'left' | 'width', number>> | null>(null);
 const barRef = ref<HTMLElement | null>(null);
 const popRef = ref<HTMLElement | null>(null);
 const inputRef = ref<HTMLInputElement | null>(null);
@@ -18,10 +18,11 @@ let range: Range | null = null;
 let dockId = '';
 let pressed = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
+const dockObserver = new ResizeObserver(() => place());
 
 const style = computed(() =>
   pos.value
-    ? { top: `${pos.value.top}px`, left: `${pos.value.left}px` }
+    ? Object.fromEntries(Object.entries(pos.value).map(([key, px]) => [key, `${px}px`]))
     : { visibility: 'hidden' as const },
 );
 
@@ -54,12 +55,29 @@ function readSelection(): { text: string; range: Range; dockId: string } | null 
 
 function reset(): void {
   clearTimeout(timer);
+  dockObserver.disconnect();
   mode.value = 'idle';
   pos.value = null;
   range = null;
 }
 
+function pin(): boolean {
+  const dock = document.getElementById(dockId);
+  const inner = dock?.querySelector('.input-dock__inner');
+  const first = inner?.firstElementChild?.getBoundingClientRect();
+  const last = inner?.lastElementChild?.getBoundingClientRect();
+  if (!dock || !first || !last || !last.right) return false;
+  const top = dock.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(dock).paddingTop);
+  const height = document.documentElement.clientHeight;
+  const view = globalThis.visualViewport;
+  const keyboard = view ? height - view.offsetTop - view.height : 0;
+  const bottom = Math.max(height - top, keyboard) + GAP;
+  pos.value = { bottom, left: first.left, width: last.right - first.left };
+  return true;
+}
+
 function place(): void {
+  if (mode.value === 'reply' && pin()) return;
   const el = mode.value === 'reply' ? popRef.value : barRef.value;
   const rect = range?.getBoundingClientRect();
   if (!el || !rect || (!rect.width && !rect.height)) return;
@@ -90,6 +108,8 @@ async function openReply(): Promise<void> {
   mode.value = 'reply';
   pos.value = null;
   await nextTick();
+  const dock = document.getElementById(dockId);
+  if (dock) dockObserver.observe(dock);
   place();
   await nextTick();
   inputRef.value?.focus();
@@ -144,16 +164,21 @@ onMounted(() => {
   document.addEventListener('selectionchange', onSelectionChange);
   document.addEventListener('scroll', onViewportChange, { capture: true, passive: true });
   globalThis.addEventListener('resize', onViewportChange);
+  globalThis.visualViewport?.addEventListener('resize', onViewportChange);
+  globalThis.visualViewport?.addEventListener('scroll', onViewportChange);
 });
 
 onBeforeUnmount(() => {
   clearTimeout(timer);
+  dockObserver.disconnect();
   document.removeEventListener('pointerdown', onPointerDown, true);
   document.removeEventListener('pointerup', onPointerUp, true);
   document.removeEventListener('pointercancel', onPointerUp, true);
   document.removeEventListener('selectionchange', onSelectionChange);
   document.removeEventListener('scroll', onViewportChange, { capture: true });
   globalThis.removeEventListener('resize', onViewportChange);
+  globalThis.visualViewport?.removeEventListener('resize', onViewportChange);
+  globalThis.visualViewport?.removeEventListener('scroll', onViewportChange);
 });
 </script>
 
