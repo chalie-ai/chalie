@@ -16,6 +16,7 @@ from contracts.params.search_files_params_bag import (
     SearchFilesParamsBag,
 )
 from services.file_index_service import FileIndexService
+from services.text_extractor import detect_mime_type
 from configs.enums.ability_category import AbilityCategory
 
 _FILES_PER_PAGE = 50
@@ -44,10 +45,10 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
 
         return (
             "Locate files on disk, live: by name (glob) or by the text inside "
-            "them (grep). grep also finds documents Chalie has stored — "
-            "attachments, screenshots, PDFs — by their saved text, including "
-            "what is in an image. Searches your home directory unless you pass "
-            "a directory. "
+            "them (grep). grep also finds the stored documents Chalie has read "
+            "the text out of — DOCX, PPTX, Markdown and plain text — by that "
+            "text; images and PDFs are found by name only. Searches your home "
+            "directory unless you pass a directory. "
             f"Use in conjunction with the `{ReadAbility.NAME}` "
             "tool to then get a located file's contents into context."
         )
@@ -79,9 +80,9 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
                     "literal string or a Python regex, matched line by line "
                     "(a pattern that is not a valid regex is matched as plain "
                     "text, and binary files are skipped); it also lists stored "
-                    "documents (attachments, screenshots, PDFs) under the "
-                    "directory whose saved text contains every word of the "
-                    "query."
+                    "text documents (DOCX, PPTX, Markdown, plain text) under the "
+                    "directory whose extracted text contains every word of the "
+                    "query. Images and PDFs are matched by name only."
                 ),
             },
             Keys.query: {
@@ -154,7 +155,7 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
             for path in FileIndexService().search(query, limit=_DOCUMENT_LIMIT):
                 real = os.path.realpath(path)
                 inside = real == root_str or real.startswith(root_str + os.sep)
-                if inside and real not in live_files:
+                if inside and real not in live_files and _is_text_document(real):
                     documents.append(real)
         return _paginate(action, results, page, truncated, documents, literal)
 
@@ -175,6 +176,11 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
                 hint="pass a directory that exists; an absolute path is safest.",
             )
         return root
+
+
+def _is_text_document(path: str) -> bool:
+    mime = detect_mime_type(path)
+    return not (mime.startswith("image/") or mime == "application/pdf")
 
 
 def _compile(query: str) -> "tuple[re.Pattern[str], bool]":
@@ -218,8 +224,8 @@ def _paginate(
     if documents and page == 1:
         body["documents"] = documents
         notes.append(
-            "'documents' lists files Chalie has stored (attachments, screenshots, "
-            "PDFs) whose saved text contains every word of the query."
+            "'documents' lists stored text documents (DOCX, PPTX, Markdown, plain "
+            "text) whose extracted text contains every word of the query."
         )
     if truncated:
         notes.append(_NARROW_HINT)

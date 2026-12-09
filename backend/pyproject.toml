@@ -27,7 +27,7 @@ dependencies = [
     "python-docx>=1.1.0",
     "python-pptx>=1.0.0",
     # onnxruntime is the direct base dep: the CPU-only runtime wheel that
-    # every consumer (embeddings, the classifier heads, rapidocr, and voice)
+    # every consumer (embeddings, the classifier heads, and voice)
     # runs through the shared session factory (services/onnx_session.py).
     # Pinned explicitly rather than leaned on as a transitive pull — that
     # left it absent on some images, which hung /ready on the 'Waking up
@@ -39,7 +39,6 @@ dependencies = [
     # tokenizers loads the embedding model's tokenizer.json directly (the Rust
     # tokenizer behind the model card) — the only thing transformers was used for.
     "tokenizers>=0.21",
-    "rapidocr_onnxruntime>=1.4.0",
     # Voice (TTS/STT): downloaded models live in resources/voice-models/,
     # fetched once at install time (installer/install.sh / the Docker build).
     # VAD runs the bundled silero_vad.onnx through the onnxruntime wheel above

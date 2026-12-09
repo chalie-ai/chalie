@@ -10,16 +10,6 @@ from __future__ import annotations
 
 from configs.enums.policy_channel import PolicyChannel
 
-RICH_INDEX_PROMPT = (
-    "Describe this image in great detail. Your description will be embedded and "
-    "used to make the image searchable in a semantic database, so be thorough and "
-    "concrete. Cover at least 20 distinct aspects: the overall layout and "
-    "composition; every subject, person, animal, or object and what they are doing; "
-    "dominant and accent colours; any title, heading, label, or visible text "
-    "(transcribe it verbatim); the setting and background; style, mood, and "
-    "lighting; and anything distinctive someone might later search for."
-)
-
 
 def image_media_type(path: str) -> str | None:
     from PIL import Image  # noqa: PLC0415
