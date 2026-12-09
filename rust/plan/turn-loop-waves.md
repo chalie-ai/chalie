@@ -22,18 +22,68 @@ Like-for-like. Do not redesign. Where Python's shape has no Rust primitive, take
 | wave | scope | v1 files | lines | state |
 |---|---|---|---|---|
 | **W1** | **the core spine**: `Turn`/`Step`/`Thread` vocabulary (tip `a45b5071`), the ability registry, ability + capability base types, the result/enum contract, path + read-guard helpers | `abilities/_*.py` 12 + `capabilities/base.py` | **1,672** | **DONE 9 Dec 05:05 — 14 files / 2,130 lines / 17 traits in `rust/src/agent/`; gate green (fmt 0, clippy -D warnings 2.72 s, check 0); `cargo run --example agent_smoke` prints real output: registry dispatch, schema injection, clamp, and the review window returning hit / no-results / query-failed / invalid-time with v1's exact strings and ±30-min bounds** |
-| W2 | the step loop itself: `_step()` recursion → `loop`, the `_waiters` table, cancellation, the message processor's coordination mesh | `message_processor.py` + 15 services it drives | ~1,627 + | not started |
+| **W2** | the step loop itself: `_step()` recursion → `loop`, the `_waiters` table, cancellation, the message processor's coordination mesh | **measured 9 Dec at `3e356f5d`, see "What W2 measures" below** | **3,544 direct / 8,867 with its blast radius** (the row's earlier "~1,627 +" was a guess; the direct set is 2.18× it) | **DELIVERED 9 Dec 07:25 — 9 files / 3,773 lines / 26 traits, all in `rust/src/agent/` (no `src/services/`, `lib.rs` untouched: the loop lives beside the spine it drives). Gate green: fmt exit 0, `clippy --all-targets -- -D warnings` exit 0, `check --all-targets` exit 0. The `_waiters` table, providers, queues, broadcasting, MCP and `DispatchService`'s body are residue — listed under "W2 delivered"** |
 | W3 | the 16 `tools/` — browser (cdp/pool/tabs/session/screencast), search (router/fetcher/render/transformers), image_preview, image_search | 16 | 3,165 | not started |
 | W4 | the 24 `capabilities/` — base + the six device/mail/home/network capability packages | 24 | 5,419 | not started |
 | W5 | the 74 `abilities/` user-facing tools, artifact family last (it moves at tip, register E row 66) | 74 | 13,397 | not started |
 
 W3–W5 land only after W2 can drive them; W4 and W5 depend on passes 5–8 (queues, broadcasting, providers, memory) for their effects.
 
+## What W2 measures, at tip `3e356f5d` (measured 9 Dec, `wc -l` on the tip worktree)
+
+The loop file is **not** in `backend/services/` — it is `backend/controllers/message_processor.py`, **1,164 lines**. Every count below is that file plus what it imports.
+
+| set | files | lines | note |
+|---|---|---|---|
+| `controllers/message_processor.py` | 1 | **1,164** | the loop, the `_waiters` table, cancellation, turn/step accounting |
+| the services it imports at module level | **14** | **2,380** | the W2 row said 15; at tip it is 14. Biggest: `prompt_service` 443, `dispatch_service` 374, `turn_execution_service` 249, `provider_cache_service` 182, `tool_call_service` 176, `transcript_service` 158 |
+| **W2 direct (loop + its 14 services)** | **15** | **3,544** | |
+| services it reaches from inside a function | 9 | 1,694 | `vault_service` 545, `voice_transcript_service` 346, `file_mapper_service` 212, `markup` 167, `file_parser_service` 144, `deliberation_ema_service` 126, `deliberation_score_service` 34, `tmp_storage` 47, `thread_gist_message_processor` 73 |
+| the abilities and config it drives | 8 | 2,055 | `_delegate` 267, `plan` 227, `message_parent` 217, `thread_compaction` 185, `turn_compaction` 140, `message_subagent` 114, `configs/channels/__init__` 60, `tools/browser/session` 845 |
+| the models it imports | 10 | 1,202 | `transcript` 315, `thread` 190, `agent` 147, `tool_call` 105, `turn_execution` 94, `transcript_thinking` 93, `provider_request` 84, `turn_signal` 66, `message_queue` 59, `plan_task` 49 |
+| `services/processor_config.py` + `exceptions/` | 1 + 3 | **62 + 310** | the per-turn config base (62) and the turn's error vocabulary (`__init__` 71 + `chalie_exception` 31 + `exception` 208) |
+| **blast radius total** | **46** | **8,867** | W2's loop alone reaches more lines than W1+W3+W4 put together |
+
+Two facts the wave table had wrong, corrected here: the loop file lives in `controllers/`, not `services/`; and it drives 14 module-level services, not 15.
+
 ## Lane discipline for this pass
 Owns `rust/src/agent/**`, `rust/src/abilities/**`, `rust/src/capabilities/**`, `rust/src/tools/**`, and one line in `rust/src/lib.rs` (`pub mod agent;`). **Not** `rust/src/routes.rs`, `rust/src/http/**`, `rust/src/dto/**`, `rust/src/models/**`, `rust/database/migrations/**` — those belong to the artifacts lane (pass 15) and to me.
 
 ## Flagged for Dylan's review — do not block on these
 Forks are in `agent-style-forks.md` (rows 1–10 as of 9 Dec 05:05). W1 residue:
-- `_delegate.py` (2 abstractmethods, in decision 63's ABC list) **not ported** — carried into W2, where the recursion it serves exists.
+- `_delegate.py` (2 abstractmethods, in decision 63's ABC list) **not ported** — carried into W2, where the recursion it serves exists. **DONE in W2 (`agent/delegate.rs`, 229 lines) â and at tip it has ONE abstractmethod (`child_config`, `_delegate.py:54`), not two.**
 - `_turn_handover_config.py` has **no Rust counterpart and needs none**: added `cb1bd7bd`, deleted `54800b0a` ("the turn's continuation note is gone"), and `54800b0a` is an ancestor of tip `3e356f5d`. Verified 9 Dec 05:05 that no plan file asks for it — an agent claimed this file listed it; it never did. The only mentions anywhere are `upstream-commits.md` (the delete, correct) and `corrections-reversed.md` (a test-count note).
 - Eight **injected seams** stand in for v1 collaborators whose subsystems are later passes: `CapabilitySource` (capabilities table), `ManifestSource`, `CredentialStore` (vault), `LocalTime` (TimeFormatterService), `TurnToolCalls` (tool_call rows), `LateReplies` + `AgentLookup` (agents tables), `McpProxy`. Surrounding logic is real; only the dependency is absent. These get real impls in passes 4–8 and W2, not stubs.
+
+## W2 delivered — 9 Dec 07:25 (the step loop)
+Nine files, **3,773 lines**, all in `rust/src/agent/`. **No `rust/src/services/` and `rust/src/lib.rs` was not touched**: the loop lives beside the spine it drives, so the lane's "one line in lib.rs" allowance went unused.
+
+| Rust file | lines | v1 at tip `3e356f5d` |
+|---|---|---|
+| `agent/turn.rs` | 994 | `controllers/message_processor.py` 112-118 (`_without_echoed_calls`), 167-228 (`__init__` → `TurnState::new`), 230-281 (websocket / `_atomic` / the three view properties), 539-544 (`result`), 545-564 (`_drive`), 565-608 (`_step` → `run` + `step`), 609-633 (`_closes_plan`/`_owes_nudge`/`_blocks_waiting`), 773-797 (`_settle`), 958-968 (`_guard_runaway`), 969-987 (follow-ons), 1002-1035 (`_post_turn`, `_close_browser_tab`, `_report_to_caller`, `_voice_presynthesis`) |
+| `agent/context.rs` | 433 | same file 634-927: `_record_context_size`, `_track_growth`, `_recover_context`, `_compact_thread`, `_send_fitting`, `_send_with_retry`, `_hold_resend_pause`, `_build_request`, `_build_messages`, `_append_reply`, `_append` |
+| `agent/mesh.rs` | 1,144 | the 14 module-level services as ports (2,380 lines) + `services/turn_execution_service.py` 249 + `models/turn_execution.py` 94 (the lane-busy reads) + `exceptions` re-exports |
+| `agent/start.rs` | 183 | 1036-1116 (`_setup` + `_preemptive_compaction`/`_read_thread_settings`/`_run_thinking_gate`/`_seed_turn_zero`), 442-467 (`compact_idle`), 798-809 (`_consume_joined`), 119-161 + 390-441 (lane bookkeeping → `queue_waiting`) |
+| `agent/writer.rs` | 188 | `services/transcript_service.py` 158 + `_store` 928, `_capture_thinking_trace` 935, `_format` 952, `_open_input_row` 520, `_link_files` 528 |
+| `agent/dispatch.rs` | 245 | `services/tool_call_service.py` 176 (`start` 34, `finish` 61, `record` 97, `_transcript_id` 154) + `_run_follow_ons` 972-987 and `_dispatch_tools` 988-1001 |
+| `agent/delegate.rs` | 229 | `abilities/_delegate.py` 267 — decision 63's ABC, deferred out of W1, plus its seven free functions |
+| `agent/turn_config.rs` | 216 | `services/processor_config.py` 62 + `configs/enums/channels.py` + `configs/enums/config_type.py` |
+| `agent/turn_error.rs` | 141 | `exceptions/` 310 — only the members the loop raises or catches |
+
+**26 traits.** 23 ports in `mesh.rs`, one per v1 service the loop drives: `TurnLedger`←turn_execution_service 249 · `TranscriptLog`←transcript_service 158 · `ToolCallLog`←tool_call_service 176 · `PromptSource`←prompt_service 443 · `ModelRunner`←provider_service 124 + provider_cache_service 182 · `CompactionLedger`←compaction_service 90 + turn_compaction_service 57 · `ThreadRows`←models/thread 190 · `PlanBoard`←abilities/plan 227 (its rows only) · `QueueLane`←message_queue_service 72 · `Broadcaster`←services/websocket 82 · `VaultState`←vault_service 545 · `AgentLane`←agent_service 117 + models/agent 147 · `PermissionGate`←policy_manager 154 · `KeyHealer`←key_healer 146 · `GistIngest`←gist_service 73 · `VoiceSynth`←voice_transcript_service 346 · `BrowserLane`←tools/browser* (W3) · `Attachments`←file_mapper_service 212 + tmp_storage · `ThinkingGate`←deliberation_score_service 34 · `Deliverer`/`BlockingDeliverer`←message_processor 294-441 · `Transactions`/`TransactionGuard`←services/database 183. Three more: `ConfigSource`←the processor-config registry, `TurnDispatch`←dispatch_service 374 (its body is W3's), `DelegateAbility`←abilities/_delegate.py.
+
+**Branch shape (measured, wave-2 files).** plain `if` 91 · `if let` 20 · `else if` **1** · `match` 15 (42 arms). Per file (plain-if / if-let / else-if / match): turn 38/13/1/3, context 24/3/0/6, mesh 3/1/0/2, start 8/3/0/0, writer 6/0/0/0, dispatch 2/0/0/1, delegate 10/0/0/1, turn_config 0/0/0/1, turn_error 0/0/0/1. The 91 `if`s are guard clauses and let-chains, not kind dispatch: **zero** `match` on a kind/channel string, **zero** `kind: String` fields, 59 `Arc<dyn …>` in `mesh.rs`, and **zero** `todo!`, `unimplemented!`, `unwrap()`, `expect()` in the nine files.
+
+**Seams.** W2 does not invent a parallel seam for anything W1 already has one for. It calls W1's registry: `context.rs:142` builds each step's tool list with `Registry::build_tools(&active_tools, mcp)`, which is what `CapabilitySource`/`ManifestSource` feed, and `TurnDispatch::mcp` hands back W1's `McpProxy`. `LateReplies`/`AgentLookup` (W1, `agents.rs`) are consumed by `DelegateAbility::replying_tools` and by the `AgentLane` port. `TurnToolCalls` (W1, `read_guard.rs`) is superseded for the loop by `ToolCallLog`, the same v1 service with its full method set (`start` 34, `finish` 61, `record` 97, `_transcript_id` 154). W2 consumed **neither** `CredentialStore` nor `LocalTime`, and that matches tip: `VaultLockedError` is raised by `capabilities/base.py:119-172` and `services/vault_service.py`, never by the step loop — `TurnFailure::VaultLocked` exists in the loop only because v1's `_drive` bare-except stamps CRASHED for whatever an ability raises. W2's new collaborators are the 23 ports listed above; the four a turn cannot run without are `mesh.rs:837 REQUIRED_PORTS` = `TurnLedger`, `TranscriptLog`, `ToolCallLog`, `ModelRunner` — everything else degrades the way v1 degrades when a service write fails.
+
+**Residue — not ported because the subsystem is not in v2, and not faked.**
+- The `_waiters` table itself (`message_processor.py:146-153`, module-global `dict[int, _Waiter]` holding an `asyncio` future) and `drain`/`_drain_lane` (381-441): v2 has no asyncio runtime and no process pool. What is ported is the contract — `Mesh::deliver` → `TurnHandle` → `wait()` → `result()`. The process-per-lane model is passes 4-7.
+- `DispatchService`'s body (374 lines: policy gate, MCP, key healing, rich rendering, the read cap) — port only; W3 owns it.
+- Providers: `ModelRunner::complete` has no impl. The ladder around it is real — 10 waits to 512 s with a 1 s stop-poll, the context-limit recovery (3 tries), the growth tracking and the empty-completion steer (2 tries).
+- Broadcasting (`Broadcaster`), queues (`QueueLane`), vault (`VaultState`), memory pointers (`PromptSource`, memory pass), MCP (`McpProxy`) — ports, no impls.
+- `place_uploads` 1117-1157 and `_seed_upload_attachment` (files pass), `_maybe_fire_gist` 1158 (`GistIngest`), `_voice_presynthesis` 1026-1035 (`VoiceSynth`), `_close_browser_tab` 1012-1019 (`BrowserLane`), `_report_to_caller` 1020-1025 (`AgentLane`): the call sites are in `drive()`/`post_turn()` in v1's order; only the collaborators are absent.
+- `transactions`: `Transactions`/`TransactionGuard` are ports; v2's db API (lara) is async, so the impl bridges in the db pass.
+
+**Gate, run once at a time 9 Dec 07:22:14-07:22:20 in `rust/` with `~/.cargo/bin/cargo` (rustc 1.99.1):** `cargo fmt --all -- --check` exit 0 (0 s, cached after the last `cargo fmt --all`); `cargo clippy --all-targets -- -D warnings` exit 0 (3.64 s, "Compiling chalie" then "Finished"); `cargo check --all-targets` exit 0 (1.54 s). No test target exists in the crate at all (`grep -rc "#\[cfg(test)\]" src/` = 0 files, no `tests/` dir), so W2 added none — flagging it as a crate-wide decision, not a W2 gap.
+
+**Plan-vs-tip corrections, verified at tip `3e356f5d`.** (1) W1's residue bullet above says `_delegate.py` has "2 abstractmethods": at tip it has **one** (`child_config`, `_delegate.py:54`); `grep -c "@abstractmethod"` = 1. The port keeps it abstract (`DelegateAbility::child_config`) and gives `FOLLOW_UP_TOOLS`, `answer_follow_on` and `started` default bodies, so `follow_up` stays the W1 hook the child appends to (row 5's rename rule applies: the delegate hook is `answer_follow_on`, not `follow_up`). **Resolved by W2: `agent/delegate.rs`.** (2) Forks rows **11-17** added for W2 in `agent-style-forks.md`. (3) Re-measured at tip: the loop drives exactly **14** module-level services totalling **2,380** lines (1,164 + 2,380 = 3,544 direct) — the "15" and the "~1,627" in the W2 row above are both wrong, as recorded there.
