@@ -33,10 +33,12 @@ function onLoad(e: Event): void {
 }
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key === 'Escape') emit('close');
+  if (e.key !== 'Escape') return;
+  e.stopPropagation();
+  emit('close');
 }
-onMounted(() => document.addEventListener('keydown', onKey));
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
+onMounted(() => window.addEventListener('keydown', onKey, true));
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
 </script>
 
 <template>
