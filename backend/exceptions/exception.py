@@ -62,7 +62,7 @@ class ProviderResponseError(ProviderError):
 
 
 class ProviderTimeoutError(ProviderResponseError):
-    """The provider call passed its hard wall-clock deadline; the turn fails instead of resending."""
+    """A provider call attempt passed its wall-clock deadline; raised to the caller after the last attempt."""
 
 
 class RateLimitError(ProviderResponseError):

@@ -31,7 +31,6 @@ def send_image_with_config(config: Dict[str, object], image_bytes: bytes,
                            prompt: str, mime_type: str = 'image/png') -> Optional[str]:
     try:
         from services.provider_api import ProviderApiRequest  # noqa: PLC0415
-        from services.llm_clients.factory import build_client  # noqa: PLC0415
         from services.provider_service import ProviderService  # noqa: PLC0415
 
         b64 = base64.b64encode(image_bytes).decode('ascii')
@@ -48,7 +47,7 @@ def send_image_with_config(config: Dict[str, object], image_bytes: bytes,
             cache_prefix=False,
             max_tokens=_PROBE_MAX_TOKENS,
         )
-        response = ProviderService.call(build_client(config), dto)
+        response = ProviderService.call(config, dto)
         text = (response.text or '').strip()
         return text or None
     except Exception as exc:

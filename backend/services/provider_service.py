@@ -4,10 +4,10 @@ import logging
 import re
 import threading
 from dataclasses import asdict
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeVar, cast
 
 from configs.enums.provider_type import ProviderType
-from exceptions import ContextLimit, ProviderError
+from exceptions import ContextLimit, ProviderError, ProviderTimeoutError
 from models.provider_response import ProviderResponse
 from models.turn_signal import TurnSignal
 from services.llm_clients.call_watch import CallWatch
@@ -27,13 +27,17 @@ _LLM_SENTINEL_PATTERNS = (
     re.compile(r'<\|[^|<>]*\|'),
 )
 
+_ATTEMPT_DEADLINES_S: tuple[int, ...] = (10 * 60, 15 * 60, 30 * 60, 30 * 60, 30 * 60)
+
+T = TypeVar("T")
+
 logger = logging.getLogger(__name__)
 
 
-def _window_of(config: dict[str, object], client: ProviderClient | None = None) -> int:
+def _window_of(config: dict[str, object]) -> int:
     from services.provider_db_service import ProviderDbService  # noqa: PLC0415
 
-    return ProviderDbService().pin_context_window(config, client)
+    return ProviderDbService().pin_context_window(config)
 
 
 class ProviderService:
@@ -45,11 +49,10 @@ class ProviderService:
 
     def send(self, request: ProviderRequest) -> ProviderResponse:
         config = self._select(request.type)
-        client = build_client(config)
-        window = _window_of(config, client)
+        window = _window_of(config)
         request.context_window = window
         try:
-            api_reply = ProviderService.call(client, cast("ProviderApiRequest", request), stop=self._stop_requested)
+            api_reply = ProviderService.call(config, cast("ProviderApiRequest", request), stop=self._stop_requested)
         except ContextLimit as limit:
             limit.mp = self.mp
             limit.window = limit.window or window
@@ -58,12 +61,28 @@ class ProviderService:
 
     @staticmethod
     def call(
-        client: ProviderClient, dto: ProviderApiRequest, stop: Callable[[], bool] | None = None,
+        config: dict[str, object], dto: ProviderApiRequest, stop: Callable[[], bool] | None = None,
     ) -> ProviderApiResponse:
-        with CallWatch(client, stop=stop):
-            reply = client.send(dto)
+        reply = ProviderService.run(config, lambda client: client.send(dto), stop)
         LlmLogService.record(reply)
         return reply
+
+    @staticmethod
+    def run(
+        config: dict[str, object], work: Callable[[ProviderClient], T], stop: Callable[[], bool] | None = None,
+    ) -> T:
+        def attempt(deadline_s: int) -> T:
+            client = build_client(config)
+            with CallWatch(client, deadline_s, stop=stop):
+                return work(client)
+
+        total = len(_ATTEMPT_DEADLINES_S)
+        for number, deadline_s in enumerate(_ATTEMPT_DEADLINES_S[:-1], start=1):
+            try:
+                return attempt(deadline_s)
+            except ProviderTimeoutError as exc:
+                logger.warning("[ProviderService] attempt %s/%s timed out — resending: %s", number, total, exc)
+        return attempt(_ATTEMPT_DEADLINES_S[-1])
 
     def _stop_requested(self) -> bool:
         if not self.mp.turn_execution_service.should_stop():

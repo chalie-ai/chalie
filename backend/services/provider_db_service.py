@@ -1,16 +1,12 @@
 import logging
-from typing import TYPE_CHECKING, Dict, Optional, List, cast
+from typing import Dict, Optional, List, cast
 
 from exceptions import ProviderError, VaultLockedError
 from models.provider import Provider as ProviderModel
 from models.setting import Setting
 from services.database import Database
-from services.llm_clients.call_watch import CallWatch
 from services.log_utils import safe
 from services.provider_api import MAX_CONTEXT_WINDOW
-
-if TYPE_CHECKING:
-    from contracts.provider_client import ProviderClient
 
 logger = logging.getLogger(__name__)
 
@@ -229,9 +225,7 @@ class ProviderDbService:
 
         return self.get_provider_by_id(provider_id)
 
-    def pin_context_window(
-        self, config: Dict[str, object], client: Optional["ProviderClient"] = None,
-    ) -> int:
+    def pin_context_window(self, config: Dict[str, object]) -> int:
         platform = cast(str, config.get("platform") or "")
         model = cast(str, config.get("model") or "")
 
@@ -243,7 +237,6 @@ class ProviderDbService:
             platform, model,
             cast(Optional[str], config.get("host")),
             cast(Optional[str], config.get("api_key")),
-            client,
         )
         if window is None:
             raise ProviderError(
@@ -279,17 +272,13 @@ class ProviderDbService:
     @staticmethod
     def _probe_context_window(
         platform: str, model: str, host: Optional[str], api_key: Optional[str],
-        client: Optional["ProviderClient"] = None,
     ) -> Optional[int]:
         try:
-            if client is None:
-                from services.llm_clients.factory import build_client  # noqa: PLC0415
-                client = build_client({
-                    'platform': platform, 'model': model,
-                    'host': host, 'api_key': api_key,
-                })
-            with CallWatch(client):
-                window = client.get_context_limit()
+            from services.provider_service import ProviderService  # noqa: PLC0415
+            window = ProviderService.run(
+                {'platform': platform, 'model': model, 'host': host, 'api_key': api_key},
+                lambda client: client.get_context_limit(),
+            )
         except Exception as exc:
             logger.warning(
                 "[Provider] Context-window probe failed for platform=%s model=%s: %s",
