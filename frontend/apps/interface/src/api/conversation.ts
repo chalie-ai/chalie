@@ -1,6 +1,7 @@
 import { api, useAsksStore } from '@chalie/shared';
 import type { Ask, DelegateRef } from '@chalie/shared';
 import { useContextSizeStore } from '../stores/contextSize';
+import { SUMMARY_FIELDS } from '../utils/toolCatalog';
 
 export interface ConversationAttachment {
   filename: string;
@@ -13,7 +14,7 @@ export interface ConversationSegment {
   type: 'text' | 'rich';
   content?: string | null;
   tag?: string | null;
-  payload?: Record<string, unknown> | null;
+  tool_call_id?: number | null;
   synthesis?: string | null;
   created_at?: string | null;
 }
@@ -38,6 +39,7 @@ export interface ToolCallDetail extends ToolCallChip {
   result: string | null;
   created_at: string;
   pages: ToolCallPage[];
+  card?: Record<string, unknown> | null;
 }
 
 export interface ConversationMessage {
@@ -248,7 +250,9 @@ export const conversation = {
   },
 
   turn(id: number): Promise<ConversationTurn> {
-    return api.get<SingleEnvelope<ConversationTurn>>(`/api/turns/${id}`).then((body) => body.result);
+    return api
+      .get<SingleEnvelope<ConversationTurn>>(`/api/turns/${id}?fields=${SUMMARY_FIELDS.join(',')}`)
+      .then((body) => body.result);
   },
 
   thinking(id: string): Promise<string[]> {

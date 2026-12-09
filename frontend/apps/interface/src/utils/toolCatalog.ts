@@ -163,6 +163,8 @@ const KINDS: CallKind[] = [
 
 const CATALOG = new Map(KINDS.map((k) => [k.key, k]));
 
+export const SUMMARY_FIELDS: readonly string[] = ['action', ...new Set(KINDS.flatMap((k) => (k.target ? [k.target] : [])))];
+
 const MCP = kind('_mcp', 'plug', 'used 1 MCP tool', 'used {n} MCP tools');
 
 function unlistedKind(tool: string): CallKind {

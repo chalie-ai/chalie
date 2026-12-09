@@ -84,8 +84,32 @@ class ToolCall(Model):
         return cls.filter("transcript_id", transcript_id).order_by("id").get()
 
     @classmethod
-    def by_transcripts(cls, transcript_ids: list[int]) -> list[Self]:
-        return cls.filter_in("transcript_id", transcript_ids).order_by("id").get()
+    def chips(cls, transcript_ids: list[int], fields: Sequence[str]) -> list[dict[str, object]]:
+        picked = ", ".join("?, json_extract(params, ?)" for _ in fields)
+        marks = ", ".join("?" for _ in transcript_ids)
+        cursor = cls._bound_connection().execute(
+            "SELECT id, transcript_id, tool_name, COALESCE(summary, '') AS summary, state, created_at, ended_at, "
+            f"json_patch('{{}}', json_object({picked})) AS params "
+            f"FROM tool_calls WHERE transcript_id IN ({marks}) ORDER BY id",
+            [*(arg for field in fields for arg in (field, f'$."{field}"')), *transcript_ids],
+        )
+        return [dict(row) for row in cursor.fetchall()]
+
+    @classmethod
+    def rich_calls(cls, transcript_ids: Sequence[int], tags: Sequence[str]) -> dict[str, tuple[int, str]]:
+        marks = ", ".join("?" for _ in transcript_ids)
+        trailer = "substr(result, instr(result, char(10) || char(10)))"
+        found: dict[str, tuple[int, str]] = {}
+        for tag in tags:
+            row = cls._bound_connection().execute(
+                f"SELECT id, created_at FROM tool_calls WHERE transcript_id IN ({marks}) AND tool_name = ? "
+                f"AND instr(result, char(10) || char(10)) > 0 "
+                f"AND (instr({trailer}, ?) > 0 OR instr({trailer}, ?) > 0) ORDER BY id LIMIT 1",
+                [*transcript_ids, tag.rsplit("_", 1)[0], f"<span id='{tag}'>", f'<span id="{tag}">'],
+            ).fetchone()
+            if row is not None:
+                found[tag] = (int(row[0]), str(row[1]))
+        return found
 
     @classmethod
     def usage_counts(cls, exclude: Sequence[str] = ()) -> list[dict[str, object]]:

@@ -1,5 +1,3 @@
-"""Outbound DTO for the tool-calls endpoint group."""
-
 from __future__ import annotations
 
 from api.dto.base import DTO
@@ -9,21 +7,14 @@ from .response import Response
 
 
 class Page(DTO):
-    """One page a browsing call reached: its url, and its title (``""`` when
-    the call's result gives none)."""
+    """One page a browsing call reached: its url and title."""
 
     url: str
     title: str
 
 
 class ToolCallDetail(Response):
-    """One tool call's full record — the per-call read behind an opened row. ``params``
-    is the object the call was made with. ``result`` is the stored result text
-    as the model read it: ``""`` while the call is still running, None only
-    when none was stored. ``delegate`` names the child turn a delegate call
-    spawned, as on the chip. ``pages`` lists, in order, the pages a browsing
-    call reached — a ``browser`` call's own page, every page of a
-    ``web_browse`` call's child turn — and is empty for every other tool."""
+    """One tool call's full record, with its card's data when its result renders as a card."""
 
     id: int
     tool_name: str
@@ -35,3 +26,4 @@ class ToolCallDetail(Response):
     ended_at: str | None = None
     delegate: DelegateRef | None = None
     pages: list[Page]
+    card: object | None = None

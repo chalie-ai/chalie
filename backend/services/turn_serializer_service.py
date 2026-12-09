@@ -7,6 +7,7 @@ import mimetypes
 import os
 import sqlite3
 import urllib.parse
+from collections.abc import Sequence
 from typing import cast
 
 from abilities._registry import AbilityRegistry
@@ -18,7 +19,9 @@ from services.database import Database
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
 from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
+from services.rich_media_parser import card as _rich_card
 from services.rich_media_parser import parse as _parse_rich_media
+from services.rich_media_parser import tags as _rich_tags
 from services.time_utils import parse_utc
 from services.turn_compaction_service import COMPACTIONS
 from configs.channels import config_for
@@ -36,23 +39,14 @@ _TYPE = "user"
 _PREVIEW_CHARS = 200
 
 
-def _fetch_tool_calls_for_transcripts(transcript_ids: list[int]) -> list[dict[str, object]]:
-    if not transcript_ids:
+def _fetch_tool_calls_for_transcripts(
+    rows: list[dict[str, object]], fields: Sequence[str],
+) -> list[dict[str, object]]:
+    if not rows:
         return []
-    tc_rows = ToolCall.by_transcripts(transcript_ids)
     return [
-        {
-            "id": tc.id,
-            "transcript_id": tc.transcript_id,
-            "tool_name": tc.tool_name,
-            "params": json.loads(tc.params),
-            "result": tc.result or "",
-            "summary": tc.summary or "",
-            "created_at": tc.created_at,
-            "ended_at": tc.ended_at,
-            "state": tc.state,
-        }
-        for tc in tc_rows
+        {**call, "params": json.loads(cast("str", call["params"]))}
+        for call in ToolCall.chips([cast("int", r["id"]) for r in rows], fields)
     ]
 
 
@@ -186,12 +180,10 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
     return pages
 
 
-def _apply_assistant_fields(
-    msg: dict[str, object],
-    cycle_calls: list[dict[str, object]],
-) -> None:
-    content = msg["content"]
-    segments = _parse_rich_media(str(content), cycle_calls)
+def _apply_assistant_fields(msg: dict[str, object], cycle_ids: list[int]) -> None:
+    content = str(msg["content"] or "")
+    tags = _rich_tags(content)
+    segments = _parse_rich_media(content, ToolCall.rich_calls(cycle_ids, tags) if tags else {})
     if not segments and content:
         segments = [{"type": "text", "content": content}]
     msg["segments"] = segments
@@ -221,21 +213,21 @@ def _plan_states(rows: list[dict[str, object]]) -> dict[int, list[dict[str, obje
     return by_id
 
 
-def _rows_to_messages(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> list[dict[str, object]]:
     messages: list[dict[str, object]] = []
     conn = Database.conn()
     attachments_by_id = _fetch_attachments_for_transcripts(
         conn, [cast("int", r['id']) for r in rows if r['role'] == 'user']
     )
 
-    turn_calls = _fetch_tool_calls_for_transcripts([cast("int", r['id']) for r in rows])
+    turn_calls = _fetch_tool_calls_for_transcripts(rows, fields)
     calls_by_transcript = _group_calls_by_transcript(turn_calls)
     delegates = _delegates(turn_calls)
 
     voice_states = _voice_states(rows)
     thinking_states = TranscriptThinking.summaries([cast("int", r["id"]) for r in rows])
     plan_states = _plan_states(rows)
-    cycle_calls: list[dict[str, object]] = []
+    cycle_ids: list[int] = []
     for r in rows:
         msg = _base_message(r)
         own = calls_by_transcript.get(cast("int", r['id']), [])
@@ -250,14 +242,14 @@ def _rows_to_messages(rows: list[dict[str, object]]) -> list[dict[str, object]]:
                 "tokens": own_thinking.tokens,
             }
         if r['role'] == 'user':
-            cycle_calls = cycle_calls + own if r['joined'] else list(own)
+            cycle_ids = [*cycle_ids, cast("int", r['id'])] if r['joined'] else [cast("int", r['id'])]
             _apply_user_fields(msg, r, attachments_by_id)
             plan = plan_states.get(cast("int", r['id']))
             if plan is not None:
                 msg["plan"] = plan
         else:
-            cycle_calls = cycle_calls + own
-            _apply_assistant_fields(msg, cycle_calls)
+            cycle_ids = [*cycle_ids, cast("int", r['id'])]
+            _apply_assistant_fields(msg, cycle_ids)
             msg["settled"] = bool(r['settled'])
             msg["voice_state"] = voice_states.get(cast("int", r['id']))
         messages.append(msg)
@@ -334,14 +326,14 @@ class TurnSerializerService:
             **_end_state(latest),
         }
 
-    def turn(self, turn_id: int) -> dict[str, object] | None:
+    def turn(self, turn_id: int, fields: Sequence[str]) -> dict[str, object] | None:
         rows = Transcript.turn_rows(turn_id)
         if not rows:
             return None
         return {
             "turn_id": turn_id,
             "thread_id": cast("int", rows[0]["turn_id"]),
-            "messages": _rows_to_messages(_relabel_roles(rows)),
+            "messages": _rows_to_messages(_relabel_roles(rows), fields),
         }
 
     def bulk_gists(self, channel: str, turn_ids: list[int]) -> dict[int, str]:
@@ -364,6 +356,7 @@ class TurnSerializerService:
         delegate = _delegates([record]).get(call_id)
         record["delegate"] = delegate
         record["pages"] = _pages(call, delegate)
+        record["card"] = _rich_card(call.tool_name, call.result)
         return record
 
     def thinking(self, transcript_id: int) -> list[str] | None:
