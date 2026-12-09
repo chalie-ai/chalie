@@ -7,6 +7,7 @@ pub mod http;
 pub mod models;
 pub mod routes;
 pub mod testing;
+pub mod tools;
 pub mod vault;
 
 #[path = "../database/seeders/mod.rs"]

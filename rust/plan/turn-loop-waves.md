@@ -23,7 +23,7 @@ Like-for-like. Do not redesign. Where Python's shape has no Rust primitive, take
 |---|---|---|---|---|
 | **W1** | **the core spine**: `Turn`/`Step`/`Thread` vocabulary (tip `a45b5071`), the ability registry, ability + capability base types, the result/enum contract, path + read-guard helpers | `abilities/_*.py` 12 + `capabilities/base.py` | **1,672** | **DONE 9 Dec 05:05 — 14 files / 2,130 lines / 17 traits in `rust/src/agent/`; gate green (fmt 0, clippy -D warnings 2.72 s, check 0); `cargo run --example agent_smoke` prints real output: registry dispatch, schema injection, clamp, and the review window returning hit / no-results / query-failed / invalid-time with v1's exact strings and ±30-min bounds** |
 | **W2** | the step loop itself: `_step()` recursion → `loop`, the `_waiters` table, cancellation, the message processor's coordination mesh | **measured 9 Dec at `3e356f5d`, see "What W2 measures" below** | **3,544 direct / 8,867 with its blast radius** (the row's earlier "~1,627 +" was a guess; the direct set is 2.18× it) | **DELIVERED 9 Dec 07:25 — 9 files / 3,773 lines / 26 traits, all in `rust/src/agent/` (no `src/services/`, `lib.rs` untouched: the loop lives beside the spine it drives). Gate green: fmt exit 0, `clippy --all-targets -- -D warnings` exit 0, `check --all-targets` exit 0. The `_waiters` table, providers, queues, broadcasting, MCP and `DispatchService`'s body are residue — listed under "W2 delivered"** |
-| W3 | the 16 `tools/` — browser (cdp/pool/tabs/session/screencast), search (router/fetcher/render/transformers), image_preview, image_search | 16 | 3,165 | not started |
+| W3 | the 16 `tools/` — browser (cdp/pool/tabs/session/screencast), search (router/fetcher/render/transformers), image_preview, image_search | **measured 9 Dec at `3e356f5d`, table in "What W3 measures" below** | **3,165 confirmed** (`find backend/tools -name '*.py' \| xargs wc -l` = 3,165 over 16 files; the row's number is right) | **DELIVERED 9 Dec 15:15 — 17 files / 4,208 lines / 17 pub traits under `rust/src/tools/**`, plus the one line `pub mod tools;` in `lib.rs`. fmt exit 0; clippy and check fail on ANOTHER lane's in-flight `src/dto` change (6 errors, all in `src/http/**`) — see "W3 delivered". The browser family carries a divergence register (forks 33-34) |
 | W4 | the 24 `capabilities/` — base + the six device/mail/home/network capability packages | 24 | 5,419 | not started |
 | W5 | the 74 `abilities/` user-facing tools, artifact family last (it moves at tip, register E row 66) | 74 | 13,397 | not started |
 
@@ -87,3 +87,84 @@ Nine files, **3,773 lines**, all in `rust/src/agent/`. **No `rust/src/services/`
 **Gate, run once at a time 9 Dec 07:22:14-07:22:20 in `rust/` with `~/.cargo/bin/cargo` (rustc 1.99.1):** `cargo fmt --all -- --check` exit 0 (0 s, cached after the last `cargo fmt --all`); `cargo clippy --all-targets -- -D warnings` exit 0 (3.64 s, "Compiling chalie" then "Finished"); `cargo check --all-targets` exit 0 (1.54 s). No test target exists in the crate at all (`grep -rc "#\[cfg(test)\]" src/` = 0 files, no `tests/` dir), so W2 added none — flagging it as a crate-wide decision, not a W2 gap.
 
 **Plan-vs-tip corrections, verified at tip `3e356f5d`.** (1) W1's residue bullet above says `_delegate.py` has "2 abstractmethods": at tip it has **one** (`child_config`, `_delegate.py:54`); `grep -c "@abstractmethod"` = 1. The port keeps it abstract (`DelegateAbility::child_config`) and gives `FOLLOW_UP_TOOLS`, `answer_follow_on` and `started` default bodies, so `follow_up` stays the W1 hook the child appends to (row 5's rename rule applies: the delegate hook is `answer_follow_on`, not `follow_up`). **Resolved by W2: `agent/delegate.rs`.** (2) Forks rows **11-17** added for W2 in `agent-style-forks.md`. (3) Re-measured at tip: the loop drives exactly **14** module-level services totalling **2,380** lines (1,164 + 2,380 = 3,544 direct) — the "15" and the "~1,627" in the W2 row above are both wrong, as recorded there.
+
+## What W3 measures, at tip `3e356f5d` (measured 9 Dec 15:02, `find backend/tools -name '*.py' | xargs wc -l`)
+
+The pinned worktree at `/Users/dylangrech/dev/chalie-v1tip` is checked out at `8e038a95`; the 16 files below are
+byte-identical there and at `3e356f5d` (verified with `git show 3e356f5d:<file> | wc -l` for all 11 substantive
+files), so the counts are the pinned counts. **3,165 over 16 files — the row's number is right.**
+
+| file | lines | Rust counterpart |
+|---|---|---|
+| `tools/__init__.py` | 2 | `src/tools/mod.rs` (36) |
+| `tools/browser/__init__.py` | 4 | `src/tools/browser/mod.rs` (29) |
+| `tools/browser/cdp.py` | **504** | `browser/cdp.rs` (331) |
+| `tools/browser/pool.py` | **170** | `browser/pool.rs` (119) |
+| `tools/browser/screencast.py` | **170** | `browser/screencast.rs` (197) |
+| `tools/browser/session.py` | **845** | `browser/session.rs` (1,098) |
+| `tools/browser/tabs.py` | **375** | `browser/tabs.rs` (392) |
+| `tools/image_preview/__init__.py` | 7 | `image_preview/mod.rs` (10) |
+| `tools/image_preview/sniff.py` | 81 | `image_preview/sniff.rs` (102) |
+| `tools/image_search/__init__.py` | 0 | `image_search/mod.rs` (10) |
+| `tools/image_search/fetcher.py` | 75 | `image_search/fetcher.rs` (83) |
+| `tools/search/__init__.py` | 1 | `search/mod.rs` (26) |
+| `tools/search/fetcher.py` | **310** | `search/fetcher.rs` (493) |
+| `tools/search/render.py` | 70 | `search/render.rs` (55) |
+| `tools/search/router.py` | 93 | `search/router.rs` (157) |
+| `tools/search/transformers.py` | **458** | `search/transformers.rs` (840) |
+| **total** | **3,165** | **4,208 over 17 files** (no tests, but `base.rs` 227 has no v1 file: v1 has no ABC) |
+
+Package subtotals: `browser/` 2,068 (not the 1,628 an earlier note carried), `search/` 932, `image_preview/` 88,
+`image_search/` 75, root 2.
+
+## W3 delivered — map, seams, divergences
+
+**17 pub traits**: `Tool`, `Tools`-registry member (base.rs) · `CdpTransport`, `EventSink`, `BrowserCloser` (cdp.rs)
+· `Pool` (pool.rs) · `Tabs` (tabs.rs) · `PageBridge`, `BrowserCore`, `ViewSurface`, `PageSessions` (session.rs) ·
+`DdgImages` (image_search/fetcher.rs) · `DdgSearch`, `ProviderHttp` (search/fetcher.rs) · `Embedder`, `RouterStore`
+(search/router.rs) · `ResponseFormat`, `XmlReader` (transformers.rs). Registries hold `Arc<dyn …>`; adding a tool is
+one type plus one registration line (forks 30).
+
+**Branch shape** (`if`/`match` per file): base 0/0 · browser/mod 0/0 · cdp 12/4 · pool 0/0 · screencast 1/0 ·
+session 25/6 · tabs 5/1 · image_preview/mod 0/0 · sniff 4/0 · image_search/mod 0/0 · image_search/fetcher 3/1 ·
+tools/mod 0/0 · search/mod 0/0 · search/fetcher 10/7 · render 1/1 · router 4/2 · transformers 31/6. No `match` on a
+kind/string tag chooses behaviour: the two tables (`VERBS`, `ENVELOPES`) and the format list are data, and the
+remaining matches are on `Option`/`Result`/serde `Value` shapes.
+
+**Seams left unimplemented** (each names its v1 `file:line` in place): `CdpTransport`/`BrowserCore`/`EventSink` —
+the Chromium process and JSON-RPC pipe, v1 `cdp.py:219-504,422-440`, Chromium/CDP lane (decisions 55-56, no wave
+number owns it) · `Pool::lease` — v1 `pool.py:96-143` thread + waiters, same lane · `PageBridge` — v1
+`PageSession`'s CDP calls and the `_…_JS` probes, same lane · `ViewSurface` — v1 `tabs.py:358-376` broadcast, the
+W2 broadcasting seam (fork 25, row filed for that lane) · `ProviderHttp`/`DdgSearch`/`DdgImages` — provider HTTP,
+the providers pass · `Embedder`/`RouterStore` — the memory/vector pass · `Launcher` CLOEXEC detail — needs `libc`
+(fork 26).
+
+**Provenance audit run this pass** (scripts `/tmp/w3audit2.ts`, `/tmp/w3spot2.ts`, `/tmp/w3fix.ts`): 366
+`file.py:NNN` citations extracted from `src/tools/**`, **0 unresolved, 0 out of range** against the pinned tip; 62
+citations were re-derived from the tip's own def index (wrong line, right file) and 80 bare `tabs.py`/`fetcher.py`
+citations were qualified to `tools/browser/…` / `tools/search/…` because `backend/api/actions/browser/tabs.py`
+shares the name. 179 name-plus-range pairs checked: 140 name lands inside the cited range, 8 off by one line, 31
+are Rust-side renames (fork 29) or the divergences below.
+
+**Divergences from tip, recorded not hidden** (forks 33-34): `browser/session.rs` carries 10 constants that do not
+exist at any v1 tip (`SCROLL_LIMIT`, `SECTION_LIMIT`, `MAX_TEXT`, `WAIT_AFTER_CLICK`, `AX_LIMIT`, `AX_DEPTH`,
+`MAX_STEPS`, `PARK`, `MIN_SETTLE`, `MAX_SETTLE`) and types `PAST_REFUSAL` as a float where tip has a verb frozenset
+(`session.py:49`); `tabs.rs` `GONE`/`LOADED` are message sentinels where tip has event-name frozensets
+(`tabs.py:59-60`). Corrected to tip this pass: `PARK_POLL` 5.0→0.25, `INFO_TIMEOUT` 3.0→5.0, `KEY_DOWNS` to
+tip's two events. A corrective pass must re-derive `PageSession::read/find/click/style` timing from `session.py:29-49`
+before the browser runs for real.
+
+**Gate, run 9 Dec 15:20:18-15:20:25 from `rust/` with `~/.cargo/bin` (rustc 1.99.1), one cargo at a time:**
+1. `cargo fmt --all -- --check` exit **0** (0 s).
+2. `cargo clippy --all-targets -- -D warnings` exit **101** in 5 s — 6 `error[…]`, every one in another lane's files:
+   `src/http/turns.rs:25,381,432`, `src/http/endpoints/threads.rs:2`, `src/http/endpoints/tool_calls.rs:105,146`.
+3. `cargo check --all-targets` exit **101** in 2 s — the same 6 (2 × E0432 `TurnBlock` unresolved, 3 × E0560 and
+   1 × E0026 `turn_id` on `DelegateRef`/`message::Message`).
+
+Not W3's to fix: they come from the dto lane's uncommitted `M` files (`dto/response/threads.rs`,
+`dto/contract/chip.rs`, `dto/contract/message.rs`, `dto/query/mod.rs`, `dto/query/threads.rs`,
+`models/tool_calls.rs`, `models/transcript.rs`, changed ~14:39, after W3's last green pass). The boundary forbids
+editing them. A plain `cargo check` also ICEd (`verify_ich.rs:82` unstable fingerprints) until `CARGO_INCREMENTAL=0`.
+**Proof W3's module is clean:** the whole crate was copied to `/tmp/w3check` with those seven files reverted to
+`HEAD` — `pub mod tools;` live and all 4,208 lines of `src/tools/**` compiled: `cargo check --all-targets` exit **0**
+(0 diagnostics) and `cargo clippy --all-targets -- -D warnings` exit **0** (3.87 s, 0 warnings).
