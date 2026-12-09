@@ -293,6 +293,7 @@ class BrowserAbility(Ability[BrowserParamsBag]):
         if grabbed.get("error"):
             return self._reply(grabbed)
 
+        from abilities.vision import VisionAbility  # noqa: PLC0415
         from services.file_parser_service import FileParserService  # noqa: PLC0415
         from services.tmp_storage import new_tmp_path  # noqa: PLC0415
 
@@ -319,7 +320,7 @@ class BrowserAbility(Ability[BrowserParamsBag]):
             if os.path.isfile(tmp):
                 os.remove(tmp)
 
-        rendered = self._bound_mp().dispatch_service.dispatch("vision", {
+        rendered = self._bound_mp().dispatch_service.dispatch(VisionAbility.NAME, {
             "image": saved_path,
             "instructions": f"Look at this screenshot of {page['url']}",
         })

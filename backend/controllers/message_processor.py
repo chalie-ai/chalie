@@ -1172,8 +1172,10 @@ class MessageProcessor:
 
         mime = mimetypes.guess_type(saved_path)[0] or ""
         if mime.startswith("image/"):
+            from abilities.vision import VisionAbility  # noqa: PLC0415
+
             self.dispatch_service.dispatch(
-                "vision",
+                VisionAbility.NAME,
                 {"image": saved_path, "instructions": "The user attached this image to their message."},
             )
             return

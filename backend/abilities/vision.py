@@ -21,6 +21,15 @@ from configs.enums.ability_category import AbilityCategory
 
 logger = logging.getLogger(__name__)
 
+_FIT_NOTE = (
+    " The image was larger than {max_side}×{max_side}, so it was shrunk to fit; the "
+    "original is at {path}. Use zoom to look closer at any area."
+)
+
+
+def _note(fitted: str, image_path: str, max_side: int) -> str:
+    return "" if fitted == image_path else _FIT_NOTE.format(max_side=max_side, path=image_path)
+
 
 class VisionAbility(Ability[VisionParamsBag]):
     """See an image: attach the pixels for a model that can, otherwise describe them."""
@@ -95,15 +104,17 @@ class VisionAbility(Ability[VisionParamsBag]):
 
         if self.mp is not None and self.mp.provider_service.can_see():
             from services.image_description import image_media_type  # noqa: PLC0415
+            from services.image_fit import MAX_SIDE, fit  # noqa: PLC0415
 
             mime = image_media_type(image_path)
             if mime is None:
                 return ToolResult.err(f"Not an image Chalie can read: {image_path}", code="not-an-image")
+            fitted = fit(image_path)
             label = f"vision call {self.tool_call_id}: {image_path}"
-            self.mp.attach_image(label, image_path, mime)
+            self.mp.attach_image(label, fitted, image_media_type(fitted) or mime)
             return ToolResult.ok(
                 f"The image {image_path} is attached to your next step as \"{label}\". "
-                f"Look at it to answer: {instructions}",
+                f"Look at it to answer: {instructions}" + _note(fitted, image_path, MAX_SIDE),
             )
 
         from services.provider_db_service import ProviderDbService  # noqa: PLC0415
@@ -117,8 +128,10 @@ class VisionAbility(Ability[VisionParamsBag]):
 
         try:
             from services.image_description import ImageDescription  # noqa: PLC0415
+            from services.image_fit import MAX_SIDE, fit  # noqa: PLC0415
 
-            description = ImageDescription(image_path, instructions).get_value()
+            fitted = fit(image_path)
+            description = ImageDescription(fitted, instructions).get_value()
         except Exception as exc:  # noqa: BLE001
             logger.exception("[VISION] describe failed")
             return ToolResult.err(
@@ -127,4 +140,4 @@ class VisionAbility(Ability[VisionParamsBag]):
                 hint="check the vision provider in the brain interface or try again",
             )
 
-        return ToolResult.ok(description)
+        return ToolResult.ok(description + _note(fitted, image_path, MAX_SIDE))

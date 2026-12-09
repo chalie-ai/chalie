@@ -53,6 +53,7 @@
   {"channel": "chat", "permission": "mcp_manager.enable", "setting": "internal"},
   {"channel": "chat", "permission": "mcp_manager.list", "setting": "internal"},
   {"channel": "chat", "permission": "programming_docs_search", "setting": "allow"},
+  {"channel": "chat", "permission": "rotate", "setting": "allow"},
   {"channel": "chat", "permission": "run_script", "setting": "allow"},
   {"channel": "chat", "permission": "schedule.cancel", "setting": "allow"},
   {"channel": "chat", "permission": "schedule.create", "setting": "allow"},
@@ -86,6 +87,7 @@
   {"channel": "chat", "permission": "user_device", "setting": "allow"},
   {"channel": "chat", "permission": "vision", "setting": "allow"},
   {"channel": "chat", "permission": "weather", "setting": "allow"},
+  {"channel": "chat", "permission": "zoom", "setting": "allow"},
   {"channel": "external_agent", "permission": "artifact_modify.delete", "setting": "deny"},
   {"channel": "external_agent", "permission": "artifact_modify.set_private", "setting": "allow"},
   {"channel": "external_agent", "permission": "artifact_modify.set_public", "setting": "deny"},
@@ -140,6 +142,7 @@
   {"channel": "external_agent", "permission": "mcp_manager.enable", "setting": "internal"},
   {"channel": "external_agent", "permission": "mcp_manager.list", "setting": "internal"},
   {"channel": "external_agent", "permission": "programming_docs_search", "setting": "allow"},
+  {"channel": "external_agent", "permission": "rotate", "setting": "allow"},
   {"channel": "external_agent", "permission": "run_script", "setting": "deny"},
   {"channel": "external_agent", "permission": "schedule.cancel", "setting": "deny"},
   {"channel": "external_agent", "permission": "schedule.create", "setting": "deny"},
@@ -173,6 +176,7 @@
   {"channel": "external_agent", "permission": "user_device", "setting": "deny"},
   {"channel": "external_agent", "permission": "vision", "setting": "allow"},
   {"channel": "external_agent", "permission": "weather", "setting": "allow"},
+  {"channel": "external_agent", "permission": "zoom", "setting": "allow"},
   {"channel": "subconscious", "permission": "artifact_modify.delete", "setting": "allow"},
   {"channel": "subconscious", "permission": "artifact_modify.set_private", "setting": "allow"},
   {"channel": "subconscious", "permission": "artifact_modify.set_public", "setting": "allow"},
@@ -227,6 +231,7 @@
   {"channel": "subconscious", "permission": "mcp_manager.enable", "setting": "internal"},
   {"channel": "subconscious", "permission": "mcp_manager.list", "setting": "internal"},
   {"channel": "subconscious", "permission": "programming_docs_search", "setting": "allow"},
+  {"channel": "subconscious", "permission": "rotate", "setting": "deny"},
   {"channel": "subconscious", "permission": "run_script", "setting": "deny"},
   {"channel": "subconscious", "permission": "schedule.cancel", "setting": "deny"},
   {"channel": "subconscious", "permission": "schedule.create", "setting": "deny"},
@@ -259,5 +264,6 @@
   {"channel": "subconscious", "permission": "ubiquiti.update_wifi", "setting": "deny"},
   {"channel": "subconscious", "permission": "user_device", "setting": "allow"},
   {"channel": "subconscious", "permission": "vision", "setting": "deny"},
-  {"channel": "subconscious", "permission": "weather", "setting": "allow"}
+  {"channel": "subconscious", "permission": "weather", "setting": "allow"},
+  {"channel": "subconscious", "permission": "zoom", "setting": "deny"}
 ]

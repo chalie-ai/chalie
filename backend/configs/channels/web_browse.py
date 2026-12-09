@@ -16,8 +16,10 @@ from abilities.memory_read import MemoryRead
 from abilities.memory_search import MemorySearch
 from abilities.plan import PlanAbility
 from abilities.read import ReadAbility
+from abilities.rotate import RotateAbility
 from abilities.vision import VisionAbility
 from abilities.web_fetch import WebFetchAbility
+from abilities.zoom import ZoomAbility
 
 from configs.enums.channels import Channel
 from services.processor_config import ProcessorConfig
@@ -30,6 +32,8 @@ _WEB_BROWSE_TOOLS: tuple[str, ...] = (
     WebFetchAbility.NAME,
     ReadAbility.NAME,
     VisionAbility.NAME,
+    ZoomAbility.NAME,
+    RotateAbility.NAME,
     BashAbility.NAME,
 )
 
