@@ -15,3 +15,17 @@ MEASURED: 2026-12-08 23:58. `git fetch origin rc-1.4.0` → tip **`3e356f5d`**. 
 
 ## Standing correction to every register A–D
 Every count in this file is a moving number measured by command at a stated minute. `git rev-list --count cf9fa264..origin/rc-1.4.0` is the only instrument; `VERSION` has been flat at 1.4.3 for all 66 commits and proves nothing.
+
+## Drift register — 9 Dec 09:05, sixth move today
+
+`origin/rc-1.4.0` tip moved `3e356f5d` → **`7c41a42b`**. Distance from base `cf9fa264` is now **70 commits**. Churn `3e356f5d..7c41a42b`: 69 files, +778 / −1193; **backend** 20 files, **+250 / −738**.
+
+| commit | what it does | why it bites us |
+|---|---|---|
+| `9e0b4032` | a thread read returns **only the ids of its newest 5 turns**, paged in the DB, instead of every message of the thread paged afterwards (~2 ms for a 115-turn thread); each turn is then read by its own call loading only that turn's rows and its tool calls; every live update **names the turn it changed**; scroll-to-top pages 5 older turns | Our thread endpoints still carry the base-era read shape. Two thread routes are unimplemented, but `http/endpoints/threads*` and the turn serializers in `agent/turn.rs` + `context.rs` (wave 2) implement the *old* aggregate read. Pass 16 wave 3+ and P1 both owe this |
+| `7c41a42b` | a turn read carries only the **fields of each tool call's arguments that its step's summary line names**, picked by the DB, and **no call results**; the full call is read only when its row is opened (1,046 KB → 622 KB, 41 → 34 ms); a rich card **names the tool call it renders** instead of embedding data, sharing one read with the opened row | `http/endpoints/tool_calls.rs` serialises the whole envelope today. This is a second, independent re-cut of the same read surface, one day after the `thinking` split (`aa177032`) |
+| `e0b0e78a`, `a23822e8` | quote/reply rendering and light-theme popup styling; chat bundle rebuilt | frontend only (P15) |
+
+Deleted upstream: `backend/tests/test_threads_turn_scope.py` (−58). They ship tests for the thread-scope reads we are porting — relevant to open decision **D11**.
+
+Action: no v2 rebuild yet. Both wire re-cuts land on the **same subsystem wave 2 wrote yesterday**, so they get ported as one pass-16 wave-4 item rather than three separate chases. Registered on the artefact's drift line.
