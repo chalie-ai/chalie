@@ -768,7 +768,8 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   overflow-anchor: none;
-  padding: var(--space-md) 0 var(--space-lg);
+  padding: 32px 0 var(--space-lg);
+  mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 24px), transparent);
 }
 
 .thread-panel__error {

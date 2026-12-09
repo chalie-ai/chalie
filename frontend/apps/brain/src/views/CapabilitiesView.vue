@@ -278,17 +278,39 @@ async function disconnect(c: Capability): Promise<void> {
         <div v-if="c.version" class="cap-version">{{ c.version }}</div>
         <div v-if="c.status_note" class="cap-meta">{{ c.status_note }}</div>
         <div v-if="c.setup_code" class="setup-code setup-code--card">{{ c.setup_code }}</div>
-        <div v-if="isAvailable(c)" class="cap-actions">
-          <template v-if="isConnected(c)">
-            <button class="btn btn-sm" @click="openForm(c)">Edit</button>
-            <button class="btn btn-sm btn-danger" @click="disconnect(c)">Disconnect</button>
-          </template>
-          <template v-else>
-            <button class="btn btn-sm" @click="openForm(c)">Setup</button>
-          </template>
-        </div>
       </div>
+      <div v-if="isAvailable(c) && isConnected(c)" class="cap-actions row-actions">
+        <button type="button" class="icon-btn" aria-label="Edit" title="Edit" @click="openForm(c)">
+          <Icon name="pencil" :size="16" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn icon-btn--danger"
+          aria-label="Disconnect"
+          title="Disconnect"
+          @click="disconnect(c)"
+        >
+          <Icon name="unplug" :size="16" />
+        </button>
+      </div>
+      <button
+        v-else-if="isAvailable(c)"
+        type="button"
+        class="cap-actions icon-btn"
+        aria-label="Setup"
+        title="Setup"
+        @click="openForm(c)"
+      >
+        <Icon name="settings" :size="16" />
+      </button>
       <p v-if="!isAvailable(c)" class="cap-unavailable">{{ c.unavailable_reason }}</p>
     </div>
   </div>
 </template>
+
+<style scoped>
+.cap-actions {
+  display: flex;
+  gap: 6px;
+}
+</style>

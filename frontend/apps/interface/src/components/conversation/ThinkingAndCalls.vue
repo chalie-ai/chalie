@@ -3,7 +3,7 @@ import { Icon } from '@chalie/shared';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
 import { conversation } from '../../api/conversation';
-import { callsOpen, setCallsOpen, summarizeCalls, thought, visibleCalls, type StepWork } from '../../utils/turnSteps';
+import { callsOpen, setCallsOpen, stepHead, summarizeCalls, visibleCalls, type StepWork } from '../../utils/turnSteps';
 import ToolCallList from './ToolCallList.vue';
 
 const props = defineProps<{
@@ -16,12 +16,16 @@ const props = defineProps<{
 const expanded = ref(false);
 const traces = shallowRef<string[] | null>(null);
 const failed = ref(false);
-const head = computed(() => props.label || thought(props.work.thinking) || (props.live ? 'Thinking…' : ''));
 const calls = computed(() => visibleCalls(props.work.tool_calls));
 const summary = computed(() => summarizeCalls(calls.value, props.repliesLate, props.live));
 const open = computed(() => callsOpen(calls.value));
 const count = computed(() => props.work.thinking?.count ?? 0);
 const unfoldable = computed(() => count.value > 0 && Boolean(props.work.id));
+const head = computed(() => stepHead(props.label, props.live, unfoldable.value));
+const headWord = computed(() => head.value?.word ?? '');
+const headIcon = computed(() => head.value?.icon);
+const headTitle = computed(() => head.value?.name || undefined);
+const headName = computed(() => (head.value && !head.value.word ? head.value.name : undefined));
 
 let newest = 0;
 let readFor = '';
@@ -62,16 +66,24 @@ watch([expanded, () => props.work.id, count], () => {
         class="fold"
         :aria-expanded="unfoldable ? expanded : undefined"
         :disabled="!unfoldable"
+        :title="headTitle"
+        :aria-label="headName"
         @click="expanded = !expanded"
       >
         <span v-if="live" class="activity__mark" />
-        <span class="step__label">{{ head }}</span>
+        <span class="step__phrase">
+          <Icon v-if="headIcon" :name="headIcon" class="step__icon" :size="16" />
+          <span v-if="headWord" class="step__label">{{ headWord }}</span>
+        </span>
         <span v-if="unfoldable" class="fold-chev" aria-hidden="true">›</span>
       </button>
       <template v-if="calls.length">
-        <span v-if="head" class="step__sep" aria-hidden="true">·</span>
+        <span v-if="headWord" class="step__sep" aria-hidden="true">·</span>
         <button type="button" class="fold" :aria-expanded="open" @click="setCallsOpen(calls, !open)">
-          <span class="step__summary">{{ summary.text }}</span>
+          <span class="step__phrase">
+            <Icon name="square-terminal" class="step__icon" :size="16" />
+            <span class="step__summary">{{ summary.text }}</span>
+          </span>
           <template v-if="summary.failed">
             <span class="step__sep" aria-hidden="true">·</span>
             <span class="step__failed"><Icon name="x" :size="16" />{{ summary.failed }} failed</span>

@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import type { TurnExecutionState } from '@chalie/shared';
+import type { IconName, TurnExecutionState } from '@chalie/shared';
 import type { ConversationMessage, ToolCallChip } from '../api/conversation';
 import { delegateState } from './liveActTrail';
 import { callKind, type CallKind } from './toolCatalog';
@@ -27,9 +27,24 @@ export function callLabel(call: StepCall): string {
   return call.summary.trim() || call.tool_name;
 }
 
+const THOUGHT_NAME = 'Thought';
+const THOUGHT_ICON: IconName = 'sparkles';
+
 export function thought(thinking: StepWork['thinking']): string {
   if (!thinking) return '';
-  return thinking.duration_ms > 0 || thinking.count > 0 ? 'Thought' : '';
+  return thinking.duration_ms > 0 || thinking.count > 0 ? THOUGHT_NAME : '';
+}
+
+export interface StepHead {
+  name: string;
+  icon: IconName | null;
+  word: string;
+}
+
+export function stepHead(label: string | null | undefined, live: boolean, unfoldable: boolean): StepHead | null {
+  if (label) return { name: '', icon: null, word: label };
+  if (!live && !unfoldable) return null;
+  return { name: THOUGHT_NAME, icon: THOUGHT_ICON, word: live ? 'Thinking…' : '' };
 }
 
 export function didWork(work: StepWork): boolean {

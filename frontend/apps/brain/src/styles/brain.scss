@@ -135,6 +135,54 @@ body {
   }
 }
 
+.icon-btn--danger {
+  &:hover:not(:disabled) {
+    color: var(--deny-text);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.row-actions .icon-btn {
+  opacity: 0;
+}
+
+*:hover > .row-actions .icon-btn,
+tr:hover > .row-actions .icon-btn,
+.row-actions:focus-within .icon-btn {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .row-actions .icon-btn {
+    opacity: 1;
+  }
+}
+
+.add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--pink);
+  color: var(--on-pink);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.1);
+  }
+
+  &:active:not(:disabled) {
+    translate: 0 1px;
+  }
+}
+
 .hamburger { display: none; }
 .desktop-collapser { display: inline-flex; }
 
@@ -350,7 +398,7 @@ body {
 }
 
 .main { grid-area: main; padding: 24px; overflow-y: auto; }
-.main-inner { width: 100%; }
+.main-inner { width: 100%; max-width: 880px; margin: 0 auto; }
 
 .ask-dock {
   grid-area: asks;
@@ -387,6 +435,7 @@ body {
 }
 
 .panel-header-actions { display: flex; align-items: center; gap: var(--space-sm); }
+.panel-header:has(> .add-btn) { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
 .panel-desc { color: var(--muted); margin: 0 0 20px; line-height: 1.5; }
 
 .section-head {
@@ -404,8 +453,7 @@ body {
   position: relative;
 }
 
-.btn-sm,
-.btn-xs { padding: 0 var(--space-sm); }
+.btn-sm { padding: 0 var(--space-sm); }
 
 .filter-tabs {
   display: flex;
@@ -476,6 +524,15 @@ body {
 
 .provider-card.selected {
   background: var(--surface-2);
+}
+
+.provider-card.selected .badge { background: var(--cell); }
+
+.provider-host {
+  margin-top: 2px;
+  font: var(--fs-mono) var(--font-ui);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .providers-list { display: flex; flex-direction: column; gap: 4px; }
@@ -795,13 +852,6 @@ input[type='checkbox'] {
 }
 
 .segmented .seg-btn { height: calc(var(--control-h) - 4px); }
-
-.policy-bulk {
-  .seg-btn[data-bulk='allow'] { color: var(--allow-text); }
-  .seg-btn[data-bulk='ask']   { color: var(--ask-text); }
-  .seg-btn[data-bulk='deny']  { color: var(--deny-text); }
-  .seg-btn:hover { background: var(--cell); }
-}
 
 .status-dot {
   display: inline-block;
@@ -1225,20 +1275,6 @@ input[type='checkbox'] {
 .cap-name { font-weight: 500; font-size: var(--fs-body); }
 .cap-meta { font-size: var(--fs-body); color: var(--muted); overflow-wrap: anywhere; }
 .cap-version { font-size: var(--fs-body); color: var(--muted); }
-.cap-actions { margin-top: var(--space-sm); }
-
-.policies-grid { display: flex; flex-direction: column; gap: var(--space-sm); }
-.policy-category { margin-bottom: var(--space-md); }
-
-.policy-rule {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: var(--space-xs) 0;
-}
-
-.policy-label { font-size: var(--fs-body); color: var(--muted); }
 
 .blocked-section { margin-top: 20px; }
 
@@ -1362,7 +1398,6 @@ input[type='checkbox'] {
 }
 
 .list-card-actions { display: flex; gap: var(--space-sm); }
-.list-card-actions .btn { position: relative; }
 .list-chev { display: inline-flex; }
 .list-count { font-family: var(--font-ui); font-size: var(--fs-mono); color: var(--muted); padding: 1px 6px; background: var(--surface-2); }
 
@@ -1472,7 +1507,7 @@ input[type='checkbox'] {
 .panel-placeholder h2 { color: var(--text); margin: 0 0 8px; }
 
 @media (max-width: 900px) {
-  .main { padding: 16px 12px; overflow-x: hidden; }
+  .main { overflow-x: hidden; }
   .ask-dock:not(:empty) { padding: var(--space-sm) var(--space-md); }
   .main-inner { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .panel-header { flex-direction: column; align-items: flex-start; gap: 10px; }
@@ -1490,9 +1525,6 @@ input[type='checkbox'] {
   }
 
   .caps-grid { grid-template-columns: 1fr !important; } // stylelint-disable-line declaration-no-important
-  .policies-grid { grid-template-columns: 1fr !important; } // stylelint-disable-line declaration-no-important
-  .policy-rule { flex-wrap: wrap; gap: var(--space-sm); }
-  .policy-label { flex: 1 1 100%; }
 
   .mcp-settings { max-width: none !important; } // stylelint-disable-line declaration-no-important
   .mcp-row { flex-wrap: wrap; gap: 8px; }

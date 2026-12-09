@@ -1,20 +1,3 @@
-/**
- * Markup rendering and text extraction for Chalie chat content.
- *
- * Security model: the backend nh3 sanitize() is the single chokepoint — every
- * response is stripped of disallowed tags/attrs before reaching the frontend,
- * so this composable does NOT re-sanitize. It parses through a detached DOM
- * node (not raw string concat), then linkifies text, lazy-loads (protocol-gated)
- * <img>, and adds CSS classes. Because parsing goes through the DOM, only
- * nh3-allowed elements plus the safe wrappers added here reach the v-html
- * output. extractText strips all tags for TTS.
- *
- * The img/link gate uses a base-less ``new URL()`` parse (not an anchor-probe).
- * Base-less ``new URL()`` throws on relative, scheme-less, and protocol-relative
- * input, so those are refused — unlike ``a.href = url; a.protocol`` which
- * resolves them against the page origin and would wrongly pass them through.
- */
-
 import { find as findLinks } from '../vendor/linkify.es.mjs';
 import { isAbsoluteHttpUrl } from '../utils/url';
 
@@ -22,7 +5,6 @@ function _renderLinkAnchor(href: string, label: string): Node {
   const a = document.createElement('a');
   a.href = href;
   const isMailto = href.trim().toLowerCase().startsWith('mailto:');
-  // Belt-and-braces protocol gate — linkify only matches http(s)/mailto/etc.
   if (!isAbsoluteHttpUrl(href) && !isMailto) {
     return document.createTextNode(label);
   }
@@ -56,8 +38,6 @@ function _linkifyTextNode(textNode: Text): void {
 }
 
 function _linkifyTextNodesIn(root: Element): void {
-  // Skip <code> subtrees and existing anchors so we never linkify URLs that
-  // the content has explicitly carved out.
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       let parent: Node | null = node.parentNode;
@@ -86,10 +66,23 @@ function _wireImage(img: HTMLImageElement): void {
   img.loading = 'lazy';
 }
 
-// A table sits in its own sideways-scrolling box, so one with more columns than
-// the reply's width scrolls in place rather than pushing the page wider, while the
-// table itself keeps the column's full width.
+const NUMERIC_CELL_TEXT = /^[+-]?[\d,]*(?:\.\d+|\d)%?$/;
+
+function _cellText(cell: Element): string {
+  return (cell.textContent ?? '').trim();
+}
+
 function _wrapTable(table: HTMLTableElement): void {
+  const headRow = table.tHead?.rows[0];
+  const heads: HTMLTableCellElement[] = headRow ? Array.from(headRow.cells) : [];
+  for (const row of Array.from(table.rows)) {
+    for (const cell of Array.from(row.cells)) {
+      const head = heads[cell.cellIndex];
+      if (head && row !== headRow) cell.dataset.label = _cellText(head);
+      if (NUMERIC_CELL_TEXT.test(_cellText(cell))) cell.classList.add('is-num');
+    }
+  }
+
   const box = document.createElement('div');
   box.className = 'chalie-table';
   table.replaceWith(box);
@@ -102,7 +95,6 @@ function _wireProgrammatic(root: Element): void {
   for (const table of root.querySelectorAll('table')) _wrapTable(table as HTMLTableElement);
 }
 
-/** Process backend-sanitized markup into a safe HTML string for v-html. */
 export function renderMarkup(content: string): string {
   if (!content) return '';
   const container = document.createElement('div');
@@ -132,7 +124,6 @@ function _walk(node: Node, out: string[]): void {
   }
 }
 
-/** Strip tags to plain text for TTS. */
 export function extractText(content: string): string {
   if (!content) return '';
   const template = document.createElement('template');

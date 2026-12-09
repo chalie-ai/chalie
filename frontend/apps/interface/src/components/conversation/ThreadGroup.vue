@@ -147,7 +147,11 @@ onBeforeUnmount(() => {
 
 <template>
   <section v-show="hasRows" class="thread-group">
-    <div class="thread-group__bar" :style="{ background: colour ? `var(--project-${colour})` : 'var(--surface-2)' }">
+    <div
+      class="thread-group__bar"
+      :class="{ 'project-tone': colour }"
+      :style="colour ? { '--tone': `var(--project-${colour})` } : undefined"
+    >
       <button
         type="button"
         class="thread-group__head"
@@ -197,16 +201,28 @@ onBeforeUnmount(() => {
   border-radius: var(--radius);
 }
 
+.thread-group__bar:not(.project-tone) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.thread-group__bar.project-tone {
+  box-shadow: inset 3px 0 0 var(--tone);
+}
+
 .thread-group__head {
   display: flex;
   flex: 1;
   min-width: 0;
   align-items: center;
   gap: var(--space-sm);
-  padding: 3pt var(--space-sm);
+  min-height: var(--control-h);
+  padding: 0 var(--space-sm);
   border-radius: var(--radius);
-  color: var(--text);
-  font: 600 8pt / 1.618 var(--font-ui);
+  color: inherit;
+  font: 600 var(--fs-mono) / 1.618 var(--font-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   text-align: left;
   background: transparent;
 }
@@ -217,7 +233,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 0 var(--space-sm);
   border-radius: var(--radius);
-  color: var(--text);
+  color: inherit;
   background: transparent;
 }
 
@@ -242,12 +258,12 @@ onBeforeUnmount(() => {
 }
 
 .thread-group__older {
-  align-self: center;
-  height: 14px;
-  padding: 0 6px;
-  border-radius: 4px;
+  align-self: flex-start;
+  height: var(--control-h);
+  padding: 0 10px 0 34px;
+  border-radius: var(--radius);
   color: var(--muted);
-  font: 500 8pt / 1 var(--font-ui);
+  font: 500 var(--fs-mono) / 1 var(--font-ui);
   background: transparent;
 
   &:disabled {
@@ -255,9 +271,15 @@ onBeforeUnmount(() => {
   }
 }
 
+@media (max-width: 600px) {
+  .thread-group__older {
+    padding-left: 28px;
+  }
+}
+
 .thread-group__rows {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 </style>

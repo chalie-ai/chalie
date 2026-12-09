@@ -123,8 +123,14 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
 <template>
   <div class="panel-header">
     <h2>Scheduler</h2>
-    <button class="btn btn-primary" @click="openForm(null)">
-      <Icon name="plus" :size="16" /> New Schedule
+    <button
+      type="button"
+      class="add-btn"
+      aria-label="Add schedule"
+      title="Add schedule"
+      @click="openForm(null)"
+    >
+      <Icon name="plus" :size="16" />
     </button>
   </div>
 
@@ -228,8 +234,24 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
         <td>{{ formatDate(s.start_at) }}</td>
         <td>{{ cadenceLabel(s) }}</td>
         <td class="row-actions">
-          <button class="btn btn-sm" @click="openForm(s)">Edit</button>
-          <button class="btn btn-sm btn-danger" @click="cancelSchedule(s)">Delete</button>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Edit"
+            title="Edit"
+            @click="openForm(s)"
+          >
+            <Icon name="pencil" :size="16" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn icon-btn--danger"
+            aria-label="Delete"
+            title="Delete"
+            @click="cancelSchedule(s)"
+          >
+            <Icon name="trash-2" :size="16" />
+          </button>
         </td>
       </tr>
     </tbody>

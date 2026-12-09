@@ -3,10 +3,11 @@ import { onMounted, ref } from 'vue';
 import type { McpClient, McpServerConfig } from '../api/mcp';
 import { mcp } from '../api/mcp';
 import { useBrainAction } from '../composables/useBrainAction';
-import { HttpError, LoadingSkeleton } from '@chalie/shared';
+import { HttpError, Icon, LoadingSkeleton } from '@chalie/shared';
 import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
 import { type HeaderRow, addHeaderRow, removeHeaderRow, collectHeaders } from './mcpHeaders';
+import InfoTip from '../ui/InfoTip.vue';
 
 const { show: showToast } = useToast();
 const { run } = useBrainAction();
@@ -47,8 +48,6 @@ async function saveInbound(updates: Partial<McpServerConfig>): Promise<void> {
     success: 'Settings saved',
     failMsg: 'Save failed',
   });
-  // The update is applied to the listener before the 204 returns, so a fresh
-  // read shows whether it is actually listening on the new settings.
   if (ok) await loadInbound();
 }
 
@@ -192,11 +191,12 @@ onMounted(async () => {
   </div>
 
   <section class="mcp-section">
-    <h3 class="mcp-section-title">Inbound</h3>
-    <p class="panel-desc">
-      External agents (Claude Code, Codex, CI bots) connect to Chalie via MCP. What each one may
-      do is set per tool under Policies › External agent.
-    </p>
+    <h3 class="mcp-section-title">
+      Inbound
+      <InfoTip
+        text="External agents (Claude Code, Codex, CI bots) connect to Chalie via MCP. What each one may do is set per tool under Policies › External agent."
+      />
+    </h3>
 
     <LoadingSkeleton v-if="loadingInbound" class="loading" :rows="3" />
 
@@ -238,11 +238,12 @@ onMounted(async () => {
   </section>
 
   <section class="mcp-section mt-lg">
-    <h3 class="mcp-section-title">Outbound</h3>
-    <p class="panel-desc">
-      Connect Chalie to remote MCP servers so their tools become available. Chalie uses the
-      streamable-HTTP transport.
-    </p>
+    <h3 class="mcp-section-title">
+      Outbound
+      <InfoTip
+        text="Connect Chalie to remote MCP servers so their tools become available. Chalie uses the streamable-HTTP transport."
+      />
+    </h3>
 
     <LoadingSkeleton v-if="loadingOutbound" class="loading" :rows="3" />
 
@@ -294,20 +295,24 @@ onMounted(async () => {
                   class="form-input mcp-header-val"
                 />
                 <button
-                  class="btn btn-xs btn-danger mcp-header-remove"
+                  class="icon-btn icon-btn--danger mcp-header-remove"
                   type="button"
+                  aria-label="Remove header"
+                  title="Remove header"
                   @click="removeHeaderRow(editHeaders, idx)"
                 >
-                  ✕
+                  <Icon name="x" :size="16" />
                 </button>
               </div>
             </div>
             <button
-              class="btn btn-xs"
+              class="icon-btn"
               type="button"
+              aria-label="Add header"
+              title="Add header"
               @click="addHeaderRow(editHeaders)"
             >
-              + Header
+              <Icon name="plus" :size="16" />
             </button>
           </div>
 
@@ -330,18 +335,43 @@ onMounted(async () => {
               </span>
             </div>
           </div>
-          <div class="mcp-out-card-actions">
-            <button class="btn btn-xs" type="button" @click="startEdit(server)">
-              Edit
+          <div class="mcp-out-card-actions row-actions">
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="Edit"
+              title="Edit"
+              @click="startEdit(server)"
+            >
+              <Icon name="pencil" :size="16" />
             </button>
-            <button class="btn btn-xs" type="button" @click="testServer(server.id)">
-              Test
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="Test"
+              title="Test"
+              @click="testServer(server.id)"
+            >
+              <Icon name="play" :size="16" />
             </button>
-            <button class="btn btn-xs" type="button" @click="toggleServer(server)">
-              {{ server.enabled ? 'Disable' : 'Enable' }}
+            <button
+              type="button"
+              class="icon-btn"
+              :class="{ 'icon-btn--on': server.enabled }"
+              :aria-label="server.enabled ? 'Disable' : 'Enable'"
+              :title="server.enabled ? 'Disable' : 'Enable'"
+              @click="toggleServer(server)"
+            >
+              <Icon name="power" :size="16" />
             </button>
-            <button class="btn btn-xs btn-danger" type="button" @click="deleteServer(server)">
-              Delete
+            <button
+              type="button"
+              class="icon-btn icon-btn--danger"
+              aria-label="Delete"
+              title="Delete"
+              @click="deleteServer(server)"
+            >
+              <Icon name="trash-2" :size="16" />
             </button>
           </div>
         </div>
@@ -405,21 +435,50 @@ onMounted(async () => {
                 class="form-input mcp-header-val"
               />
               <button
-                class="btn btn-xs btn-danger mcp-header-remove"
+                class="icon-btn icon-btn--danger mcp-header-remove"
                 type="button"
+                aria-label="Remove header"
+                title="Remove header"
                 @click="removeHeaderRow(addHeaders, idx)"
               >
-                ✕
+                <Icon name="x" :size="16" />
               </button>
             </div>
           </div>
-          <button class="btn btn-xs" type="button" @click="addHeaderRow(addHeaders)">
-            + Header
+          <button
+            class="icon-btn"
+            type="button"
+            aria-label="Add header"
+            title="Add header"
+            @click="addHeaderRow(addHeaders)"
+          >
+            <Icon name="plus" :size="16" />
           </button>
         </div>
 
-        <button class="btn btn-primary" type="button" @click="addServer">Add Server</button>
+        <button
+          type="button"
+          class="add-btn"
+          aria-label="Add server"
+          title="Add server"
+          @click="addServer"
+        >
+          <Icon name="plus" :size="16" />
+        </button>
       </div>
     </template>
   </section>
 </template>
+
+<style scoped>
+.mcp-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon-btn--on,
+.icon-btn--on:hover {
+  color: var(--allow-text);
+}
+</style>

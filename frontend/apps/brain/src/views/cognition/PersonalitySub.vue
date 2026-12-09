@@ -4,6 +4,7 @@ import { cognition } from '../../api/cognition';
 import { useToast } from '../../composables/useToast';
 import { HttpError, useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
+import InfoTip from '../../ui/InfoTip.vue';
 
 const { show: showToast } = useToast();
 
@@ -57,9 +58,9 @@ async function save() {
   <template v-if="loading"><LoadingSkeleton class="loading" :rows="4" /></template>
   <template v-else-if="loadFailed"><EmptyState message="Failed to load data." /></template>
   <template v-else>
-    <p class="panel-desc">
-      Adjust how Chalie communicates. Changes take effect on the next message.
-    </p>
+    <div class="personality-help">
+      <InfoTip text="Adjust how Chalie communicates. Changes take effect on the next message." />
+    </div>
     <div class="personality-grid">
       <div v-for="s in sliders" :key="s.key" class="personality-field">
         <label class="personality-label" :for="'personality-' + s.key">{{ s.label }}</label>
@@ -84,3 +85,11 @@ async function save() {
     </div>
   </template>
 </template>
+
+<style scoped>
+.personality-help {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-md);
+}
+</style>

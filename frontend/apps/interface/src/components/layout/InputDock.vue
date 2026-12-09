@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
           v-model="text"
           class="input-dock__textarea"
           :aria-label="startsThread ? 'Start a new thread' : 'Reply in thread'"
-          :placeholder="startsThread ? 'Send a message to start a new thread' : 'Reply in this thread…'"
+          placeholder="Message Chalie"
           rows="1"
           @keydown="onTextareaKeydown"
         ></textarea>

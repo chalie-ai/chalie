@@ -105,7 +105,7 @@
 }
 
 .speech-form__text {
-  word-break: break-word;
+  overflow-wrap: break-word;
   position: relative;
   z-index: 2;
 }
@@ -269,6 +269,17 @@
 
 [aria-expanded='true'] > .fold-chev {
   rotate: 90deg;
+}
+
+.step__phrase {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.step__icon {
+  flex-shrink: 0;
 }
 
 .step__label,

@@ -130,13 +130,16 @@ async function deleteList(list: List): Promise<void> {
   <div class="panel-header">
     <h2>Lists</h2>
     <button
-      class="btn btn-primary"
+      type="button"
+      class="add-btn"
+      aria-label="Add list"
+      title="Add list"
       @click="
         showNew = true;
         newListName = '';
       "
     >
-      <Icon name="plus" :size="16" /> New List
+      <Icon name="plus" :size="16" />
     </button>
   </div>
 
@@ -165,9 +168,25 @@ async function deleteList(list: List): Promise<void> {
           <span>{{ list.name }}</span>
           <span class="list-count">{{ c.done }}/{{ c.total }}</span>
         </button>
-        <div class="list-card-actions">
-          <button class="btn btn-sm" @click="openRename(list)">Rename</button>
-          <button class="btn btn-sm btn-danger" @click="deleteList(list)">Delete</button>
+        <div class="list-card-actions row-actions">
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Rename"
+            title="Rename"
+            @click="openRename(list)"
+          >
+            <Icon name="pencil" :size="16" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn icon-btn--danger"
+            aria-label="Delete"
+            title="Delete"
+            @click="deleteList(list)"
+          >
+            <Icon name="trash-2" :size="16" />
+          </button>
         </div>
       </div>
 

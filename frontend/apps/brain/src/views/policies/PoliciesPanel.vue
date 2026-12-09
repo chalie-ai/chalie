@@ -3,14 +3,21 @@ import { computed, onMounted, ref } from 'vue';
 import type { BlockedEntry, PolicyRow } from '../../api/policies';
 import { policies } from '../../api/policies';
 import { capitalize, formatDate } from '../../utils/format';
-import { HttpError, LoadingSkeleton } from '@chalie/shared';
+import { HttpError, Icon, LoadingSkeleton, type IconName } from '@chalie/shared';
 import { useToast } from '../../composables/useToast';
+import InfoTip from '../../ui/InfoTip.vue';
 
 const props = defineProps<{ channel: 'chat' | 'subconscious' | 'external_agent' }>();
 
 const { show: showToast } = useToast();
 
 const SETTINGS = ['allow', 'ask', 'deny'] as const;
+
+const SETTING_ICONS: Record<(typeof SETTINGS)[number], IconName> = {
+  allow: 'check',
+  ask: 'circle-question-mark',
+  deny: 'circle-slash',
+};
 
 const rows = ref<PolicyRow[]>([]);
 const blocked = ref<BlockedEntry[]>([]);
@@ -19,7 +26,6 @@ const blockedOpen = ref(false);
 
 interface PolicyCategory {
   cat: string;
-  /** The heading: an MCP server's own name, or a built-in category id in words. */
   title: string;
   isMcp: boolean;
   rows: { r: PolicyRow; label: string }[];
@@ -97,40 +103,52 @@ onMounted(load);
 
 <template>
   <div class="panel-header">
-    <h2>Policies</h2>
+    <h2>
+      <span class="panel-header-title">Policies</span>
+      <InfoTip
+        v-if="channel !== 'chat'"
+        text="Nobody answers prompts on this channel — Ask denies the call and tells the model to request access from you."
+      />
+    </h2>
     <div class="panel-header-actions">
-      <div class="segmented policy-bulk" title="Set every permission in this channel">
-        <button v-for="v in SETTINGS" :key="v" class="seg-btn" @click="setAll(v)">
-          {{ capitalize(v) }}
+      <div class="policy-bulk" role="group" title="Set every permission in this channel">
+        <button
+          v-for="v in SETTINGS"
+          :key="v"
+          class="policy-seg-btn"
+          :title="capitalize(v)"
+          :aria-label="capitalize(v)"
+          @click="setAll(v)"
+        >
+          <Icon :name="SETTING_ICONS[v]" :size="16" />
         </button>
       </div>
     </div>
   </div>
 
-  <p v-if="channel !== 'chat'" class="panel-desc">
-    Nobody answers prompts on this channel — Ask denies the call and tells the model to request
-    access from you.
-  </p>
-
   <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else class="policies-grid">
-    <div v-for="c in categories" :key="c.cat" class="policy-category">
-      <h4 class="section-head">
+    <div v-for="c in categories" :key="c.cat" class="policy-card">
+      <h4 class="section-head policy-card-title">
         <span v-if="c.isMcp" class="badge">MCP</span>
         {{ c.title }}
       </h4>
-      <div v-for="{ r, label } in c.rows" :key="r.permission" class="policy-rule">
+      <div v-for="{ r, label } in c.rows" :key="r.permission" class="policy-row">
         <span class="policy-label">{{ label }}</span>
-        <div class="segmented" :data-permission="r.permission">
+        <div class="policy-seg" role="group" :aria-label="label" :data-permission="r.permission">
           <button
             v-for="v in SETTINGS"
             :key="v"
-            class="seg-btn"
+            class="policy-seg-btn"
             :class="{ active: v === r.setting }"
+            :data-val="v"
+            :title="capitalize(v)"
+            :aria-label="capitalize(v)"
+            :aria-pressed="v === r.setting"
             @click="setPermission(r, v, `${c.title} › ${label}`)"
           >
-            {{ capitalize(v) }}
+            <Icon :name="SETTING_ICONS[v]" :size="16" />
           </button>
         </div>
       </div>
@@ -151,3 +169,94 @@ onMounted(load);
     </div>
   </div>
 </template>
+
+<style scoped>
+.policies-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.policy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.policy-card-title {
+  margin: 0;
+}
+
+.policy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--control-h);
+}
+
+.policy-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-body);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.policy-bulk,
+.policy-seg {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.policy-bulk {
+  padding: 2px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.policy-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+}
+
+.policy-seg-btn:hover {
+  color: var(--text);
+}
+
+.policy-bulk .policy-seg-btn:hover {
+  background: var(--cell);
+}
+
+.policy-seg-btn.active[data-val='allow'] {
+  color: var(--allow-text);
+  background: color-mix(in srgb, var(--allow) 22%, transparent);
+}
+
+.policy-seg-btn.active[data-val='ask'] {
+  color: var(--ask-text);
+  background: color-mix(in srgb, var(--ask) 22%, transparent);
+}
+
+.policy-seg-btn.active[data-val='deny'] {
+  color: var(--deny-text);
+  background: color-mix(in srgb, var(--deny) 22%, transparent);
+}
+
+@media (max-width: 900px) {
+  .panel-header-title {
+    display: none;
+  }
+}
+</style>

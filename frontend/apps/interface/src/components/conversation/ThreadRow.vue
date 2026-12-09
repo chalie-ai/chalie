@@ -55,10 +55,11 @@ function open(): void {
 <style lang="scss">
 .thread-row {
   display: grid;
-  grid-template-columns: 12px 1fr;
+  grid-template-columns: 8px 1fr;
   align-items: center;
-  column-gap: 14px;
-  padding: 3pt 8px 3pt 16px;
+  column-gap: 10px;
+  min-height: 40px;
+  padding: 0 10px 0 16px;
   background: var(--surface);
   border-radius: var(--radius-card);
   cursor: pointer;
@@ -94,7 +95,7 @@ function open(): void {
 .thread-row__title {
   flex: 1;
   min-width: 0;
-  font-size: 9pt;
+  font-size: var(--fs-body);
   line-height: 1.618;
   font-weight: 500;
   color: var(--muted);
@@ -108,7 +109,7 @@ function open(): void {
   box-sizing: content-box;
   width: 7px;
   height: 7px;
-  padding: 2.5px;
+  padding: 0.5px;
   justify-self: center;
   border-radius: 50%;
   background: transparent;
@@ -174,9 +175,7 @@ function open(): void {
 
 @media (max-width: 600px) {
   .thread-row {
-    grid-template-columns: 10px 1fr;
-    column-gap: 10px;
-    padding: 3pt 4px 3pt 12px;
+    padding: 0 6px 0 10px;
   }
 }
 </style>

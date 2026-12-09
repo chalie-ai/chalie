@@ -1,24 +1,29 @@
 :root,
 [data-theme="dark"] {
-  --project-red: #7A2430;
-  --project-orange: #7A3E16;
-  --project-amber: #6B5410;
-  --project-green: #1E5B3A;
-  --project-teal: #145A5A;
-  --project-blue: #1F4A86;
-  --project-violet: #4B3191;
-  --project-slate: #3D4654;
+  --project-red: #FF5A6E;
+  --project-orange: #FF8A3D;
+  --project-amber: #FFD23F;
+  --project-green: #3DDC97;
+  --project-teal: #2ED3C6;
+  --project-blue: #4DA3FF;
+  --project-violet: #A78BFA;
+  --project-slate: #94A3B8;
 }
 
 [data-theme="light"] {
-  --project-red: #F4AFB7;
-  --project-orange: #F6BE91;
-  --project-amber: #EFD27A;
-  --project-green: #9FDDB8;
-  --project-teal: #93D8D5;
-  --project-blue: #A9C6F2;
-  --project-violet: #C8B6F5;
-  --project-slate: #BEC5D1;
+  --project-red: #D62839;
+  --project-orange: #C2570C;
+  --project-amber: #9A7400;
+  --project-green: #0F7F57;
+  --project-teal: #0C8079;
+  --project-blue: #1F6FD1;
+  --project-violet: #6D4AE0;
+  --project-slate: #5B6676;
+}
+
+.project-tone {
+  background: color-mix(in srgb, var(--tone) 22%, var(--surface));
+  color: color-mix(in srgb, var(--tone) 70%, var(--text));
 }
 
 :root {
@@ -383,6 +388,7 @@ body {
 }
 
 .btn-action--send {
+  border-radius: var(--radius);
   background: var(--pink);
   color: var(--on-pink);
 }
@@ -393,7 +399,8 @@ body {
 }
 
 .btn-action--send:disabled {
-  opacity: 0.45;
+  background: var(--surface-2);
+  color: var(--muted);
   cursor: not-allowed;
 }
 

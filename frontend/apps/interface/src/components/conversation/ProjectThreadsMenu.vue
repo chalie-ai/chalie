@@ -121,8 +121,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
     <button
       ref="triggerRef"
       type="button"
-      class="project-threads__chip"
-      :style="{ background: `var(--project-${project.colour})` }"
+      class="project-threads__chip project-tone"
+      :style="{ '--tone': `var(--project-${project.colour})` }"
       :aria-label="`Threads in project ${project.name}`"
       aria-haspopup="menu"
       :aria-expanded="menuOpen"
@@ -181,7 +181,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
   white-space: nowrap;
   padding: 2px var(--space-sm);
   border-radius: var(--radius);
-  color: var(--text);
   font: 500 var(--fs-mono) var(--font-ui);
   cursor: pointer;
 }

@@ -1,7 +1,3 @@
-<!-- One step of Chalie's as a chat message: what it said, then its work —
-     thinking and tool calls. Every step is this same block, the running one
-     too, whose live work fills the `step` slot — with no row yet until a
-     refetch returns it. -->
 <script setup lang="ts">
 import type { ConversationMessage } from '../../api/conversation';
 import { renderMarkup } from '../../composables/useMarkup';
@@ -11,7 +7,6 @@ import ThinkingAndCalls from './ThinkingAndCalls.vue';
 
 defineProps<{
   message: ConversationMessage | null;
-  /** The caller's subagents reply late (see `callMark`). */
   repliesLate?: boolean;
 }>();
 </script>
@@ -39,25 +34,14 @@ defineProps<{
 </template>
 
 <style lang="scss">
-/*
- * Styles targeting v-html'd inner content (chalie-markup, chalie-code,
- * auto-linkified <a>) MUST be global — Vue scoped CSS does not
- * reach nodes injected by v-html. Structural bubble layout lives in conversation.scss.
- */
 .chalie-markup {
-  word-break: break-word;
+  overflow-wrap: break-word;
   position: relative;
   z-index: 2;
-  // The thread view's reading type — 16px on the golden-ratio line. The tokens
-  // are scoped to .thread-panel (interface.scss); away from it the reply keeps
-  // the app's own body type, which is what the page's body already sets.
   font-size: var(--read-fs, var(--fs-body));
   line-height: var(--read-lh, 1.55);
 }
 
-// One line of the reading scale between every block: paragraphs, lists, pre
-// blocks, blockquotes, tables and rules all sit 26px apart. Whichever block ends
-// the reply keeps its edge tight under the footer instead of owing a last line.
 .chalie-markup p {
   margin: 0 0 var(--read-gap, 0.75em);
 }
@@ -66,8 +50,6 @@ defineProps<{
   margin-bottom: 0;
 }
 
-// The heading sits at one line of the measure (26px), lifted a full step above
-// and set a quarter-line off the text below it.
 .chalie-markup h1 {
   font-family: var(--font-ui);
   font-weight: 600;
@@ -136,7 +118,6 @@ defineProps<{
   list-style: decimal;
 }
 
-// Items sit 6px apart — the tight step of the scale, so a list reads as one block.
 .chalie-markup li {
   margin: 0;
 }
@@ -157,39 +138,122 @@ defineProps<{
   margin: var(--read-gap, var(--space-md)) 0;
 }
 
-// Nothing the reply embeds may be wider than the column it sits in. On a phone
-// that column is the viewport less its gutters, and the page itself refuses
-// horizontal scroll (interface.scss), so an oversized image or table is simply
-// cut off. An image gives to the column's width and keeps its shape.
 .chalie-markup img {
   max-width: 100%;
   height: auto;
 }
 
-// A table never outgrows the column either: its cells already wrap long words
-// (the markup's own break-word), and one with too many columns to fit scrolls
-// sideways inside the box useMarkup wraps it in, instead of pushing the page wider.
 .chalie-table {
   max-width: 100%;
   overflow-x: auto;
+  border-radius: var(--radius-card);
   margin: var(--read-gap, 0) 0;
 }
 
 .chalie-markup table {
   width: 100%;
   border-collapse: collapse;
+  border: none;
 }
 
-// Cells sit a quarter-line down and the scale's base step across (10 × 16);
-// away from the reading column they keep their own tighter padding.
 .chalie-markup th,
 .chalie-markup td {
-  padding: var(--read-gap-sm, 6px) var(--read-cell-x, 10px);
+  padding: var(--read-gap-sm, 10px) var(--read-cell-x, 16px);
   text-align: left;
 }
 
-.chalie-markup thead,
+.chalie-markup th {
+  font-size: var(--fs-mono);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.chalie-markup th:first-child,
+.chalie-markup td:first-child {
+  white-space: nowrap;
+}
+
+.chalie-markup th.is-num,
+.chalie-markup td.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .chalie-markup tbody tr:nth-child(even) {
   background: var(--surface-2);
+}
+
+@media (max-width: 600px) {
+  .chalie-markup table,
+  .chalie-markup tbody,
+  .chalie-markup tr,
+  .chalie-markup th,
+  .chalie-markup td {
+    display: block;
+  }
+
+  .chalie-markup thead {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .chalie-markup tbody tr {
+    padding: var(--read-gap-sm, 10px) var(--read-cell-x, 16px);
+    border-radius: var(--radius-card);
+    background: var(--surface-2);
+  }
+
+  .chalie-markup tbody tr + tr {
+    margin-top: var(--read-gap-sm, 10px);
+  }
+
+  .chalie-markup tbody th,
+  .chalie-markup tbody td {
+    padding: 0;
+  }
+
+  .chalie-markup th:first-child,
+  .chalie-markup td:first-child {
+    white-space: normal;
+  }
+
+  .chalie-markup td:first-child {
+    font-size: var(--fs-body);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .chalie-markup td:not(:first-child) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-sm, 8px);
+    color: var(--muted);
+  }
+
+  .chalie-markup td:not(:first-child) > * {
+    min-width: 0;
+  }
+
+  .chalie-markup td:not(:first-child)::before {
+    content: attr(data-label);
+    font-size: var(--fs-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .chalie-markup td.is-num {
+    text-align: left;
+    color: var(--pink-text);
+  }
 }
 </style>

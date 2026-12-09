@@ -5,6 +5,7 @@ import { snapshot } from '../api/snapshot';
 import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
 import { apiErrorMessage } from '../api/http';
+import InfoTip from '../ui/InfoTip.vue';
 
 const { show: showToast } = useToast();
 const { confirm } = useConfirm();
@@ -77,11 +78,12 @@ async function confirmImport(): Promise<void> {
 
   <div class="brain-overview">
     <section>
-      <h4 class="section-head">Export a full snapshot</h4>
-      <p class="panel-desc">
-        Downloads a single .zip that is a complete clone of this instance — databases, documents,
-        and secrets. Set a password to encrypt it with AES-256.
-      </p>
+      <h4 class="section-head">
+        Export a full snapshot
+        <InfoTip
+          text="Downloads a single .zip that is a complete clone of this instance — databases, documents, and secrets. Set a password to encrypt it with AES-256."
+        />
+      </h4>
       <label class="form-label"
         >Password (optional)
         <input
@@ -97,11 +99,13 @@ async function confirmImport(): Promise<void> {
     </section>
 
     <section>
-      <h4 class="section-head">Restore from a snapshot</h4>
-      <p class="panel-desc">
-        Importing a snapshot <strong>completely wipes and overrides ALL existing data</strong> in
-        this instance. This is a full restore, not a merge. The instance restarts to apply it.
-      </p>
+      <h4 class="section-head">
+        Restore from a snapshot
+        <InfoTip>
+          Importing a snapshot <strong>completely wipes and overrides ALL existing data</strong> in
+          this instance. This is a full restore, not a merge. The instance restarts to apply it.
+        </InfoTip>
+      </h4>
       <label class="form-label"
         >Snapshot file
         <input type="file" class="form-input" accept=".zip" @change="onFileChosen" />

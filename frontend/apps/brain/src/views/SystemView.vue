@@ -3,6 +3,7 @@ import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
 import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
+import InfoTip from '../ui/InfoTip.vue';
 import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
 import { useBrainAction } from '../composables/useBrainAction';
@@ -118,12 +119,14 @@ async function save(): Promise<void> {
 
   <div v-else class="brain-overview">
     <section>
-      <h4 class="section-head">Domain</h4>
-      <p class="panel-desc">
-        The public domain Chalie is served from. Used for CORS: leave blank to allow same-origin
-        requests only, or set to your external domain (e.g. <code>chalie.example.com</code>) to
-        allow cross-origin access.
-      </p>
+      <h4 class="section-head">
+        Domain
+        <InfoTip>
+          The public domain Chalie is served from. Used for CORS: leave blank to allow same-origin
+          requests only, or set to your external domain (e.g. <code>chalie.example.com</code>) to
+          allow cross-origin access.
+        </InfoTip>
+      </h4>
       <label class="form-label">
         Deployment domain
         <input
@@ -137,11 +140,14 @@ async function save(): Promise<void> {
     </section>
 
     <section>
-      <h4 class="section-head">SSL / TLS</h4>
-      <p class="panel-desc">
-        Enable HTTPS. Upload a PEM certificate and private key. After saving, Chalie restarts and
-        the site switches to <code>https://</code> — you will need to reconnect at the new address.
-      </p>
+      <h4 class="section-head">
+        SSL / TLS
+        <InfoTip>
+          Enable HTTPS. Upload a PEM certificate and private key. After saving, Chalie restarts and
+          the site switches to <code>https://</code> — you will need to reconnect at the new
+          address.
+        </InfoTip>
+      </h4>
 
       <div class="network-toggle-row">
         <ToggleSwitch v-model="sslEnabled" label="Enable SSL" />
@@ -173,12 +179,12 @@ async function save(): Promise<void> {
     </section>
 
     <section>
-      <h4 class="section-head">Archive idle threads</h4>
-      <p class="panel-desc">
-        Archive a chat thread once nothing has happened in it — no message, no tool call — for this
-        long. Archived threads leave your thread list and can be brought back at any time; one still
-        working, or waiting on a subagent, is never touched.
-      </p>
+      <h4 class="section-head">
+        Archive idle threads
+        <InfoTip
+          text="Archive a chat thread once nothing has happened in it — no message, no tool call — for this long. Archived threads leave your thread list and can be brought back at any time; one still working, or waiting on a subagent, is never touched."
+        />
+      </h4>
       <div class="form-group">
         <select
           class="role-select"

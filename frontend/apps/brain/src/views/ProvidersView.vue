@@ -10,6 +10,7 @@ import { useToast } from '../composables/useToast';
 import { useBrainAction } from '../composables/useBrainAction';
 import { useConfirm } from '../composables/useConfirm';
 import { useShellStore } from '../stores/shell';
+import InfoTip from '../ui/InfoTip.vue';
 
 const { show: showToast } = useToast();
 const { run } = useBrainAction();
@@ -440,10 +441,15 @@ async function saveProvider(): Promise<void> {
 <template>
   <template v-if="mode === 'list'">
     <div class="panel-header">
-      <h2>LLM Providers</h2>
-      <button class="btn btn-primary" @click="openWizard(null)">
+      <h2>Providers</h2>
+      <button
+        type="button"
+        class="add-btn"
+        aria-label="Add provider"
+        title="Add provider"
+        @click="openWizard(null)"
+      >
         <Icon name="plus" :size="16" />
-        Add Provider
       </button>
     </div>
 
@@ -497,23 +503,33 @@ async function saveProvider(): Promise<void> {
                 >Vision</span
               >
               <span>{{ p.model || 'no model' }}</span>
-              <span v-if="p.host">· {{ p.host }}</span>
             </div>
+            <div v-if="p.host" class="provider-host">{{ p.host }}</div>
           </div>
-          <div class="provider-actions">
-            <button class="btn btn-sm" @click="openWizard(p.id)">Edit</button>
+          <div class="provider-actions row-actions">
             <button
-              class="btn btn-sm btn-danger"
+              type="button"
+              class="icon-btn"
+              aria-label="Edit"
+              title="Edit"
+              @click="openWizard(p.id)"
+            >
+              <Icon name="pencil" :size="16" />
+            </button>
+            <button
+              type="button"
+              class="icon-btn icon-btn--danger"
+              aria-label="Delete"
               :disabled="providerRoles(p.id).length > 0"
               :title="
                 providerRoles(p.id).length > 0
                   ? `In use as the ${providerRoles(p.id).join(', ')} provider — clear or reassign this role before deleting`
-                  : ''
+                  : 'Delete'
               "
               :aria-disabled="providerRoles(p.id).length > 0"
               @click="confirmDelete(p.id)"
             >
-              Delete
+              <Icon name="trash-2" :size="16" />
             </button>
           </div>
         </div>
@@ -521,11 +537,12 @@ async function saveProvider(): Promise<void> {
     </div>
 
     <template v-if="!loading && providerList.length > 0">
-      <h4 class="section-head">Vision</h4>
-      <p class="panel-desc">
-        Choose which provider Chalie uses to understand images. Only providers that passed the
-        vision probe can be selected.
-      </p>
+      <h4 class="section-head">
+        Vision
+        <InfoTip
+          text="Choose which provider Chalie uses to understand images. Only providers that passed the vision probe can be selected."
+        />
+      </h4>
       <div class="form-group">
         <select
           v-if="visionCapable.length > 0"
@@ -542,11 +559,12 @@ async function saveProvider(): Promise<void> {
         </select>
       </div>
 
-      <h4 class="section-head">Delegate</h4>
-      <p class="panel-desc">
-        Subagent work (web_search, web_browse, …) runs on this provider. Defaults to your main
-        provider.
-      </p>
+      <h4 class="section-head">
+        Delegate
+        <InfoTip
+          text="Subagent work (web_search, web_browse, …) runs on this provider. Defaults to your main provider."
+        />
+      </h4>
       <div class="form-group">
         <select
           class="role-select"
