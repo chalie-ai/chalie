@@ -103,10 +103,7 @@ function openAttachment(att: ConversationAttachment): void {
     </button>
     <span v-else-if="label" class="user-message__label">{{ label }}</span>
 
-    <template v-if="parsed.blocks.length">
-      <QuoteBlocks v-show="showBody" :blocks="parsed.blocks" />
-      <div v-if="showText" v-show="showBody" class="user-message__divider" aria-hidden="true"></div>
-    </template>
+    <QuoteBlocks v-if="parsed.blocks.length" v-show="showBody" :blocks="parsed.blocks" />
 
     <div
       v-if="showText"

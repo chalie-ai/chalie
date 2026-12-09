@@ -230,6 +230,11 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
 }
 
+[data-theme='light'] .quote-pop {
+  background: var(--surface);
+  box-shadow: 0 8px 26px rgb(14 11 16 / 0.12);
+}
+
 .quote-pop__quote {
   display: -webkit-box;
   -webkit-line-clamp: 2;

@@ -1,18 +1,9 @@
-// Conversation component styles. Colors use CSS-var tokens for dark+light (Rule 7).
-// Depends on @chalie/shared/styles/main.scss (tokens, keyframes) + interface.scss loaded first.
-
 .speech-form {
   position: relative;
   padding: var(--space-lg);
   background: var(--surface);
 }
 
-// --------------------------------------------------------------------------
-// 2. User message — right-set bubble in the row body
-// --------------------------------------------------------------------------
-// The user message sits as a right-aligned bubble in its row; Chalie's content
-// remains full-bleed left-aligned open text. The wrapper stacks the text above
-// any attachments; the row (TurnView) owns the outer alignment.
 .user-message {
   display: flex;
   flex-direction: column;
@@ -24,9 +15,6 @@
   border-radius: var(--radius-card);
 }
 
-// In the thread view the person's own words are part of the reading column: the
-// row that carries the bubble is already capped at the measure, so the bubble
-// may span it, and its text reads at the prose's own size and line.
 .thread-panel .user-message {
   max-width: 100%;
 }
@@ -36,21 +24,16 @@
   line-height: var(--read-lh);
 }
 
-// Names who wrote the row when it is not the user — a delegate transcript's
-// opening instruction comes from Chalie.
 .user-message__label {
   font-size: var(--fs-mono);
   font-weight: 500;
   color: var(--muted);
 }
 
-// A subtask's reply folded to its label reads as a chip, not a bubble.
 .user-message--collapsed {
   padding: 6px 12px;
 }
 
-// The folded reply's label is a toggle: the chevron rotates it open, it
-// brightens on hover/focus like the other folds.
 .user-message__label--toggle {
   display: inline-flex;
   align-items: center;
@@ -58,8 +41,7 @@
   padding: 0;
   border: 0;
   background: none;
-  // Family and line height only — size and weight come from the label rule,
-  // which the `font` shorthand would reset.
+
   font-family: inherit;
   line-height: inherit;
   text-align: left;
@@ -84,24 +66,13 @@
   transform: rotate(90deg);
 }
 
-// A faint rule between a message's quote blocks and its own text, drawn as a fill.
-.user-message__divider {
-  height: 1px;
-  background: var(--line);
-}
-
 .user-text {
-  // pre-wrap preserves the newlines the composer inserts (Enter adds a newline;
-  // only the send button submits).
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  font-weight: 500;
   line-height: 1.55;
   color: var(--text);
 }
 
-// Collapsed long message: clamp to 5 lines; the clamp ends the last line in an
-// ellipsis, hinting at more text below.
 .user-text--clamped {
   display: -webkit-box;
   -webkit-line-clamp: 5;
@@ -139,14 +110,11 @@
   z-index: 2;
 }
 
-// --------------------------------------------------------------------------
-// 7. Attachments — condensed list under the message, act-trail idiom
-// --------------------------------------------------------------------------
 .user-attachments {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0; // condensed — line-height carries the row rhythm
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -181,14 +149,9 @@
   white-space: nowrap;
 }
 
-// --------------------------------------------------------------------------
-// 8. Footer meta + actions
-// --------------------------------------------------------------------------
 .speech-form__meta-wrap {
   position: relative;
-  // Fill the dock-width .msg-row so the meta's `margin-left:auto` acts can push
-  // to the right edge — without this the wrap shrinks to content and the actions
-  // sit mid-row instead of right-aligned with the composer/prose edge.
+
   width: 100%;
 }
 
@@ -217,7 +180,6 @@
   margin-left: auto;
 }
 
-// Footer action buttons (read-aloud, copy) — square ghost icon buttons.
 .speech-form__act-btn {
   background: transparent;
   border: 0;
@@ -235,11 +197,6 @@
   color: var(--text);
 }
 
-// Speech is synthesized in the background, so the speaker button reports a
-// pipeline it did not start. Pending pulses rather than spins — synthesis
-// takes seconds and a still button reads as a dead one; failed is terminal, so
-// it goes red and stops responding instead of inviting a press that can only
-// fail again. Both drop the hover accent by refusing pointer events.
 .speech-form__act-btn--pending,
 .speech-form__act-btn--failed {
   cursor: not-allowed;
@@ -254,13 +211,6 @@
   color: var(--deny-text);
 }
 
-// --------------------------------------------------------------------------
-// 9. A step's work — its thinking and tool calls, under what it said
-// --------------------------------------------------------------------------
-
-// A step's work (ThinkingAndCalls): a "Thought" head that unfolds to the
-// traces, then what its tool calls did, unfolding to one row per call, set in
-// the prose's own type.
 .step {
   width: 100%;
   min-width: 0;
@@ -270,8 +220,6 @@
   margin-top: 8px;
 }
 
-// The head wraps as whole units on a narrow screen: each fold, whose label
-// ellipsizes, and the running step's controls.
 .step__head {
   display: flex;
   flex-wrap: wrap;
@@ -294,9 +242,6 @@
   min-height: 0;
 }
 
-// One fold for everything that unfolds — a step's thinking and its calls:
-// muted in its line's own type, it brightens on hover and its chevron
-// turns down while open (the shared .trace-body collapse above).
 .fold {
   display: inline-flex;
   align-items: center;
@@ -333,8 +278,6 @@
   white-space: nowrap;
 }
 
-// A step waiting on the user's answer reads at full strength, like the docked
-// ask. Its own rule: a browser without :has() drops only this.
 .step.activity:has(.activity__answer) .step__label {
   color: var(--text);
 }
@@ -353,7 +296,6 @@
   white-space: nowrap;
 }
 
-// A reasoning trace — in the unfolded thinking, 12px in.
 .step__trace {
   margin: 0 0 4px;
   padding-left: 12px;
@@ -365,8 +307,6 @@
   color: var(--muted);
 }
 
-// Off-screen asks in the dock, at the composer's width: each a raised card
-// (AskRow) whose wait text keeps the live line's muted 12px type.
 .offscreen-asks {
   display: flex;
   flex-direction: column;
@@ -383,10 +323,6 @@
   padding: 0 0 var(--space-sm);
 }
 
-// Tool-call rows (ToolCallList) — plain borderless lines, one per call:
-// the tool's icon, the summary, then its status mark. Each row is a button
-// that opens what the call did under it; the reset clears only what a native
-// button adds (the shared reset already inherits font and colour).
 .calls {
   display: flex;
   flex-direction: column;
@@ -438,11 +374,6 @@
   color: var(--deny-text);
 }
 
-// An opened row's detail (ToolCallDetail), on a quiet panel indented under
-// the row's summary (past the icon's 16px and the row's 10px gap): muted
-// labels over plain, selectable values; commands, structured values and diffs
-// in mono. A long part scrolls inside its capped box instead of stretching
-// the chat.
 .call-detail {
   display: flex;
   flex-direction: column;
@@ -514,8 +445,6 @@
   list-style: none;
 }
 
-// A diff line hangs its +/- mark in a gutter its wrapped text stays clear of;
-// added and removed lines take a faint fill of their colour, never a border.
 .diff-line {
   padding: 0 var(--space-xs) 0 calc(2ch + var(--space-xs));
   text-indent: -2ch;
@@ -544,8 +473,6 @@
   color: inherit;
 }
 
-// The way into a delegate's transcript, at the foot of its opened row: a
-// 32px fill a step lighter than the panel it sits on.
 .delegate-pill {
   display: inline-flex;
   align-items: center;
