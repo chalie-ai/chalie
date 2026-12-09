@@ -170,9 +170,15 @@ class WebFetchAbility(Ability[WebFetchParamsBag]):
                 f"Image fetched and saved to; `{path_str}`. "
                 f"Use the `{VisionAbility.NAME}` tool on this path to see it."
             )
+        elif "pdf" in mime:
+            from abilities.vision import VisionAbility  # noqa: PLC0415
+
+            body = (
+                f"File fetched and saved to; `{path_str}`. "
+                f"Use the `{VisionAbility.NAME}` tool to see it — a PDF is one tall image of its pages."
+            )
         elif (
-            "pdf" in mime
-            or "wordprocessingml" in mime
+            "wordprocessingml" in mime
             or "presentationml" in mime
             or mime.startswith("text/")
         ):

@@ -34,12 +34,13 @@ class ReadAbility(Ability[ReadParamsBag]):
 
     def get_summary(self) -> str:
         return (
-            "Read text from a local file — PDFs, DOCX, PPTX, Markdown, or plain text."
+            "Read text from a local file — DOCX, PPTX, Markdown, or plain text. "
+            "PDFs have no text here: see them with the vision tool."
         )
 
     def get_examples(self) -> list[str]:
         return [
-            "read my PDF at /home/user/report.pdf",
+            "read the DOCX at /home/user/report.docx",
             "extract the text from the document at /tmp/readme.md",
             "show me the contents of src/main.py",
             "load /tmp/output.txt into context",
@@ -58,7 +59,7 @@ class ReadAbility(Ability[ReadParamsBag]):
             Keys.source: {
                 "type": "string",
                 "description": (
-                    "Filesystem path to read, e.g. '/home/user/doc.pdf'. "
+                    "Filesystem path to read, e.g. '/home/user/notes.md'. "
                     "The alias 'path' is also accepted."
                 ),
             },

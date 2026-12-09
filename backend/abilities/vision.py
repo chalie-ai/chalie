@@ -77,7 +77,8 @@ class VisionAbility(Ability[VisionParamsBag]):
                 "type": "string",
                 "description": (
                     "Absolute filepath to the image file. Must be a path on disk "
-                    "that the agent can read."
+                    "that the agent can read. A PDF is accepted too: it is read as "
+                    "one tall image of its pages stacked top to bottom."
                 ),
             },
             Keys.instructions: {
@@ -102,19 +103,27 @@ class VisionAbility(Ability[VisionParamsBag]):
                 hint="Check the filepath and ensure the image exists on disk",
             )
 
+        from services.pdf_image import PdfImage, is_pdf  # noqa: PLC0415
+
+        pdf = PdfImage(image_path) if is_pdf(image_path) else None
+
         if self.mp is not None and self.mp.provider_service.can_see():
             from services.image_description import image_media_type  # noqa: PLC0415
             from services.image_fit import MAX_SIDE, fit  # noqa: PLC0415
 
-            mime = image_media_type(image_path)
-            if mime is None:
-                return ToolResult.err(f"Not an image Chalie can read: {image_path}", code="not-an-image")
-            fitted = fit(image_path)
+            if pdf is None:
+                mime = image_media_type(image_path)
+                if mime is None:
+                    return ToolResult.err(f"Not an image Chalie can read: {image_path}", code="not-an-image")
+            else:
+                mime = "application/pdf"
+            fitted = pdf.overview() if pdf is not None else fit(image_path)
             label = f"vision call {self.tool_call_id}: {image_path}"
             self.mp.attach_image(label, fitted, image_media_type(fitted) or mime)
+            note = (" " + pdf.describe()) if pdf is not None else _note(fitted, image_path, MAX_SIDE)
             return ToolResult.ok(
                 f"The image {image_path} is attached to your next step as \"{label}\". "
-                f"Look at it to answer: {instructions}" + _note(fitted, image_path, MAX_SIDE),
+                f"Look at it to answer: {instructions}" + note,
             )
 
         from services.provider_db_service import ProviderDbService  # noqa: PLC0415
@@ -130,7 +139,7 @@ class VisionAbility(Ability[VisionParamsBag]):
             from services.image_description import ImageDescription  # noqa: PLC0415
             from services.image_fit import MAX_SIDE, fit  # noqa: PLC0415
 
-            fitted = fit(image_path)
+            fitted = pdf.overview() if pdf is not None else fit(image_path)
             description = ImageDescription(fitted, instructions).get_value()
         except Exception as exc:  # noqa: BLE001
             logger.exception("[VISION] describe failed")
@@ -140,4 +149,5 @@ class VisionAbility(Ability[VisionParamsBag]):
                 hint="check the vision provider in the brain interface or try again",
             )
 
-        return ToolResult.ok(description + _note(fitted, image_path, MAX_SIDE))
+        note = (" " + pdf.describe()) if pdf is not None else _note(fitted, image_path, MAX_SIDE)
+        return ToolResult.ok(description + note)

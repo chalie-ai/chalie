@@ -1170,13 +1170,17 @@ class MessageProcessor:
     def _seed_upload_attachment(self, saved_path: str) -> None:
         import mimetypes
 
+        from services.pdf_image import is_pdf  # noqa: PLC0415
+
         mime = mimetypes.guess_type(saved_path)[0] or ""
-        if mime.startswith("image/"):
+        pdf = is_pdf(saved_path)
+        if mime.startswith("image/") or pdf:
             from abilities.vision import VisionAbility  # noqa: PLC0415
 
+            kind = "PDF" if pdf else "image"
             self.dispatch_service.dispatch(
                 VisionAbility.NAME,
-                {"image": saved_path, "instructions": "The user attached this image to their message."},
+                {"image": saved_path, "instructions": f"The user attached this {kind} to their message."},
             )
             return
 

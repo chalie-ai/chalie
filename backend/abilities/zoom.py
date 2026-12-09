@@ -72,9 +72,11 @@ class ZoomAbility(Ability[ZoomParamsBag]):
             Keys.image: {
                 "type": "string",
                 "description": (
-                    "Absolute filepath to the image file on disk. Every area below is "
-                    "measured in pixels of this original file, whatever size it was "
-                    "shown to you at."
+                    "Absolute filepath to the image file on disk, or to a PDF: a PDF is "
+                    "one tall image of its pages stacked top to bottom, and its pixels "
+                    "are those of the full-size page map vision described. Every area "
+                    "below is measured in pixels of this original file, whatever size "
+                    "it was shown to you at."
                 ),
             },
             Keys.area: {
@@ -119,10 +121,13 @@ class ZoomAbility(Ability[ZoomParamsBag]):
                 hint="Check the filepath and ensure the image exists on disk",
             )
 
-        from services.image_description import image_media_type  # noqa: PLC0415
+        from services.pdf_image import is_pdf  # noqa: PLC0415
 
-        if image_media_type(image_path) is None:
-            return ToolResult.err(f"Not an image Chalie can read: {image_path}", code="not-an-image")
+        if not is_pdf(image_path):
+            from services.image_description import image_media_type  # noqa: PLC0415
+
+            if image_media_type(image_path) is None:
+                return ToolResult.err(f"Not an image Chalie can read: {image_path}", code="not-an-image")
 
         if self.mp is None:
             return ToolResult.err(
@@ -144,6 +149,22 @@ class ZoomAbility(Ability[ZoomParamsBag]):
     def _fitted(self, params: ZoomParamsBag) -> str | ToolResult:
         from PIL import Image  # noqa: PLC0415
         from services.image_fit import MAX_SIDE, save_fitted  # noqa: PLC0415
+        from services.pdf_image import PdfImage, is_pdf  # noqa: PLC0415
+
+        if is_pdf(params.image):
+            pdf = PdfImage(params.image)
+            area = params.area
+            try:
+                return pdf.crop(
+                    None if area is None else (area.x, area.y, area.width, area.height),
+                    params.size or MAX_SIDE,
+                )
+            except ValueError as exc:
+                return ToolResult.err(
+                    str(exc),
+                    code="bad-area",
+                    hint=f"keep the box inside the {pdf.width}×{pdf.height} stacked-page pixels of {params.image}",
+                )
 
         try:
             with Image.open(params.image) as opened:

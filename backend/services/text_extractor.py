@@ -15,7 +15,6 @@ def extract_text(file_path: str, mime_type: str | None = None) -> str:
         )
 
     extractors = {
-        'application/pdf': _extract_pdf,
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document': _extract_docx,
         'application/vnd.openxmlformats-officedocument.presentationml.presentation': _extract_pptx,
         'text/plain': _extract_plain,
@@ -51,38 +50,6 @@ def extract_html(html: str, url: str | None = None) -> str:
 def detect_mime_type(file_path: str) -> str:
     mime_type, _ = mimetypes.guess_type(file_path)
     return mime_type or 'text/plain'
-
-
-def _extract_pdf(path: str) -> str:
-    try:
-        import pdfplumber
-    except ImportError:
-        logger.exception('[TEXT EXTRACTOR] pdfplumber not installed — cannot extract PDF')
-        return ''
-
-    try:
-        pages = []
-        with pdfplumber.open(path) as pdf:
-            for i, page in enumerate(pdf.pages):
-                page_text = page.extract_text() or ''
-
-                tables = page.extract_tables()
-                if tables:
-                    for table in tables:
-                        rows = []
-                        for row in table:
-                            cells = [str(cell or '').strip() for cell in row]
-                            rows.append(' | '.join(cells))
-                        page_text += '\n' + '\n'.join(rows)
-
-                if page_text.strip():
-                    pages.append(f"[Page {i + 1}]\n{page_text.strip()}")
-
-        return '\n\n'.join(pages)
-
-    except Exception as e:
-        logger.exception(f'[TEXT EXTRACTOR] PDF extraction failed: {e}')
-        return ''
 
 
 def _extract_docx(path: str) -> str:
