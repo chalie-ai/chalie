@@ -1,0 +1,426 @@
+//! The seams every capability's external I/O sits behind.
+//!
+//! v1 talks to the world inline — `requests`, `websocket`, `imaplib`, `smtplib`,
+//! `subprocess` — which is why its capability tests monkey-patch modules. Here the
+//! protocol work stays in the capability (framing, retries, payload shaping,
+//! message text) and only the socket handover is a trait object, cited to the v1
+//! call site it replaces.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use serde_json::{Map, Value};
+
+// ---------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------
+
+/// v1 calls `requests.get` / `requests.post` per handler:
+/// `home_capability/ha_rest_handler.py:30` (`_get`), `:41` (`_post`),
+/// `telegram_capability/bot_api.py:29` (`post`),
+/// `ubiquiti_capability/unifi_rest_handler.py:178` (`_send`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Method {
+    Get,
+    Post,
+    Patch,
+    Delete,
+}
+
+/// One request as the v1 call sites build it: per-call timeout, per-call
+/// `verify_ssl`, optional JSON or form body, and the cookies UniFi carries
+/// between the sign-in POST and the console calls
+/// (`unifi_rest_handler.py:93` `_mfa_cookie`, `:50` `Session`).
+#[derive(Clone, Debug)]
+pub struct HttpRequest {
+    pub method: Method,
+    pub url: String,
+    pub headers: Map<String, Value>,
+    pub json: Option<Value>,
+    pub form: Option<Map<String, Value>>,
+    pub cookies: HashMap<String, String>,
+    pub timeout: Duration,
+    pub verify_ssl: bool,
+}
+
+impl HttpRequest {
+    pub fn new(method: Method, url: String, timeout: Duration) -> Self {
+        Self {
+            method,
+            url,
+            headers: Map::new(),
+            json: None,
+            form: None,
+            cookies: HashMap::new(),
+            timeout,
+            verify_ssl: true,
+        }
+    }
+
+    pub fn with_header(mut self, key: &str, value: &str) -> Self {
+        self.headers
+            .insert(key.to_string(), Value::String(value.to_string()));
+        self
+    }
+}
+
+/// v1 `resp.status_code`, `resp.json()` / `resp.text`, and the cookies v1 reads
+/// off `resp.cookies`.
+#[derive(Clone, Debug)]
+pub struct HttpReply {
+    pub status: u16,
+    pub body: Value,
+    pub text: String,
+    pub cookies: HashMap<String, String>,
+    /// v1 `resp.headers`, read case-insensitively because requests is: UniFi takes
+    /// its CSRF token from `x-csrf-token`
+    /// (`ubiquiti_capability/unifi_rest_handler.py:157-160`).
+    pub headers: HashMap<String, String>,
+}
+
+impl HttpReply {
+    pub fn ok_json(status: u16, body: Value) -> Self {
+        Self {
+            status,
+            body,
+            text: String::new(),
+            cookies: HashMap::new(),
+            headers: HashMap::new(),
+        }
+    }
+
+    /// v1 `resp.headers.get(name, "")`, which matches any casing.
+    pub fn header(&self, name: &str) -> String {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default()
+    }
+
+    /// v1 `resp.json()` inside a `try`, falling back to the text body.
+    pub fn payload(&self) -> Value {
+        if self.body.is_null() {
+            Value::String(self.text.clone())
+        } else {
+            self.body.clone()
+        }
+    }
+
+    pub fn ok(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+}
+
+/// v1 lets `requests.exceptions.SSLError` / `ConnectionError` reach the handler,
+/// where `unifi_rest_handler.py:196` (`_certificate_refused`) and `:42-43`
+/// (`_UNREACHABLE`, `_CERT_UNTRUSTED`) turn them into the user-facing lines. The
+/// kind stands in for the exception type so the capability keeps that mapping as
+/// data rather than as string sniffing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransportKind {
+    Tls,
+    Unreachable,
+    Timeout,
+    Other,
+}
+
+#[derive(Clone, Debug)]
+pub struct TransportError {
+    pub kind: TransportKind,
+    pub message: String,
+    /// v1 `unifi_rest_handler._certificate_refused` (`:194-203`) walks the exception
+    /// chain for an `SSLCertVerificationError`: a console whose certificate fails the
+    /// check gets its own sentence, while another TLS failure (https at a plain-http
+    /// port) is left to propagate as itself.
+    pub cert_refused: bool,
+}
+
+impl TransportError {
+    pub fn new(kind: TransportKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            cert_refused: false,
+        }
+    }
+
+    pub fn cert_refused(mut self) -> Self {
+        self.cert_refused = true;
+        self
+    }
+}
+
+/// v1 splices the raised exception straight into its user-facing lines
+/// (`home_capability/capability.py:66`, `:93`), so the transport failure has to print
+/// as one sentence. The kind is what v1's exception class was.
+impl std::fmt::Display for TransportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kind = match self.kind {
+            TransportKind::Tls => "certificate",
+            TransportKind::Unreachable => "unreachable",
+            TransportKind::Timeout => "timeout",
+            TransportKind::Other => "http",
+        };
+        write!(f, "{kind}: {}", self.message)
+    }
+}
+
+impl std::error::Error for TransportError {}
+
+/// The single HTTP handover. Left unplugged: pass 11 (outbound clients) — row in
+/// `rust/plan/agent-style-forks.md`.
+pub trait HttpFetch: Send + Sync {
+    fn send(&self, request: &HttpRequest) -> Result<HttpReply, TransportError>;
+}
+
+// ---------------------------------------------------------------------------
+// Home Assistant
+// ---------------------------------------------------------------------------
+
+/// The WebSocket half of Home Assistant: `home_capability/ha_ws_handler.py:54`
+/// (`start`), `:67` (`stop`), `:74` (`subscribe`), `:78` (`unsubscribe`), `:51`
+/// (`is_alive`). The reconnect ladder — `_RECONNECT_BASE` 5s doubling to
+/// `_RECONNECT_MAX` 60s (`ha_ws_handler.py:22-23`, driven at `:104-148`) — belongs
+/// to the implementation of this seam, not to the capability: the capability
+/// decides *which* entities to watch and what an event means.
+pub trait HomeEvents: Send + Sync {
+    fn start(&self, ws_url: &str, token: &str);
+
+    fn stop(&self);
+
+    fn is_alive(&self) -> bool;
+
+    fn subscribe(&self, entity_id: &str) -> bool;
+
+    fn unsubscribe(&self, entity_id: &str);
+
+    /// v1 pushes each state change into the capability through the `on_event`
+    /// callback (`ha_ws_handler.py:39`, consumed at `capability.py:31-44`) which
+    /// then ingests the queue (`capability.py:106`). Draining instead of calling
+    /// in keeps the WS thread out of the capability's lock graph.
+    fn drain(&self) -> Vec<Value>;
+}
+
+// ---------------------------------------------------------------------------
+// Telegram
+// ---------------------------------------------------------------------------
+
+/// v1 posts to `{base}/bot{token}/{method}` with a JSON body and a 15s timeout
+/// (`bot_api.py:16-17,36-48`) and answers with `Outcome(result, status, error)`
+/// (`bot_api.py:19-25`): the envelope's `result` field, the HTTP status — 0 when
+/// Telegram could not be reached — and a token-free reason that is empty on
+/// success. Every Bot API call v1 makes — `getUpdates` (`reply_wait.py:120,144,182`),
+/// `deleteWebhook` (`reply_wait.py:32`), `sendMessage` (`capability.py:251`) — is
+/// that one call with a different method name, so the seam has one method and the
+/// capability keeps the offset, retry and pause-after logic. The two extra
+/// arguments are v1's: the per-call timeout (`bot_api.py:30,42,47`), which
+/// long-polling lengthens by the `poll_timeout`, and the `(field, path)` upload a
+/// media send adds (`bot_api.py:31,44-48`), the file going up under that field name.
+pub trait TelegramApi: Send + Sync {
+    fn call(
+        &self,
+        token: &str,
+        method: &str,
+        payload: &Map<String, Value>,
+        timeout: Option<Duration>,
+        upload: Option<(&str, &str)>,
+    ) -> TelegramOutcome;
+}
+
+/// v1 `bot_api.Outcome` (`bot_api.py:19-25`). v1 spells "no error" as the empty
+/// string (`bot_api.py:66`, tested at `reply_wait.py:123,147,184`); `Option` is the
+/// same fact in Rust. A `status` of 0 is v1's could-not-reach case (`bot_api.py:49-50`).
+#[derive(Clone, Debug)]
+pub struct TelegramOutcome {
+    pub result: Option<Value>,
+    pub status: u16,
+    pub error: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Mail
+// ---------------------------------------------------------------------------
+
+/// The IMAP half: v1 opens a client per call (`capability.py:469`
+/// `_open_imap_client`) and runs one closure against it (`capability.py:498`
+/// `_run_imap`). The methods below are that closure's shape, one per v1 handler:
+/// `_th_search_email` (`capability.py:517`), `_th_read_email` (`:520`),
+/// `_th_download_attachments` (`:523`), `_th_draft_email` (`:526`),
+/// `_th_manage_email` (`:531`), `_th_send_email` (`:538`), `_th_reply_email`
+/// (`:547`), `_th_forward_email` (`:588`). The protocol work — `imaplib` search,
+/// FETCH bodies, MIME parsing, COPY/MOVE/STORE — is this seam's job; the
+/// capability keeps the watermark, the account resolution and the result shaping.
+pub trait ImapSession: Send + Sync {
+    fn search(&self, query: &str, limit: usize) -> Value;
+
+    fn read(&self, uid: &str, full: bool) -> Value;
+
+    fn attachments(&self, uid: &str, dir: Option<&str>) -> Value;
+
+    fn draft(&self, to: &str, subject: &str, body: &str) -> Value;
+
+    fn manage(&self, action: &str, uid: &str, folder: Option<&str>) -> Value;
+}
+
+/// Opening and closing the session: v1 `_open_imap_client` and the IMAP part of
+/// `disconnect` (`capability.py:469-482,329-342`).
+pub trait ImapMail: Send + Sync {
+    fn open(&self) -> Option<Box<dyn ImapSession>>;
+}
+
+/// The SMTP half: v1 builds `SmtpCreds` from the stored keys (`capability.py:453`
+/// `_load_smtp_creds`) and sends through the `SmtpCreds` helper in
+/// `mail_capability/imap_handler.py`.
+pub trait MailTransport: Send + Sync {
+    fn send(&self, to: &[String], subject: &str, body: &str, cc: &[String]) -> Value;
+
+    fn reply(&self, to: &str, subject: &str, body: &str) -> Value;
+
+    fn forward(&self, to: &[String], subject: &str, body: &str) -> Value;
+}
+
+/// The CalDAV half: v1 opens a client per call (`capability.py:483`
+/// `_open_caldav_client`), runs one closure (`capability.py:643` `_run_caldav`);
+/// the handlers are `_th_create_event` (`:656`), `_th_update_event` (`:659`),
+/// `_th_delete_event` (`:662`), `_th_list_events` (`:665`), `_th_get_event`
+/// (`:668`), `_th_find_free_slots` (`:671`), `_th_get_attendees` (`:676`).
+pub trait CalendarStore: Send + Sync {
+    fn create(&self, summary: &str, start: &str, end: &str, note: &str) -> Value;
+
+    fn update(&self, uid: &str, updates: &Map<String, Value>) -> Value;
+
+    fn delete(&self, uid: &str) -> Value;
+
+    fn list(&self, start: &str, end: &str) -> Value;
+
+    fn get(&self, uid: &str) -> Value;
+
+    fn free_slots(&self, start: &str, end: &str) -> Value;
+
+    fn attendees(&self, uid: &str) -> Value;
+}
+
+/// The CardDAV half, including the contact index v1 feeds from it
+/// (`capability.py:421` `_monitor_carddav`, `contact_resolver.py:50`
+/// `index_contact_profile`).
+pub trait ContactSource: Send + Sync {
+    fn list(&self, query: Option<&str>) -> Value;
+
+    fn get(&self, identifier: &str) -> Value;
+
+    fn profiles(&self) -> Vec<Map<String, Value>>;
+}
+
+/// v1 `email_triage.classify_email` (`email_triage.py:58-74`) compares the built
+/// email text (`:47` `_build_email_text`) against the cosine similarity of the
+/// anchor embeddings (`:16` `_TRIAGE_ANCHORS`, `:34` `_get_anchor_embeddings`).
+/// The embedding store is wave 5's vectors work, so triage is a seam here.
+pub trait EmailTriage: Send + Sync {
+    fn classify(&self, item: &Map<String, Value>) -> Option<String>;
+}
+
+// ---------------------------------------------------------------------------
+// Human-in-the-loop input
+// ---------------------------------------------------------------------------
+
+/// v1 asks the user for a 2FA code over the messaging layer and blocks the
+/// sign-in until it lands: `ubiquiti_capability/unifi_rest_handler.py:104`
+/// (`_ask_code`) with `:109` (`on_reply`), timing out to `_CANCELLED` (`:38`).
+/// v1 asks the user for a 2FA code and waits: `AskUser.code(CodeAsk { service,
+/// origin }, on_reply)` (`unifi_rest_handler.py:110-112`), polled every
+/// `_POLL_SECONDS` (`:113-116`) and cancelled on the way out (`:117-120`). There is
+/// deliberately **no time limit** (`:104-107`): the wait ends on an answer, a
+/// dismiss, or the run stopping, so the seam takes no timeout and `stop` is the
+/// run's own test.
+pub trait PromptedCode: Send + Sync {
+    fn ask(
+        &self,
+        service: &str,
+        origin: Option<&Map<String, Value>>,
+        stop: Option<&dyn Fn() -> bool>,
+    ) -> Option<String>;
+}
+
+/// The default: nobody to ask, so a code-required sign-in stops with v1's
+/// `_CANCELLED` line instead of hanging.
+pub struct NoCode;
+
+impl PromptedCode for NoCode {
+    fn ask(
+        &self,
+        _service: &str,
+        _origin: Option<&Map<String, Value>>,
+        _stop: Option<&dyn Fn() -> bool>,
+    ) -> Option<String> {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AppleScript (iMessage only)
+// ---------------------------------------------------------------------------
+
+/// v1 runs an AppleScript through `subprocess` and reads a tagged line out of
+/// stdout: `imessage_capability/capability.py:57` (`_SEND_SCRIPT`), `:91`
+/// (`_hand_to_messages`), `:117` (`_outcome`). `-1743` is the
+/// automation-permission error (`:47` `_NOT_PERMITTED`) and `CHALIE_IMESSAGE` the
+/// result tag (`:49`).
+/// What `osascript` answered. v1 runs it with `check=False`, so a non-zero exit is
+/// still an *answer* — the script's own `on error` block tags stdout with the
+/// reason (`capability.py:74-77`) — and it is read as a `CompletedProcess`
+/// (`capability.py:117`).
+#[derive(Clone, Debug, Default)]
+pub struct ScriptOutcome {
+    pub stdout: String,
+    pub stderr: String,
+    /// v1 `done.returncode`, kept signed because a signalled process is negative.
+    pub status: i32,
+}
+
+/// The only two ways v1's `subprocess.run` fails outright: the binary is absent
+/// (`except FileNotFoundError`, `capability.py:100-102`) and the 60s handover
+/// times out (`except subprocess.TimeoutExpired`, `:104-110`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppleScriptFailure {
+    NotFound,
+    TimedOut,
+}
+
+/// v1 feeds the script on stdin as fixed text and passes the handle, the message
+/// and the attachment path as `on run argv` (`capability.py:92-98`), so nothing the
+/// user or the model wrote ever becomes part of the script. The seam keeps that
+/// split: `args` are argv, never interpolated.
+pub trait AppleScript: Send + Sync {
+    fn run(
+        &self,
+        script: &str,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<ScriptOutcome, AppleScriptFailure>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_body_falls_back_to_the_text() {
+        let reply = HttpReply {
+            status: 200,
+            body: Value::Null,
+            text: "not json".to_string(),
+            cookies: HashMap::new(),
+            headers: HashMap::new(),
+        };
+        assert_eq!(reply.payload(), Value::String("not json".to_string()));
+        assert!(reply.ok());
+    }
+
+    #[test]
+    fn a_3xx_is_not_ok_and_a_2xx_is() {
+        assert!(HttpReply::ok_json(204, Value::Null).ok());
+        assert!(!HttpReply::ok_json(302, Value::Null).ok());
+        assert!(!HttpReply::ok_json(499, Value::Null).ok());
+    }
+}

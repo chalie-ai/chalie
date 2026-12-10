@@ -1,0 +1,321 @@
+//! The capability layer — v1 `backend/capabilities/` (24 files, 5,419 lines at
+//! tip `8e038a95`).
+//!
+//! v1's `capabilities/base.py` (232 lines) is the ABC with nine abstract methods
+//! and the credential/connection machinery. Pass 16 wave 1 already owns that: it
+//! is `agent::capability::AbstractCapability` (`agent/capability.rs:282-377`) plus
+//! `ConnectionState` (:226), `ManifestCache` (:240), `ManifestSource` (:255),
+//! `CredentialStore` (:262) and `CapabilityConfigError` (:272). This module does
+//! not re-declare it. It supplies what wave 1 left unimplemented — the base
+//! *struct* every package embeds ([`base::CapabilityCommon`]), the seams each
+//! package's external I/O sits behind ([`ports`]), and the six packages.
+//!
+//! The dispatch half of the same ABC — `CAPABILITY_KEY`, `ACTION_HANDLERS`,
+//! `_dispatch`, the unknown-action ladder — is `agent::capability::CapabilityAbility`
+//! (`agent/capability.rs:85`), and every capability here implements it, which is
+//! what makes a capability callable as an `Ability` from the step loop.
+
+mod base;
+mod contact_resolver;
+mod home;
+mod imessage;
+mod ports;
+mod telegram;
+
+// `mail` and `ubiquiti` are staged: each is declared here as soon as its first
+// file lands, so wave 4 compiles at every commit.
+pub use base::{CapabilityCommon, NOT_CONNECTED};
+pub use contact_resolver::{
+    CONTACT_KEY_PREFIX, ContactIndex, index_contact_profile, index_person, parse_contact_row,
+    resolve as resolve_contact,
+};
+pub use home::{
+    EVENT_STATE_CHANGED, HomeCapability, HomeRest, HomeStateBridge, KEY_TOKEN, KEY_URL,
+    KEY_VERIFY_SSL,
+};
+pub use imessage::{
+    APPLE_ONLY, ImessageCapability, KEY_HANDLE, NOT_PERMITTED, RESULT_TAG, SEND_TIMEOUT_SECONDS,
+};
+pub use ports::{
+    AppleScript, CalendarStore, ContactSource, EmailTriage, HomeEvents, HttpFetch, HttpReply,
+    ImapMail, MailTransport, Method, NoCode, PromptedCode, TelegramApi, TransportError,
+};
+pub use telegram::{DEFAULT_TIMEOUT, MESSAGE_KINDS, TelegramCapability, WEBHOOK_SET};
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::agent::capability::{
+    AbstractCapability, CapabilitySource, CredentialStore, ManifestSource,
+};
+
+/// One entry of v1's discovery loop: the package directory plus the class the
+/// manifest's `entry_class` names (`__init__.py:41,44-47`). Rust has no
+/// `importlib`, so the packages are wired here and everything else — the id
+/// taken from the manifest, the skip rules, the failure isolation — is ported.
+pub struct Wired {
+    /// v1 `subdir.name`, also the fallback id at `__init__.py:35`.
+    pub package: &'static str,
+    /// v1 `getattr(module, entry_class_name)()` at `__init__.py:46-47`. Rust has no
+    /// `importlib`, so a package's seams are captured in this factory instead of
+    /// being injected through an import — hence a boxed factory, not a plain `fn()`.
+    pub build: WiredBuilder,
+    /// v1 `manifest.get("id", subdir.name)` at `__init__.py:40` when the
+    /// manifest is unreadable; the registry still prefers the manifest's own id.
+    pub id: &'static str,
+}
+
+pub type WiredBuilder = Arc<dyn Fn() -> Arc<dyn AbstractCapability> + Send + Sync>;
+
+/// The seams the wired packages are built against. Each package takes only the
+/// fields it uses; mail's IMAP, SMTP, CalDAV and CardDAV seams join this once the
+/// mail stages land.
+pub struct Seams {
+    pub http: Arc<dyn HttpFetch>,
+    pub credentials: Arc<dyn CredentialStore>,
+    pub manifests: Arc<dyn ManifestSource>,
+    pub home_events: Arc<dyn HomeEvents>,
+    pub home_bridge: Arc<dyn HomeStateBridge>,
+    pub apple_script: Arc<dyn AppleScript>,
+    pub telegram_api: Arc<dyn TelegramApi>,
+}
+
+/// The wired packages, in the order v1's `sorted(capabilities_dir.iterdir())`
+/// yields them (`__init__.py:27`). `mail` and `ubiquiti` join as their files land.
+pub fn wired_packages(seams: &Seams) -> Vec<Wired> {
+    vec![
+        Wired {
+            package: "home_capability",
+            id: "home",
+            build: {
+                let (http, events, bridge, credentials, manifests) = (
+                    Arc::clone(&seams.http),
+                    Arc::clone(&seams.home_events),
+                    Arc::clone(&seams.home_bridge),
+                    Arc::clone(&seams.credentials),
+                    Arc::clone(&seams.manifests),
+                );
+                Arc::new(move || {
+                    Arc::new(HomeCapability::new(
+                        Arc::clone(&http),
+                        Arc::clone(&events),
+                        Arc::clone(&bridge),
+                        Arc::clone(&credentials),
+                        Arc::clone(&manifests),
+                    ))
+                })
+            },
+        },
+        Wired {
+            package: "imessage_capability",
+            id: "imessage",
+            build: {
+                let (script, credentials, manifests) = (
+                    Arc::clone(&seams.apple_script),
+                    Arc::clone(&seams.credentials),
+                    Arc::clone(&seams.manifests),
+                );
+                Arc::new(move || {
+                    Arc::new(ImessageCapability::new(
+                        Arc::clone(&script),
+                        Arc::clone(&credentials),
+                        Arc::clone(&manifests),
+                    ))
+                })
+            },
+        },
+        Wired {
+            package: "telegram_capability",
+            id: "telegram",
+            build: {
+                let (api, credentials, manifests) = (
+                    Arc::clone(&seams.telegram_api),
+                    Arc::clone(&seams.credentials),
+                    Arc::clone(&seams.manifests),
+                );
+                Arc::new(move || {
+                    Arc::new(TelegramCapability::new(
+                        Arc::clone(&api),
+                        Arc::clone(&credentials),
+                        Arc::clone(&manifests),
+                    ))
+                })
+            },
+        },
+    ]
+}
+
+/// v1 `_capabilities_cache` + `load_capabilities()` (`__init__.py:14-72`): the
+/// instances live for the process lifetime so in-memory state such as
+/// `_connected` survives across API calls (`__init__.py:14-15`).
+///
+/// v1 keys by the manifest id; so does this. The one behavioural difference is
+/// recorded in `rust/plan/agent-style-forks.md`: discovery cannot import an
+/// arbitrary class from a directory, so a package that is on disk but not wired
+/// here is reported as skipped rather than loaded.
+#[derive(Default)]
+pub struct CapabilityRegistry {
+    entries: Vec<(String, Arc<dyn AbstractCapability>)>,
+    skipped: Vec<String>,
+}
+
+impl CapabilityRegistry {
+    /// v1 `load_capabilities()` body: skip anything that is not a package or is
+    /// underscore-prefixed (`__init__.py:28-29`), skip a package with no
+    /// manifest (`:32-33`), keep going when a package raises (`:57-64`).
+    pub fn load(manifests: &dyn ManifestReader, mut wired: Vec<Wired>) -> Self {
+        let mut registry = Self::default();
+        wired.sort_by(|left, right| left.package.cmp(right.package));
+        for entry in wired {
+            let manifest_path = manifests.capability_path(entry.package);
+            if !manifests.exists(&manifest_path) {
+                registry.skipped.push(entry.package.to_string());
+                continue;
+            }
+            let id = manifests
+                .read(&manifest_path)
+                .ok()
+                .and_then(|manifest| {
+                    manifest
+                        .get("id")
+                        .and_then(|value| value.as_str())
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| entry.id.to_string());
+            registry.entries.push((id, (entry.build)()));
+        }
+        laravel::report(laravel::Error::msg(format!(
+            "Capability discovery complete: {} capability(ies) loaded — {}",
+            registry.entries.len(),
+            if registry.entries.is_empty() {
+                "none".to_string()
+            } else {
+                registry
+                    .entries
+                    .iter()
+                    .map(|(id, _)| id.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        )));
+        registry
+    }
+
+    pub fn skipped(&self) -> &[String] {
+        &self.skipped
+    }
+
+    pub fn get(&self, id: &str) -> Option<Arc<dyn AbstractCapability>> {
+        self.entries
+            .iter()
+            .find(|(entry_id, _)| entry_id == id)
+            .map(|(_, cap)| Arc::clone(cap))
+    }
+
+    pub fn all(&self) -> Vec<Arc<dyn AbstractCapability>> {
+        self.entries
+            .iter()
+            .map(|(_, cap)| Arc::clone(cap))
+            .collect()
+    }
+
+    /// Every capability that reports itself configured gets `connect()`; v1 does
+    /// the same from the dashboard/monitor start-up path. A capability that
+    /// cannot reach its service returns `false` and stays usable for a retry —
+    /// `connect` never raises on transient errors (`base.py:58-64`).
+    pub fn connect_all(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .filter(|(_, cap)| cap.connect())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+}
+
+impl CapabilitySource for CapabilityRegistry {
+    fn get(&self, key: &str) -> Option<Arc<dyn AbstractCapability>> {
+        CapabilityRegistry::get(self, key)
+    }
+}
+
+/// v1 `FileMapperService.get_capabilities_path(...)` — the packages live under a
+/// data directory that differs per install, so the root is injected.
+pub trait ManifestReader: Send + Sync {
+    fn capability_path(&self, package: &str) -> PathBuf;
+
+    fn exists(&self, path: &std::path::Path) -> bool;
+
+    fn read(&self, path: &std::path::Path) -> Result<serde_json::Value, std::io::Error>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::capability::CapabilityConfigError;
+    use std::path::{Path, PathBuf};
+
+    struct Stub;
+    impl AbstractCapability for Stub {
+        fn manifest_path(&self) -> PathBuf {
+            PathBuf::from("x/manifest.yaml")
+        }
+        fn connection_state(&self) -> &crate::agent::capability::ConnectionState {
+            static STATE: std::sync::OnceLock<crate::agent::capability::ConnectionState> =
+                std::sync::OnceLock::new();
+            STATE.get_or_init(crate::agent::capability::ConnectionState::default)
+        }
+        fn manifest_cache(&self) -> &crate::agent::capability::ManifestCache {
+            static CACHE: std::sync::OnceLock<crate::agent::capability::ManifestCache> =
+                std::sync::OnceLock::new();
+            CACHE.get_or_init(crate::agent::capability::ManifestCache::default)
+        }
+        fn get_id(&self) -> String {
+            "stub".to_string()
+        }
+        fn configure(
+            &self,
+            _credentials: &serde_json::Map<String, serde_json::Value>,
+        ) -> Result<(), CapabilityConfigError> {
+            Ok(())
+        }
+        fn connect(&self) -> bool {
+            true
+        }
+        fn disconnect(&self) {}
+        fn ingest(&self) -> Vec<serde_json::Value> {
+            Vec::new()
+        }
+        fn understand(&self, items: &[serde_json::Value]) -> Vec<serde_json::Value> {
+            items.to_vec()
+        }
+        fn do_monitor(&self) {}
+        fn get_tools(&self) -> Vec<crate::agent::capability::ToolHandler> {
+            Vec::new()
+        }
+    }
+
+    struct NoManifests;
+    impl ManifestReader for NoManifests {
+        fn capability_path(&self, package: &str) -> PathBuf {
+            PathBuf::from("/nope").join(package).join("manifest.yaml")
+        }
+        fn exists(&self, _path: &Path) -> bool {
+            false
+        }
+        fn read(&self, _path: &Path) -> Result<serde_json::Value, std::io::Error> {
+            Err(std::io::Error::other("no manifest"))
+        }
+    }
+
+    #[test]
+    fn a_package_without_a_manifest_is_skipped_not_loaded() {
+        let wired = vec![Wired {
+            package: "home_capability",
+            id: "home",
+            build: Arc::new(|| Arc::new(Stub)),
+        }];
+        let registry = CapabilityRegistry::load(&NoManifests, wired);
+        assert!(registry.all().is_empty());
+        assert_eq!(registry.skipped(), ["home_capability"]);
+    }
+}

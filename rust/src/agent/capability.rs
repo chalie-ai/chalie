@@ -279,6 +279,61 @@ impl std::fmt::Display for CapabilityConfigError {
 
 impl std::error::Error for CapabilityConfigError {}
 
+/// v1 lets a vault failure escape `configure` unchanged (`base.py:133-144`
+/// re-raises after logging); `configure` can only report a `ValueError`, so the
+/// vault's message becomes the config error's message rather than being swallowed.
+impl From<VaultError> for CapabilityConfigError {
+    fn from(error: VaultError) -> Self {
+        Self(error.to_string())
+    }
+}
+
+/// v1 `base.py:110-200`: the three concrete helpers the ABC gives every capability,
+/// all keyed by `get_id()`. They are free functions taking the id because the
+/// Telegram setup thread holds only the inner `Arc`, not a `&dyn AbstractCapability`,
+/// and still has to write the same rows.
+pub fn store_credential(
+    id: &str,
+    store: &dyn CredentialStore,
+    key: &str,
+    value: &str,
+) -> Result<(), VaultError> {
+    store.set_encrypted(id, key, value).inspect_err(|error| {
+        laravel::report(laravel::Error::msg(format!(
+            "[{id}] store_credential({key:?}) failed: {error}"
+        )));
+    })
+}
+
+/// A locked vault is not an absent credential: it propagates so the caller can
+/// answer "unlock the vault" instead of treating the credential as missing.
+pub fn load_credential(
+    id: &str,
+    store: &dyn CredentialStore,
+    key: &str,
+) -> Result<Option<String>, VaultError> {
+    match store.get_encrypted(id, key) {
+        Ok(value) => Ok(value),
+        Err(error @ VaultError::Locked) => Err(error),
+        Err(error) => {
+            laravel::report(laravel::Error::msg(format!(
+                "[{id}] load_credential({key:?}) failed (returning None): {error}"
+            )));
+            Ok(None)
+        }
+    }
+}
+
+/// v1 `base.py:181-198` logs and swallows: a row that will not go is not a reason
+/// to fail the disconnect.
+pub fn delete_credentials(id: &str, store: &dyn CredentialStore, keep: &[String]) {
+    if let Err(error) = store.delete_all(id, keep) {
+        laravel::report(laravel::Error::msg(format!(
+            "[{id}] delete_credentials() failed: {error}"
+        )));
+    }
+}
+
 pub trait AbstractCapability: Send + Sync {
     /// v1 `__init__(manifest_path)`.
     fn manifest_path(&self) -> PathBuf;
@@ -318,12 +373,7 @@ pub trait AbstractCapability: Send + Sync {
         key: &str,
         value: &str,
     ) -> Result<(), VaultError> {
-        let id = self.get_id();
-        store.set_encrypted(&id, key, value).inspect_err(|error| {
-            laravel::report(laravel::Error::msg(format!(
-                "[{id}] store_credential({key:?}) failed: {error}"
-            )));
-        })
+        store_credential(&self.get_id(), store, key, value)
     }
 
     /// A locked vault is not an absent credential: it propagates so the caller can
@@ -333,26 +383,11 @@ pub trait AbstractCapability: Send + Sync {
         store: &dyn CredentialStore,
         key: &str,
     ) -> Result<Option<String>, VaultError> {
-        let id = self.get_id();
-        match store.get_encrypted(&id, key) {
-            Ok(value) => Ok(value),
-            Err(error @ VaultError::Locked) => Err(error),
-            Err(error) => {
-                laravel::report(laravel::Error::msg(format!(
-                    "[{id}] load_credential({key:?}) failed (returning None): {error}"
-                )));
-                Ok(None)
-            }
-        }
+        load_credential(&self.get_id(), store, key)
     }
 
     fn delete_credentials(&self, store: &dyn CredentialStore, keep: &[String]) {
-        let id = self.get_id();
-        if let Err(error) = store.delete_all(&id, keep) {
-            laravel::report(laravel::Error::msg(format!(
-                "[{id}] delete_credentials() failed: {error}"
-            )));
-        }
+        delete_credentials(&self.get_id(), store, keep)
     }
 
     fn unavailable_reason(&self) -> Option<String> {

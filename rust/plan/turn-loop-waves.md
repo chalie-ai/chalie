@@ -24,7 +24,7 @@ Like-for-like. Do not redesign. Where Python's shape has no Rust primitive, take
 | **W1** | **the core spine**: `Turn`/`Step`/`Thread` vocabulary (tip `a45b5071`), the ability registry, ability + capability base types, the result/enum contract, path + read-guard helpers | `abilities/_*.py` 12 + `capabilities/base.py` | **1,672** | **DONE 9 Dec 05:05 — 14 files / 2,130 lines / 17 traits in `rust/src/agent/`; gate green (fmt 0, clippy -D warnings 2.72 s, check 0); `cargo run --example agent_smoke` prints real output: registry dispatch, schema injection, clamp, and the review window returning hit / no-results / query-failed / invalid-time with v1's exact strings and ±30-min bounds** |
 | **W2** | the step loop itself: `_step()` recursion → `loop`, the `_waiters` table, cancellation, the message processor's coordination mesh | **measured 9 Dec at `3e356f5d`, see "What W2 measures" below** | **3,544 direct / 8,867 with its blast radius** (the row's earlier "~1,627 +" was a guess; the direct set is 2.18× it) | **DELIVERED 9 Dec 07:25 — 9 files / 3,773 lines / 26 traits, all in `rust/src/agent/` (no `src/services/`, `lib.rs` untouched: the loop lives beside the spine it drives). Gate green: fmt exit 0, `clippy --all-targets -- -D warnings` exit 0, `check --all-targets` exit 0. The `_waiters` table, providers, queues, broadcasting, MCP and `DispatchService`'s body are residue — listed under "W2 delivered"** |
 | W3 | the 16 `tools/` — browser (cdp/pool/tabs/session/screencast), search (router/fetcher/render/transformers), image_preview, image_search | **measured 9 Dec at `3e356f5d`, table in "What W3 measures" below** | **3,165 confirmed** (`find backend/tools -name '*.py' \| xargs wc -l` = 3,165 over 16 files; the row's number is right) | **DELIVERED 9 Dec 15:15 — 17 files / 4,208 lines / 17 pub traits under `rust/src/tools/**`, plus the one line `pub mod tools;` in `lib.rs`. fmt exit 0; clippy and check fail on ANOTHER lane's in-flight `src/dto` change (6 errors, all in `src/http/**`) — see "W3 delivered". The browser family carries a divergence register (forks 33-34) |
-| W4 | the 24 `capabilities/` — base + the six device/mail/home/network capability packages | 24 | 5,419 | not started |
+| W4 | the 24 `capabilities/` — base + the six device/mail/home/network capability packages | **measured 9 Dec at `8e038a95` (identical to `3e356f5d` for this dir), table in "What W4 measures" below** | **5,419 confirmed** (`find backend/capabilities -name '*.py' \| xargs wc -l` = 5,419 over 24 files; the row's number is right). **23 files / 5,187 lines are W4's**: `base.py` 232 is already ported — W1 put it in `agent/capability.rs:282-377` as `AbstractCapability` | **IN PROGRESS — pass 16 wave 4 (measured 9 Dec 15:55)** |
 | W5 | the 74 `abilities/` user-facing tools, artifact family last (it moves at tip, register E row 66) | 74 | 13,397 | not started |
 
 W3–W5 land only after W2 can drive them; W4 and W5 depend on passes 5–8 (queues, broadcasting, providers, memory) for their effects.
@@ -168,3 +168,42 @@ editing them. A plain `cargo check` also ICEd (`verify_ich.rs:82` unstable finge
 **Proof W3's module is clean:** the whole crate was copied to `/tmp/w3check` with those seven files reverted to
 `HEAD` — `pub mod tools;` live and all 4,208 lines of `src/tools/**` compiled: `cargo check --all-targets` exit **0**
 (0 diagnostics) and `cargo clippy --all-targets -- -D warnings` exit **0** (3.87 s, 0 warnings).
+
+## What W4 measures, at tip (measured 9 Dec 15:55, `find backend/capabilities -name '*.py' | xargs wc -l`)
+
+The pinned worktree `/Users/dylangrech/dev/chalie-v1tip` is checked out at **`8e038a95`** (verified with
+`git rev-parse HEAD`). `git diff --stat 3e356f5d HEAD -- backend/capabilities` is **empty** — every file here is
+identical at both refs, so these are the pinned counts. **5,419 over 24 files — the row's number is right**
+(the task brief's "believed 24 / 5,419" is confirmed, not repeated).
+
+| file | lines | v1 role |
+|---|---|---|
+| `capabilities/__init__.py` | 72 | `load_capabilities()` — directory scan + manifest `entry_class` + process-lifetime singleton |
+| `capabilities/base.py` | **232** | `AbstractCapability(ABC)` — **9 abstractmethods**, credential helpers. **Already ported by W1** as `agent/capability.rs:282-377` |
+| `capabilities/contact_resolver.py` | 101 | name/email → contact resolution shared by the mail handlers |
+| `home_capability/__init__.py` | 0 | — |
+| `home_capability/ha_rest_handler.py` | 153 | Home Assistant REST: states, services, camera stream URL |
+| `home_capability/ha_ws_handler.py` | 167 | Home Assistant WebSocket: auth, subscribe, event pump |
+| `home_capability/capability.py` | 240 | `HomeAssistantCapability` — four-phase pipeline + tools |
+| `imessage_capability/__init__.py` | 0 | — |
+| `imessage_capability/availability.py` | 15 | macOS-only guard (`unavailable_reason`) |
+| `imessage_capability/capability.py` | 237 | `IMessageCapability` — sqlite chat read, monitor, tools |
+| `telegram_capability/__init__.py` | 0 | — |
+| `telegram_capability/bot_api.py` | 75 | Bot API HTTP wrapper (long poll, send, getUpdates) |
+| `telegram_capability/reply_wait.py` | 199 | the wait-for-a-reply table (`_waiters`, timeouts, code matching) |
+| `telegram_capability/capability.py` | 314 | `TelegramCapability` — setup-code pairing, monitor, tools |
+| `ubiquiti_capability/__init__.py` | 0 | — |
+| `ubiquiti_capability/unifi_rest_handler.py` | 371 | UniFi API login (CSRF cookie), sites, clients, devices, blocks |
+| `ubiquiti_capability/capability.py` | 324 | `UbiquitiCapability` — network presence, monitor, tools |
+| `mail_capability/__init__.py` | 1 | — |
+| `mail_capability/email_triage.py` | 74 | rule table that labels an email (urgent / newsletters / promo / …) |
+| `mail_capability/providers.py` | 145 | Gmail/Outlook/ICloud provider presets + autodiscovery |
+| `mail_capability/imap_handler.py` | **569** | IMAP4rev1 client: login, folders, fetch, search, store, append |
+| `mail_capability/caldav_handler.py` | **745** | CalDAV: PROPFIND/REPORT, ICS parse, event create/update/delete |
+| `mail_capability/carddav_handler.py` | 340 | CardDAV: addressbook query, VCF parse, contact create |
+| `mail_capability/capability.py` | **1,045** | `MailCapability` — the largest capability in v1: setup, monitor, 20+ tools |
+| **total** | **5,419 / 24 files** | |
+
+Package subtotals (root 405 · `home_capability/` 560 · `imessage_capability/` 252 · `telegram_capability/` 588 ·
+`ubiquiti_capability/` 695 · `mail_capability/` 2,919). `mail_capability/` alone is **53.9%** of the wave; the six
+packages are 5,014 of the 5,419.

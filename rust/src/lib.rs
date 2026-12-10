@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod app;
+pub mod capabilities;
 pub mod config;
 pub mod db;
 pub mod dto;
