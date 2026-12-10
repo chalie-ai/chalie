@@ -106,9 +106,6 @@ class ProviderService:
         row = ProviderDbService().get_provider_by_id(provider_id)
         return effective_image_limit(row) if row else 0
 
-    def can_see(self) -> bool:
-        return self.image_limit() > 0
-
     def resolve_thinking_mode(self) -> str | None:
         return cast(
             "str | None",

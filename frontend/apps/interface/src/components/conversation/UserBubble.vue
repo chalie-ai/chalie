@@ -67,8 +67,7 @@ watch(
   },
 );
 
-const previewSrc = ref<string | null>(null);
-const previewAlt = ref('');
+const preview = ref<{ images: { src: string; alt?: string }[]; index: number } | null>(null);
 
 const PREVIEW_PREFIX = '/api/files/preview/';
 
@@ -98,15 +97,20 @@ function thumbFailed(call: VisionCall): boolean {
 }
 
 function openVision(call: VisionCall): void {
-  previewSrc.value = visionImageSrc(call.id);
-  previewAlt.value = imageBasename(call.image);
+  const shown = props.visionCalls.filter((one) => one.id === call.id || !thumbFailed(one));
+  preview.value = {
+    images: shown.map((one) => ({
+      src: visionImageSrc(one.id),
+      alt: imageBasename(one.image),
+    })),
+    index: shown.findIndex((one) => one.id === call.id),
+  };
 }
 
 function openAttachment(att: ConversationAttachment): void {
   if (!att.url) return;
   if (att.is_image) {
-    previewSrc.value = att.url;
-    previewAlt.value = att.filename;
+    preview.value = { images: [{ src: att.url, alt: att.filename }], index: 0 };
     return;
   }
   const a = document.createElement('a');
@@ -209,10 +213,10 @@ function openAttachment(att: ConversationAttachment): void {
     </ul>
 
     <ImagePreviewModal
-      v-if="previewSrc"
-      :src="previewSrc"
-      :alt="previewAlt"
-      @close="previewSrc = null"
+      v-if="preview"
+      :images="preview.images"
+      :index="preview.index"
+      @close="preview = null"
     />
   </div>
 </template>

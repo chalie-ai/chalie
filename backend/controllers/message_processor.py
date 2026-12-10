@@ -1007,7 +1007,7 @@ class MessageProcessor:
             data = base64.b64encode(fh.read()).decode()
         self._pending_images.append((label, {"data": data, "mime_type": mime_type}))
 
-    def _image_limit(self) -> int:
+    def image_limit(self) -> int:
         if self._turn_image_limit is None:
             self._turn_image_limit = self.provider_service.image_limit()
         return self._turn_image_limit
@@ -1020,7 +1020,7 @@ class MessageProcessor:
                 carrying.append((message, images, self._labels(message, images)))
         if not carrying:
             return
-        limit = self._image_limit()
+        limit = self.image_limit()
         excess = sum(len(images) for _, images, _ in carrying) - limit
         for message, images, labels in carrying:
             if excess <= 0:
@@ -1235,12 +1235,14 @@ class MessageProcessor:
         mime = mimetypes.guess_type(saved_path)[0] or ""
         pdf = is_pdf(saved_path)
         if mime.startswith("image/") or pdf:
-            from abilities.vision import VisionAbility  # noqa: PLC0415
+            from abilities.vision import VisionAbility, vision_params  # noqa: PLC0415
 
             kind = "PDF" if pdf else "image"
             self.dispatch_service.dispatch(
                 VisionAbility.NAME,
-                {"image": saved_path, "instructions": f"The user attached this {kind} to their message."},
+                vision_params(
+                    self, saved_path, f"The user attached this {kind} to their message."
+                ),
             )
             return
 
