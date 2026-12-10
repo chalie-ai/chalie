@@ -1,20 +1,3 @@
-/* Afterhours — the one visual foundation for every Chalie app surface: the chat
-   interface, the brain and the desktop setup window. Plain CSS so a surface without
-   a Sass toolchain can import it. The marketing site carries a mirrored copy of the
-   tokens; this file is the source of truth.
-
-   Flat with soft corners: every control rounds to --radius (6px); every card, the
-   plan card and the user's prompt bubble to --radius-card (8px); the loading
-   spinners, the context ring and the status dots are circles. No
-   gradient, glow, shadow or blur except the weather card's sky, the plan card's
-   ground, and the one shadow that lifts the Brain's sticky ask dock off the page
-   scrolling under it.
-   Depth comes from the three grounds (bg → surface → surface-2): fills group
-   things; a border marks only a text field or the focus ring. One control height,
-   one icon size, three text sizes (12 mono, 15 body, 20 title). Pink is the only
-   accent (those two neon grounds add a violet), always a fill with night-coloured
-   text on it. Every text colour clears 4.5:1 on all three grounds in both themes;
-   --control clears 3:1. */
 
 @font-face {
   font-family: 'Epilogue Variable';
@@ -50,16 +33,14 @@
   --surface-2:    #241E2A;
   --text:         #F5F0F7;
   --muted:        #A79FAF;
-  --line:         #2E2634;   /* dividers and quiet borders */
-  --cell:         #342C3B;   /* empty slots: tracks, unfilled bars */
-  --control:      #746B7D;   /* borders that mark something you can operate */
-  --pink:         #FF4FA3;
+  --line:         #2E2634;  --cell:         #342C3B;  --control:      #746B7D;  --pink:         #FF4FA3;
   --pink-text:    #FF4FA3;
   --on-pink:      #0E0B10;
-  --violet:       #7B5CFF;   /* second hue of the neon grounds only */
+  --violet:       #7B5CFF;
+  --menu-bg:      var(--surface-2);
+  --menu-hover:   var(--cell);
+  --shadow-menu:  none;
 
-  /* Rule outcomes. Each pairs with a shape — Allow circle, Ask triangle, Deny octagon —
-     so colour is never the only signal. */
   --allow:        #5CF2B8;
   --ask:          #FFD23F;
   --deny:         #FF6B5E;
@@ -67,7 +48,6 @@
   --ask-text:     #FFD23F;
   --deny-text:    #FF6B5E;
   --glyph-stroke: transparent;
-  /* A select's open chevron, stroked in --muted (an image can't read a variable). */
   --chevron:      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A79FAF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
@@ -84,10 +64,13 @@
   --control:      #857C8E;
   --pink-text:    #C20A6C;
 
+  --menu-bg:      var(--surface);
+  --menu-hover:   var(--surface-2);
+  --shadow-menu:  0 1px 2px rgb(14 11 16 / 0.06), 0 8px 24px rgb(14 11 16 / 0.12);
+
   --allow-text:   #09744F;
   --ask-text:     #7A5D00;
   --deny-text:    #B83226;
-  /* The glyph fills sit under 3:1 on the light grounds, so they gain an outline. */
   --glyph-stroke: #0E0B10;
   --chevron:      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235B5363' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
@@ -102,16 +85,7 @@
   --space-md:     16px;
   --space-lg:     24px;
   --space-xl:     40px;
-  --control-h:    32px;      /* every button, input, select and segmented control */
-  --radius:       6px;       /* every control's corners */
-  --radius-card:  8px;       /* every card's corners, and a segmented control's track */
-  --icon:         16px;      /* every inline icon */
-  --fs-mono:      0.75rem;   /* 12px: labels, times, counts */
-  --fs-body:      0.9375rem; /* 15px: all reading and control text */
-  --fs-title:     1.25rem;   /* 20px: page and card titles */
-}
-
-/* ── Base ─────────────────────────────────────────────────────────────── */
+  --control-h:    32px;  --radius:       6px;  --radius-card:  8px;  --icon:         16px;  --fs-mono:      0.75rem;  --fs-body:      0.9375rem;  --fs-title:     1.25rem;}
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -149,9 +123,7 @@ select {
 }
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
 select { min-height: var(--control-h); }
-/* Text sits inset from the border like the select's. Zero specificity, so a component's own padding wins. */
 :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"])) { padding: 0 12px; }
-/* The native select draws its own arrow and box; ours is the chevron in the end padding. */
 select {
   appearance: none;
   padding: 0 36px 0 12px;
@@ -171,9 +143,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--control); }
 
-/* ── Shared primitives ────────────────────────────────────────────────── */
-
-/* Buttons. Secondary is the default; primary is the one pink fill on a screen. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -196,7 +165,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .btn-danger { background: var(--surface-2); color: var(--deny-text); }
 .btn-danger:hover:not(:disabled) { background: var(--deny); color: var(--on-pink); }
 
-/* A file input's own button can't take a class; it reads as a secondary button. */
 ::file-selector-button {
   margin-right: var(--space-sm);
   padding: 6px 10px;
@@ -210,7 +178,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 }
 ::file-selector-button:hover { background: var(--cell); }
 
-/* 12px label: times, keys, section labels. */
 .lbl {
   font: 500 var(--fs-mono)/1.2 var(--font-ui);
   letter-spacing: 0.08em;
@@ -228,14 +195,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   color: var(--muted);
 }
 
-/* JS toggles these by name. */
 .hidden { display: none !important; }
 .form-group { margin-bottom: var(--space-md); }
-
-/* ── Motion ───────────────────────────────────────────────────────────── */
-/* Nothing fades, slides or eases: every change lands at once. Only live state
-   moves — the working pulse and the spinner on a control that is in flight —
-   and under reduced motion that holds still too. */
 
 @keyframes working  { 50% { opacity: 0.3; } }
 @keyframes spin     { to { rotate: 360deg; } }

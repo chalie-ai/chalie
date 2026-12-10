@@ -467,21 +467,21 @@ onBeforeUnmount(() => {
           v-if="menuOpen"
           id="modelMenu"
           ref="menuRef"
-          class="model-select__menu"
+          class="menu-panel model-select__menu"
           role="menu"
           :aria-label="menuModel ? `${modelName(menuModel)} thinking levels` : 'Models'"
           @keydown="onMenuKeydown"
         >
           <template v-if="menuModel">
-            <button class="model-select__item model-select__item--back" type="button" role="menuitem" @click="backToModels">
+            <button class="menu-item model-select__item model-select__item--back" type="button" role="menuitem" @click="backToModels">
               <Icon name="chevron-left" :size="16" />
               <span class="model-select__name">{{ modelName(menuModel) }}</span>
             </button>
             <button
               v-for="item in THINKING_ITEMS"
               :key="item.level"
-              class="model-select__item"
-              :class="{ active: menuModel.id === providerId && level === item.level }"
+              class="menu-item model-select__item"
+              :class="menuModel.id === providerId && level === item.level ? ['active', 'menu-item--current'] : null"
               :data-level="item.level"
               type="button"
               role="menuitemradio"
@@ -495,8 +495,8 @@ onBeforeUnmount(() => {
             <button
               v-for="model in models"
               :key="model.id"
-              class="model-select__item"
-              :class="{ active: model.id === providerId }"
+              class="menu-item model-select__item"
+              :class="model.id === providerId ? ['active', 'menu-item--current'] : null"
               :data-model="model.id"
               type="button"
               role="menuitem"

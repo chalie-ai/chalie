@@ -134,7 +134,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
     <div
       v-if="menuOpen"
       ref="menuRef"
-      class="project-threads__menu"
+      class="menu-panel project-threads__menu"
       role="menu"
       :aria-label="`Threads in ${project.name}`"
       @keydown="onMenuKeydown"
@@ -145,13 +145,13 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
         :key="`${thread.type}:${thread.thread_id}`"
         type="button"
         role="menuitem"
-        class="project-threads__item"
-        :class="{ 'project-threads__item--current': isCurrent(thread) }"
+        class="menu-item project-threads__item"
+        :class="{ 'menu-item--current': isCurrent(thread) }"
         :data-thread-id="thread.thread_id"
         :aria-current="isCurrent(thread) ? 'true' : undefined"
         @click="openThread(thread)"
       >
-        {{ title(thread) }}
+        <span class="project-threads__item-label">{{ title(thread) }}</span>
       </button>
       <button
         v-if="hasMore"
@@ -194,42 +194,21 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
   top: 100%;
   left: 0;
   z-index: 200;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   margin-top: 6px;
-  padding: var(--space-xs);
   min-width: 200px;
   max-width: min(320px, 80vw);
   max-height: 60vh;
   overflow-y: auto;
-  background: var(--surface-2);
-  border-radius: var(--radius);
 }
 
 .project-threads__item {
-  display: block;
-  width: 100%;
-  padding: 6px var(--space-sm);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text);
-  font:
-    400 var(--fs-body) var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-  white-space: nowrap;
+  font-size: var(--fs-mono);
+}
+
+.project-threads__item-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.project-threads__item:hover {
-  background: var(--cell);
-}
-
-.project-threads__item--current {
-  background: var(--cell);
-  font-weight: 600;
 }
 
 .project-threads__older {

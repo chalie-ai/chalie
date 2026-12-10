@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ConfigType } from '@chalie/shared';
 import { conversation as convoApi } from '../../api/conversation';
 import type { ThreadBlock } from '../../api/conversation';
 import { useProjectsStore } from '../../stores/projects';
 import { useSessionStore } from '../../stores/session';
 import { lsGet, lsSet } from '../../utils/storage';
+import {
+  clearHoveredDropProjectId,
+  hoveredDropProjectId,
+  isThreadDrag,
+  setHoveredDropProjectId,
+  threadDragSource,
+} from '../../utils/threadDrag';
 import {
   clearSurfaceContainer,
   registerSurface,
@@ -121,6 +128,43 @@ function ready(): Promise<void> {
 
 defineExpose({ ready });
 
+const dragSource = computed(() => threadDragSource());
+
+const canDropHere = computed(
+  () => dragSource.value !== null && dragSource.value.projectId !== props.projectId,
+);
+
+const isDropTarget = computed(
+  () => canDropHere.value && hoveredDropProjectId() === props.projectId,
+);
+
+function acceptsDrag(ev: DragEvent): boolean {
+  return canDropHere.value && isThreadDrag(ev);
+}
+
+function onDragOver(ev: DragEvent): void {
+  if (!acceptsDrag(ev)) return;
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+  setHoveredDropProjectId(props.projectId);
+}
+
+function onDragLeave(ev: DragEvent): void {
+  const next = ev.relatedTarget;
+  if (next === null) return;
+  const section = ev.currentTarget;
+  if (section instanceof HTMLElement && next instanceof Node && section.contains(next)) return;
+  if (hoveredDropProjectId() === props.projectId) clearHoveredDropProjectId();
+}
+
+async function onDrop(ev: DragEvent): Promise<void> {
+  if (!acceptsDrag(ev)) return;
+  ev.preventDefault();
+  const source = threadDragSource();
+  if (!source) return;
+  await session.setThreadProject(source.turnId, source.type, props.projectId);
+}
+
 onMounted(() => {
   if (rowsRef.value) {
     registerSurface({
@@ -146,7 +190,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-show="hasRows" class="thread-group">
+  <section
+    v-show="hasRows || canDropHere"
+    class="thread-group"
+    :class="{ 'thread-group--drop': isDropTarget }"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
+    @drop="onDrop"
+  >
     <div
       class="thread-group__bar"
       :class="{ 'project-tone': colour }"
@@ -281,5 +332,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.thread-group--drop {
+  outline: 2px dashed var(--pink-text);
+  outline-offset: var(--space-xs);
+  border-radius: var(--radius-card);
 }
 </style>

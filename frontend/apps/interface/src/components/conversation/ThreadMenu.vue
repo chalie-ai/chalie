@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
     <div
       v-if="menuOpen"
       ref="menuRef"
-      class="thread-menu__menu"
+      class="menu-panel thread-menu__menu"
       role="menu"
       aria-label="Thread options"
       @keydown="onMenuKeydown"
@@ -188,7 +188,7 @@ onBeforeUnmount(() => {
       <template v-if="view === 'main'">
         <button
           type="button"
-          class="thread-menu__item"
+          class="menu-item thread-menu__item"
           role="menuitem"
           :disabled="!archived && working"
           :title="!archived && working ? 'Archive once it finishes' : undefined"
@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
         <button
           v-if="!archived"
           type="button"
-          class="thread-menu__item"
+          class="menu-item thread-menu__item"
           role="menuitem"
           @click="chooseRename"
         >
@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
           v-if="!archived"
           ref="projectItemRef"
           type="button"
-          class="thread-menu__item"
+          class="menu-item thread-menu__item"
           role="menuitem"
           aria-haspopup="menu"
           @click="openProjects"
@@ -224,14 +224,14 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else-if="view === 'projects'">
-        <button type="button" class="thread-menu__item thread-menu__item--back" role="menuitem" @click="backToMain">
+        <button type="button" class="menu-item thread-menu__item thread-menu__item--back" role="menuitem" @click="backToMain">
           <Icon name="chevron-left" :size="16" />
           <span>Back</span>
         </button>
         <div class="thread-menu__projects">
           <button
             type="button"
-            class="thread-menu__item"
+            class="menu-item thread-menu__item"
             role="menuitemradio"
             :aria-checked="projectId == null"
             @click="chooseProject(null)"
@@ -243,7 +243,7 @@ onBeforeUnmount(() => {
             v-for="entry in projects.list"
             :key="entry.id"
             type="button"
-            class="thread-menu__item"
+            class="menu-item thread-menu__item"
             role="menuitemradio"
             :aria-checked="entry.id === projectId"
             @click="chooseProject(entry.id)"
@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
         </div>
         <button
           type="button"
-          class="thread-menu__item"
+          class="menu-item thread-menu__item"
           role="menuitem"
           aria-haspopup="menu"
           @click="openNewProject"
@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else>
-        <button type="button" class="thread-menu__item thread-menu__item--back" role="menuitem" @click="backToProjects">
+        <button type="button" class="menu-item thread-menu__item thread-menu__item--back" role="menuitem" @click="backToProjects">
           <Icon name="chevron-left" :size="16" />
           <span>Back</span>
         </button>
@@ -297,7 +297,7 @@ onBeforeUnmount(() => {
             ></button>
           </div>
           <p v-if="createError" class="thread-menu__error" role="alert">{{ createError }}</p>
-          <button type="submit" class="thread-menu__item" :disabled="!canCreate">Create</button>
+          <button type="submit" class="menu-item thread-menu__item" :disabled="!canCreate">Create</button>
         </form>
       </template>
     </div>
@@ -326,34 +326,9 @@ onBeforeUnmount(() => {
   top: 100%;
   right: 0;
   z-index: 200;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   margin-top: 6px;
-  padding: var(--space-xs);
   min-width: 168px;
   max-width: min(280px, 90vw);
-  background: var(--surface-2);
-  border-radius: var(--radius);
-}
-
-.thread-menu__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  height: var(--control-h);
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius);
-  background: transparent;
-  text-align: left;
-  white-space: nowrap;
-  font-size: var(--fs-body);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.thread-menu__item:not(:disabled):hover {
-  background: var(--cell);
 }
 
 .thread-menu__item:disabled {

@@ -26,6 +26,40 @@
   color: color-mix(in srgb, var(--tone) 70%, var(--text));
 }
 
+.menu-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-xs);
+  border-radius: var(--radius-card);
+  background: var(--menu-bg);
+  box-shadow: var(--shadow-menu);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--control-h);
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-body);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item--current {
+  background: var(--menu-hover);
+}
+
+.menu-item--current {
+  font-weight: 600;
+}
+
 :root {
   --dock-width:  min(80%, 1200px);
 
@@ -148,8 +182,16 @@ body {
 
 .thread-list--docked .thread-row,
 .thread-list--overlay .thread-row {
-  padding: 3pt 6px 3pt 10px;
+  padding: 0 6px 0 10px;
   column-gap: 10px;
+  background: transparent;
+}
+
+.thread-list--docked .thread-row:hover,
+.thread-list--overlay .thread-row:hover,
+.thread-list--docked .thread-row--current,
+.thread-list--overlay .thread-row--current {
+  background: var(--surface-2);
 }
 
 .turn {
@@ -534,28 +576,13 @@ body {
   max-height: 50vh;
   overflow-y: auto;
   z-index: 200;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-xs);
-  background: var(--surface);
 }
 
 .model-select__item {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-sm);
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
-  padding: var(--space-sm) var(--space-md);
-  font-size: var(--fs-body);
-  color: var(--text);
 }
 
-.model-select__item:hover  { background: var(--surface-2); }
-.model-select__item.active { color: var(--pink-text); font-weight: 600; }
+.model-select__item.active { color: var(--pink-text); }
 
 .model-select__item--back {
   justify-content: flex-start;

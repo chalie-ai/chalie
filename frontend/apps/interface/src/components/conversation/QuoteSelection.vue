@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
 
 [data-theme='light'] .quote-pop {
   background: var(--surface);
-  box-shadow: 0 8px 26px rgb(14 11 16 / 0.12);
+  box-shadow: var(--shadow-menu);
 }
 
 .quote-pop__quote {

@@ -154,15 +154,15 @@ onBeforeUnmount(() => {
           </button>
           <div
             v-if="shareOpen"
-            class="artifact-preview__menu"
+            class="menu-panel artifact-preview__menu"
             role="menu"
             aria-label="Artifact visibility"
           >
             <button
               type="button"
               role="menuitemradio"
-              class="artifact-preview__menu-item"
-              :class="{ 'artifact-preview__menu-item--current': visibility === 'private' }"
+              class="menu-item"
+              :class="{ 'menu-item--current': visibility === 'private' }"
               :aria-checked="visibility === 'private'"
               @click="chooseVisibility('private')"
             >
@@ -173,8 +173,8 @@ onBeforeUnmount(() => {
             <button
               type="button"
               role="menuitemradio"
-              class="artifact-preview__menu-item"
-              :class="{ 'artifact-preview__menu-item--current': visibility === 'public' }"
+              class="menu-item"
+              :class="{ 'menu-item--current': visibility === 'public' }"
               :aria-checked="visibility === 'public'"
               @click="chooseVisibility('public')"
             >
@@ -268,38 +268,8 @@ onBeforeUnmount(() => {
   top: 100%;
   right: 0;
   z-index: 200;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   margin-top: 6px;
-  padding: var(--space-xs);
   min-width: 180px;
-  background: var(--surface-2);
-  border-radius: var(--radius);
-}
-
-.artifact-preview__menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  min-height: var(--control-h);
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text);
-  font: 400 var(--fs-body) var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-
-.artifact-preview__menu-item:hover {
-  background: var(--cell);
-}
-
-.artifact-preview__menu-item--current {
-  background: var(--cell);
-  font-weight: 600;
 }
 
 .artifact-preview__menu-label {

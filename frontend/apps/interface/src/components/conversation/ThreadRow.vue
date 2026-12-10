@@ -4,6 +4,7 @@ import { ConfigType, useAsksStore } from '@chalie/shared';
 import type { ThreadBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { quotePreview } from '../../utils/quoteBlocks';
+import { THREAD_DND_MIME, beginThreadDrag, endThreadDrag } from '../../utils/threadDrag';
 
 const props = withDefaults(
   defineProps<{ block: ThreadBlock; type?: string }>(),
@@ -28,6 +29,17 @@ const isCurrent = computed(
 function open(): void {
   session.openThreadPanel(props.block.thread_id, props.type);
 }
+
+function onDragStart(ev: DragEvent): void {
+  if (!ev.dataTransfer) return;
+  ev.dataTransfer.setData(THREAD_DND_MIME, '1');
+  ev.dataTransfer.effectAllowed = 'move';
+  beginThreadDrag(props.block, props.type);
+}
+
+function onDragEnd(): void {
+  endThreadDrag();
+}
 </script>
 
 <template>
@@ -36,12 +48,15 @@ function open(): void {
     :class="{ 'thread-row--ask': hasAsk, 'thread-row--current': isCurrent }"
     role="button"
     tabindex="0"
+    :draggable="!block.archived"
     :data-thread-id="block.thread_id"
     :data-type="type"
     :aria-current="isCurrent ? 'true' : undefined"
     @click="open"
     @keydown.enter.prevent="open"
     @keydown.space.prevent="open"
+    @dragstart="onDragStart"
+    @dragend="onDragEnd"
   >
     <span class="thread-row__dot"><span class="thread-row__state"></span></span>
     <div class="thread-row__main">
@@ -58,7 +73,7 @@ function open(): void {
   grid-template-columns: 8px 1fr;
   align-items: center;
   column-gap: 10px;
-  min-height: 40px;
+  min-height: 26px;
   padding: 0 10px 0 16px;
   background: var(--surface);
   border-radius: var(--radius-card);
@@ -95,7 +110,7 @@ function open(): void {
 .thread-row__title {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-body);
+  font-size: var(--fs-mono);
   line-height: 1.618;
   font-weight: 500;
   color: var(--muted);
