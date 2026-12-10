@@ -7,6 +7,7 @@ pub mod dto;
 pub mod http;
 pub mod models;
 pub mod routes;
+pub mod services;
 pub mod testing;
 pub mod tools;
 pub mod vault;

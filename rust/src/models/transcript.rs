@@ -2,6 +2,8 @@ use laravel::db::{self, FromRow};
 use laravel::model::model;
 use laravel::time::Timestamp;
 
+use crate::services::locale::{CHAT_TIMESTAMP_FMT, shared_locale};
+
 #[model(table = "transcript")]
 pub struct Transcript {
     pub id: i64,
@@ -71,18 +73,20 @@ pub trait TranscriptRead {
 
 /// One transcript row in the shape a turn read answers it. `stamp` is the
 /// interface timestamp — `CHAT_TIMESTAMP_FMT` (`locale_service.py:127`) applied
-/// `for_ui=true` (`turn_serializer_service.py:91-99`), formatted in SQL. Two
-/// things had to be spelled out rather than copied:
-/// - SQLite's `strftime` has NO `%b`, and an unrecognised conversion makes the
-///   WHOLE call answer NULL — so every row of every turn failed to decode and
-///   the read 500ed. The month name is therefore mapped from the month number.
-///   This is the trap for any v1 format string being pushed into SQL: only the
-///   SQLite substitution set (`%d %m %Y %H %M %s …`) is available.
-/// - `for_ui=true` renders in the person's telemetry timezone
-///   (`locale_service.py:159-163`), which this crate has no primitive for, so
-///   `localtime` is the server's own zone — the one divergence the projection
-///   cannot close from the database alone.
-///   An unparseable stamp formats as `""`, which is v1's `format_date(…) or ""`.
+/// `for_ui=true` (`turn_serializer_service.py:91-99`) — and it is rendered in
+/// Rust, in the reader's telemetry timezone, by [`Locale::format_at`]. That is
+/// D17 (`rust/plan/decisions-15-28.md` row 90): the row is stored UTC and only
+/// ever rendered in the zone the heartbeat reported, which SQLite cannot know,
+/// so the projection reads the instant and this module does the formatting.
+/// Handing SQLite a `+NN:MM` modifier instead was rejected: the offset of a
+/// zone is not constant across a page of rows, so the rows either side of a DST
+/// change would render with the wrong clock. The offset now comes from jiff per
+/// row.
+///
+/// What the projection still does in SQL is the `epoch` (`strftime('%s', …)`),
+/// which is a duration input, not a rendering. An unrenderable stamp — one the
+/// year guard in [`Locale::format_at`] rejects — comes back as `""`, which is
+/// v1's `format_date(…) or ""`.
 ///
 /// `turn` is the row's turn NUMBER — the thread key, never a row id. It is not
 /// an `Option` because [`TranscriptRead::turn_rows`] returns only rows inside
@@ -132,6 +136,22 @@ struct Head {
 #[derive(FromRow)]
 struct Next {
     next: Option<i64>,
+}
+
+/// The turn read before its stamp is rendered — [`Row`] without the one field
+/// that cannot come out of SQLite (D17: it depends on the reader's zone).
+#[derive(FromRow)]
+struct Stored {
+    id: i64,
+    channel: String,
+    turn: i64,
+    role: String,
+    content: Option<String>,
+    tool_call_id: Option<String>,
+    created_at: Timestamp,
+    settled: bool,
+    joined: bool,
+    epoch: i64,
 }
 
 // v1 `Transcript._TURN_START` (`models/transcript.py:54`) is written out inline
@@ -237,25 +257,37 @@ impl TranscriptRead for Transcript {
         .await?
         .and_then(|row| row.next);
 
-        db::query!(
+        let stored = db::query!(
             "SELECT id, channel AS channel, turn_id AS turn, role, content,
                 tool_call_id, created_at, settled, joined,
-                CAST(strftime('%s', created_at) AS INTEGER) AS epoch,
-                COALESCE(
-                    strftime('%d ', created_at, 'localtime')
-                    || CASE CAST(strftime('%m', created_at, 'localtime') AS INTEGER)
-                           WHEN 1 THEN 'Jan' WHEN 2 THEN 'Feb' WHEN 3 THEN 'Mar'
-                           WHEN 4 THEN 'Apr' WHEN 5 THEN 'May' WHEN 6 THEN 'Jun'
-                           WHEN 7 THEN 'Jul' WHEN 8 THEN 'Aug' WHEN 9 THEN 'Sep'
-                           WHEN 10 THEN 'Oct' WHEN 11 THEN 'Nov' ELSE 'Dec' END
-                    || ' ' || strftime('%H:%M', created_at, 'localtime'),
-                    '') AS stamp
+                CAST(strftime('%s', created_at) AS INTEGER) AS epoch
              FROM transcript
              WHERE channel = {channel} AND turn_id = {turn} AND id >= {start}
                 AND ({next} IS NULL OR id < {next})
              ORDER BY id ASC"
         )
-        .select_as::<Row>()
-        .await
+        .select_as::<Stored>()
+        .await?;
+
+        // The stamp is rendered here, per row, in the reader's zone (D17).
+        let locale = shared_locale();
+        Ok(stored
+            .into_iter()
+            .map(|row| Row {
+                stamp: locale
+                    .format_at(row.created_at, CHAT_TIMESTAMP_FMT, true)
+                    .unwrap_or_default(),
+                id: row.id,
+                channel: row.channel,
+                turn: row.turn,
+                role: row.role,
+                content: row.content,
+                tool_call_id: row.tool_call_id,
+                created_at: row.created_at,
+                settled: row.settled,
+                joined: row.joined,
+                epoch: row.epoch,
+            })
+            .collect())
     }
 }

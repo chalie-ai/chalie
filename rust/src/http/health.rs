@@ -1,5 +1,7 @@
 use crate::dto::contract::health::{ClientTelemetry, Health};
 use crate::dto::contract::readiness::Readiness;
+use crate::services::client_context::{ClientContext, ClientContextService};
+use crate::services::locale::utc_now;
 use laravel::db;
 use laravel::http::StatusCode;
 use laravel::prelude::*;
@@ -17,7 +19,29 @@ pub async fn health() -> laravel::Result<Json<Health>> {
     Ok(Json(alive()))
 }
 
-pub async fn health_post(Valid(_body): Valid<ClientTelemetry>) -> laravel::Result<Json<Health>> {
+/// v1 `POST /health` (`api/system.py:103-118`) — the heartbeat ingest. The body is
+/// loose (see [`ClientTelemetry`]), it is saved best-effort, and the probe still
+/// answers 200: a client that cannot report its context must not look unhealthy.
+///
+/// This is the ONLY writer of the locale snapshot. Without it every rendering in the
+/// app stays on the UTC fallback, which is the half of D17 that makes the rest of it
+/// observable.
+///
+/// Two faithful differences from v1, both seams rather than fictions:
+/// - v1 logs a failure (`[HEALTH] Failed to save client context`, `api/system.py:116`).
+///   This crate has no logger yet — the JSON-lines logger is an unported subsystem —
+///   so the error is dropped, which is what v1's `except` looks like from outside.
+/// - v1 also calls `_absorb_heartbeat_signals` (`api/system.py:66-85`), pushing
+///   `device_class` and friends into its WorldState. WorldState signals are not
+///   ported, so that call is not attempted here.
+pub async fn health_post(Valid(body): Valid<ClientTelemetry>) -> laravel::Result<Json<Health>> {
+    // One reader of the loose keys, not two: the DTO carries them, the lenient
+    // reading (`float()` accepts a numeric string, an empty string is no value)
+    // stays in `ClientContext::heartbeat_from_value`, which is probed against v1.
+    let beat = ClientContext::heartbeat_from_value(&serde_json::to_value(&body)?);
+    let _ = ClientContextService::shared()
+        .save(&beat, utc_now(), None)
+        .await;
     Ok(Json(alive()))
 }
 

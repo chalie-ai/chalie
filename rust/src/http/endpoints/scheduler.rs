@@ -6,9 +6,15 @@ use laravel::db::{self, FromRow};
 use laravel::http::{Created, NoContent};
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
-use laravel::time::{Timestamp, civil, tz};
+use laravel::time::Timestamp;
+
+use crate::services::locale::shared_locale;
 
 const MISSING: &str = "Scheduled item not found";
+
+/// v1 `_LOCAL_ISO_FMT` (`api/response/scheduler_item.py:23`) — the localized
+/// wire format of `start_at`.
+const LOCAL_ISO_FMT: &str = "%Y-%m-%dT%H:%M:%S%z";
 
 #[derive(FromRow)]
 struct Item {
@@ -194,29 +200,18 @@ fn parse_id(id: &str) -> Option<i64> {
     id.parse::<i64>().ok()
 }
 
+/// v1 `SchedulerItem._localize` — `format_date(start_at, _LOCAL_ISO_FMT,
+/// for_ui=True)`. The column is UTC; the value that leaves the API is the same
+/// instant in the reader's telemetry zone, offset included (D17). This used to
+/// render in `tz::TimeZone::UTC`, which made the API answer a Malta client in
+/// London's clock.
 fn shown(value: &str) -> Option<String> {
-    let stamp = parse_local(value)?;
-
-    Some(
-        stamp
-            .to_zoned_datetime(tz::TimeZone::UTC)
-            .strftime("%Y-%m-%dT%H:%M:%S%z")
-            .to_string(),
-    )
+    shared_locale().format_date(Some(value), LOCAL_ISO_FMT, true)
 }
 
+/// v1 `parse_local` (`services/locale_service.py`), the write side of the same
+/// rule: a naive wall-clock reading arrives in the reader's zone and is stored
+/// as UTC. An unparseable value is `None`, which the callers below answer 422.
 fn parse_local(value: &str) -> Option<Timestamp> {
-    let zone = tz::TimeZone::UTC;
-    let text = value.trim().replace(' ', "T");
-
-    if let Ok(stamp) = text.parse::<Timestamp>() {
-        return Some(stamp);
-    }
-    if let Ok(wall) = text.parse::<civil::DateTime>() {
-        return zone.to_timestamp(wall).ok();
-    }
-
-    text.parse::<civil::Date>()
-        .ok()
-        .and_then(|date| zone.to_timestamp(civil::DateTime::from(date)).ok())
+    shared_locale().parse_local(value)
 }

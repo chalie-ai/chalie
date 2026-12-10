@@ -8,6 +8,8 @@ use crate::dto::contract::write_queue::WriteQueueStats;
 use crate::dto::query::listing::Listing;
 use crate::dto::query::system::{RecordsQuery, TokenUsageQuery};
 use crate::http::rest;
+use crate::services::client_context::Telemetry;
+use crate::services::locale::shared_locale;
 use laravel::db::{self, AnyRow};
 use laravel::prelude::*;
 use serde_json::{Value, json};
@@ -326,15 +328,28 @@ async fn summarize(entries: &[Value]) -> laravel::Result<Value> {
     }))
 }
 
+/// v1 `ObservabilityWorldStateResource.get` (`backend/api/system.py:297-317`):
+/// the raw snapshot under `inputs.telemetry` and the rendered line under
+/// `rendered`. Both halves come from one service now — `Telemetry::read` is
+/// v1's `TelemetryService.read`, and [`Locale::locale_line`](crate::services::locale::Locale) is v1's
+/// `PromptService.locale_line` with `read_locale_fields` folded into it — so the
+/// body is no longer withheld. It is still opaque and service-owned: v1 defines
+/// the shape, this only hands over what the service holds.
+///
+/// One faithful difference: v1's `as_dict()` is the heartbeat dict AS RECEIVED,
+/// so it carries whatever keys the client sent plus `saved_at`. v2 stores the
+/// normalized [`Snapshot`](crate::services::client_context::Snapshot), so the
+/// keys here are exactly the ten fields of that snapshot.
 pub async fn world_state(Query(_listing): Query<Listing>) -> laravel::Result<Json<Value>> {
-    // v1 returns `TelemetryService.read().as_dict()` under `inputs.telemetry` plus
-    // `rendered` = `PromptService.locale_line()` (`backend/api/system.py:366-388`) —
-    // an opaque, service-owned body. Neither the telemetry store nor the prompt
-    // service is ported, and that shape is theirs to define, not ours to invent.
-    laravel::abort!(
-        501,
-        "GET /api/system/observability/world-state is not implemented"
-    );
+    let cached = Telemetry::shared().read();
+    let telemetry = serde_json::to_value(&cached.snapshot)?;
+
+    Ok(Json(json!({
+        "inputs": {
+            "telemetry": telemetry,
+        },
+        "rendered": shared_locale().locale_line(),
+    })))
 }
 
 pub async fn write_queue(

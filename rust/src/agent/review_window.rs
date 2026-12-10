@@ -78,8 +78,10 @@ impl ReviewWindowParams for ReviewWindowParamsBag {
     }
 }
 
-/// v1 `TimeFormatterService` — renders a stored timestamp in the person's timezone.
-/// It is a later wave in v2, so the caller supplies it to `_ts`.
+/// v1 `TimeFormatterService.local` — renders a stored timestamp in the person's
+/// timezone. `services::locale` implements it for every `Locale` (blanket impl),
+/// so a caller supplies `&*shared_locale()`; UTC until the first heartbeat, per
+/// D17. The `duration`/`ago` halves of that v1 service are still unported.
 pub trait LocalTime: Send + Sync {
     fn local(&self, created_at: &str, format: &str) -> Option<String>;
 }
