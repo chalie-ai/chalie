@@ -14,6 +14,7 @@ mod providers;
 mod triage;
 mod vcard;
 mod vevent;
+mod xml;
 
 pub use email::Email;
 pub use lines::{Component, LineError, Property, Stream, read_calendar_stream, read_stream};
@@ -23,3 +24,4 @@ pub use providers::{
 pub use triage::{ACTIONABLE, AnchorTriage, INFORMATIONAL, NOISE, email_text};
 pub use vcard::{TYPE_OTHER, VCard, parse_vcard, read_one};
 pub use vevent::{EventError, VEvent, parse_event};
+pub use xml::{Attribute, Node, XmlError, read_document};
