@@ -14,6 +14,12 @@ fn main() {
             trimmed_params(Some(raw), &fields)
         );
     }
-    println!("NULL column -> {}", trimmed_params(None, &["command".to_string()]));
-    println!("not JSON -> {}", trimmed_params(Some("bare text"), &["command".to_string()]));
+    println!(
+        "NULL column -> {}",
+        trimmed_params(None, &["command".to_string()])
+    );
+    println!(
+        "not JSON -> {}",
+        trimmed_params(Some("bare text"), &["command".to_string()])
+    );
 }

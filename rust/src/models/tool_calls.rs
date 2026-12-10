@@ -118,7 +118,10 @@ pub fn trimmed_params(raw: Option<&str>, fields: &[String]) -> String {
 
     let mut trimmed = Map::new();
     for field in fields {
-        trimmed.insert(field.clone(), stored.get(field).cloned().unwrap_or(Value::Null));
+        trimmed.insert(
+            field.clone(),
+            stored.get(field).cloned().unwrap_or(Value::Null),
+        );
     }
 
     Value::Object(trimmed).to_string()

@@ -250,9 +250,7 @@ fn drops_orphans(latest: &Option<Head>, channel: &str) -> bool {
 fn cutoff(rows: &[Row]) -> usize {
     rows.iter()
         .rposition(|row| !orphan(row))
-        .map_or(0, |survivor| {
-            survivor + 1
-        })
+        .map_or(0, |survivor| survivor + 1)
 }
 
 /// A row typed and never answered: `("user", joined = false)` once [`relabel`] has
