@@ -6,5 +6,16 @@
 	<string>Chalie uses the microphone when you press its microphone button, and sends what it records to your Chalie server to be turned into text.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Chalie uses this to send your iMessages through Messages.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Chalie looks for Chalie servers on your network so you don't have to type an address.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_chalie._tcp</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
-import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
+import { nativeApp, useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
 import InfoTip from '../ui/InfoTip.vue';
 import { useToast } from '../composables/useToast';
@@ -13,6 +13,9 @@ import { system } from '../api/system';
 const { show: showToast } = useToast();
 const { confirm } = useConfirm();
 const { run } = useBrainAction();
+
+const app = nativeApp();
+const origin = window.location.origin;
 
 const IDLE_WINDOWS = [
   { days: 1, label: '1 day' },
@@ -42,6 +45,10 @@ const sslSaveBlocked = computed(
 
 const { loading } = useAsyncResource(
   async (): Promise<void> => {
+    if (app) {
+      idleDays.value = await system.getAutoArchive();
+      return;
+    }
     const cfg: NetworkConfig = await system.getNetwork();
     domain.value = cfg.deployment_domain;
     sslEnabled.value = cfg.ssl_enabled;
@@ -50,6 +57,10 @@ const { loading } = useAsyncResource(
   },
   { initial: undefined, onError: () => showToast('Failed to load system settings', 'error') },
 );
+
+function changeServer(): void {
+  if (app) window.location.assign(app.changeServerUrl);
+}
 
 function onCertChosen(e: Event): void {
   sslCertFile.value = (e.target as HTMLInputElement).files?.[0] ?? null;
@@ -118,7 +129,15 @@ async function save(): Promise<void> {
   </div>
 
   <div v-else class="brain-overview">
-    <section>
+    <section v-if="app">
+      <h4 class="section-head">Chalie server</h4>
+      <p>Connected to {{ origin }}.</p>
+      <button class="btn" @click="changeServer">
+        <Icon name="server" :size="16" /> Change server
+      </button>
+    </section>
+
+    <section v-if="!app">
       <h4 class="section-head">
         Domain
         <InfoTip>
@@ -139,7 +158,7 @@ async function save(): Promise<void> {
       <button class="btn" @click="save"><Icon name="network" :size="16" /> Save Domain</button>
     </section>
 
-    <section>
+    <section v-if="!app">
       <h4 class="section-head">
         SSL / TLS
         <InfoTip>

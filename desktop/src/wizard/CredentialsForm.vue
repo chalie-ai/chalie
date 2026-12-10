@@ -6,8 +6,7 @@ import { describeError, isKind } from './errors';
 import Message from './Message.vue';
 
 const props = defineProps<{
-  host: string;
-  port: number;
+  address: string;
   username: string;
   notice?: string;
 }>();
@@ -19,13 +18,11 @@ const password = ref('');
 const busy = ref(false);
 const failure = ref<{ text: string; detail: string } | null>(null);
 
-// A successful connect navigates this window to the server, so the form stays busy until
-// the page it lives on is replaced; only a failure ever comes back here.
 async function submit(): Promise<void> {
   busy.value = true;
   failure.value = null;
   try {
-    await connect(props.host, props.port, username.value.trim(), password.value);
+    await connect(props.address, username.value.trim(), password.value);
   } catch (error) {
     failure.value = describeError(error);
     if (isKind(error, 'invalid_credentials')) password.value = '';
@@ -36,23 +33,19 @@ async function submit(): Promise<void> {
 
 <template>
   <h1>Sign in</h1>
-  <p class="lead">Your Chalie login for {{ host }}:{{ port }}.</p>
+  <p>Your Chalie login for {{ address }}.</p>
 
   <form @submit.prevent="submit">
     <fieldset :disabled="busy">
       <Message v-if="notice" :text="notice" />
 
-      <div class="form-group">
-        <label for="username" class="lbl">Username</label>
-        <input id="username" v-model="username" required autocapitalize="off" autocorrect="off"
-               spellcheck="false" autocomplete="username" />
-      </div>
+      <label for="username">Username</label>
+      <input id="username" v-model="username" required autocapitalize="off" autocorrect="off"
+             spellcheck="false" autocomplete="username" />
 
-      <div class="form-group">
-        <label for="password" class="lbl">Password</label>
-        <input id="password" v-model="password" type="password" required
-               autocomplete="current-password" />
-      </div>
+      <label for="password">Password</label>
+      <input id="password" v-model="password" type="password" required
+             autocomplete="current-password" />
 
       <Message v-if="failure" tone="error" :text="failure.text" :detail="failure.detail" />
 

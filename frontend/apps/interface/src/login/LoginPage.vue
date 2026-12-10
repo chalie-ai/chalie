@@ -2,7 +2,6 @@
 import { onMounted, ref } from 'vue';
 import { auth, AuthError, HttpError } from '../api/auth';
 
-// Only honour ?next= paths starting with '/' to prevent open-redirect.
 function getNextDest(): string {
   const next = new URLSearchParams(window.location.search).get('next');
   return next && next.startsWith('/') ? next : '/';
@@ -81,53 +80,3 @@ async function handleSubmit() {
     </form>
   </div>
 </template>
-
-<style scoped lang="scss">
-.login-card {
-  width: 100%;
-  max-width: 420px;
-  padding: 2.5rem 2rem;
-  background: var(--surface);
-
-  h1 {
-    font-size: var(--fs-title);
-    font-weight: 500;
-    margin-bottom: 0.25rem;
-  }
-
-  p {
-    color: var(--muted);
-    font-size: var(--fs-body);
-    margin-bottom: 1.5rem;
-  }
-
-  label {
-    display: block;
-    font-size: var(--fs-body);
-    color: var(--muted);
-    margin-bottom: 0.35rem;
-  }
-
-  input {
-    display: block;
-    width: 100%;
-    margin-bottom: 1rem;
-
-    &:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-  }
-
-  button[type='submit'] {
-    width: 100%;
-  }
-}
-
-.login-error {
-  color: var(--deny-text);
-  font-size: var(--fs-body);
-  margin-top: 0.75rem;
-  min-height: 1.2em;
-}
-</style>
