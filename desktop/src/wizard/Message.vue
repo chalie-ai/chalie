@@ -6,7 +6,7 @@ withDefaults(defineProps<{ text: string; detail?: string; tone?: 'error' | 'info
 </script>
 
 <template>
-  <p class="message" :class="tone" role="status" aria-live="polite">
+  <p :class="tone === 'error' ? 'login-error' : 'message'" role="status" aria-live="polite">
     {{ text }}
     <small v-if="detail">{{ detail }}</small>
   </p>

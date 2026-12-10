@@ -3,50 +3,56 @@ import { computed, onMounted, ref } from 'vue';
 
 import ChalieMark from '../../frontend/packages/shared/src/ui/ChalieMark.vue';
 
-import { DEFAULT_PORT, autoConnect, detectLocal, getSetupState, onInstallPhase } from './wizard/api';
-import type { InstallPhase, UnlistenFn } from './wizard/api';
+import {
+  autoConnect,
+  discoverServers,
+  enterWithoutCredentials,
+  getSetupState,
+  onInstallPhase,
+} from './wizard/api';
+import type { DiscoveredServer, InstallPhase, UnlistenFn } from './wizard/api';
 import { describeError } from './wizard/errors';
 import CreateAccount from './wizard/CreateAccount.vue';
 import CredentialsForm from './wizard/CredentialsForm.vue';
+import FoundServers from './wizard/FoundServers.vue';
 import InstallLocal from './wizard/InstallLocal.vue';
 import Message from './wizard/Message.vue';
-import ModeChoice from './wizard/ModeChoice.vue';
+import NoServers from './wizard/NoServers.vue';
 import ServerForm from './wizard/ServerForm.vue';
 
 type Step =
   | 'loading'
   | 'connecting'
-  | 'mode'
-  | 'detecting'
+  | 'searching'
+  | 'found'
+  | 'none'
   | 'server'
   | 'credentials'
   | 'account'
   | 'install';
 
-// Why the sign-in form is being shown for a Chalie on this Mac. Both of the ways there are
-// the same discovery — there is one here already, with an account on it — arrived at from
-// two different questions.
-const ALREADY_RUNNING = 'Chalie is already running on this Mac.';
 const ALREADY_INSTALLED =
   'Chalie is already installed and running on this Mac, so there is nothing to install. ' +
   'Sign in to it.';
 
-// Why the form that makes an account is being shown. A Chalie found on this Mac and one at
-// an address somebody typed can both turn out the same way — answering, with nobody to sign
-// in as — and are told so in the same words.
 const NO_ACCOUNT_YET = 'This Chalie has no account yet. Create one.';
 
-// Shown on the "connecting" step only for the two phases a native start ever reaches: this
-// Mac's own Chalie is started the same way an install starts one, so its own wording covers
-// what is happening instead of leaving "Connecting…" up while nothing is answering yet.
 const NATIVE_START_TEXT: Partial<Record<InstallPhase, string>> = {
   starting: 'Starting Chalie on this Mac…',
   waiting: 'Waiting for Chalie to answer…',
 };
 
+const CHANGE_SERVER = 'change-server';
+
+const FIRST_SCREENS: Step[] = ['found', 'none', 'server', 'install'];
+
+const changingServer = new URLSearchParams(window.location.search).has(CHANGE_SERVER);
+
 const step = ref<Step>('loading');
-const host = ref('');
-const port = ref(DEFAULT_PORT);
+const savedServer = ref('');
+const address = ref('');
+const localAddress = ref('');
+const servers = ref<DiscoveredServer[]>([]);
 const username = ref('');
 const notice = ref('');
 const failure = ref<{ text: string; detail: string } | null>(null);
@@ -55,12 +61,13 @@ const nativeStartPhase = ref<InstallPhase | null>(null);
 const connectingLead = computed(
   () =>
     (nativeStartPhase.value && NATIVE_START_TEXT[nativeStartPhase.value]) ||
-    `Connecting to ${host.value}:${port.value}…`,
+    `Connecting to ${address.value}…`,
 );
 
-// A step can be left before the command it is waiting on answers — every Back does exactly
-// that. The token makes the late answer land on the floor instead of dragging the user back
-// to the step they walked away from.
+const canReturnToSaved = computed(
+  () => changingServer && savedServer.value !== '' && FIRST_SCREENS.includes(step.value),
+);
+
 let current = 0;
 
 function begin(next: Step): number {
@@ -77,28 +84,21 @@ async function start(): Promise<void> {
   try {
     const setup = await getSetupState();
     if (token !== current) return;
-    if (setup.host == null || setup.port == null) {
-      step.value = 'mode';
+    localAddress.value = setup.local ?? '';
+    savedServer.value = setup.server ?? '';
+    if (setup.server == null || changingServer) {
+      await search();
       return;
     }
-    host.value = setup.host;
-    port.value = setup.port;
+    address.value = setup.server;
     await resume();
   } catch (error) {
     if (token !== current) return;
     failure.value = describeError(error);
-    step.value = 'mode';
+    step.value = 'none';
   }
 }
 
-// Silent relaunch login. When it works the window is navigated to the server and this page
-// is replaced, so "Connecting…" is deliberately left on screen.
-//
-// This is also where a native start shows itself: the same phase events an install streams
-// arrive here whenever the Rust side starts this Mac's own Chalie instead of just reporting
-// it unreachable, so the listener is registered around the one call that can trigger it — a
-// plain function has no mount/unmount of its own to hang it on, so it comes down again in
-// `finally` instead.
 async function resume(): Promise<void> {
   const token = begin('connecting');
   nativeStartPhase.value = null;
@@ -109,9 +109,6 @@ async function resume(): Promise<void> {
     });
     const result = await autoConnect();
     if (token !== current || !result.needs_credentials) return;
-    // A username comes back only when one was stored and the server turned it down.
-    // Without one the settings file held no login to refuse, which is a different
-    // thing to tell somebody.
     username.value = result.username ?? '';
     notice.value =
       result.username == null
@@ -120,7 +117,6 @@ async function resume(): Promise<void> {
     step.value = 'credentials';
   } catch (error) {
     if (token !== current) return;
-    // A failed start is not still waiting on anything, so the lead line stops claiming it is.
     nativeStartPhase.value = null;
     failure.value = describeError(error, 'start');
   } finally {
@@ -128,90 +124,112 @@ async function resume(): Promise<void> {
   }
 }
 
-async function chooseMode(choice: 'existing' | 'install'): Promise<void> {
-  const token = begin('detecting');
+async function search(): Promise<void> {
+  const token = begin('searching');
   try {
-    const local = await detectLocal();
+    const found = await discoverServers();
     if (token !== current) return;
-    // The address a local Chalie answers at, which is the same one an install here puts it
-    // on, so it is kept whether or not anything is answering there yet.
-    host.value = local.host;
-    port.value = local.port;
-    if (local.found) {
-      // A Chalie that is running but has no account yet can only refuse a sign-in. It is
-      // one field away from being usable, so it gets the form that makes that account —
-      // whichever of the two choices led here.
-      if (!local.has_master_account) {
-        notice.value = NO_ACCOUNT_YET;
-        step.value = 'account';
-        return;
-      }
-      // Asking to install one that is already here is not a mistake to refuse: it is the
-      // same wish, already granted, so it is said plainly instead of quietly turning into
-      // a different screen than the button promised.
-      signInToLocal(
-        local.host,
-        local.port,
-        choice === 'install' ? ALREADY_INSTALLED : ALREADY_RUNNING,
-      );
-      return;
-    }
-    step.value = choice === 'install' ? 'install' : 'server';
+    servers.value = found;
+    step.value = found.length > 0 ? 'found' : 'none';
   } catch (error) {
     if (token !== current) return;
     failure.value = describeError(error);
-    step.value = 'mode';
+    step.value = 'none';
   }
 }
 
-// The one way to a Chalie on this Mac that already has an account: the sign-in form, told
-// why it is being asked for. An install that finds an account already there arrives here
-// too, because there is nothing left for it to install or create.
-function signInToLocal(nextHost: string, nextPort: number, why: string): void {
-  host.value = nextHost;
-  port.value = nextPort;
+function connectTo(server: DiscoveredServer): void {
+  useServer(server.address, server.has_master_account);
+}
+
+function chooseInstall(): void {
+  address.value = localAddress.value;
+  begin('install');
+}
+
+function askForAddress(): void {
+  begin('server');
+}
+
+function signInToLocal(nextAddress: string, why: string): void {
+  address.value = nextAddress;
   username.value = '';
   notice.value = why;
   begin('credentials');
 }
 
-function signInInstead(nextHost: string, nextPort: number): void {
-  signInToLocal(nextHost, nextPort, ALREADY_INSTALLED);
+function signInInstead(nextAddress: string): void {
+  signInToLocal(nextAddress, ALREADY_INSTALLED);
 }
 
-// A Chalie somebody named by its address. One with an account is signed in to; one without
-// gets the form that makes it, told why, exactly as one found on this Mac would be.
-function useServer(nextHost: string, nextPort: number, hasAccount: boolean): void {
-  host.value = nextHost;
-  port.value = nextPort;
+async function useServer(nextAddress: string, hasAccount: boolean): Promise<void> {
+  const token = begin('connecting');
+  address.value = nextAddress;
   username.value = '';
   notice.value = hasAccount ? '' : NO_ACCOUNT_YET;
-  begin(hasAccount ? 'credentials' : 'account');
+  if (!hasAccount) {
+    begin('account');
+    return;
+  }
+  const letIn = await enterWithoutCredentials(nextAddress).catch(() => false);
+  if (token !== current || letIn) return;
+  begin('credentials');
 }
 
-// Back to the first question. A start of this Mac's own Chalie that is still under way is
-// left to finish — a booting server is not the app's to stop — and the step token makes its
-// late answer land on the floor rather than dragging somebody back here.
 function backToStart(): void {
   nativeStartPhase.value = null;
   username.value = '';
   notice.value = '';
-  begin('mode');
+  if (servers.value.length > 0) {
+    begin('found');
+    return;
+  }
+  void search();
+}
+
+function backToSaved(): void {
+  address.value = savedServer.value;
+  void resume();
 }
 </script>
 
 <template>
-  <main>
+  <main class="login-card wizard">
+    <button
+      v-if="canReturnToSaved"
+      type="button"
+      class="back"
+      :aria-label="`Back to ${savedServer}`"
+      @click="backToSaved"
+    >
+      <svg
+        class="back__icon"
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m12 19-7-7 7-7" />
+        <path d="M19 12H5" />
+      </svg>
+      Back
+    </button>
+
     <ChalieMark :size="40" class="mark" />
 
     <template v-if="step === 'loading'">
       <h1>Chalie</h1>
-      <p class="lead">Reading your setup…</p>
+      <p>Reading your setup…</p>
     </template>
 
     <template v-else-if="step === 'connecting'">
       <h1>Chalie</h1>
-      <p class="lead">{{ connectingLead }}</p>
+      <p>{{ connectingLead }}</p>
       <Message v-if="failure" tone="error" :text="failure.text" :detail="failure.detail" />
       <div class="actions">
         <button v-if="failure" type="button" class="btn btn-primary" @click="resume">
@@ -223,23 +241,34 @@ function backToStart(): void {
       </div>
     </template>
 
-    <template v-else-if="step === 'detecting'">
-      <h1>Chalie</h1>
-      <p class="lead">Looking for a Chalie on this Mac…</p>
-      <div class="actions">
-        <button type="button" class="btn" @click="backToStart">Cancel</button>
-      </div>
+    <template v-else-if="step === 'searching'">
+      <h1>Welcome to Chalie</h1>
+      <p class="searching">
+        <span class="spinner" aria-hidden="true" />
+        Looking for Chalie on your network…
+      </p>
     </template>
 
-    <ModeChoice v-else-if="step === 'mode'" @choose="chooseMode" />
+    <FoundServers
+      v-else-if="step === 'found'"
+      :servers="servers"
+      @connect="connectTo"
+      @manual="askForAddress"
+    />
+
+    <NoServers
+      v-else-if="step === 'none'"
+      @install="chooseInstall"
+      @manual="askForAddress"
+      @search="search"
+    />
 
     <ServerForm v-else-if="step === 'server'" @ready="useServer" @back="backToStart" />
 
     <CredentialsForm
       v-else-if="step === 'credentials'"
-      :key="`${host}:${port}:${username}`"
-      :host="host"
-      :port="port"
+      :key="`${address}:${username}`"
+      :address="address"
       :username="username"
       :notice="notice"
       @back="backToStart"
@@ -247,23 +276,21 @@ function backToStart(): void {
 
     <CreateAccount
       v-else-if="step === 'account'"
-      :key="`${host}:${port}`"
-      :host="host"
-      :port="port"
+      :key="address"
+      :address="address"
       :notice="notice"
       @back="backToStart"
     />
 
     <InstallLocal
       v-else-if="step === 'install'"
-      :host="host"
-      :port="port"
+      :address="address"
       @sign-in="signInInstead"
       @back="backToStart"
     />
 
     <Message
-      v-if="failure && step === 'mode'"
+      v-if="failure && step === 'none'"
       tone="error"
       :text="failure.text"
       :detail="failure.detail"

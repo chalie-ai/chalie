@@ -8,7 +8,9 @@ first-run wizard.
 The wizard (Vue 3 + Vite + TypeScript, in `src/`) asks which Chalie server to
 use and for a username and password. Rust (`src-tauri/src/`) logs in, remembers
 the server and that login in the app's own settings file, hands the session
-cookie to the webview and points the window at the server.
+cookie to the webview and points the window at the server. A server that admits
+clients on its own is asked whether it has already let the app in before the
+sign-in form appears, and is remembered without a login when it has.
 
 A server with no account yet has nobody to sign in as, so the wizard asks for
 the account to create instead, creates it on that server, remembers it and signs
@@ -19,8 +21,9 @@ Everything after that comes from the server: the product UI is the same frontend
 the web interface serves, so nothing product-specific lives here.
 
 The app keeps you signed in. If the server restarts, or the session expires, it
-signs in again with the login kept in the settings file and puts you back where
-you were; it only asks for a password again if that stored login is refused.
+signs in again with the login kept in the settings file — or, where no login was
+kept, by asking the server to let it back in — and puts you back where you were;
+it only asks for a password again if neither works.
 
 ## Links, Brain, downloads and the microphone
 
@@ -127,6 +130,8 @@ pnpm typecheck
 ## Where things live on the Mac
 
 - Settings: `~/Library/Application Support/ai.chalie.app/config.json` — the
-  server host, port and mode, and the username and password used to sign in.
-  Plain JSON, readable and writable by you alone.
+  server's scheme, host, port and mode, and the username and password used to
+  sign in, absent when the server let the app in without one. An older file
+  holding only a host and port still loads, and is read as `http`. Plain JSON,
+  readable and writable by you alone.
 - Logs: `~/Library/Logs/ai.chalie.app/Chalie.log`.

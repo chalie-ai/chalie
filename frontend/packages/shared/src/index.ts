@@ -18,6 +18,8 @@ export { ConfigType } from './config/configType';
 export { getHost, setHost } from './config/host';
 export type { PlatformAdapter, WakeLockHandle } from './platform/PlatformAdapter';
 export { webPlatformAdapter } from './platform/webPlatformAdapter';
+export { nativeApp } from './platform/nativeApp';
+export type { NativeApp, NativePlatform } from './platform/nativeApp';
 export { describeCron } from './utils/describeCron';
 export { useThemeStore } from './stores/theme';
 export type { Theme } from './stores/theme';

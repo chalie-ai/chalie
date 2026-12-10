@@ -1,5 +1,3 @@
-// One sentence per failure the Rust side can report, so every dead end says what happened
-// and what to do about it instead of showing a raw error.
 
 export type AppErrorKind =
   | 'invalid_address'
@@ -12,6 +10,7 @@ export type AppErrorKind =
   | 'webview'
   | 'install_failed'
   | 'install_running'
+  | 'already_running'
   | 'not_ready'
   | 'account_exists'
   | 'invalid_account';
@@ -24,8 +23,8 @@ export interface AppError {
 }
 
 const SENTENCES: Record<AppErrorKind, string> = {
-  invalid_address: 'The host field takes only a host name or IP address — no scheme, path or port.',
-  unreachable: 'Nothing answered at that address. Check that Chalie is running and that the host and port are right.',
+  invalid_address: 'That is not a Chalie address. Enter a host name or IP address, with a port only if you changed it, and no path.',
+  unreachable: "Can't reach Chalie at that address. Check that it's switched on and the address is right.",
   not_chalie: 'Something answered, but it is not a Chalie server.',
   invalid_credentials: 'That username and password were refused.',
   rate_limited: 'Too many login attempts. Wait a moment and try again.',
@@ -34,6 +33,7 @@ const SENTENCES: Record<AppErrorKind, string> = {
   webview: 'The window would not take the session, so the Chalie interface was not opened.',
   install_failed: 'The install did not finish. The detail below says which command stopped it and where to read everything it printed.',
   install_running: 'An install is already running. Wait for it to finish.',
+  already_running: 'Chalie is already running on this computer on a different port. Choose it from the list instead.',
   not_ready: 'Chalie was installed and started, but never began answering.',
   account_exists: 'That Chalie already has an account, so there is nothing to create. Sign in to it instead.',
   invalid_account: 'Those account details were refused.',
@@ -41,10 +41,6 @@ const SENTENCES: Record<AppErrorKind, string> = {
 
 const UNKNOWN = 'Something went wrong.';
 
-// The same two kinds read differently when they come out of starting this Mac's own Chalie
-// instead of installing it — nothing was being installed, so the install-flavoured sentence
-// would be false. describeError's context argument swaps these in without touching the kinds
-// or the detail, which the Rust side attaches the same way either time.
 const START_SENTENCES: Partial<Record<AppErrorKind, string>> = {
   install_failed:
     'Chalie did not start. The detail below says which command stopped it and where to read everything it printed.',
@@ -57,9 +53,6 @@ export function asAppError(error: unknown): AppError | null {
   return typeof kind === 'string' && kind in SENTENCES ? (error as AppError) : null;
 }
 
-/** The sentence for this failure, followed by whatever detail the Rust side attached.
- * `context` picks the wording for the handful of kinds a start and an install both raise;
- * everything else reads the same either way. */
 export function describeError(
   error: unknown,
   context: 'install' | 'start' = 'install',
