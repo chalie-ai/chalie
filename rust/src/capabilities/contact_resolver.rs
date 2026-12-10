@@ -150,11 +150,11 @@ mod tests {
             Value::String("ann@example.com".to_string()),
         );
         index_contact_profile(&store, &profile, "carddav");
-        assert_eq!(store.rows.lock().unwrap()[0].0, "contact:Ann Grech");
-        let parsed = parse_contact_row(
-            &store.rows.lock().unwrap()[0].0,
-            &store.rows.lock().unwrap()[0].1,
-        );
+        // The row is taken out of the store before it is parsed: two guards on the
+        // same mutex in one expression would deadlock, std mutexes are not reentrant.
+        let row = store.rows.lock().unwrap().first().expect("a row").clone();
+        assert_eq!(row.0, "contact:Ann Grech");
+        let parsed = parse_contact_row(&row.0, &row.1);
         assert_eq!(parsed["fn"], "Ann Grech");
     }
 

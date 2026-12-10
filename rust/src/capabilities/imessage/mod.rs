@@ -742,7 +742,9 @@ mod tests {
             .err()
             .map(|error| error.0)
             .unwrap_or_default();
-        assert!(error.contains("denied"));
+        // v1 `_configure` (`capability.py:144-152`) puts the mapped reason in the config
+        // error, not AppleScript's raw detail: -1743 becomes the automation hint.
+        assert!(error.contains(AUTOMATION_HINT), "got {error}");
         assert!(
             vault.stored.lock().unwrap().is_empty(),
             "a failed setup stores no handle"

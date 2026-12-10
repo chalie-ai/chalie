@@ -861,7 +861,10 @@ mod tests {
 
     fn console_on(http: Arc<FakeHttp>, held: Arc<Held>) -> (UniFiRest, Console) {
         let handle = Console {
-            url: "https://10.10.0.1:8443/".to_string(),
+            // No trailing slash: v1 strips it when it reads the credential
+            // (`capability.py:77`), so `Session.made_with` (`:59-61`) always compares
+            // two unslashed addresses and a stored session survives.
+            url: "https://10.10.0.1:8443".to_string(),
             site: "default".to_string(),
             username: "dylan".to_string(),
             password: "hunter2".to_string(),
