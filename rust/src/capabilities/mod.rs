@@ -21,9 +21,10 @@ mod home;
 mod imessage;
 mod ports;
 mod telegram;
+mod ubiquiti;
 
-// `mail` and `ubiquiti` are staged: each is declared here as soon as its first
-// file lands, so wave 4 compiles at every commit.
+// `mail` is staged: it is declared here as soon as its first stage lands, so
+// wave 4 compiles at every commit.
 pub use base::{CapabilityCommon, NOT_CONNECTED};
 pub use contact_resolver::{
     CONTACT_KEY_PREFIX, ContactIndex, index_contact_profile, index_person, parse_contact_row,
@@ -41,6 +42,9 @@ pub use ports::{
     ImapMail, MailTransport, Method, NoCode, PromptedCode, TelegramApi, TransportError,
 };
 pub use telegram::{DEFAULT_TIMEOUT, MESSAGE_KINDS, TelegramCapability, WEBHOOK_SET};
+// The UniFi keys share names with home's (`ubiquiti:url` beside `home:url`), so only
+// the type crosses this boundary; callers reach the keys through `ubiquiti::*`.
+pub use ubiquiti::UbiquitiCapability;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -78,10 +82,13 @@ pub struct Seams {
     pub home_bridge: Arc<dyn HomeStateBridge>,
     pub apple_script: Arc<dyn AppleScript>,
     pub telegram_api: Arc<dyn TelegramApi>,
+    /// The 2FA ask a UniFi sign-in blocks on; `NoCode` until the messaging layer is
+    /// reachable from the capability registry.
+    pub code: Arc<dyn PromptedCode>,
 }
 
 /// The wired packages, in the order v1's `sorted(capabilities_dir.iterdir())`
-/// yields them (`__init__.py:27`). `mail` and `ubiquiti` join as their files land.
+/// yields them (`__init__.py:27`). `mail` joins as its stages land.
 pub fn wired_packages(seams: &Seams) -> Vec<Wired> {
     vec![
         Wired {
@@ -136,6 +143,26 @@ pub fn wired_packages(seams: &Seams) -> Vec<Wired> {
                 Arc::new(move || {
                     Arc::new(TelegramCapability::new(
                         Arc::clone(&api),
+                        Arc::clone(&credentials),
+                        Arc::clone(&manifests),
+                    ))
+                })
+            },
+        },
+        Wired {
+            package: "ubiquiti_capability",
+            id: "ubiquiti",
+            build: {
+                let (http, code, credentials, manifests) = (
+                    Arc::clone(&seams.http),
+                    Arc::clone(&seams.code),
+                    Arc::clone(&seams.credentials),
+                    Arc::clone(&seams.manifests),
+                );
+                Arc::new(move || {
+                    Arc::new(UbiquitiCapability::new(
+                        Arc::clone(&http),
+                        Arc::clone(&code),
                         Arc::clone(&credentials),
                         Arc::clone(&manifests),
                     ))

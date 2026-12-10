@@ -141,6 +141,88 @@ pub fn given_field(credentials: &Map<String, Value>, key: &str) -> String {
     text_field(credentials, key).trim().to_string()
 }
 
+/// One tool parameter with the three keys a v1 card may carry: `type`,
+/// `description`, and the optional `enum` and `default` —
+/// `ubiquiti_capability/capability.py:266-322` is where the last two appear, and mail's
+/// card (`mail_capability/capability.py:1008-1044`) uses the same shape. The map stays
+/// flat, as [`string_fields`] leaves it; this is that map with the two extra keys.
+pub struct Field {
+    name: &'static str,
+    kind: &'static str,
+    description: &'static str,
+    enumerates: &'static [&'static str],
+    default: Option<Value>,
+}
+
+impl Field {
+    pub fn string(name: &'static str, description: &'static str) -> Self {
+        Self::new(name, "string", description)
+    }
+
+    pub fn boolean(name: &'static str, description: &'static str) -> Self {
+        Self::new(name, "boolean", description)
+    }
+
+    pub fn integer(name: &'static str, description: &'static str) -> Self {
+        Self::new(name, "integer", description)
+    }
+
+    pub fn object(name: &'static str, description: &'static str) -> Self {
+        Self::new(name, "object", description)
+    }
+
+    fn new(name: &'static str, kind: &'static str, description: &'static str) -> Self {
+        Self {
+            name,
+            kind,
+            description,
+            enumerates: &[],
+            default: None,
+        }
+    }
+
+    /// v1 `"enum": ["list", "update"]` (`capability.py:302,308,315`).
+    pub fn enumerated(mut self, values: &'static [&'static str]) -> Self {
+        self.enumerates = values;
+        self
+    }
+
+    /// v1 `"default": True` / `"default": 60` (`capability.py:272,320`).
+    pub fn defaulted(mut self, value: Value) -> Self {
+        self.default = Some(value);
+        self
+    }
+
+    fn into_entry(self) -> (String, Value) {
+        let mut field = Map::new();
+        field.insert("type".to_string(), Value::String(self.kind.to_string()));
+        field.insert(
+            "description".to_string(),
+            Value::String(self.description.to_string()),
+        );
+        if !self.enumerates.is_empty() {
+            field.insert(
+                "enum".to_string(),
+                Value::Array(
+                    self.enumerates
+                        .iter()
+                        .map(|value| Value::String((*value).to_string()))
+                        .collect(),
+                ),
+            );
+        }
+        if let Some(default) = self.default {
+            field.insert("default".to_string(), default);
+        }
+        (self.name.to_string(), Value::Object(field))
+    }
+}
+
+/// v1 `get_tools()[i]["parameters"]` for a card richer than [`string_fields`].
+pub fn parameter_map(fields: Vec<Field>) -> Map<String, Value> {
+    fields.into_iter().map(Field::into_entry).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

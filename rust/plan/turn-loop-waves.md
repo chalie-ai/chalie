@@ -207,3 +207,36 @@ identical at both refs, so these are the pinned counts. **5,419 over 24 files �
 Package subtotals (root 405 · `home_capability/` 560 · `imessage_capability/` 252 · `telegram_capability/` 588 ·
 `ubiquiti_capability/` 695 · `mail_capability/` 2,919). `mail_capability/` alone is **53.9%** of the wave; the six
 packages are 5,014 of the 5,419.
+
+## W4 landed state (measured 10 Dec, `find src/capabilities -name '*.rs' | xargs wc -l`)
+
+| Rust file | lines | v1 py | tests |
+| --- | --- | --- | --- |
+| `capabilities/base.rs` | 308 | `base.py` 232 (half already in `agent/capability.rs`) | 4 |
+| `capabilities/ports.rs` | 429 | the seam types every package's I/O sits behind | 2 |
+| `capabilities/contact_resolver.rs` | 179 | 101 | 4 |
+| `capabilities/home/mod.rs` | 1024 | 560 | 7 |
+| `capabilities/imessage/mod.rs` | 818 | 252 | 15 |
+| `capabilities/telegram/mod.rs` | 1090 | 588 | 9 |
+| `capabilities/ubiquiti/rest.rs` | 968 | `unifi_rest_handler.py` 371 | 4 |
+| `capabilities/ubiquiti/mod.rs` | 926 | `capability.py` 324 | 5 |
+| `capabilities/mod.rs` | 348 | `__init__.py` discovery loop + `Seams` | 2 |
+
+Landed: 5 of 6 packages — the whole tree measures **6,090 Rust lines / 51 inline tests**, gates green at `1529ecf4`+.
+Left: `mail_capability/` — 2,919 py lines, 53.9% of the wave, staged in four gated commits:
+providers+triage (219) → carddav+caldav (1,085) → imap_handler (569) → capability.py (1,045).
+Two agents died on this lane; the third pass is in-house, one stage per commit.
+
+Unplugged, visibly: `PromptedCode` is `NoCode` until the messaging layer reaches the registry,
+so a 2FA-required UniFi sign-in ends on v1's `_CANCELLED` line; `Console.origin` and
+`Console.stop` are `None` because `dispatch` hands an empty kwargs map (`agent/capability.rs:180`)
+— the turn-loop pass owns that wiring. v1's `logger.info` lines in `configure` have no sink yet
+(JSON-lines logger is a parked row).
+
+Deliberate forks, for `agent-style-forks.md`: (1) an unreadable `ubiquiti:session` row is reported
+and dropped, where v1 raises out of `connect` and discovery skips the package; (2) session cookies
+are sorted before joining, v1 walks its jar in insertion order; (3) `ports::Method` grew `Put`
+(uniFi `PUT` on wlanconf / portforward / trafficrules); (4) `base::Field` carries v1's `enum` and
+`default` parameter keys, which `string_fields` did not; (5) Ubiquiti's `verify_ssl` defaults
+**off** (`capability.py:100`) while home's defaults on — the two helpers are not shared because
+v1's are not the same.

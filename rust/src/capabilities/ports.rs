@@ -24,6 +24,9 @@ pub enum Method {
     Get,
     Post,
     Patch,
+    /// UniFi updates a WLAN, a port forward and a traffic rule with `PUT`
+    /// (`ubiquiti_capability/unifi_rest_handler.py:313,338,370`).
+    Put,
     Delete,
 }
 
