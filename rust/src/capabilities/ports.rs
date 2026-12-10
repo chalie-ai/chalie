@@ -28,6 +28,12 @@ pub enum Method {
     /// (`ubiquiti_capability/unifi_rest_handler.py:313,338,370`).
     Put,
     Delete,
+    /// CardDAV and CalDAV ask a collection for its properties with `PROPFIND`
+    /// (`capabilities/mail/dav.rs`), which is not a verb a REST client would ever send.
+    Propfind,
+    /// A `REPORT` is how a CalDAV server is asked for the events in a time range
+    /// (`davclient.py:714`).
+    Report,
 }
 
 /// One request as the v1 call sites build it: per-call timeout, per-call
@@ -41,6 +47,10 @@ pub struct HttpRequest {
     pub headers: Map<String, Value>,
     pub json: Option<Value>,
     pub form: Option<Map<String, Value>>,
+    /// A body written out byte for byte, with the content type that has to travel with it.
+    /// Neither JSON nor a form: a `PROPFIND` body is XML and a DAV server refuses the
+    /// request outright when it isn't served as `application/xml`.
+    pub raw: Option<RawBody>,
     pub cookies: HashMap<String, String>,
     pub timeout: Duration,
     pub verify_ssl: bool,
@@ -54,10 +64,19 @@ impl HttpRequest {
             headers: Map::new(),
             json: None,
             form: None,
+            raw: None,
             cookies: HashMap::new(),
             timeout,
             verify_ssl: true,
         }
+    }
+
+    pub fn with_raw(mut self, content_type: &str, text: impl Into<String>) -> Self {
+        self.raw = Some(RawBody {
+            content_type: content_type.to_string(),
+            text: text.into(),
+        });
+        self
     }
 
     pub fn with_header(mut self, key: &str, value: &str) -> Self {
@@ -65,6 +84,14 @@ impl HttpRequest {
             .insert(key.to_string(), Value::String(value.to_string()));
         self
     }
+}
+
+/// A verbatim body: the XML a DAV request carries and the content type it must be
+/// served with.
+#[derive(Clone, Debug)]
+pub struct RawBody {
+    pub content_type: String,
+    pub text: String,
 }
 
 /// v1 `resp.status_code`, `resp.json()` / `resp.text`, and the cookies v1 reads

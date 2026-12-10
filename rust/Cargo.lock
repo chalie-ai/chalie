@@ -414,6 +414,7 @@ dependencies = [
 name = "chalie"
 version = "2.0.0"
 dependencies = [
+ "base64 0.22.1",
  "laravel-rust",
  "libsqlite3-sys",
  "ring",

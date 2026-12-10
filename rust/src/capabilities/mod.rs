@@ -19,7 +19,10 @@ mod base;
 mod contact_resolver;
 mod home;
 mod imessage;
-mod mail;
+// `mail` stays a named module rather than a wall of re-exports: the DAV wire in
+// `mail::dav` is a layer the handlers and the store both reach through it, and none of it
+// has a caller until the capability lands, so it must stay visible to be alive.
+pub mod mail;
 mod ports;
 mod telegram;
 mod ubiquiti;

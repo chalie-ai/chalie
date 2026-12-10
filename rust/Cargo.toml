@@ -74,6 +74,10 @@ sha2 = "0.11"
 # payload, AES-CBC/GCM), which cannot reproduce v1's nonce||ct||tag over a
 # PBKDF2-wrapped DEK.
 ring = "0.17"
+# DAV credentials ride as an `Authorization: Basic` header (src/capabilities/mail/dav.rs),
+# which is what v1's `requests` HTTPBasicAuth sends. Cargo.lock grows by zero packages:
+# base64 0.22.1 is already in it as a transitive dependency.
+base64 = "0.22"
 zeroize = "1"
 
 [dev-dependencies]

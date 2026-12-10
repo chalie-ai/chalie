@@ -14,7 +14,8 @@
 //! `xml:` prefix, which `ElementTree` resolves to its own namespace and this reader leaves as
 //! declared, and a `xmlns:` declaration repeated on one element. DAV answers contain none of them.
 
-/// Why a body yields no document.
+/// Why a body yields no document. The wording is what a DAV handler puts in front of a
+/// user, so each case says what went wrong rather than naming the enum.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum XmlError {
     /// Nothing readable in the body at all.
@@ -36,6 +37,25 @@ pub enum XmlError {
     /// A `&#…;` outside the range a character can hold.
     BadCharacter,
 }
+
+impl std::fmt::Display for XmlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let reason = match self {
+            XmlError::Empty => "no document in the body",
+            XmlError::BadToken => "a tag that does not parse",
+            XmlError::UnexpectedEnd => "a tag left open at the end of the body",
+            XmlError::MismatchedEnd => "a closing tag that does not match",
+            XmlError::UnboundPrefix => "a prefix used before it was declared",
+            XmlError::UndefinedEntity => "an entity XML does not define",
+            XmlError::DuplicateAttribute => "the same attribute twice on one element",
+            XmlError::JunkAfterRoot => "content after the root element",
+            XmlError::BadCharacter => "a character reference out of range",
+        };
+        write!(f, "{reason}")
+    }
+}
+
+impl std::error::Error for XmlError {}
 
 /// One element: its local name, the namespace its prefix (or the default) resolves to, its
 /// attributes, the text sitting directly inside it, and the elements nested in it.

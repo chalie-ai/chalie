@@ -8,6 +8,7 @@
 //! [`super::ports`] (`ImapMail`, `MailTransport`, `CalendarStore`, `ContactSource`,
 //! `EmailTriage`) and arrive with the packages that implement them.
 
+pub mod dav;
 mod email;
 mod lines;
 mod providers;
