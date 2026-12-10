@@ -108,6 +108,10 @@ pnpm tauri dev      # run the app against the Vite dev server
 pnpm tauri build    # .app and .dmg in src-tauri/target/release/bundle/
 ```
 
+A local build is unsigned. Pushing a `v*.*.*` tag builds the release copy on CI,
+signed with the project's Developer ID and notarized by Apple, and attaches it to
+the tag's GitHub release as `Chalie.dmg`.
+
 ## Gates
 
 From `desktop/`:

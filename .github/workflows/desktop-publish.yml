@@ -1,15 +1,8 @@
 name: Publish Desktop App
 
-# Builds the macOS desktop app (desktop/) and attaches its disk image to a
-# GitHub release under the fixed name Chalie.dmg, so
-# https://github.com/chalie-ai/chalie/releases/latest/download/Chalie.dmg always
-# serves the newest one. Runs on a published release, or by hand to rebuild and
-# replace the image on an existing release. Apple Silicon only, and neither
-# signed with a Developer ID nor notarized.
-
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       tag:
@@ -17,14 +10,17 @@ on:
         required: true
 
 env:
-  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   dmg:
-    runs-on: macos-15 # Apple Silicon
-    timeout-minutes: 40
+    runs-on: macos-15
+    timeout-minutes: 60
     permissions:
       contents: write
+    env:
+      APPLE_API_KEY: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -43,9 +39,25 @@ jobs:
         working-directory: desktop
         run: pnpm install --frozen-lockfile
 
-      - name: Build
+      - name: Write the App Store Connect key
+        env:
+          APPSTORE_API_KEY: ${{ secrets.APPSTORE_API_KEY }}
+        run: |
+          umask 077
+          key_path="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$APPSTORE_API_KEY" > "$key_path"
+          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarize the app
         working-directory: desktop
-        run: pnpm tauri build
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_ID_CERT }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+        run: |
+          version="${TAG#v}"
+          version="${version%%-*}"
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $TAG does not carry a major.minor.patch version"; exit 1; }
+          pnpm tauri build --config "{\"version\":\"$version\"}"
 
       - name: Name the disk image
         run: |
@@ -57,8 +69,21 @@ jobs:
           fi
           mv "${dmgs[0]}" Chalie.dmg
 
-      - name: Attach to release
+      - name: Notarize and staple the disk image
+        run: |
+          xcrun notarytool submit Chalie.dmg --wait \
+            --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"
+          xcrun stapler staple Chalie.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=2 Chalie.dmg
+
+      - name: Attach to the tag's release, creating it if the tag has none
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "$TAG" Chalie.dmg --clobber
+        run: |
+          prerelease=()
+          [[ $TAG == *-* ]] && prerelease=(--prerelease)
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" "${prerelease[@]}" \
+            || gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" Chalie.dmg --clobber
