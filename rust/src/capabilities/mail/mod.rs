@@ -11,6 +11,7 @@
 pub mod dav;
 mod email;
 mod lines;
+mod mime_names;
 mod providers;
 mod triage;
 mod vcard;
@@ -19,6 +20,7 @@ mod xml;
 
 pub use email::Email;
 pub use lines::{Component, LineError, Property, Stream, read_calendar_stream, read_stream};
+pub use mime_names::{content_type_for, extension_for};
 pub use providers::{
     CustomMail, ServerSettings, UnifiedProvider, discover_provider, list_supported_providers,
 };
