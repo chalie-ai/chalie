@@ -1,46 +1,40 @@
-#app {
-  max-width: 30rem;
-  margin-inline: auto;
-  padding: var(--space-xl) var(--space-lg);
-}
-
-.mark {
-  margin-bottom: var(--space-lg);
-}
-
-h1 {
-  font-size: var(--fs-title);
-  margin: 0 0 var(--space-xs);
-}
-
-.lead {
-  margin: 0 0 var(--space-lg);
+.wizard .back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+  padding: 0;
+  background: none;
   color: var(--muted);
+  font-size: var(--fs-body);
 }
 
-fieldset {
+.wizard .back:hover {
+  color: var(--text);
+}
+
+.wizard .back__icon {
+  flex: none;
+}
+
+.wizard .mark {
+  margin-bottom: var(--space-md);
+}
+
+.wizard fieldset {
   border: 0;
   margin: 0;
   padding: 0;
 }
 
-.form-group .lbl {
-  display: block;
-  margin-bottom: var(--space-xs);
-}
-
-input {
-  width: 100%;
-  padding: 0 var(--space-sm);
-}
-
-.choices {
+.wizard .choices {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
 }
 
-.choices .btn {
+.wizard .choices .btn {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-xs);
@@ -49,49 +43,116 @@ input {
   text-align: left;
 }
 
-.choices small {
+.wizard .choices small {
   font-weight: 400;
 }
 
-/* On the pink fill it keeps the button's own text colour. */
-.choices .btn:not(.btn-primary) small {
+.wizard .choices .btn:not(.btn-primary) small {
   color: var(--muted);
 }
 
-.actions {
+.wizard .servers {
   display: flex;
+  flex-direction: column;
   gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
+}
+
+.wizard .server {
+  display: flex;
   align-items: center;
-}
-
-.message {
-  margin: 0 0 var(--space-md);
+  justify-content: space-between;
+  gap: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
-  background: var(--surface);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
 }
 
-.message.error {
-  color: var(--deny-text);
+.wizard .server p {
+  margin: 0;
+  color: var(--text);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.message small {
+.wizard .server__host {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.wizard .btn-link {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  text-decoration: underline;
+}
+
+.wizard .btn-link:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+
+.wizard .searching {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.wizard .spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--control);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.wizard .actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.wizard .actions .btn {
+  flex: 1;
+}
+
+.wizard .message {
+  margin: 0 0 var(--space-lg);
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.wizard .message small,
+.wizard .login-error small {
   display: block;
   color: var(--muted);
   word-break: break-word;
 }
 
-.output {
+.wizard .output {
   height: 12rem;
-  overflow-y: auto;
   margin-bottom: var(--space-md);
   padding: var(--space-sm) var(--space-md);
-  background: var(--surface);
+  overflow-y: auto;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.output p {
+.wizard .output p {
   margin: 0;
+  color: var(--text);
 }

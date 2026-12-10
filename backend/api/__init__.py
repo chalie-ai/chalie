@@ -58,12 +58,17 @@ _SECURITY_HEADERS = {
 }
 
 
-def _deployment_origins() -> list[str]:
+def deployment_domain() -> str | None:
     try:
         domain = (Setting.get_value(Setting.DEPLOYMENT_DOMAIN) or "").strip()
     except Exception as exc:
-        logger.warning("[REST API] deployment_domain unreadable; CORS limited to same-origin: %s", exc)
-        return []
+        logger.warning("[REST API] deployment_domain unreadable: %s", exc)
+        return None
+    return domain or None
+
+
+def _deployment_origins() -> list[str]:
+    domain = deployment_domain()
     return [f"https://{domain}", f"http://{domain}"] if domain else []
 
 

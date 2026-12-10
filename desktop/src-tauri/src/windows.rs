@@ -1,40 +1,36 @@
-//! The app's window, and where its pages may go. The saved server's pages, the wizard's own
-//! page and a blank page stay in the app; web, mail and phone links to anywhere else are
-//! handed to the Mac, which opens them in the apps it uses for them; everything else is
-//! refused. The app has one window: a server page that asks for a window of its own, as
-//! Brain's button does, is shown in it instead. The same rules cover its downloads, which
-//! never pass the navigation check.
-
 use std::process::Command;
 use std::thread;
 
-use tauri::menu::{Menu, MenuEvent, MenuItem};
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::utils::config::{FrontendDist, WebviewUrl, WindowConfig};
 use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{AppHandle, Manager, Url, WebviewWindow, WebviewWindowBuilder, Wry};
 
 use crate::config::{self, ServerAddress};
 use crate::watcher::{self, MAIN_WINDOW};
 
-/// The menu item that reloads the window in front.
 const RELOAD: &str = "reload";
 
-/// Where a page belongs.
+const CHANGE_SERVER: &str = "change-server";
+
+const CHANGE_SERVER_MENU: &str = "change-server-menu";
+
+const APP_PAGE: &str = "tauri://localhost";
+
+const PLATFORM: &str = if cfg!(target_os = "ios") {
+    "ios"
+} else {
+    "macos"
+};
+
 #[derive(Debug)]
 enum Verdict {
-    /// A page of the saved server.
     Server,
-    /// One of the app's own: the wizard's page, or a blank page.
     App,
-    /// A web, mail or phone link to anywhere else, for the Mac to open.
     External,
-    /// Everything else, the app's own pages other than the wizard's among them.
     Refused,
 }
 
-/// Where `url` belongs. `server` is the saved address, `wizard` the wizard's page exactly as
-/// the main window opened on it, and `dev` the development server, which only a development
-/// build passes. The wizard's page is matched whole rather than by scheme, so a server page
-/// can send a window back to the wizard and to nothing else the app bundles.
 fn classify(
     url: &Url,
     server: Option<&ServerAddress>,
@@ -45,7 +41,7 @@ fn classify(
         return Verdict::Server;
     }
     if url.as_str() == "about:blank"
-        || wizard == Some(url)
+        || wizard.is_some_and(|page| is_wizard_page(url, page))
         || dev.is_some_and(|dev| dev.origin() == url.origin())
     {
         return Verdict::App;
@@ -56,8 +52,64 @@ fn classify(
     }
 }
 
-/// [`classify`] against the app as it is now. The settings file is read on every call, so a
-/// server connected a moment ago is let in and a forgotten one is not.
+fn is_wizard_page(url: &Url, wizard: &Url) -> bool {
+    url == wizard || shows_change_server(url, wizard)
+}
+
+pub(crate) fn shows_change_server(url: &Url, wizard: &Url) -> bool {
+    same_page(url, wizard) && url.query() == Some(CHANGE_SERVER)
+}
+
+fn same_page(url: &Url, wizard: &Url) -> bool {
+    url.scheme() == wizard.scheme()
+        && url.host_str() == wizard.host_str()
+        && url.port() == wizard.port()
+        && url.path().trim_end_matches('/') == wizard.path().trim_end_matches('/')
+}
+
+fn change_server_page(wizard: &Url) -> Url {
+    let query = match wizard.query() {
+        Some(current) => format!("{current}&{CHANGE_SERVER}"),
+        None => CHANGE_SERVER.to_string(),
+    };
+    let mut page = wizard.clone();
+    page.set_query(Some(&query));
+    page
+}
+
+fn app_flag(wizard: &Url) -> String {
+    let flag = serde_json::json!({
+        "platform": PLATFORM,
+        "changeServerUrl": change_server_page(wizard).to_string(),
+    });
+    format!(
+        "if (!window.chalieApp) {{ Object.defineProperty(window, 'chalieApp', \
+         {{ value: Object.freeze({flag}) }}); }}"
+    )
+}
+
+fn app_page(app: &AppHandle, page: &WebviewUrl) -> tauri::Result<Url> {
+    let configured = if cfg!(dev) {
+        app.config().build.dev_url.clone()
+    } else {
+        match app.config().build.frontend_dist.as_ref() {
+            Some(FrontendDist::Url(url)) => Some(url.clone()),
+            _ => None,
+        }
+    };
+    let base = match configured {
+        Some(url) => url,
+        None => Url::parse(APP_PAGE).map_err(tauri::Error::InvalidUrl)?,
+    };
+    match page {
+        WebviewUrl::App(path) if path.as_os_str() != "index.html" => Ok(base
+            .join(&path.to_string_lossy())
+            .map_err(tauri::Error::InvalidUrl)?),
+        WebviewUrl::External(url) | WebviewUrl::CustomProtocol(url) => Ok(url.clone()),
+        _ => Ok(base),
+    }
+}
+
 fn verdict(app: &AppHandle, url: &Url) -> Verdict {
     let dev = if cfg!(dev) {
         app.config().build.dev_url.as_ref()
@@ -68,10 +120,6 @@ fn verdict(app: &AppHandle, url: &Url) -> Verdict {
     classify(url, saved_address(app).as_ref(), wizard.as_ref(), dev)
 }
 
-/// The saved server, if there is one and the settings file can be read. Without one, no server
-/// page is let in: with no settings file, or one that cannot be read, the server's own pages
-/// are links to anywhere else, so they open in the Mac's browser and the window stays where it
-/// is — a Command-R reload of one of them included.
 fn saved_address(app: &AppHandle) -> Option<ServerAddress> {
     match config::read(app) {
         Ok(config) => config.map(|config| config.address),
@@ -84,8 +132,6 @@ fn saved_address(app: &AppHandle) -> Option<ServerAddress> {
     }
 }
 
-/// Whether a download may be saved: a file from the saved server, or one a server page made
-/// itself — a `blob:` URL, which carries the origin of the page that made it.
 fn download_allowed(url: &Url, server: Option<&ServerAddress>) -> bool {
     let Some(address) = server else {
         return false;
@@ -96,8 +142,6 @@ fn download_allowed(url: &Url, server: Option<&ServerAddress>) -> bool {
     watcher::is_served_by(url, address)
 }
 
-/// Hand a link to the Mac. `open` returns as soon as it has passed the link on; it is waited
-/// for on a thread of its own so its exit is collected without holding the window up.
 fn open_externally(url: &Url) {
     let url = url.to_string();
     thread::spawn(
@@ -109,8 +153,6 @@ fn open_externally(url: &Url) {
     );
 }
 
-/// The rules the window carries: where its pages may go, what it may open and what it may
-/// save.
 fn guarded<'a>(
     app: &AppHandle,
     builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
@@ -146,9 +188,6 @@ fn guarded<'a>(
         })
 }
 
-/// A page asking for a window of its own, as Brain's button does. No second window opens: a
-/// server page is shown in the app's one window, as a browser with no tabs would show it; a
-/// link to anywhere else goes to the Mac; nothing else opens.
 fn new_window(app: &AppHandle, url: &Url) -> NewWindowResponse<Wry> {
     match verdict(app, url) {
         Verdict::Server => match app.get_webview_window(MAIN_WINDOW) {
@@ -167,38 +206,104 @@ fn new_window(app: &AppHandle, url: &Url) -> NewWindowResponse<Wry> {
     NewWindowResponse::Deny
 }
 
-/// Build the main window from its entry in `tauri.conf.json`, which is marked not to be
-/// created by Tauri because only a window built in code can carry these rules. Call it from
-/// setup, before the watcher is installed: the watcher reads the page it opens on.
-pub(crate) fn open_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let config = app
-        .config()
+fn main_config(app: &AppHandle) -> tauri::Result<&WindowConfig> {
+    app.config()
         .app
         .windows
         .iter()
         .find(|window| window.label == MAIN_WINDOW)
-        .ok_or(tauri::Error::WindowNotFound)?;
-    guarded(app, WebviewWindowBuilder::from_config(app, config)?).build()
+        .ok_or(tauri::Error::WindowNotFound)
 }
 
-/// Tauri's own menu for the Mac, with Reload added to its View menu.
+fn change_server_target(app: &AppHandle) -> tauri::Result<Url> {
+    let config = main_config(app)?;
+    Ok(change_server_page(&app_page(app, &config.url)?))
+}
+
+pub(crate) fn open_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let config = main_config(app)?;
+    guarded(
+        app,
+        WebviewWindowBuilder::from_config(app, config)?
+            .initialization_script(app_flag(&app_page(app, &config.url)?)),
+    )
+    .build()
+}
+
 pub(crate) fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::default(app)?;
+    add_change_server(app, &menu)?;
+    add_reload(app, &menu)?;
+    Ok(menu)
+}
+
+fn add_reload(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     let reload = MenuItem::with_id(app, RELOAD, "Reload", true, Some("CmdOrCtrl+R"))?;
     for item in menu.items()? {
         if let Some(view) = item.as_submenu() {
             if view.text()? == "View" {
                 view.append(&reload)?;
-                return Ok(menu);
+                return Ok(());
             }
         }
     }
     log::warn!("the menu has no View menu, so it has no Reload");
-    Ok(menu)
+    Ok(())
 }
 
-/// Reload the window in front, whichever one it is.
+fn add_change_server(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
+    let Some(host) = app_menu(app, menu)? else {
+        log::warn!("the app has no menu at all, so it has no Change Server item");
+        return Ok(());
+    };
+    let change_server = MenuItem::with_id(
+        app,
+        CHANGE_SERVER_MENU,
+        "Change Server…",
+        true,
+        None::<&str>,
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let below_about = below_about(&host)?;
+    host.insert(&separator, below_about)?;
+    host.insert(&change_server, below_about + 1)
+}
+
+fn app_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<Option<Submenu<Wry>>> {
+    let name = &app.package_info().name;
+    let mut first = None;
+    for item in menu.items()? {
+        let Some(submenu) = item.as_submenu() else {
+            continue;
+        };
+        if first.is_none() {
+            first = Some(submenu.clone());
+        }
+        if submenu.text()?.eq_ignore_ascii_case(name) {
+            return Ok(Some(submenu.clone()));
+        }
+    }
+    Ok(first)
+}
+
+fn below_about(host: &Submenu<Wry>) -> tauri::Result<usize> {
+    let items = host.items()?;
+    for (index, item) in items.iter().enumerate() {
+        let Some(predefined) = item.as_predefined_menuitem() else {
+            continue;
+        };
+        if predefined.text()?.to_ascii_lowercase().contains("about") {
+            return Ok(index + 1);
+        }
+    }
+    Ok(items.len())
+}
+
 pub(crate) fn on_menu_event(app: &AppHandle, event: MenuEvent) {
+    if event.id() == CHANGE_SERVER_MENU {
+        show_change_server(app);
+        return;
+    }
     if event.id() != RELOAD {
         return;
     }
@@ -212,5 +317,22 @@ pub(crate) fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     if let Err(problem) = window.reload() {
         let label = window.label();
         log::warn!("the {label} window could not be reloaded: {problem}");
+    }
+}
+
+fn show_change_server(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        log::warn!("there is no {MAIN_WINDOW} window to open the change-server wizard in");
+        return;
+    };
+    let Ok(page) = change_server_target(app) else {
+        log::warn!("the app's own page is not known, so the change-server wizard cannot be opened");
+        return;
+    };
+    if window.url().ok().as_ref() == Some(&page) {
+        return;
+    }
+    if let Err(problem) = window.navigate(page) {
+        log::warn!("the change-server wizard could not be opened: {problem}");
     }
 }
