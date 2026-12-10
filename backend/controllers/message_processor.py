@@ -903,7 +903,7 @@ class MessageProcessor:
             type=self.provider_type(),
             tools=tools or None,
             thinking_mode=level,
-            cache_prefix=True,
+            cache_prefix=self.config.caches_prefix,
         )
 
     def provider_type(self) -> ProviderType:

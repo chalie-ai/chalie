@@ -12,6 +12,7 @@ COMPACTION_FLOOR_CHARS = 300
 class CompactionConfig(ProcessorConfig):
 
     thinking_mode: ClassVar[str] = "high"
+    caches_prefix: ClassVar[bool] = False
 
     def __init__(self) -> None:
         super().__init__(

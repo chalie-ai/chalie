@@ -1,12 +1,3 @@
-"""ThreadGistConfig — delegate channel that produces a terse topical thread label.
-
-Fired after a thread's first completed answer (and again on a later completed
-run while the thread still has no label). The MP reads the thread's opening
-message and its first reply from the DB (no carried state), sends a single
-delegate call, and the daemon target stores the label via ``GistService.upsert``
-on the thread's own row. No tools, no act trail, no transcript row.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -21,6 +12,7 @@ class ThreadGistConfig(ProcessorConfig):
 
     uses_delegate_provider: ClassVar[bool] = True
     thinking_mode: ClassVar[str] = "none"
+    caches_prefix: ClassVar[bool] = False
 
     def __init__(self) -> None:
         super().__init__(

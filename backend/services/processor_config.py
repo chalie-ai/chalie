@@ -28,6 +28,7 @@ class ProcessorConfig(ABC):
     thinking_mode: ClassVar[str | None] = None
     uses_vision_provider: ClassVar[bool] = False
     uses_delegate_provider: ClassVar[bool] = False
+    caches_prefix: ClassVar[bool] = True
 
     channel: str
     role: str
