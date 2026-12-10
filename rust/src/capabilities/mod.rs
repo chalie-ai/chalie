@@ -39,7 +39,7 @@ pub use imessage::{
 pub use mail::{
     ACTIONABLE, AnchorTriage, Component, CustomMail, Email, INFORMATIONAL, LineError, NOISE,
     Property, ServerSettings, Stream, TYPE_OTHER, UnifiedProvider, VCard, discover_provider,
-    email_text, list_supported_providers, parse_vcard, read_one, read_stream,
+    email_text, list_supported_providers, parse_vcard, read_calendar_stream, read_one, read_stream,
 };
 pub use ports::{
     AppleScript, CalendarStore, ContactSource, EmailTriage, HomeEvents, HttpFetch, HttpReply,

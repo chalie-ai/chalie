@@ -15,7 +15,7 @@ mod triage;
 mod vcard;
 
 pub use email::Email;
-pub use lines::{Component, LineError, Property, Stream, read_stream};
+pub use lines::{Component, LineError, Property, Stream, read_calendar_stream, read_stream};
 pub use providers::{
     CustomMail, ServerSettings, UnifiedProvider, discover_provider, list_supported_providers,
 };

@@ -322,3 +322,43 @@ they do; all three of these failures were invisible to the current gate.
 - One test expectation was wrong rather than the code: `"Grech\;Ann;;"` carries two
   unescaped separators, so it splits into three fields, not four. Python's own split agrees.
 - 97 passed / 0 failed. fmt / clippy -D warnings / check --all-targets green, zero warnings.
+
+## W4 stage 2c — two stream policies over one grammar (`lines::scan`)
+
+- iCalendar is read by `icalendar`, not `vobject` (`caldav_handler.py:229`, pins
+  `icalendar>=5.0.0` at `backend/pyproject.toml:56`; v1 has no lockfile, so the oracle used
+  was icalendar 7.3.3 in a throwaway venv at `/tmp/ical`). Its line grammar is the same as
+  vobject's; its stream policy is not. `lines::scan` therefore takes a `StreamPolicy`
+  (four explicit enums, no flags) with two named readers: `read_stream` = VOBJECT,
+  `read_calendar_stream` = ICALENDAR.
+- Four icalendar behaviours, all probed, all wrong as guesses:
+  1. an unparseable line inside a component is skipped (`GARBAGE`, `F N:x`, `X_Y:z` all
+     survive); outside a component the same line raises
+     (`Content line could not be parsed into parts: 'GARBAGE': Invalid content line`);
+  2. a line that parses fine outside a component still raises —
+     `Property "X-FOO" does not have a parent component`;
+  3. `END:VTODO` while a `VEVENT` is open closes the `VEVENT` and carries on;
+  4. exactly one top-level component: none → `Found no components where exactly one is
+     required`, two → `Found multiple components where only one is allowed`.
+- vobject, re-probed, raises for a bad line anywhere (`At line 1: Failed to parse line:
+  GARBAGE`), so the strict reader loses the text at the top level too. My first draft of the
+  test asserted the opposite; the probe said otherwise and the test was corrected.
+- Event-field semantics for stage 2d, probed and recorded now so the reader is not guessed:
+  `DTSTART:20260202` is a **date** with no `VALUE=DATE` needed → `all_day`; `TZID=Not/AZone`
+  yields a naive datetime, which v1's `parse_utc` (`services/time_utils.py:25-29`) reads as
+  UTC, so an unresolvable zone silently becomes UTC; a naive `DTSTART:20260505T080000`
+  likewise; a broken `DTSTART` is not a parse failure of the text but a broken property, and
+  reading `.dt` raises, so only that event is lost (ingest catches per event, `:196-201`).
+- Text properties are unescaped by icalendar: `\,`→`,`, `\;`→`;`, `\N`→newline, `\\`→`\`,
+  while `\"` and an unknown `\q` are left alone; `vCalAddress` unescapes too. v1 reads them
+  with `str(prop)`, so the Rust reader must unescape the same way.
+- Two divergences worth naming rather than reproducing: a duplicate text property makes icalendar
+  hand back a list, so v1's `str(summary)` is literally `[vText(b'first'), vText(b'second')]`;
+  and `RRULE` goes out through `to_ical()`, a re-serialisation of the parsed value. Both are
+  serialisation artefacts of the library, recorded in `agent-style-forks.md`, Rust keeps the
+  first value and the raw value text.
+- Date substrate decided without a new crate: `laravel::time` re-exports jiff 1.1.0 built with
+  `tzdb-bundle-always` (`laravel-rust-core-0.2.0/Cargo.toml:135-140`), so TZID resolution is
+  compiled into the binary — no `/usr/share/zoneinfo` dependency. Cargo.lock does carry two
+  jiff copies (0.2.46 and 1.1.0), which is a separate tidy-up.
+- 103 passed / 0 failed. fmt / clippy -D warnings / check --all-targets green.

@@ -29,6 +29,12 @@ pub enum LineError {
     /// A quoted-printable value that is not valid in the charset the line declares. Both
     /// libraries raise from inside the line parser (`base.py:357-362`).
     BadEncoding,
+    /// A content line outside any component, where the reader insists on a parent:
+    /// `Property "X-FOO" does not have a parent component` (`icalendar`).
+    NoParent,
+    /// More than one component at the top level, where the reader insists on exactly one:
+    /// `Found multiple components where only one is allowed` (`icalendar`).
+    MultipleComponents,
 }
 
 /// One content line: a lower-cased name, the parameters in file order, and the value with
@@ -104,32 +110,115 @@ pub struct Stream {
     pub components: Vec<Component>,
 }
 
-/// Read the whole stream. Callers decide which component they want: vCard takes the first
-/// and ignores the rest (`base.py:1285`), iCalendar walks every `VEVENT`.
+/// Read a whole stream the way `vobject` reads one, which is how v1 reads a vCard
+/// (`carddav_handler.py:132`): one bad line anywhere costs the text, content lines outside a
+/// component belong to the root object and are legal (`base.py:1206`), and whatever follows
+/// the first component is simply there for the taking.
 pub fn read_stream(text: &str) -> Result<Stream, LineError> {
-    let lines = unfold(text);
+    scan(text, &VOBJECT)
+}
+
+/// Read a whole stream the way `icalendar` reads one, which is how v1 gets at its events
+/// (`caldav_handler.py:229` walking `icalendar_instance`). Probed against icalendar 7.3.3;
+/// v1 pins `icalendar>=5.0.0` (`backend/pyproject.toml:56`). Four behaviours differ from
+/// vobject and all four were wrong as guesses:
+///
+/// - an unparseable line is skipped *inside* a component but raises outside one
+///   (`Content line could not be parsed into parts: 'GARBAGE': Invalid content line`);
+/// - a line that parses outside a component still raises, because it has no parent
+///   (`Property "X-FOO" does not have a parent component`);
+/// - an `END:` naming something other than the component that is open closes it anyway;
+/// - exactly one component at the top level: none, or two, is an error.
+pub fn read_calendar_stream(text: &str) -> Result<Stream, LineError> {
+    scan(text, &ICALENDAR)
+}
+
+/// Where the two line readers part company. Everything else — folding, the name and parameter
+/// runs, quoted-printable — is shared, because RFC 6350 §3 and RFC 5545 §3.4 are the same
+/// grammar and both libraries implement it the same way where they implement it at all.
+struct StreamPolicy {
+    /// What an unparseable line inside a component costs.
+    bad_line: BadLine,
+    /// What a content line outside every component costs.
+    loose_line: LooseLine,
+    /// What an `END:` that names another component costs.
+    end_mismatch: EndMismatch,
+    /// How many components may sit at the top level.
+    top_level: TopLevel,
+}
+
+enum BadLine {
+    /// Lose the whole stream.
+    Fail,
+    /// Drop the line, keep the stream. Outside a component a bad line always loses it —
+    /// icalendar raises there too, which is why `scan` checks the stack before consulting
+    /// this.
+    SkipInComponent,
+}
+
+enum LooseLine {
+    /// Belongs to the root object, which is what `readOne` then returns.
+    RootContents,
+    /// An error: a property with no component to hang from.
+    Reject,
+}
+
+enum EndMismatch {
+    /// Lose the stream.
+    Fail,
+    /// Close whatever is open, which is what icalendar's scanner does.
+    CloseOpen,
+}
+
+enum TopLevel {
+    /// Any number, including none.
+    Any,
+    /// One and only one.
+    ExactlyOne,
+}
+
+const VOBJECT: StreamPolicy = StreamPolicy {
+    bad_line: BadLine::Fail,
+    loose_line: LooseLine::RootContents,
+    end_mismatch: EndMismatch::Fail,
+    top_level: TopLevel::Any,
+};
+
+const ICALENDAR: StreamPolicy = StreamPolicy {
+    bad_line: BadLine::SkipInComponent,
+    loose_line: LooseLine::Reject,
+    end_mismatch: EndMismatch::CloseOpen,
+    top_level: TopLevel::ExactlyOne,
+};
+
+fn scan(text: &str, policy: &StreamPolicy) -> Result<Stream, LineError> {
     let mut loose: Vec<Property> = Vec::new();
     let mut completed: Vec<Component> = Vec::new();
     // A stack, not a flag: `BEGIN:VCALENDAR` holds `VEVENT`s, and a card may hold a `VCALENDAR`.
     let mut stack: Vec<Component> = Vec::new();
 
-    for line in lines {
+    for line in unfold(text) {
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(marker) = marker(line.trim(), "BEGIN") {
+        if let Some(name) = marker(line.trim(), "BEGIN") {
             stack.push(Component {
-                name: marker.to_uppercase(),
+                name: name.to_uppercase(),
                 properties: Vec::new(),
                 children: Vec::new(),
             });
             continue;
         }
-        if let Some(marker) = marker(line.trim(), "END") {
+        if let Some(name) = marker(line.trim(), "END") {
+            let wanted = name.to_uppercase();
             let closed = match stack.pop() {
-                Some(component) if component.name == marker.to_uppercase() => component,
-                // vobject and icalendar both refuse an END that does not close what is open.
-                Some(_) => return Err(LineError::StrayEnd),
+                Some(component) => {
+                    if component.name != wanted && matches!(policy.end_mismatch, EndMismatch::Fail)
+                    {
+                        return Err(LineError::StrayEnd);
+                    }
+                    component
+                }
                 None => return Err(LineError::StrayEnd),
             };
             match stack.last_mut() {
@@ -138,15 +227,31 @@ pub fn read_stream(text: &str) -> Result<Stream, LineError> {
             }
             continue;
         }
-        let property = parse_property(&line)?;
-        match stack.last_mut() {
-            Some(component) => component.properties.push(property),
-            None => loose.push(property),
+        match parse_property(&line) {
+            Ok(property) => match stack.last_mut() {
+                Some(component) => component.properties.push(property),
+                None if matches!(policy.loose_line, LooseLine::RootContents) => {
+                    loose.push(property)
+                }
+                None => return Err(LineError::NoParent),
+            },
+            Err(error) => {
+                if stack.is_empty() || matches!(policy.bad_line, BadLine::Fail) {
+                    return Err(error);
+                }
+            }
         }
     }
 
     if !stack.is_empty() {
         return Err(LineError::Unterminated);
+    }
+    match policy.top_level {
+        TopLevel::Any if completed.is_empty() && loose.is_empty() => return Err(LineError::Empty),
+        TopLevel::Any => {}
+        TopLevel::ExactlyOne if completed.len() == 1 => {}
+        TopLevel::ExactlyOne if completed.is_empty() => return Err(LineError::Empty),
+        TopLevel::ExactlyOne => return Err(LineError::MultipleComponents),
     }
     Ok(Stream {
         loose,
@@ -551,6 +656,81 @@ mod tests {
         assert_eq!(
             split_structured("Acme;;Engineering", ';'),
             ["Acme", "", "Engineering"]
+        );
+    }
+
+    #[test]
+    fn icalendar_keeps_the_stream_when_a_line_inside_a_component_is_garbage() {
+        let raw =
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a@t\nGARBAGE\nF N:x\nEND:VEVENT\nEND:VCALENDAR\n";
+        let stream = read_calendar_stream(raw).expect("the event survives");
+        assert_eq!(stream.components.len(), 1);
+        assert_eq!(
+            stream.components[0].walk().len(),
+            2,
+            "VCALENDAR and its VEVENT"
+        );
+    }
+
+    #[test]
+    fn icalendar_loses_the_stream_when_a_line_outside_a_component_is_garbage() {
+        let raw = "GARBAGE\nBEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a@t\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(read_calendar_stream(raw), Err(LineError::UnparseableLine));
+        // Outside a component both readers lose it: vobject raises there too, "At line 1:
+        // Failed to parse line: GARBAGE". The divergence is inside a component only, and the
+        // test above pins that half.
+        assert_eq!(read_stream(raw), Err(LineError::UnparseableLine));
+    }
+
+    #[test]
+    fn icalendar_loses_the_stream_when_a_property_has_no_parent_component() {
+        let raw = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a@t\nEND:VEVENT\nEND:VCALENDAR\nX-FOO:bar\n";
+        assert_eq!(read_calendar_stream(raw), Err(LineError::NoParent));
+    }
+
+    #[test]
+    fn icalendar_closes_an_open_component_on_any_end_but_vobject_does_not() {
+        let raw = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a@t\nEND:VTODO\nEND:VCALENDAR\n";
+        let closed = read_calendar_stream(raw).expect("the END closes the VEVENT anyway");
+        assert_eq!(closed.components[0].children[0].name, "VEVENT");
+        assert_eq!(read_stream(raw), Err(LineError::StrayEnd));
+    }
+
+    #[test]
+    fn a_stray_end_costs_both_readers() {
+        let raw = "BEGIN:VCALENDAR\nEND:VEVENT\nEND:VCALENDAR\n";
+        assert_eq!(read_calendar_stream(raw), Err(LineError::StrayEnd));
+        assert_eq!(read_stream(raw), Err(LineError::StrayEnd));
+    }
+
+    #[test]
+    fn icalendar_wants_exactly_one_component_at_the_top() {
+        let one = "BEGIN:VEVENT\nUID:a@t\nEND:VEVENT\n";
+        assert_eq!(
+            read_calendar_stream(one)
+                .expect("a bare VEVENT is one component")
+                .components[0]
+                .name,
+            "VEVENT"
+        );
+
+        let two = format!("{one}{one}");
+        assert_eq!(
+            read_calendar_stream(&two),
+            Err(LineError::MultipleComponents)
+        );
+        assert_eq!(read_calendar_stream(""), Err(LineError::Empty));
+        assert_eq!(
+            read_calendar_stream("BEGIN:VCALENDAR\nUID:a@t\n"),
+            Err(LineError::Unterminated)
+        );
+
+        assert_eq!(
+            read_stream(&two)
+                .expect("vobject takes the first and ignores the rest")
+                .components
+                .len(),
+            2
         );
     }
 }
