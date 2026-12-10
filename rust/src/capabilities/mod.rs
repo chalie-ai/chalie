@@ -37,8 +37,9 @@ pub use imessage::{
     APPLE_ONLY, ImessageCapability, KEY_HANDLE, NOT_PERMITTED, RESULT_TAG, SEND_TIMEOUT_SECONDS,
 };
 pub use mail::{
-    ACTIONABLE, AnchorTriage, CustomMail, Email, INFORMATIONAL, NOISE, ServerSettings,
-    UnifiedProvider, discover_provider, email_text, list_supported_providers,
+    ACTIONABLE, AnchorTriage, CustomMail, Email, INFORMATIONAL, NOISE, Property, ServerSettings,
+    TYPE_OTHER, UnifiedProvider, VCard, VCardError, discover_provider, email_text,
+    list_supported_providers, parse_vcard, read_one,
 };
 pub use ports::{
     AppleScript, CalendarStore, ContactSource, EmailTriage, HomeEvents, HttpFetch, HttpReply,

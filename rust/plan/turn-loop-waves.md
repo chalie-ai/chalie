@@ -284,3 +284,19 @@ thing.
 Now 71 passed / 0 failed in 0.53s. Proposal for the gate law: add `cargo test --lib` as a
 fourth sequential step. `check --all-targets` compiles the tests but proves nothing about what
 they do; all three of these failures were invisible to the current gate.
+
+## W4 stage 2a — vCard reader (`mail/vcard.rs`)
+
+- D25 ruled in-house, no crate: Cargo.lock (400 pkgs) parses no vCard/ICS/XML, and `roxmltree`
+  would only serve DAV REPORT bodies. The language v1 leans on is written out instead.
+- The spec was probed, not guessed: `python3 -m venv /tmp/vobj && /tmp/vobj/bin/pip install
+  vobject` gives a live oracle (0.9.12; v1 pins `>=0.9.7`, `backend/pyproject.toml:58`).
+  Worth repeating for stage 2b — the same vobject reads ICS.
+- Four behaviours that were WRONG as guesses and are now pinned by tests: `readOne` ignores a
+  second card rather than refusing it; a line sitting before `BEGIN:VCARD` outranks the card
+  under it; one malformed line loses the whole card (`ParseError`); `EMAIL: ` indexes one
+  blank e-mail because vobject never trims the line.
+- Quoted-printable: `=_` is a literal underscore (Python's codec, not the MIME header rule);
+  `ENCODING=QUOTED-PRINTABLE` matches by exact case; charset precedence is ENCODING leftover,
+  then CHARSET, then UTF-8; a byte the charset refuses costs the card.
+- 39 mail tests, suite 90/90, fmt/check/clippy green.

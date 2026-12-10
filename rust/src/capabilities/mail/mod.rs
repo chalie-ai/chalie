@@ -11,9 +11,11 @@
 mod email;
 mod providers;
 mod triage;
+mod vcard;
 
 pub use email::Email;
 pub use providers::{
     CustomMail, ServerSettings, UnifiedProvider, discover_provider, list_supported_providers,
 };
 pub use triage::{ACTIONABLE, AnchorTriage, INFORMATIONAL, NOISE, email_text};
+pub use vcard::{Property, TYPE_OTHER, VCard, VCardError, parse_vcard, read_one};
