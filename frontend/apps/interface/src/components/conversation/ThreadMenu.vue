@@ -1,17 +1,24 @@
 <script setup lang="ts">
+import type { IconName } from '@chalie/shared';
 import { Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useSessionStore } from '../../stores/session';
 import { useProjectsStore } from '../../stores/projects';
 import { PROJECT_COLOURS } from '../../api/projects';
 import { isTurnWorking } from '../../utils/turnDom';
+import DeleteThreadDialog from './DeleteThreadDialog.vue';
 
-const props = defineProps<{
-  turnId: number;
-  type: string;
-  archived: boolean;
-  projectId: number | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    turnId: number;
+    type: string;
+    archived: boolean;
+    projectId: number | null;
+    title?: string;
+    triggerIcon?: IconName;
+  }>(),
+  { title: 'Thread', triggerIcon: 'menu' },
+);
 
 const emit = defineEmits<{ rename: [] }>();
 
@@ -26,6 +33,7 @@ const formRef = ref<HTMLFormElement | null>(null);
 const nameRef = ref<HTMLInputElement | null>(null);
 const menuOpen = ref(false);
 const working = ref(false);
+const confirming = ref(false);
 
 const view = ref<'main' | 'projects' | 'new'>('main');
 
@@ -57,6 +65,7 @@ function onMenuKeydown(e: KeyboardEvent): void {
     triggerRef.value?.focus();
     return;
   }
+  if (chooseShortcutKey(e)) return;
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   if (formRef.value?.contains(document.activeElement)) return;
   e.preventDefault();
@@ -66,9 +75,29 @@ function onMenuKeydown(e: KeyboardEvent): void {
   items[(at + step + items.length) % items.length]?.focus();
 }
 
+function chooseShortcutKey(e: KeyboardEvent): boolean {
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return false;
+  const item = menuRef.value?.querySelector<HTMLButtonElement>(`[data-menu-key="${e.key.toLowerCase()}"]:not(:disabled)`);
+  if (!item) return false;
+  e.preventDefault();
+  item.click();
+  return true;
+}
+
 function chooseArchive(): void {
   closeMenu();
   void session.setThreadArchived(props.turnId, props.type, !props.archived);
+}
+
+function chooseFork(): void {
+  closeMenu();
+  void session.forkThread(props.turnId, props.type);
+}
+
+function chooseDelete(): void {
+  closeMenu();
+  confirming.value = true;
 }
 
 function chooseRename(): void {
@@ -172,9 +201,10 @@ onBeforeUnmount(() => {
       aria-label="Thread options"
       aria-haspopup="menu"
       :aria-expanded="menuOpen"
+      draggable="false"
       @click.stop="toggleMenu"
     >
-      <Icon name="menu" :size="16" />
+      <Icon :name="triggerIcon" :size="16" />
     </button>
 
     <div
@@ -183,30 +213,35 @@ onBeforeUnmount(() => {
       class="menu-panel thread-menu__menu"
       role="menu"
       aria-label="Thread options"
+      @click.stop
       @keydown="onMenuKeydown"
     >
       <template v-if="view === 'main'">
         <button
+          v-if="!archived"
           type="button"
           class="menu-item thread-menu__item"
           role="menuitem"
+          data-menu-key="r"
+          @click="chooseRename"
+        >
+          <Icon name="pencil" :size="16" />
+          <span class="thread-menu__label">Rename</span>
+          <span class="thread-menu__key" aria-hidden="true">R</span>
+        </button>
+        <button
+          type="button"
+          class="menu-item thread-menu__item"
+          role="menuitem"
+          data-menu-key="a"
           :disabled="!archived && working"
           :title="!archived && working ? 'Archive once it finishes' : undefined"
           @click="chooseArchive"
         >
           <Icon v-if="archived" name="rotate-ccw" :size="16" />
           <Icon v-else name="archive" :size="16" />
-          <span>{{ archived ? 'Restore' : 'Archive' }}</span>
-        </button>
-        <button
-          v-if="!archived"
-          type="button"
-          class="menu-item thread-menu__item"
-          role="menuitem"
-          @click="chooseRename"
-        >
-          <Icon name="pencil" :size="16" />
-          <span>Rename</span>
+          <span class="thread-menu__label">{{ archived ? 'Restore' : 'Archive' }}</span>
+          <span class="thread-menu__key" aria-hidden="true">A</span>
         </button>
         <button
           v-if="!archived"
@@ -218,8 +253,35 @@ onBeforeUnmount(() => {
           @click="openProjects"
         >
           <Icon name="folder" :size="16" />
-          <span>Project</span>
+          <span class="thread-menu__label">Project</span>
           <Icon name="chevron-right" :size="16" />
+        </button>
+        <button
+          type="button"
+          class="menu-item thread-menu__item"
+          role="menuitem"
+          data-menu-key="f"
+          :disabled="working"
+          :title="working ? 'Fork once it finishes' : undefined"
+          @click="chooseFork"
+        >
+          <Icon name="git-fork" :size="16" />
+          <span class="thread-menu__label">Fork</span>
+          <span class="thread-menu__key" aria-hidden="true">F</span>
+        </button>
+        <div class="thread-menu__divider" role="separator"></div>
+        <button
+          type="button"
+          class="menu-item thread-menu__item thread-menu__item--danger"
+          role="menuitem"
+          data-menu-key="d"
+          :disabled="!archived && working"
+          :title="!archived && working ? 'Delete once it finishes' : undefined"
+          @click="chooseDelete"
+        >
+          <Icon name="trash-2" :size="16" />
+          <span class="thread-menu__label">Delete</span>
+          <span class="thread-menu__key" aria-hidden="true">D</span>
         </button>
       </template>
 
@@ -301,6 +363,14 @@ onBeforeUnmount(() => {
         </form>
       </template>
     </div>
+
+    <DeleteThreadDialog
+      v-if="confirming"
+      :turn-id="turnId"
+      :type="type"
+      :title="title"
+      @close="confirming = false"
+    />
   </div>
 </template>
 
@@ -338,6 +408,39 @@ onBeforeUnmount(() => {
 
 .thread-menu__item--back {
   color: var(--muted);
+}
+
+.thread-menu__item--danger {
+  color: var(--deny-text);
+}
+
+.thread-menu__item--danger:hover:not(:disabled) {
+  background: var(--deny);
+  color: var(--on-pink);
+}
+
+.thread-menu__item--danger:disabled {
+  color: var(--muted);
+}
+
+.thread-menu__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thread-menu__key {
+  flex-shrink: 0;
+  margin-left: var(--space-md);
+  color: var(--muted);
+  font-size: var(--fs-mono);
+}
+
+.thread-menu__divider {
+  height: 1px;
+  margin: var(--space-xs) 0;
+  background: var(--line);
 }
 
 .thread-menu__projects {

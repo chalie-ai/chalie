@@ -96,6 +96,21 @@ class ThreadRead(Response):
     unread: bool
 
 
+class ThreadDelete(Response):
+    """``/api/threads/delete/<turn_id>`` body — the thread that is gone for good."""
+
+    thread_id: int
+    type: str
+
+
+class ThreadFork(Response):
+    """``/api/threads/fork/<turn_id>`` body — the new thread, by row id and turn number."""
+
+    id: int
+    turn_id: int
+    type: str
+
+
 class TurnExecution(Response):
     """One turn's DB-backed lifecycle row, returned by ``POST /api/threads/<turn_id>``."""
 

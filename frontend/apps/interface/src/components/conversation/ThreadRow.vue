@@ -5,6 +5,7 @@ import type { ThreadBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { quotePreview } from '../../utils/quoteBlocks';
 import { THREAD_DND_MIME, beginThreadDrag, endThreadDrag } from '../../utils/threadDrag';
+import ThreadMenu from './ThreadMenu.vue';
 
 const props = withDefaults(
   defineProps<{ block: ThreadBlock; type?: string }>(),
@@ -62,6 +63,20 @@ function onDragEnd(): void {
     <div class="thread-row__main">
       <div class="thread-row__top">
         <span class="thread-row__title">{{ title }}</span>
+        <ThreadMenu
+          v-if="isCurrent"
+          class="thread-row__menu"
+          draggable="false"
+          trigger-icon="ellipsis"
+          :turn-id="block.thread_id"
+          :type="type"
+          :archived="!!block.archived"
+          :project-id="block.project_id ?? null"
+          :title="title"
+          @rename="session.requestRename()"
+          @dragstart.stop.prevent
+          @keydown.stop
+        />
       </div>
     </div>
   </div>
@@ -105,6 +120,15 @@ function onDragEnd(): void {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+}
+
+.thread-row .thread-row__menu {
+  align-self: center;
+}
+
+.thread-row .thread-row__menu .thread-menu__trigger {
+  width: 20px;
+  height: 20px;
 }
 
 .thread-row__title {

@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 class TurnSignal(WsMessage):
-    """A lean transient turn-progress frame: updated, provider_retry, context_size, message_queue, compacting or compacted."""
+    """A lean transient turn-progress frame: updated, deleted, provider_retry, context_size, message_queue, compacting or compacted."""
 
     @classmethod
     def updated(cls, mp: "MessageProcessor") -> Self:
@@ -27,6 +27,14 @@ class TurnSignal(WsMessage):
     @classmethod
     def queued(cls, type_: str, thread_id: int) -> Self:
         return cls(status="message_queue", type=type_, thread_id=thread_id)
+
+    @classmethod
+    def upserted(cls, type_: str, thread_id: int) -> Self:
+        return cls(status="updated", type=type_, thread_id=thread_id)
+
+    @classmethod
+    def deleted(cls, type_: str, thread_id: int) -> Self:
+        return cls(status="deleted", type=type_, thread_id=thread_id)
 
     @classmethod
     def provider_retry(

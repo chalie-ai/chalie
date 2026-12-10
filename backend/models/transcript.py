@@ -5,6 +5,7 @@ from typing import ClassVar, Self, cast
 
 from configs.enums.channels import DELEGATE_CHANNEL_SPAN
 from models.model import Model
+from models.setting import Setting
 
 _CHILD_ROW_LAG = timedelta(minutes=1)
 
@@ -57,14 +58,31 @@ class Transcript(Model):
 
     UNCATEGORISED: ClassVar[str] = "none"
 
+    TURN_WATERMARK: ClassVar[str] = "thread_turn_watermark"
+
     @classmethod
     def next_turn_id(cls, turn_id: int | None, channel: str) -> int:
+        if turn_id is not None:
+            return turn_id
         row = cls._bound_connection().execute(
-            "SELECT COALESCE(?, (SELECT COALESCE(MAX(turn_id), 0) + 1 "
-            "FROM transcript WHERE channel = ?))",
-            (turn_id, channel),
+            "SELECT COALESCE(MAX(turn_id), 0) + 1 FROM transcript WHERE channel = ?",
+            (channel,),
         ).fetchone()
-        return int(row[0])
+        return max(int(row[0]), cls.turn_watermark(channel) + 1)
+
+    @classmethod
+    def turn_watermark(cls, channel: str) -> int:
+        raw = Setting.get_value(f"{cls.TURN_WATERMARK}:{channel}")
+        return int(raw) if raw is not None and raw.isdigit() else 0
+
+    @classmethod
+    def retire_turn_id(cls, channel: str, turn_id: int) -> None:
+        if turn_id <= cls.turn_watermark(channel):
+            return
+        Setting.set(
+            f"{cls.TURN_WATERMARK}:{channel}", str(turn_id), "int",
+            "Highest thread number this channel has ever used, so a deleted thread's number is never handed out again",
+        )
 
     @classmethod
     def settle0(cls, channel: str, turn_id: int) -> int | None:
@@ -107,6 +125,29 @@ class Transcript(Model):
             (channel, turn_id),
         ).fetchall()
         return [int(r[0]) for r in rows]
+
+    _COPY_EXCLUDED: ClassVar[tuple[str, ...]] = ("id", "turn_id", "thread_id")
+
+    @classmethod
+    def copy_turn(cls, channel: str, turn_id: int, into_turn_id: int, thread_id: int) -> int:
+        copied = ", ".join(name for name in cls.__columns__ if name not in cls._COPY_EXCLUDED)
+        table = cls.get_table()
+        conn = cls._bound_connection()
+        newest = conn.execute(
+            f"SELECT CAST((julianday('now') - MAX(julianday(created_at))) * 86400 AS INTEGER) "
+            f"FROM {table} WHERE channel = ? AND turn_id = ?",
+            (channel, turn_id),
+        ).fetchone()
+        inserted = conn.execute(
+            f"INSERT INTO {table} ({copied}, turn_id, thread_id) "
+            f"SELECT {copied}, ?, ? FROM {table} WHERE channel = ? AND turn_id = ? ORDER BY id",
+            (into_turn_id, thread_id, channel, turn_id),
+        )
+        conn.execute(
+            f"UPDATE {table} SET created_at = datetime(created_at, ?) WHERE channel = ? AND turn_id = ?",
+            (f"{int(newest[0] or 0)} seconds", channel, into_turn_id),
+        )
+        return inserted.rowcount
 
     @classmethod
     def joined_since(cls, channel: str, turn_id: int, after_id: int) -> list[Self]:

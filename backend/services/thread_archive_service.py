@@ -31,15 +31,15 @@ def thread_list_channels() -> tuple[str, ...]:
 class ThreadArchiveService:
     """The shared archive rule, and the hourly idle sweep that uses it."""
 
-    WORKING: ClassVar[str] = "This thread is still working. Archive it once it finishes."
-    SUBAGENT: ClassVar[str] = "A subagent in this thread is still working. Archive it once it finishes."
+    WORKING: ClassVar[str] = "This thread is still working. {verb} it once it finishes."
+    SUBAGENT: ClassVar[str] = "A subagent in this thread is still working. {verb} it once it finishes."
 
     @staticmethod
-    def refusal(channel: str, turn_id: int) -> str | None:
+    def refusal(channel: str, turn_id: int, verb: str = "Archive") -> str | None:
         if TurnExecution.open_turn(channel, turn_id) is not None:
-            return ThreadArchiveService.WORKING
+            return ThreadArchiveService.WORKING.format(verb=verb)
         if awaits_reply(channel, turn_id):
-            return ThreadArchiveService.SUBAGENT
+            return ThreadArchiveService.SUBAGENT.format(verb=verb)
         return None
 
     @staticmethod

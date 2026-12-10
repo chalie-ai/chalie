@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import TypeVar, cast
+
+from models.agent import Agent
+from models.compaction import Compaction
+from models.message_queue import MessageQueue
+from models.model import Model
+from models.query import Query
+from models.thread import Thread
+from models.transcript import Transcript
+from models.tool_call import ToolCall
+from models.turn_execution import TurnExecution
+from services.database import Database
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=Model)
+
+
+class ThreadDeleteService:
+    """Hard-removes a thread and everything that exists only for it."""
+
+    @staticmethod
+    def remove(channel: str, turn_id: int, guard: Callable[[str, int], None]) -> None:
+        with Database.transaction():
+            guard(channel, turn_id)
+            lanes = ThreadDeleteService._lanes(channel, turn_id)
+            for lane_channel, lane_turn in lanes:
+                ThreadDeleteService._purge(lane_channel, lane_turn)
+            Transcript.retire_turn_id(channel, turn_id)
+        logger.info("[THREAD DELETE] channel=%s turn=%d removed lanes=%d", channel, turn_id, len(lanes))
+
+    @staticmethod
+    def _lanes(channel: str, turn_id: int) -> list[tuple[str, int | None]]:
+        lanes: list[tuple[str, int | None]] = [(channel, turn_id)]
+        seen = {channel}
+        index = 0
+        while index < len(lanes):
+            lane_channel, lane_turn = lanes[index]
+            index += 1
+            spawns = (
+                Agent.spawned_by(lane_channel) if lane_turn is None
+                else Agent.spawned_on(lane_channel, lane_turn)
+            )
+            for agent in spawns:
+                if agent.channel not in seen:
+                    seen.add(agent.channel)
+                    lanes.append((agent.channel, None))
+        return lanes
+
+    @staticmethod
+    def _purge(channel: str, turn_id: int | None) -> None:
+        rows = ThreadDeleteService._lane(Transcript.filter("channel", channel), "turn_id", turn_id)
+        transcript_ids = cast("list[int]", rows.pluck("id"))
+        ToolCall.filter_in("transcript_id", transcript_ids).delete()
+        compactions = Compaction.filter("channel", channel)
+        if turn_id is not None:
+            compactions = compactions.filter_in("opening_id", transcript_ids)
+        compactions.delete()
+        rows.delete()
+        ThreadDeleteService._lane(Agent.filter("spawned_by_channel", channel), "spawned_in_turn", turn_id).delete()
+        ThreadDeleteService._lane(MessageQueue.filter("channel", channel), "thread_id", turn_id).delete()
+        ThreadDeleteService._lane(TurnExecution.filter("channel", channel), "turn_id", turn_id).delete()
+        ThreadDeleteService._lane(Thread.filter("channel", channel), "turn_id", turn_id).delete()
+
+    @staticmethod
+    def _lane(query: Query[T], column: str, turn_id: int | None) -> Query[T]:
+        return query if turn_id is None else query.filter(column, turn_id)

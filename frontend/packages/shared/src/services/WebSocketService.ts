@@ -9,7 +9,7 @@ export interface WsPingEvent {
   type: 'ping';
 }
 
-export type WsTurnStatus = 'updated' | 'provider_retry' | 'context_size';
+export type WsTurnStatus = 'updated' | 'deleted' | 'provider_retry' | 'context_size';
 export interface WsTurnSignal {
   status: WsTurnStatus;
   type?: string | null;

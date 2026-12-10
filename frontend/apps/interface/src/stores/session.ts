@@ -13,6 +13,7 @@ import {
   getTurnEl,
   isTurnWorking,
   liveWorkingKeys,
+  removeTurn,
   nextTicket,
   resolveScopeContainer,
   setTurnDone,
@@ -52,6 +53,7 @@ export const useSessionStore = defineStore('session', {
     panelDelegateTitle: '',
     listArchived: false,
     archivedCount: 0,
+    renameTick: 0,
     searchOpen: false,
     schedulerDockOpen: false,
     _onAuthFailure: null as (() => void) | null,
@@ -74,6 +76,8 @@ export const useSessionStore = defineStore('session', {
         getPanelType: () => this.panelType,
         setErrorMessage: (message) => { this.errorMessage = message; },
         finishTurn: (turnId, type) => this._finishTurn(turnId, type),
+        closePanel: () => this.closeThreadPanel(),
+        refreshArchivedCount: () => void this.refreshArchivedCount(),
       });
       registerPanelView(() => ({ turnId: this.panelThreadId, type: this.panelType }));
 
@@ -374,6 +378,48 @@ export const useSessionStore = defineStore('session', {
       void this.refreshArchivedCount();
       await this._rereadThread(turnId, type);
       return true;
+    },
+
+    async deleteThread(turnId: number, type: string): Promise<boolean> {
+      const failure = "Couldn't delete the thread.";
+      try {
+        await convoApi.deleteThread(turnId, type);
+      } catch (err) {
+        console.error('[Session] Delete failed:', err);
+        _changeRefusal = err instanceof HttpError && err.error ? err.error : failure;
+        this.errorMessage = _changeRefusal;
+        return false;
+      }
+      if (this.errorMessage === _changeRefusal) this.errorMessage = null;
+      removeTurn(turnId, type);
+      if (turnId === this.panelThreadId && type === this.panelType) {
+        this.closeThreadPanel();
+      }
+      void this.refreshArchivedCount();
+      showToast('Thread deleted.', undefined, 4500);
+      return true;
+    },
+
+    async forkThread(turnId: number, type: string): Promise<number | null> {
+      const failure = "Couldn't fork the thread.";
+      let forked: { id: number; turn_id: number; type: string };
+      try {
+        forked = await convoApi.forkThread(turnId, type);
+      } catch (err) {
+        console.error('[Session] Fork failed:', err);
+        _changeRefusal = err instanceof HttpError && err.error ? err.error : failure;
+        this.errorMessage = _changeRefusal;
+        return null;
+      }
+      if (this.errorMessage === _changeRefusal) this.errorMessage = null;
+      this.listArchived = false;
+      await this.loadRecentConversation();
+      this.openThreadPanel(forked.turn_id, forked.type || type);
+      return forked.turn_id;
+    },
+
+    requestRename(): void {
+      this.renameTick += 1;
     },
 
     async setThreadProject(turnId: number, type: string, projectId: number | null): Promise<boolean> {

@@ -326,6 +326,8 @@ if (delegateMode) {
       void _openTurn(turnId, type);
     },
   );
+
+  watch(() => session.renameTick, () => startRename());
 }
 
 function isPanelTurn(detail: { turnId: number; type?: string; channel?: string }): boolean {
@@ -508,6 +510,7 @@ onBeforeUnmount(() => {
           :type="session.panelType"
           :archived="archived"
           :project-id="projectId"
+          :title="heading"
           @rename="startRename"
         />
       </template>

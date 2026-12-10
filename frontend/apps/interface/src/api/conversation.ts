@@ -203,6 +203,25 @@ export const conversation = {
       .then((body) => body.result);
   },
 
+  deleteThread(turnId: number, type: string): Promise<{ thread_id: number; type: string }> {
+    return api
+      .del<SingleEnvelope<{ thread_id: number; type: string }>>(
+        `/api/threads/delete/${turnId}?type=${encodeURIComponent(type)}`,
+      )
+      .then((body) => body.result);
+  },
+
+  forkThread(
+    turnId: number,
+    type: string,
+  ): Promise<{ id: number; turn_id: number; type: string }> {
+    return api
+      .post<SingleEnvelope<{ id: number; turn_id: number; type: string }>>(
+        `/api/threads/fork/${turnId}?type=${encodeURIComponent(type)}`,
+      )
+      .then((body) => body.result);
+  },
+
   markThreadRead(turnId: number, type: string): Promise<void> {
     return api
       .post<SingleEnvelope<{ thread_id: number; unread: boolean }>>(

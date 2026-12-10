@@ -9,6 +9,7 @@ import {
   findTurnType,
   hasDelegateSurface,
   nextTicket,
+  removeTurn,
   setTurnDone,
   setTurnWorking,
   upsertDelegateTurn,
@@ -28,6 +29,8 @@ export interface SessionHooks {
   getPanelType(): string;
   setErrorMessage(message: string): void;
   finishTurn(turnId: number, type: string): Promise<void>;
+  closePanel?(): void;
+  refreshArchivedCount?(): void;
 }
 
 let _hooks: SessionHooks | null = null;
@@ -143,6 +146,15 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
       }
       if (reloadShownTurn(changed, type)) return true;
       void _refetchAndUpsert(turnId, type);
+      return true;
+    }
+    case 'deleted': {
+      if (turnId == null) return true;
+      const type = resolveFrameType(turnId, (data as { type?: string | null }).type);
+      if (type == null) return true;
+      removeTurn(turnId, type);
+      if (isOpenPanelTurn(turnId, type)) hooks().closePanel?.();
+      hooks().refreshArchivedCount?.();
       return true;
     }
     case 'provider_retry':

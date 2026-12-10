@@ -384,6 +384,7 @@ export function removeTurn(turnId: number, type: string, ticket?: number): void 
       host.remove();
     }
   }
+  notifyUpserted({ turnId, type });
   _liveDone.delete(workingKey(turnId, type));
   if (_liveWorking.delete(workingKey(turnId, type))) {
     document.dispatchEvent(
