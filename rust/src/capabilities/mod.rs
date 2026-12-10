@@ -19,12 +19,11 @@ mod base;
 mod contact_resolver;
 mod home;
 mod imessage;
+mod mail;
 mod ports;
 mod telegram;
 mod ubiquiti;
 
-// `mail` is staged: it is declared here as soon as its first stage lands, so
-// wave 4 compiles at every commit.
 pub use base::{CapabilityCommon, NOT_CONNECTED};
 pub use contact_resolver::{
     CONTACT_KEY_PREFIX, ContactIndex, index_contact_profile, index_person, parse_contact_row,
@@ -36,6 +35,10 @@ pub use home::{
 };
 pub use imessage::{
     APPLE_ONLY, ImessageCapability, KEY_HANDLE, NOT_PERMITTED, RESULT_TAG, SEND_TIMEOUT_SECONDS,
+};
+pub use mail::{
+    ACTIONABLE, AnchorTriage, CustomMail, Email, INFORMATIONAL, NOISE, ServerSettings,
+    UnifiedProvider, discover_provider, email_text, list_supported_providers,
 };
 pub use ports::{
     AppleScript, CalendarStore, ContactSource, EmailTriage, HomeEvents, HttpFetch, HttpReply,

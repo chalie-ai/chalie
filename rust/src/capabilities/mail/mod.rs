@@ -1,0 +1,19 @@
+//! The mail capability — v1 `backend/capabilities/mail_capability/` (2,919 lines over
+//! six modules, the largest package in the port and the reason wave 4 is staged:
+//! providers + triage (219) → carddav + caldav (1,085) → imap_handler (569) →
+//! capability.py (1,045), each gated and committed on its own.
+//!
+//! This stage is the part with no I/O in it: the address helpers, the provider table,
+//! and triage. The IMAP, CalDAV and CardDAV handlers sit behind the seams in
+//! [`super::ports`] (`ImapMail`, `MailTransport`, `CalendarStore`, `ContactSource`,
+//! `EmailTriage`) and arrive with the packages that implement them.
+
+mod email;
+mod providers;
+mod triage;
+
+pub use email::Email;
+pub use providers::{
+    CustomMail, ServerSettings, UnifiedProvider, discover_provider, list_supported_providers,
+};
+pub use triage::{ACTIONABLE, AnchorTriage, INFORMATIONAL, NOISE, email_text};

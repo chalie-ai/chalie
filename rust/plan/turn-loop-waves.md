@@ -240,3 +240,47 @@ are sorted before joining, v1 walks its jar in insertion order; (3) `ports::Meth
 `default` parameter keys, which `string_fields` did not; (5) Ubiquiti's `verify_ssl` defaults
 **off** (`capability.py:100`) while home's defaults on — the two helpers are not shared because
 v1's are not the same.
+
+## W4 stage 1: mail, the half with no I/O
+
+| file | lines | tests | v1 source |
+| --- | --- | --- | --- |
+| `src/capabilities/mail/email.rs` | 147 | 5 | `utils/email_utils.py` (28) |
+| `src/capabilities/mail/providers.rs` | 352 | 7 | `mail_capability/providers.py` (145) |
+| `src/capabilities/mail/triage.rs` | 290 | 8 | `mail_capability/email_triage.py` (74) |
+| `src/capabilities/mail/mod.rs` | 19 | 0 | — |
+
+`mod mail;` is declared in `capabilities/mod.rs` and its surface re-exported, so the crate
+compiles while the capability body is still to come; `wired_packages()` does not list mail yet.
+
+No `regex` crate was added for `Email.validate`. v1's expression (`email_utils.py:5-9`) is
+written out instead: `atext` local part, one `@`, then 2..n labels of 1..=63 chars, alnum at
+both ends. Every accept/reject row was checked against v1's own expression run in python —
+it accepts `x@a-b.com` and `x@123.456`, rejects `a@b@c.com`, `dylan@icloud`, `dylan@icloud.com.`.
+The first pass missed `.` in the local-part class; the oracle caught it.
+
+Triage reuses `tools::search::Embedder` rather than opening a second embedding seam. The three
+anchors are embedded once and cached; a failed embed leaves the cache empty — what v1's
+propagating exception leaves `_anchor_cache` as (`email_triage.py:32`) — and the seam reports
+"no opinion", which is a fork: v1 has no such arm, the failure escapes `classify_email`.
+
+## The unit suite had been broken since `1529ecf4`
+
+`cargo test --lib` had never run end to end — the lane gate is fmt, clippy and check, and none
+of the three runs the tests. The suite hung, and behind the hang two tests asserted the wrong
+thing.
+
+1. `contact_resolver.rs` — `parse_contact_row(&rows.lock().unwrap()[0].0,
+   &rows.lock().unwrap()[0].1)`: two guards on one std mutex in one expression. Temporaries
+   live to the end of the statement and std mutexes are not reentrant, so the test deadlocked
+   and the whole suite blocked on it.
+2. `imessage` — asserted the configure error carried AppleScript's raw `denied`. v1
+   (`capability.py:144-152`) puts the *mapped* reason in the config error, so the text is the
+   automation hint. The Rust was right, the test was wrong.
+3. `ubiquiti::rest` — the fake console carried a trailing slash on its url. v1 strips it when
+   reading the credential (`capability.py:77`), so `Session.made_with` (`:59-61`) dropped the
+   stored session and the 401-retry path under test never ran. Again the Rust was right.
+
+Now 71 passed / 0 failed in 0.53s. Proposal for the gate law: add `cargo test --lib` as a
+fourth sequential step. `check --all-targets` compiles the tests but proves nothing about what
+they do; all three of these failures were invisible to the current gate.
