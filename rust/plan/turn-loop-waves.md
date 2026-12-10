@@ -300,3 +300,25 @@ they do; all three of these failures were invisible to the current gate.
   `ENCODING=QUOTED-PRINTABLE` matches by exact case; charset precedence is ENCODING leftover,
   then CHARSET, then UTF-8; a byte the charset refuses costs the card.
 - 39 mail tests, suite 90/90, fmt/check/clippy green.
+
+## W4 stage 2b — one line grammar for vCard and iCalendar (`mail/lines.rs`)
+
+- RFC 6350 §3 and RFC 5545 §3.4 are the same text: `NAME;PARAM=value` content lines, folded
+  with a leading space or tab, wrapped in `BEGIN:`/`END:` components. v1 reads cards with
+  `vobject` and events with `icalendar` — two libraries, one grammar. So the grammar is
+  written once in `mail/lines.rs` and both readers sit on it.
+- What moved out of `vcard.rs` (747 → 439 lines): `unfold`, the name/parameter runs,
+  v2.1 quoted-printable and charset decoding, `split_structured`, `LineError`. What stays is
+  only-a-card: `VCard`, `FN`/`N`/`ORG`/`EMAIL`/`TEL` semantics, `contact_profile`, `parse_vcard`.
+- Two object-selection policies, on purpose, not two parsers:
+  `read_one` stops at the end of the first object because `vobject.readOne` does — a second
+  card is never seen, so garbage after it cannot cost a contact (`base.py:1290`).
+  `read_stream` reads every component because v1 walks `icalendar.Calendar().walk()`
+  (`caldav_handler.py:233`), where a bad line legitimately loses the event set.
+- `VCardError` is gone; one `LineError` says why a stream yields nothing. vobject and
+  icalendar both raise out of the line parser, so the two error sets were the same set.
+- `Component`, `Stream`, `read_stream`, `LineError`, `Property` are re-exported at the
+  capability boundary — the CardDAV/CalDAV wire layer that follows is their first consumer.
+- One test expectation was wrong rather than the code: `"Grech\;Ann;;"` carries two
+  unescaped separators, so it splits into three fields, not four. Python's own split agrees.
+- 97 passed / 0 failed. fmt / clippy -D warnings / check --all-targets green, zero warnings.

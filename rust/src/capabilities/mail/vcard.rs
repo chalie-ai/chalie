@@ -1,9 +1,10 @@
 //! vCard reading — v1 `mail_capability/carddav_handler.py`: `parse_vcard` (`:117-146`) and
 //! the four field helpers that read a parsed card (`:275-330`). v1 hands the text to
 //! `vobject.readOne` and then walks `card.contents`; there is no vobject in Rust and nothing
-//! in the dependency graph parses vCard, so the language v1 actually depends on is written
-//! out here: folded lines, `NAME;PARAM=value:value`, v2.1 quoted-printable, and the `N` and
-//! `ORG` splitting vobject does underneath.
+//! in the dependency graph parses vCard. The line grammar those calls depend on — folded
+//! lines, `NAME;PARAM=value`, v2.1 quoted-printable — is vCard's and iCalendar's alike, so it
+//! lives once in [`super::lines`]. What is only a card stays here: which object `readOne`
+//! hands back, and what `FN`, `N`, `ORG`, `EMAIL` and `TEL` mean.
 //!
 //! The grammar is not guessed: it was probed against vobject itself (0.9.12 in a throwaway
 //! venv; v1 pins `vobject>=0.9.7`, `backend/pyproject.toml:58`) and read at the source —
@@ -13,6 +14,9 @@
 //! a second `=` inside one parameter run, nested components other than `VCARD`, and the
 //! group prefix when `GROUP.` is not followed by a second name.
 
+use super::lines::{
+    LineError, Property, marker, parse_property, split_structured, text_value, typed_entry, unfold,
+};
 use serde_json::{Map, Value};
 
 /// v1 `_vcard_text`/`parse_vcard` look properties up by these names. vobject keys
@@ -30,58 +34,8 @@ const KEY_TITLE: &str = "title";
 /// (`carddav_handler.py:317`).
 pub const TYPE_OTHER: &str = "other";
 
-/// Why a text yields no card. v1 turns every one of these into a `None` and a debug line
-/// (`carddav_handler.py:135-138`), so the variants exist only to make that log honest.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum VCardError {
-    /// Nothing readable in the text: `readOne` returns no object at all.
-    NoVCard,
-    /// A line that is not `NAME[;PARAM...]VALUE` — a bare word, a space before the `:`, a
-    /// parameter run that never ends. vobject raises `ParseError` out of the line parser
-    /// (`base.py:872`), so one bad line costs the whole card, not just the line.
-    UnparseableLine,
-    /// A card that opens and never closes.
-    Unterminated,
-    /// `END:VCARD` with no card open in front of it.
-    StrayEnd,
-    /// A quoted-printable value that is not valid in the charset the line declares. vobject
-    /// raises from inside `ContentLine.__init__` (`base.py:357-362`), so v1 loses the card.
-    BadEncoding,
-}
-
-/// One property line: v1 sees these as vobject's `obj` — a `value` and a `params` map
-/// (`carddav_handler.py:22`, `:308-315`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Property {
-    /// Lower-cased property name.
-    pub name: String,
-    /// Parameter name in upper case, each with its value list: `TYPE=HOME,VOICE` is one
-    /// parameter holding two values, which is how vobject hands it to v1.
-    pub params: Vec<(String, Vec<String>)>,
-    /// The value with any quoted-printable decoding applied and any folding already
-    /// removed. Not trimmed: v1 trims at the point of use.
-    pub value: String,
-}
-
-impl Property {
-    fn param(&self, name: &str) -> Option<&[String]> {
-        self.params
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, values)| values.as_slice())
-    }
-
-    /// v1 `_vcard_typed_list` reads `params["TYPE"]`, taking the first entry of a list or
-    /// the whole of a string, lower-cased (`:310-315`).
-    fn type_of(&self) -> String {
-        self.param("TYPE")
-            .and_then(|values| values.first())
-            .map(|first| first.to_lowercase())
-            .unwrap_or_default()
-    }
-}
-
-/// A parsed card: the properties in file order, as vobject's `contents` keeps them per name.
+/// The properties of the object `readOne` returned, in file order — v1 walks
+/// `card.contents`, which vobject keeps in that order (`carddav_handler.py:133`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VCard {
     properties: Vec<Property>,
@@ -103,7 +57,7 @@ impl VCard {
         self.properties(name)
             .into_iter()
             .next()
-            .map_or_else(String::new, |property| property.value.trim().to_string())
+            .map_or_else(String::new, text_value)
     }
 
     /// v1 `_vcard_name` (`:285-295`): vobject parses `N` into a `Name` with `.given` and
@@ -115,7 +69,7 @@ impl VCard {
         let Some(property) = self.properties(KEY_NAME).into_iter().next() else {
             return (String::new(), String::new());
         };
-        let parts = split_structured(&property.value);
+        let parts = split_structured(&property.value, ';');
         let family = parts.first().map(String::as_str).unwrap_or("").trim();
         let given = parts.get(1).map(String::as_str).unwrap_or("").trim();
         (given.to_string(), family.to_string())
@@ -147,23 +101,7 @@ impl VCard {
         self.properties(name)
             .into_iter()
             .filter(|property| !property.value.is_empty())
-            .map(|property| {
-                let mut entry = Map::new();
-                entry.insert(
-                    "value".to_string(),
-                    Value::String(property.value.trim().to_string()),
-                );
-                let type_name = property.type_of();
-                entry.insert(
-                    "type".to_string(),
-                    Value::String(if type_name.is_empty() {
-                        TYPE_OTHER.to_string()
-                    } else {
-                        type_name
-                    }),
-                );
-                entry
-            })
+            .map(|property| typed_entry(property, TYPE_OTHER))
             .collect()
     }
 }
@@ -216,23 +154,28 @@ pub fn contact_profile(card: &VCard) -> Option<Map<String, Value>> {
 /// v1's `vobject.readOne` (`carddav_handler.py:132`): the first object in the stream, or
 /// nothing. `readOne` reads to the end of that object and never looks at what follows, so a
 /// second card in the same text is not refused, it is simply not seen (`base.py:1290`).
-pub fn read_one(vcard_data: &str) -> Result<VCard, VCardError> {
-    let lines = unfold(vcard_data);
+///
+/// The line grammar itself is [`super::lines`], which vCard and iCalendar share. What is
+/// vCard-specific here is the object selection: only `BEGIN:VCARD` / `END:VCARD` open and
+/// close the object, the loose lines in front of a card outrank the card under them, and the
+/// reader stops at the end of the first object. [`super::lines::read_stream`] instead reads
+/// every component in the stream, which is what a CalDAV event set needs.
+pub fn read_one(vcard_data: &str) -> Result<VCard, LineError> {
     let mut depth = 0_usize;
     let mut properties: Vec<Property> = Vec::new();
     let mut loose: Vec<Property> = Vec::new();
 
-    for line in lines {
+    for line in unfold(vcard_data) {
         if line.trim().is_empty() {
             continue;
         }
-        if is_marker(line.trim(), "BEGIN", "VCARD") {
+        if card_marker(line.trim(), "BEGIN") {
             depth += 1;
             continue;
         }
-        if is_marker(line.trim(), "END", "VCARD") {
+        if card_marker(line.trim(), "END") {
             if depth == 0 {
-                return Err(VCardError::StrayEnd);
+                return Err(LineError::StrayEnd);
             }
             depth -= 1;
             if depth == 0 {
@@ -245,278 +188,27 @@ pub fn read_one(vcard_data: &str) -> Result<VCard, VCardError> {
             // returns, with the card nested under a key v1 never reads. So the loose line
             // wins: `FN:Junk` above a `FN:Real` indexes as Junk.
             loose.push(parse_property(&line)?);
-        } else if depth == 1 {
+        } else {
             properties.push(parse_property(&line)?);
         }
     }
 
     if depth > 0 {
-        return Err(VCardError::Unterminated);
+        return Err(LineError::Unterminated);
     }
     if !loose.is_empty() {
         return Ok(VCard { properties: loose });
     }
     if properties.is_empty() {
-        return Err(VCardError::NoVCard);
+        return Err(LineError::Empty);
     }
     Ok(VCard { properties })
 }
 
-fn is_marker(line: &str, key: &str, value: &str) -> bool {
-    let Some((name, rest)) = line.split_once(':') else {
-        return false;
-    };
-    name.eq_ignore_ascii_case(key) && rest.trim().eq_ignore_ascii_case(value)
-}
-
-/// RFC 6350 §3.1 line folding: a line continuing with one space or tab belongs to the one
-/// before it. vobject unfolds the same way before v1 ever sees a property.
-fn unfold(text: &str) -> Vec<String> {
-    let normalised = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut lines: Vec<String> = Vec::new();
-    for line in normalised.lines() {
-        let mut chars = line.chars();
-        let first = chars.next();
-        if matches!(first, Some(' ') | Some('\t')) && !lines.is_empty() {
-            lines
-                .last_mut()
-                .expect("a line to fold on to")
-                .extend(chars);
-        } else {
-            lines.push(line.to_string());
-        }
-    }
-    lines
-}
-
-/// One content line, grammar at `base.py:834`: an optional `GROUP.` prefix, a name of
-/// `[A-Za-z0-9_-]+` with `_` read as `-` (vobject's Lotus Notes workaround, `base.py:877`),
-/// then `;PARAM` runs, then `:` and the value to end of line. The value is taken as it
-/// stands — vobject does not trim it, which is why `EMAIL: ` still indexes one blank e-mail.
-fn parse_property(line: &str) -> Result<Property, VCardError> {
-    let chars: Vec<char> = line.chars().collect();
-    let mut index = 0_usize;
-
-    let mut name = read_name(&chars, &mut index);
-    if matches!(chars.get(index), Some('.')) {
-        index += 1;
-        name = read_name(&chars, &mut index);
-    }
-    if name.is_empty() {
-        return Err(VCardError::UnparseableLine);
-    }
-
-    let mut params: Vec<(String, Vec<String>)> = Vec::new();
-    while matches!(chars.get(index), Some(';')) {
-        index += 1;
-        let key = read_name(&chars, &mut index);
-        if key.is_empty() {
-            return Err(VCardError::UnparseableLine);
-        }
-        if matches!(chars.get(index), Some('=')) {
-            index += 1;
-            let (values, next) = read_param_values(&chars, index)?;
-            params.push((key.to_uppercase(), values));
-            index = next;
-        } else {
-            // A bare `;PARAM` keeps no value: vobject parks it in `singletonparams`, where a
-            // lone `QUOTED-PRINTABLE` still switches the encoding on (`base.py:350-352`).
-            params.push((key.to_uppercase(), Vec::new()));
-        }
-    }
-    if !matches!(chars.get(index), Some(':')) {
-        return Err(VCardError::UnparseableLine);
-    }
-    let value: String = chars[index + 1..].iter().collect();
-
-    let value = match decoding(&params) {
-        Decoding::Plain => value,
-        Decoding::QuotedPrintable { charset } => {
-            decode_quoted_printable(&value, charset.as_deref())?
-        }
-    };
-
-    Ok(Property {
-        name: name.to_lowercase(),
-        params,
-        value,
-    })
-}
-
-/// A property name run: `[A-Za-z0-9_-]+`, underscores read as dashes. Empty means the line
-/// does not start as a property at all.
-fn read_name(chars: &[char], index: &mut usize) -> String {
-    let mut name = String::new();
-    while *index < chars.len() {
-        let ch = chars[*index];
-        if !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') {
-            break;
-        }
-        name.push(if ch == '_' { '-' } else { ch });
-        *index += 1;
-    }
-    name
-}
-
-/// The `=value(,value)*` run after a parameter name, ending on `;` or `:`. Quoted values may
-/// hold `;`, `,` and `:`; an unquoted one stops on `"`, `;`, `:`, `,` or `=` (`base.py:816`).
-/// An explicit `=` with nothing after it is one empty value, not no value — `TYPE=` gives
-/// v1 `['']`, which it then reads as no type at all.
-fn read_param_values(chars: &[char], mut index: usize) -> Result<(Vec<String>, usize), VCardError> {
-    let mut values: Vec<String> = Vec::new();
-    loop {
-        let mut value = String::new();
-        if matches!(chars.get(index), Some('"')) {
-            index += 1;
-            while index < chars.len() && chars[index] != '"' {
-                value.push(chars[index]);
-                index += 1;
-            }
-            if index >= chars.len() {
-                return Err(VCardError::UnparseableLine);
-            }
-            index += 1;
-        } else {
-            while index < chars.len() {
-                let ch = chars[index];
-                if matches!(ch, '"' | ';' | ':' | ',' | '=') {
-                    break;
-                }
-                value.push(ch);
-                index += 1;
-            }
-        }
-        values.push(value);
-        if matches!(chars.get(index), Some(',')) {
-            index += 1;
-            continue;
-        }
-        if matches!(chars.get(index), Some(';') | Some(':')) {
-            return Ok((values, index));
-        }
-        return Err(VCardError::UnparseableLine);
-    }
-}
-
-/// Whether a line is v2.1 quoted-printable, and which charset to read once the `=XX` bytes
-/// are back. vobject decides this by exact string comparison, so `ENCODING=quoted-printable`
-/// in lower case is not quoted-printable to it (`base.py:345-362`).
-enum Decoding {
-    Plain,
-    QuotedPrintable { charset: Option<String> },
-}
-
-fn decoding(params: &[(String, Vec<String>)]) -> Decoding {
-    let declared = charset_param(params);
-    for (key, values) in params {
-        if key == "ENCODING" {
-            if values.iter().any(|value| value == "QUOTED-PRINTABLE") {
-                // vobject drops `QUOTED-PRINTABLE` out of ENCODING and decodes in what is
-                // left, falling back to CHARSET and then to UTF-8 (`base.py:345-362`).
-                return Decoding::QuotedPrintable {
-                    charset: values
-                        .iter()
-                        .find(|value| *value != "QUOTED-PRINTABLE")
-                        .cloned()
-                        .or(declared),
-                };
-            }
-        } else if key == "QUOTED-PRINTABLE" && values.is_empty() {
-            return Decoding::QuotedPrintable { charset: declared };
-        }
-    }
-    Decoding::Plain
-}
-
-/// The charset a line declares, which only matters once something has said the value is
-/// quoted-printable.
-fn charset_param(params: &[(String, Vec<String>)]) -> Option<String> {
-    params
-        .iter()
-        .find(|(name, _)| name == "CHARSET")
-        .and_then(|(_, values)| values.first())
-        .cloned()
-}
-
-/// v2.1 `ENCODING=QUOTED-PRINTABLE`: Python's `quoted-printable` codec, then a decode in the
-/// declared charset (`base.py:357-362`). `=XX` becomes a byte, a line-ending `=` disappears,
-/// an `=` before anything else stays an `=`, and `_` is only ever an underscore — vobject's
-/// codec does not read the MIME header convention.
-fn decode_quoted_printable(value: &str, charset: Option<&str>) -> Result<String, VCardError> {
-    let bytes: Vec<u8> = value.bytes().collect();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut index = 0_usize;
-    while index < bytes.len() {
-        let ch = bytes[index];
-        if ch != b'=' {
-            out.push(ch);
-            index += 1;
-            continue;
-        }
-        let decoded = match bytes.get(index + 1..index + 3) {
-            Some([high, low]) => hex_pair(*high, *low),
-            _ => None,
-        };
-        if let Some(byte) = decoded {
-            out.push(byte);
-            index += 3;
-            continue;
-        }
-        out.push(b'=');
-        index += 1;
-    }
-    decode_charset(&out, charset)
-}
-
-/// The charsets a CardDAV server realistically declares. Anything else is vobject's
-/// `LookupError` and v1 loses the card; a byte string that is not valid in the declared
-/// charset is its `UnicodeDecodeError`, same verdict.
-fn decode_charset(bytes: &[u8], charset: Option<&str>) -> Result<String, VCardError> {
-    let name = charset
-        .unwrap_or("utf-8")
-        .to_ascii_lowercase()
-        .replace('-', "_");
-    match name.as_str() {
-        "utf_8" | "utf8" => String::from_utf8(bytes.to_vec()).map_err(|_| VCardError::BadEncoding),
-        "iso_8859_1" | "iso8859_1" | "latin_1" | "latin1" | "latin" | "8859_1" => {
-            Ok(bytes.iter().map(|byte| char::from(*byte)).collect())
-        }
-        "us_ascii" | "ascii" if bytes.is_ascii() => {
-            Ok(bytes.iter().map(|byte| char::from(*byte)).collect())
-        }
-        _ => Err(VCardError::BadEncoding),
-    }
-}
-
-fn hex_pair(high: u8, low: u8) -> Option<u8> {
-    let high = char::from(high).to_digit(16)?;
-    let low = char::from(low).to_digit(16)?;
-    Some(u8::try_from(high * 16 + low).unwrap_or_default())
-}
-
-/// Split a structured value on unescaped semicolons.
-fn split_structured(value: &str) -> Vec<String> {
-    let mut parts: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut escaped = false;
-    for ch in value.chars() {
-        if escaped {
-            current.push('\\');
-            current.push(ch);
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' => escaped = true,
-            ';' => {
-                parts.push(current.clone());
-                current.clear();
-            }
-            other => current.push(other),
-        }
-    }
-    parts.push(current);
-    parts
+/// `BEGIN:VCARD` / `END:VCARD`: the marker word is case-insensitive in [`super::lines`] and
+/// the component name is too here, which is what vobject's `begin_re` does.
+fn card_marker(line: &str, word: &str) -> bool {
+    marker(line, word).is_some_and(|name| name.eq_ignore_ascii_case("VCARD"))
 }
 
 #[cfg(test)]
@@ -660,14 +352,14 @@ mod tests {
     fn a_card_that_never_closes_or_never_opens_is_not_a_card() {
         assert_eq!(
             read_one("BEGIN:VCARD\r\nFN:Ann\r\n"),
-            Err(VCardError::Unterminated)
+            Err(LineError::Unterminated)
         );
         assert_eq!(
             read_one("FN:Ann\r\nEND:VCARD\r\n"),
-            Err(VCardError::StrayEnd)
+            Err(LineError::StrayEnd)
         );
-        assert_eq!(read_one("\r\n"), Err(VCardError::NoVCard));
-        assert_eq!(read_one(""), Err(VCardError::NoVCard));
+        assert_eq!(read_one("\r\n"), Err(LineError::Empty));
+        assert_eq!(read_one(""), Err(LineError::Empty));
     }
 
     #[test]
