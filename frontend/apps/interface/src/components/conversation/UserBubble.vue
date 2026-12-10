@@ -8,12 +8,15 @@ import { subagentKind } from '../../utils/delegateChannel';
 import { parseQuoteBlocks } from '../../utils/quoteBlocks';
 import QuoteBlocks from './QuoteBlocks.vue';
 
-const props = withDefaults(defineProps<{
-  message: ConversationMessage;
-  label?: string | null;
-  collapsible?: boolean;
-  visionCalls?: VisionCall[];
-}>(), { label: null, collapsible: false, visionCalls: () => [] });
+const props = withDefaults(
+  defineProps<{
+    message: ConversationMessage;
+    label?: string | null;
+    collapsible?: boolean;
+    visionCalls?: VisionCall[];
+  }>(),
+  { label: null, collapsible: false, visionCalls: () => [] },
+);
 
 const parsed = computed(() => parseQuoteBlocks(props.message.content));
 
@@ -31,7 +34,9 @@ const replyName = computed(() => {
   if (fromThread.value) return summary || null;
   return summary || (origin.tool_name ? subagentKind(origin.tool_name).name : null);
 });
-const replyKind = computed(() => (props.message.reply_from?.kind === 'message' ? 'Message' : 'Reply'));
+const replyKind = computed(() =>
+  props.message.reply_from?.kind === 'message' ? 'Message' : 'Reply',
+);
 
 const open = ref(false);
 const showBody = computed(() => !props.collapsible || open.value);
@@ -82,8 +87,8 @@ function coveredByThumbnail(att: ConversationAttachment): boolean {
   return props.visionCalls.some((call) => call.image.endsWith(`/${relpath}`));
 }
 
-const attachmentChips = computed<ConversationAttachment[]>(
-  () => (props.message.attachments ?? []).filter((att) => !coveredByThumbnail(att)),
+const attachmentChips = computed<ConversationAttachment[]>(() =>
+  (props.message.attachments ?? []).filter((att) => !coveredByThumbnail(att)),
 );
 
 const brokenThumbs = ref<Record<string, boolean>>({});
@@ -116,65 +121,75 @@ function openAttachment(att: ConversationAttachment): void {
 
 <template>
   <div
-    class="user-message"
-    :class="{ 'user-message--collapsed': collapsible && !open }"
+    class="user-turn"
     :data-transcript-row-id="message.id"
     :data-speaker="message.speaker ?? undefined"
     :data-user-text="message.content"
   >
-    <button
-      v-if="collapsible"
-      type="button"
-      class="user-message__label user-message__label--toggle"
-      :aria-expanded="open"
-      @click="open = !open"
-    >
-      <Icon name="chevron-right" class="user-message__chevron" :size="14" />
-      <span v-if="fromThread && replyName">Received message from <b>{{ replyName }}</b></span>
-      <span v-else-if="fromThread">Received message from another thread</span>
-      <span v-else-if="replyName">{{ replyKind }} from <b>{{ replyName }}</b> agent</span>
-      <span v-else>{{ replyKind }} from a subagent</span>
-    </button>
-    <span v-else-if="label" class="user-message__label">{{ label }}</span>
+    <div class="user-message" :class="{ 'user-message--collapsed': collapsible && !open }">
+      <button
+        v-if="collapsible"
+        type="button"
+        class="user-message__label user-message__label--toggle"
+        :aria-expanded="open"
+        @click="open = !open"
+      >
+        <Icon name="chevron-right" class="user-message__chevron" :size="14" />
+        <span v-if="fromThread && replyName"
+          >Received message from <b>{{ replyName }}</b></span
+        >
+        <span v-else-if="fromThread">Received message from another thread</span>
+        <span v-else-if="replyName"
+          >{{ replyKind }} from <b>{{ replyName }}</b> agent</span
+        >
+        <span v-else>{{ replyKind }} from a subagent</span>
+      </button>
+      <span v-else-if="label" class="user-message__label">{{ label }}</span>
 
-    <QuoteBlocks v-if="parsed.blocks.length" v-show="showBody" :blocks="parsed.blocks" />
+      <QuoteBlocks v-if="parsed.blocks.length" v-show="showBody" :blocks="parsed.blocks" />
 
-    <div
-      v-if="showText"
-      v-show="showBody"
-      ref="textEl"
-      class="user-text"
-      :class="{ 'user-text--clamped': overflowing && collapsed }"
-    >
-      {{ parsed.text }}
+      <div
+        v-if="showText"
+        v-show="showBody"
+        ref="textEl"
+        class="user-text"
+        :class="{ 'user-text--clamped': overflowing && collapsed }"
+      >
+        {{ parsed.text }}
+      </div>
+
+      <button
+        v-if="showText && overflowing"
+        v-show="showBody"
+        type="button"
+        class="user-text__toggle"
+        @click="collapsed = !collapsed"
+      >
+        {{ collapsed ? 'show more' : 'show less' }}
+      </button>
+
+      <ul v-if="attachmentChips.length" v-show="showBody" class="user-attachments">
+        <li v-for="att in attachmentChips" :key="att.filename">
+          <button type="button" class="user-attachments__item" @click="openAttachment(att)">
+            <Icon
+              :name="att.is_image ? 'image' : 'file-text'"
+              class="user-attachments__icon"
+              :size="16"
+            />
+            <span class="user-attachments__name">{{ att.filename || 'attachment' }}</span>
+          </button>
+        </li>
+      </ul>
     </div>
-
-    <button
-      v-if="showText && overflowing"
-      v-show="showBody"
-      type="button"
-      class="user-text__toggle"
-      @click="collapsed = !collapsed"
-    >
-      {{ collapsed ? 'show more' : 'show less' }}
-    </button>
-
-    <ul v-if="attachmentChips.length" v-show="showBody" class="user-attachments">
-      <li v-for="att in attachmentChips" :key="att.filename">
-        <button type="button" class="user-attachments__item" @click="openAttachment(att)">
-          <Icon :name="att.is_image ? 'image' : 'file-text'" class="user-attachments__icon" :size="16" />
-          <span class="user-attachments__name">{{ att.filename || 'attachment' }}</span>
-        </button>
-      </li>
-    </ul>
-
     <ul v-if="visionCalls.length" v-show="showBody" class="user-vision">
       <li v-for="call in visionCalls" :key="call.id">
         <button
           type="button"
           class="user-vision__thumb"
           :class="{ 'user-vision__thumb--failed': thumbFailed(call) }"
-          :aria-label="thumbFailed(call) ? `Vision failed on ${imageBasename(call.image)}` : undefined"
+          :aria-label="
+            thumbFailed(call) ? `Vision failed on ${imageBasename(call.image)}` : undefined
+          "
           @click="openVision(call)"
         >
           <img
@@ -183,7 +198,12 @@ function openAttachment(att: ConversationAttachment): void {
             :alt="imageBasename(call.image)"
             @error="brokenThumbs[call.id] = true"
           />
-          <Icon v-if="thumbFailed(call)" name="triangle-alert" class="user-vision__mark" :size="16" />
+          <Icon
+            v-if="thumbFailed(call)"
+            name="triangle-alert"
+            class="user-vision__mark"
+            :size="16"
+          />
         </button>
       </li>
     </ul>
