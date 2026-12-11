@@ -88,11 +88,10 @@ let hasOlder = false;
 let oldestId: number | null = null;
 const backRef = ref<HTMLButtonElement | null>(null);
 const toggleRef = ref<HTMLButtonElement | null>(null);
-const closeRef = ref<HTMLButtonElement | null>(null);
 let opener: HTMLElement | null = null;
 
 function focusLeadControl(): void {
-  const lead = delegateMode ? (backRef.value ?? closeRef.value) : toggleRef.value;
+  const lead = delegateMode ? backRef.value : toggleRef.value;
   lead?.focus();
 }
 
@@ -100,10 +99,6 @@ function close(): void {
   session.dismissRenameError();
   session.showList(archived.value);
   session.closeThreadPanel();
-}
-
-function closePopOut(): void {
-  session.closeDelegatePanel();
 }
 
 const sidebarShowing = computed(() => sidebar.showing);
@@ -133,13 +128,48 @@ const parent = computed<{ thread_id: number; type: string } | null>(() => {
     : { thread_id: session.panelThreadId, type: session.panelType };
 });
 
+const PARENT_CHIP_CHARS = 12;
+
+const fetchedParentTitle = ref('');
+
+const parentKey = computed(() => {
+  const p = parent.value;
+  return p == null ? '' : `${p.type}:${p.thread_id}`;
+});
+
 const parentTitle = computed(() => {
   const p = parent.value;
   if (p == null) return '';
-  return p.thread_id === session.panelThreadId && p.type === session.panelType
-    ? session.panelTitle.trim() || 'Thread'
-    : 'Thread';
+  if (p.thread_id === session.panelThreadId && p.type === session.panelType) {
+    return session.panelTitle.trim() || 'Thread';
+  }
+  return fetchedParentTitle.value.trim() || 'Thread';
 });
+
+const parentChipTitle = computed(() => {
+  const title = parentTitle.value;
+  return title.length > PARENT_CHIP_CHARS
+    ? `${title.slice(0, PARENT_CHIP_CHARS)}…`
+    : title;
+});
+
+watch(
+  parentKey,
+  async (key) => {
+    fetchedParentTitle.value = '';
+    const p = parent.value;
+    if (p == null) return;
+    if (p.thread_id === session.panelThreadId && p.type === session.panelType) return;
+    try {
+      const block = await convoApi.thread(p.thread_id, p.type);
+      if (parentKey.value !== key) return;
+      fetchedParentTitle.value = block.gist || quotePreview(block.preview) || '';
+    } catch (err) {
+      console.warn('[ThreadPanel] parent thread title failed to load', p.thread_id, p.type, err);
+    }
+  },
+  { immediate: true },
+);
 
 const running = computed(() => {
   const target = session.panelDelegate;
@@ -158,6 +188,11 @@ function openParentThread(): void {
   if (p == null) return;
   session.closeDelegatePanel();
   session.openThreadPanel(p.thread_id, p.type);
+}
+
+function backToSubagents(): void {
+  if (agents.active.length > 0) agents.open();
+  session.closeDelegatePanel();
 }
 
 async function stopSubagent(): Promise<void> {
@@ -452,7 +487,7 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || !open.value) return;
   if (!delegateMode && session.panelDelegate != null) return;
   if (delegateMode) {
-    closePopOut();
+    session.closeDelegatePanel();
     return;
   }
   if (sidebar.overlay) {
@@ -536,18 +571,26 @@ onBeforeUnmount(() => {
 
       <template v-else>
         <button
-          v-if="parent"
           ref="backRef"
           class="thread-panel__back"
           type="button"
-          :aria-label="`Back to thread: ${parentTitle}`"
-          @click="openParentThread"
+          aria-label="Back to subagents"
+          title="Back to subagents"
+          @click="backToSubagents"
         >
           <Icon name="arrow-left" :size="16" />
-          <span>{{ parentTitle }}</span>
         </button>
-        <PlanPill v-if="plan.length" :tasks="plan" />
-        <span class="thread-panel__title">{{ heading }}</span>
+        <button
+          v-if="parent"
+          class="thread-panel__parent"
+          type="button"
+          :title="parentTitle"
+          :aria-label="`Open thread: ${parentTitle}`"
+          @click="openParentThread"
+        >
+          {{ parentChipTitle }}
+        </button>
+        <PlanPill v-if="plan.length" class="thread-panel__plan" :tasks="plan" />
         <button
           v-if="running"
           class="thread-panel__stop"
@@ -557,17 +600,8 @@ onBeforeUnmount(() => {
           @click="stopSubagent"
         >
           <span class="thread-panel__stop-glyph" aria-hidden="true" />
-          <span>Stop subagent</span>
         </button>
-        <button
-          ref="closeRef"
-          class="thread-panel__close"
-          type="button"
-          aria-label="Close subagent"
-          @click="closePopOut"
-        >
-          <Icon name="x" :size="16" />
-        </button>
+        <span class="thread-panel__title">{{ heading }}</span>
       </template>
     </header>
 
@@ -666,68 +700,76 @@ onBeforeUnmount(() => {
   translate: 0 1px;
 }
 
-.thread-panel--delegate .thread-panel__back {
-  max-width: 45%;
-  min-width: 0;
+.thread-panel--delegate .thread-panel__header {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'back chip pill stop'
+    'title title title title';
+  align-items: center;
+  gap: 2px var(--read-gap-sm, 10px);
+  height: auto;
+  padding: var(--read-gap-sm, 10px) var(--space-md);
 }
 
-.thread-panel--delegate .thread-panel__back span {
+.thread-panel--delegate .thread-panel__back {
+  grid-area: back;
+  justify-self: start;
+  min-width: 0;
+  margin-left: -6px;
+  padding: 6px;
+}
+
+.thread-panel--delegate .thread-panel__parent {
+  grid-area: chip;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px var(--space-sm);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font:
+    500 var(--fs-mono) var(--font-ui);
+  cursor: pointer;
 }
 
-@media (max-width: 640px) {
-  .thread-panel--delegate .thread-panel__header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      'back close'
-      'title stop';
-    align-items: center;
-    gap: var(--read-gap-xs, 6px) var(--read-gap-sm, 10px);
-    height: auto;
-    padding: var(--read-gap-sm, 10px) var(--space-md);
-  }
+.thread-panel--delegate .thread-panel__parent:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
 
-  .thread-panel--delegate .thread-panel__back {
-    grid-area: back;
-    justify-self: start;
-    max-width: 100%;
-    margin-left: -6px;
-    padding: 4px 6px;
-    font-size: var(--fs-mono);
-  }
+.thread-panel--delegate .thread-panel__parent:active {
+  translate: 0 1px;
+}
 
-  .thread-panel--delegate .thread-panel__close {
-    grid-area: close;
-  }
+.thread-panel--delegate .thread-panel__plan {
+  grid-area: pill;
+  min-width: 0;
+}
 
-  .thread-panel--delegate .thread-panel__title {
-    grid-area: title;
-    font-size: var(--fs-body);
-  }
+.thread-panel--delegate .thread-panel__stop {
+  grid-area: stop;
+  justify-self: end;
+}
 
-  .thread-panel--delegate .thread-panel__stop {
-    grid-area: stop;
-    padding: 4px 8px;
-    font-size: var(--fs-mono);
-  }
+.thread-panel--delegate .thread-panel__title {
+  grid-area: title;
+  min-width: 0;
 }
 
 .thread-panel__stop {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
+  justify-content: center;
+  padding: 6px;
   background: none;
   border: 0;
   border-radius: var(--radius);
   color: var(--muted);
-  font:
-    500 var(--fs-body) var(--font-ui);
   cursor: pointer;
 }
 
@@ -745,27 +787,6 @@ onBeforeUnmount(() => {
 }
 
 .thread-panel__stop:active {
-  translate: 0 1px;
-}
-
-.thread-panel__close {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 5px;
-  background: none;
-  border: 0;
-  border-radius: var(--radius);
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.thread-panel__close:hover {
-  color: var(--text);
-  background: var(--surface-2);
-}
-
-.thread-panel__close:active {
   translate: 0 1px;
 }
 

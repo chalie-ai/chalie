@@ -306,7 +306,7 @@ export const useSessionStore = defineStore('session', {
     openThreadPanel(turnId: number, type: string): void {
       this.panelDelegate = null;
       this.panelDelegateTitle = '';
-      this.panelTitle = '';
+      if (this.panelThreadId !== turnId || this.panelType !== type) this.panelTitle = '';
       this.panelThreadId = turnId;
       this.panelType = type;
       this.newThreadProject = null;
