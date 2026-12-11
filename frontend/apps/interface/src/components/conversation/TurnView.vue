@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount } from 'vue';
 import { ConfigType, LoadingSkeleton, useAsksStore } from '@chalie/shared';
 import type { InlineAsk } from '@chalie/shared';
-import type { ConversationMessage, PlanTask } from '../../api/conversation';
+import type { ConversationMessage } from '../../api/conversation';
 import { liveTrailsFor } from '../../utils/liveActTrail';
 import { didWork, mergeWork, showsWork } from '../../utils/turnSteps';
 import { visionCallsByMessage } from '../../utils/visionCalls';
@@ -10,7 +10,6 @@ import UserBubble from './UserBubble.vue';
 import ChalieBubble from './ChalieBubble.vue';
 import ActivityLine from './ActivityLine.vue';
 import BubbleFooter from './BubbleFooter.vue';
-import PlanCard from './PlanCard.vue';
 import type { CompactionNote } from '../../stores/compaction';
 import { useTurnsStore } from '../../stores/turns';
 
@@ -78,19 +77,13 @@ interface FooterRow {
   durationMs: number | null;
 }
 
-interface PlanRow {
-  kind: 'plan';
-  key: string;
-  tasks: PlanTask[];
-}
-
 interface NoteRow {
   kind: 'note';
   key: string;
   tokensSaved: number;
 }
 
-type DisplayRow = MsgRow | ActivityRow | FooterRow | PlanRow | NoteRow;
+type DisplayRow = MsgRow | ActivityRow | FooterRow | NoteRow;
 
 function rowMessageId(row: DisplayRow): number | null {
   return (row.kind === 'msg' || row.kind === 'footer' || row.kind === 'activity') && row.message
@@ -129,7 +122,6 @@ const displayRows = computed<DisplayRow[]>(() => {
   const activity: ActivityRow = { kind: 'activity', key: 'activity', message: null };
 
   let body: DisplayRow[] = [];
-  let plan: PlanTask[] = [];
   let settled = false;
   let last: { at: number; footer: FooterRow } | undefined;
   let lastText: typeof last;
@@ -157,7 +149,6 @@ const displayRows = computed<DisplayRow[]>(() => {
         flush(false);
         rows.push(own);
         body = [];
-        plan = message.plan ?? [];
         settled = worked = false;
         last = lastText = undefined;
         start = message.created_at;
@@ -196,7 +187,6 @@ const displayRows = computed<DisplayRow[]>(() => {
     }
   }
 
-  if (props.live && !settled && plan.length > 0) rows.push({ kind: 'plan', key: 'plan', tasks: plan });
   if (props.live && !activity.message) {
     if (run) {
       activity.message = run.row.message;
@@ -260,8 +250,6 @@ const showCrashNote = computed<boolean>(() =>
       <p v-if="ar.row.kind === 'note'" class="turn-compacted">
         Compacted thread - saved {{ savedThousands((ar.row as NoteRow).tokensSaved) }}k tokens
       </p>
-
-      <PlanCard v-else-if="ar.row.kind === 'plan'" :tasks="(ar.row as PlanRow).tasks" />
 
       <BubbleFooter
         v-else-if="ar.row.kind === 'footer'"

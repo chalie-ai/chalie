@@ -1,16 +1,3 @@
-"""Plan — the to-do list the agent keeps while it works one message.
-
-Each message gets one plan, stored against its input transcript row
-(``mp.uid``): ``create`` writes 1 to 10 tasks, replacing any plan the message
-already has, ``add`` appends tasks for work the plan missed (a message joined
-mid-work, a finding), ``update`` moves one task's status, ``advance`` finishes
-one task and starts the next, and ``read`` returns the plan as it
-stands. The prompt never shows the plan: every other action answers with a
-short acknowledgement, which stays in the turn's messages, and ``read`` is the
-one display of state. The chat's plan card reads the stored tasks when the
-call lands, so every action reaches it the same way.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
@@ -38,13 +25,6 @@ if TYPE_CHECKING:
 
 
 def plans(config: ProcessorConfig) -> bool:
-    """Whether a turn on ``config`` plans its message — the ``plan`` tool, the
-    instruction to use it in its system prompt, the plan read back after a
-    compaction and the nudge to finish an open plan. The one rule the processor
-    and the prompt builder both read.
-    Each kind of turn declares it in code by pinning ``plan`` among its ready
-    tools: the person's chat, an outside agent's message, a subagent's own
-    turn and a scheduled task do; housekeeping turns do not."""
     return PlanAbility.NAME in config.always_available
 
 
@@ -141,8 +121,6 @@ class PlanAbility(Ability[PlanParamsBag]):
         raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
 
     def _message_id(self) -> int:
-        """The input transcript row the plan belongs to. Only configs with an
-        input row pin this tool, so a missing one is a wiring bug — fail loud."""
         uid = self.mp.uid if self.mp is not None else None
         if uid is None:
             raise RuntimeError(f"{self.NAME} requires a bound MessageProcessor with an input row")

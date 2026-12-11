@@ -4,12 +4,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } f
 import { LoadingSkeleton } from '@chalie/shared';
 import { ConfigType } from '@chalie/shared';
 import type { DelegateRef } from '@chalie/shared';
-import type { ThreadBlock, DelegateThreadBlock } from '../../api/conversation';
+import type { ThreadBlock, DelegateThreadBlock, PlanTask } from '../../api/conversation';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { usePendingStore } from '../../stores/pending';
 import { useCompactionStore } from '../../stores/compaction';
 import { useProjectsStore } from '../../stores/projects';
 import { useAgentsStore } from '../../stores/agents';
+import { useTurnsStore } from '../../stores/turns';
 import { delegateState } from '../../utils/liveActTrail';
 import { conversation as convoApi } from '../../api/conversation';
 import {
@@ -24,11 +25,13 @@ import {
 } from '../../utils/turnDom';
 import { delegateName, subagentKind } from '../../utils/delegateChannel';
 import { quotePreview } from '../../utils/quoteBlocks';
+import { livePlan } from '../../utils/plan';
 import ThreadView from './ThreadView.vue';
 import { useScrollAnchor } from '../../composables/useScrollAnchor';
 import PendingMessages from './PendingMessages.vue';
 import ThreadMenu from './ThreadMenu.vue';
 import ProjectThreadsMenu from './ProjectThreadsMenu.vue';
+import PlanPill from './PlanPill.vue';
 import InputDock from '../layout/InputDock.vue';
 import { HAS_DOCK } from '../../utils/hasDock';
 import { useThreadSidebarStore } from '../../stores/threadSidebar';
@@ -48,6 +51,7 @@ const projects = useProjectsStore();
 const agents = useAgentsStore();
 const sidebar = useThreadSidebarStore();
 const compaction = useCompactionStore();
+const turns = useTurnsStore();
 
 const open = computed(() => (delegateMode ? session.panelDelegate != null : session.threadOpen));
 
@@ -67,6 +71,7 @@ const project = computed(() => projects.byId(newThread.value ? session.newThread
 const hydrated = ref(false);
 const expired = ref(false);
 const blockWorking = ref(false);
+const lastTurnId = ref<number | null>(null);
 const renaming = ref(false);
 const draftName = ref('');
 const nameRef = ref<HTMLInputElement | null>(null);
@@ -142,6 +147,12 @@ const running = computed(() => {
   return delegateState({ ...target, working: blockWorking.value }) === 'working';
 });
 
+const plan = computed<PlanTask[]>(() =>
+  blockWorking.value && lastTurnId.value != null
+    ? livePlan(turns.byId[lastTurnId.value]?.messages ?? [])
+    : [],
+);
+
 function openParentThread(): void {
   const p = parent.value;
   if (p == null) return;
@@ -155,7 +166,13 @@ async function stopSubagent(): Promise<void> {
   await session.requestStop(target);
 }
 
+function trackBlock(block: ThreadBlock | DelegateThreadBlock): void {
+  blockWorking.value = block.working;
+  lastTurnId.value = block.turns.at(-1) ?? null;
+}
+
 function applyBlock(block: ThreadBlock): void {
+  trackBlock(block);
   heading.value = block.gist || quotePreview(block.preview) || 'Thread';
   archived.value = !!block.archived;
   projectId.value = block.project_id ?? null;
@@ -208,6 +225,7 @@ function _teardownSurface(): void {
   hydrated.value = false;
   expired.value = false;
   blockWorking.value = false;
+  lastTurnId.value = null;
   if (!delegateMode) {
     session.panelTitle = '';
     compaction.forgetNotes();
@@ -284,7 +302,7 @@ async function _openDelegate(target: DelegateRef): Promise<void> {
     const block = await convoApi.delegateThread(target.thread_id, target.channel);
     if (!isOpenDelegate(target)) return;
     hydrated.value = true;
-    blockWorking.value = block.working;
+    trackBlock(block);
     expired.value = block.turns.length === 0;
     if (!expired.value) upsertDelegateTurn(block, { ticket });
   } catch (err) {
@@ -355,7 +373,7 @@ function onTurnUpserted(e: Event): void {
   if (!isPanelTurn(detail)) return;
   trackLoaded();
   if (delegateMode) {
-    if (detail.block) blockWorking.value = detail.block.working;
+    if (detail.block) trackBlock(detail.block);
   } else if (detail.block && !isDelegateBlock(detail.block)) {
     applyBlock(detail.block);
   }
@@ -492,6 +510,7 @@ onBeforeUnmount(() => {
         >
           <Icon name="panel-left" :size="16" />
         </button>
+        <PlanPill v-if="plan.length" :tasks="plan" />
         <ProjectThreadsMenu v-if="project" :project="project" />
         <input
           v-if="renaming"
@@ -527,6 +546,7 @@ onBeforeUnmount(() => {
           <Icon name="arrow-left" :size="16" />
           <span>{{ parentTitle }}</span>
         </button>
+        <PlanPill v-if="plan.length" :tasks="plan" />
         <span class="thread-panel__title">{{ heading }}</span>
         <button
           v-if="running"

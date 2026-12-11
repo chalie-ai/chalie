@@ -6,13 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""PlanTaskStatus — where one task of a message's plan stands.
-
-The member VALUE is the literal stored in ``plan_tasks.status`` (the schema's
-CHECK constraint lists the same four), the word the model passes to ``plan``
-as a task's status, and the state the chat's plan card draws.
-"""
-
 from __future__ import annotations
 
 from enum import Enum
