@@ -223,41 +223,6 @@ body {
   gap: 0;
 }
 
-.dock-error {
-  max-width: var(--dock-width);
-  margin: 0 auto var(--space-sm);
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg);
-  color: var(--deny-text);
-  background: var(--surface-2);
-}
-
-.dock-error__icon { flex: none; }
-
-.dock-error__text {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.dock-error__close {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-xs);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.dock-error__close:hover {
-  background: var(--cell);
-}
-
 .input-dock__inner {
   flex: 1;
   min-width: 0;
@@ -412,7 +377,6 @@ body {
 .model-select__item:active,
 .loading-overlay__skip:active,
 .chalie-toast__undo:active,
-.dock-error__close:active,
 .drawer-row:active {
   translate: 0 1px;
 }
