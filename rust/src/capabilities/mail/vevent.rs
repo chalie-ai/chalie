@@ -4,9 +4,12 @@
 //! `isoformat()`.
 //!
 //! The line grammar belongs to [`super::lines`]. What lives here is everything `icalendar` does
-//! to the *values*, and it was probed against icalendar 7.3.3 in a throwaway venv rather than
-//! guessed — v1 pins `icalendar>=5.0.0` (`backend/pyproject.toml:56`). Four of those behaviours
-//! are not what a reasonable reader would assume:
+//! to the *values*, and it was probed rather than guessed. First against icalendar 7.3.3 in a
+//! throwaway venv, then re-run 11 Dec against **7.3.0 in the shipped product's own interpreter**
+//! (`/Users/dylangrech/.chalie/venv/bin/python`) — every behaviour below holds on both, including
+//! the escaped-semicolon echo of a broken rule. v1 only *floors* the dependency
+//! (`backend/pyproject.toml:56`: `icalendar>=5.0.0`), so the installed version is the contract.
+//! Four of those behaviours are not what a reasonable reader would assume:
 //!
 //! - a `TZID` that cannot be resolved is dropped silently and the value read as floating, which
 //!   `_make_date_utc` then reads as UTC — a bad zone never fails a parse;
