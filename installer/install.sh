@@ -14,9 +14,8 @@
 set -euo pipefail
 
 CHALIE_HOME="$HOME/.chalie"
-# Where uv and the bundled Deno sandbox runtime live. run.sh puts this on the
-# backend's PATH, which is how `shutil.which("deno")` finds it at runtime — so
-# this stays under $HOME regardless of where the user-facing CLI goes.
+# Where uv lives. run.sh puts this on the backend's PATH — so this stays under
+# $HOME regardless of where the user-facing CLI goes.
 CHALIE_RUNTIME_BIN="$HOME/.local/bin"
 CHALIE_REPO="chalie-ai/chalie"
 GITHUB_API="https://api.github.com/repos/$CHALIE_REPO/releases/latest"
@@ -502,52 +501,6 @@ _download_voice_models() {
   _ok "Voice models ready"
 }
 
-# ─── Deno (code_agent sandbox runtime) ──────────────────────────────────────
-_install_deno() {
-  _section "Deno Sandbox Runtime"
-  local deno_bin="$CHALIE_RUNTIME_BIN/deno"
-  if [[ -x "$deno_bin" ]] && "$deno_bin" --version >/dev/null 2>&1; then
-    _ok "Deno already installed ($("$deno_bin" --version | head -1))"
-    return 0
-  fi
-
-  local os arch tmpdir archive url
-  os="$(_detect_os)"
-  arch="$(_detect_arch)"
-  # Deno release asset naming: deno-{arch}-apple-{os}.zip / deno-{arch}-unknown-linux-gnu.zip
-  case "$os/$arch" in
-    darwin/amd64)  archive="deno-x86_64-apple-darwin.zip" ;;
-    darwin/arm64)  archive="deno-aarch64-apple-darwin.zip" ;;
-    linux/amd64)   archive="deno-x86_64-unknown-linux-gnu.zip" ;;
-    linux/arm64)   archive="deno-aarch64-unknown-linux-gnu.zip" ;;
-    *)
-      _warn "No Deno build for $os/$arch — the code_agent sandbox will be unavailable"
-      return 0
-      ;;
-  esac
-  url="https://github.com/denoland/deno/releases/latest/download/$archive"
-
-  mkdir -p "$CHALIE_RUNTIME_BIN"
-  tmpdir="$(mktemp -d)"
-  _info "Downloading Deno ($os/$arch)…"
-  if ! curl -fsSL "$url" -o "$tmpdir/deno.zip"; then
-    _warn "Deno download failed — the code_agent sandbox will be unavailable"
-    rm -rf "$tmpdir"
-    return 0
-  fi
-  if command -v unzip >/dev/null 2>&1; then
-    unzip -o -q "$tmpdir/deno.zip" -d "$tmpdir"
-  else
-    _warn "unzip not found — cannot extract Deno; the code_agent sandbox will be unavailable"
-    rm -rf "$tmpdir"
-    return 0
-  fi
-  mv -f "$tmpdir/deno" "$deno_bin"
-  chmod +x "$deno_bin"
-  rm -rf "$tmpdir"
-  _ok "Deno installed ($("$deno_bin" --version | head -1))"
-}
-
 # ─── Install CLI Wrapper ─────────────────────────────────────────────────────
 _install_cli() {
   _section "CLI Wrapper"
@@ -774,7 +727,6 @@ main() {
   _setup_venv
   _install_browser
   _download_voice_models
-  _install_deno
   _install_cli
   _print_success
 

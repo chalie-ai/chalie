@@ -12,7 +12,7 @@
 import {
   ArrowDownUp, ArrowLeft, BookmarkPlus, BookOpen, BookOpenText, Blocks, Bot, Brain, BrainCog,
   Calendar, CalendarClock, CalendarCog, CalendarPlus, CalendarSearch, CalendarX, Camera, CircleStop, CloudSun,
-  Contact, Eraser, Eye, FileCode, FileDown, FilePenLine, FilePlus, FileSearch, FileText, FolderInput, FolderPlus,
+  Contact, Eraser, Eye, FileDown, FilePenLine, FilePlus, FileSearch, FileText, FolderInput, FolderPlus,
   Forward, Globe, Hand, History, House, Image, Images, ListChecks, ListTodo, Lock, Mail, MailCheck, MailOpen,
   MessageCircleQuestionMark, MessageSquare, MessagesSquare, MonitorSmartphone, MousePointerClick, Newspaper,
   PackageSearch, Palette, Paperclip, Plug, Reply, Router, Search, Send, SquarePen, SquareTerminal,
@@ -72,7 +72,6 @@ const KINDS: CallKind[] = [
   kind('make_dir', FolderPlus, 'created 1 folder', 'created {n} folders', 'path'),
   kind('move', FolderInput, 'moved 1 item', 'moved {n} items', 'current_path'),
   kind('set_permissions', Lock, 'changed permissions on 1 item', 'changed permissions on {n} items', 'path'),
-  kind('run_script', FileCode, 'ran 1 script', 'ran {n} scripts', 'path'),
   kind('image_preview', Image, 'showed 1 image', 'showed {n} images', 'file_path'),
   kind('vision', Eye, 'looked at 1 image', 'looked at {n} images', 'image'),
   kind('web_fetch', FileDown, 'fetched 1 page', 'fetched {n} pages', 'url'),

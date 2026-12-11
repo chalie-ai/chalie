@@ -82,7 +82,7 @@ Full walkthrough → [chalie.ai/guide/installation](https://chalie.ai/guide/inst
 | **Linux — dnf** (amd64/arm64) | Supported. Verified on Fedora 40 and 41. |
 | **Anything else** | The installer refuses outright rather than leaving you a half-installed instance. Docker runs anywhere → [installation guide](https://chalie.ai/guide/installation). |
 
-Every supported platform is re-proved on each merge to `main`. [`installer/verify`](installer/verify/) runs the real installer on a pristine machine, boots Chalie, and passes only once readiness, the web interface, Chromium, a Kokoro → Moonshine voice round trip, and Deno all check out.
+Every supported platform is re-proved on each merge to `main`. [`installer/verify`](installer/verify/) runs the real installer on a pristine machine, boots Chalie, and passes only once readiness, the web interface, Chromium and a Kokoro → Moonshine voice round trip all check out.
 
 ### System requirements
 
@@ -93,7 +93,7 @@ What the runtime itself needs — a model's own requirements are separate:
 | **Python 3.11+** | Optional. A `python3` of 3.11 or newer already on `PATH` is always preferred and used as is. When there is none — a distribution shipping something older, like Ubuntu 22.04 (3.10) or AlmaLinux 9 (3.9), or a machine with no `python3` at all — the installer fetches a self-contained CPython 3.12 with [uv](https://docs.astral.sh/uv/) and builds Chalie's virtualenv from that, leaving your system Python untouched. |
 | **Root or `sudo`** | Linux only, for the system build packages and the CLI. macOS needs neither. |
 | **~2 GB RAM** | Resident set measured at 1.5–1.7 GB once the voice and embedding models have warmed up. Verified on a 4 GB machine; below that is untested. |
-| **~3 GB disk** | The Python virtualenv and native wheels, the headless Chromium shell Chalie bundles for the browser ability, the local voice models, and Deno. |
+| **~3 GB disk** | The Python virtualenv and native wheels, the headless Chromium shell Chalie bundles for the browser ability, the local voice models. |
 | **Port 31025** | The default; `chalie --port=9000` moves it. |
 
 ## How it's built

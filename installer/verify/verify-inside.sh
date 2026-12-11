@@ -15,7 +15,6 @@
 #                   its title
 #        voice      a real Kokoro synthesis is fed back through Moonshine STT
 #                   (which runs Silero VAD on the way) and returns text
-#        deno       the bundled runtime executes a script and returns stdout
 #      A row is PASS only when every one of those probes passes.
 #
 # It never aborts on failure — the whole point is to OBSERVE where an install
@@ -192,8 +191,6 @@ PY
       echo "voice-model-MISS $f"
     fi
   done
-  deno_v="$("$HOME/.local/bin/deno" --version 2>/dev/null | head -1 || echo ABSENT)"
-  echo "deno=$deno_v"
   browser="$APP/resources/browser/chrome-headless-shell"
   [[ -x "$browser" ]] && echo "browser-ok   $browser" || echo "browser-MISS $browser"
   cli_path="$(_chalie_cli)"
@@ -214,7 +211,7 @@ fi
 # Each probe sets its own flag and prints RESULT <probe>=ok|fail. A row passes
 # only when all of them are ok — "the process started" is not the claim being
 # tested, "a user can use it" is.
-web_ok=0; chromium_ok=0; voice_ok=0; deno_ok=0
+web_ok=0; chromium_ok=0; voice_ok=0
 
 if [[ "$ort_ok" = "1" ]]; then
   say "boot"
@@ -313,15 +310,6 @@ PY
   [[ $? -eq 0 ]] && voice_ok=1
   result "voice=$([[ "$voice_ok" = "1" ]] && echo ok || echo fail)"
 
-  # ── deno: the bundled runtime executes, which is what code execution needs ─
-  say "probe: deno"
-  deno_script="$(mktemp -d)/probe.ts"
-  echo 'console.log("deno-probe-ok");' > "$deno_script"
-  if "$HOME/.local/bin/deno" run --no-config -A "$deno_script" 2>&1 | grep -q 'deno-probe-ok'; then
-    deno_ok=1
-  fi
-  result "deno=$([[ "$deno_ok" = "1" ]] && echo ok || echo fail)"
-
   # Measured, not estimated — the counterpart to the disk footprint above, and
   # taken HERE on purpose: by this point the daemon has warmed its voice and
   # embedding models (run.py::_warmup_models) and served real traffic, so this
@@ -355,7 +343,7 @@ fi
 say "verdict"
 if [[ "$inst_rc" = "0" ]] && [[ "$ort_ok" = "1" ]] && [[ "$ready" = "1" ]] \
    && [[ "$web_ok" = "1" ]] && [[ "$chromium_ok" = "1" ]] \
-   && [[ "$voice_ok" = "1" ]] && [[ "$deno_ok" = "1" ]] \
+   && [[ "$voice_ok" = "1" ]] \
    && [[ "$managed_ok" = "1" ]]; then
   echo "VERDICT=PASS $NAME"
 else

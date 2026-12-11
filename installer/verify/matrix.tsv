@@ -8,7 +8,7 @@
 # expect semantics:
 #   pass                installer succeeds, deps resolve, Chalie boots, and every
 #                       runtime probe passes (readiness, webserver, chromium,
-#                       voice round trip, deno)
+#                       voice round trip)
 #   pass-managed-python everything `pass` requires, plus one more assertion: the
 #                       venv was built from a uv-managed CPython 3.12 under
 #                       ~/.local/share/uv/python. The installer prefers a stock
