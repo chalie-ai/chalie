@@ -204,6 +204,7 @@ export const useSessionStore = defineStore('session', {
     },
 
     _onSendFailure(threadId: number | null, type: string): void {
+      console.warn('[Session] Send failed:', threadId, type);
       if (threadId != null) clearSendEcho(threadId, type);
     },
 
