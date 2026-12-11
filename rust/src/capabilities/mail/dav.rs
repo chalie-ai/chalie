@@ -253,9 +253,18 @@ impl DavWire {
 
     /// Ask a collection for the objects matching a filter — a time range, a UID.
     pub fn report(&self, url: &str, body: &str) -> Result<Vec<DavEntry>, DavError> {
+        self.report_at(url, 1, body)
+    }
+
+    /// The same ask at an explicit depth, because the depth is part of the contract and
+    /// is not always `1`: `caldav` 3.7.0 posts a `sync-collection` `REPORT` at
+    /// `Depth: 0` (`collection.py:1816`, "depth is 1 for calendar-query; sync-collection
+    /// needs 0") while every `calendar-query` it posts rides at `Depth: 1`. A CardDAV
+    /// sync that sent the common depth would be refused by servers that check it.
+    pub fn report_at(&self, url: &str, depth: u8, body: &str) -> Result<Vec<DavEntry>, DavError> {
         let request = HttpRequest::new(Method::Report, url.to_string(), self.timeout)
             .with_raw(XML_TYPE, body)
-            .with_header("Depth", "1");
+            .with_header("Depth", &depth.to_string());
         let reply = self.send(request)?;
         entries_for(&reply, url)
     }

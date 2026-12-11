@@ -9,6 +9,7 @@
 //! `EmailTriage`) and arrive with the packages that implement them.
 
 pub mod capability;
+mod carddav;
 mod connect;
 pub mod dav;
 mod email;
@@ -25,6 +26,7 @@ mod vevent;
 mod xml;
 
 pub use capability::{MailCapability, MailIngest, MailSeams, MailSender, SmtpCredentials, tools};
+pub use carddav::CarddavContacts;
 pub use connect::{CONNECT_TIMEOUT, VaultImap};
 pub use email::Email;
 pub use imap_session::{
