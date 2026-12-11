@@ -364,6 +364,14 @@ impl SearchCriterion {
 pub trait ImapSession: Send + Sync {
     fn search(&self, criteria: &[SearchCriterion], limit: usize) -> Value;
 
+    /// Reads one message by UID. `full` is accepted and deliberately unused:
+    /// v1 `read_email` (`imap_handler.py:392-422`) always fetches the whole
+    /// message (`:402`) over a read-only `INBOX` (`:401`) and has no header-only
+    /// variant of the read path, so no value of `full` changes what goes on the
+    /// wire. Returns v1's keys — `uid`, `message_id`, `subject`, `from_name`,
+    /// `from_addr`, `date`, `body`, and `attachments` only when the list is
+    /// non-empty (`:416-418`) — or `{"error": "Email UID <uid> not found"}`
+    /// (`:404`) when the server does not answer for it.
     fn read(&self, uid: &str, full: bool) -> Value;
 
     fn attachments(&self, uid: &str, dir: Option<&str>) -> Value;

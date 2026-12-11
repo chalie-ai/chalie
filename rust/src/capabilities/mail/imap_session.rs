@@ -882,7 +882,7 @@ impl ImapHandler {
             out.insert(key.to_string(), text(&headers, key));
         }
         out.insert("body".to_string(), Value::String(extract_body(bytes)?));
-        // v1 adds the key only when the list is non-empty (`:425-426`), so a
+        // v1 adds the key only when the list is non-empty (`:416-418`), so a
         // message with nothing on it has no `attachments` key at all.
         let attachments = attachment_meta(bytes);
         if !attachments.is_empty() {
