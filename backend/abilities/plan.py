@@ -18,6 +18,7 @@ from contracts.params.plan_params_bag import (
     PlanUpdateParams,
 )
 from models.plan_task import PlanTask
+from services.agent_service import AgentService
 from services.database import Database
 
 if TYPE_CHECKING:
@@ -107,18 +108,36 @@ class PlanAbility(Ability[PlanParamsBag]):
 
     def run(self, params: PlanParamsBag) -> ToolResult:
         message_id = self._message_id()
+        mutated = False
         with Database.transaction():
             if isinstance(params, PlanCreateParams):
-                return self._create(message_id, params.tasks)
-            if isinstance(params, PlanAddParams):
-                return self._add(message_id, params.tasks)
-            if isinstance(params, PlanUpdateParams):
-                return self._update(message_id, params)
-            if isinstance(params, PlanAdvanceParams):
-                return self._advance(message_id, params.task)
-            if isinstance(params, PlanReadParams):
-                return self._read(message_id)
-        raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
+                result = self._create(message_id, params.tasks)
+                mutated = True
+            elif isinstance(params, PlanAddParams):
+                result = self._add(message_id, params.tasks)
+                mutated = True
+            elif isinstance(params, PlanUpdateParams):
+                result = self._update(message_id, params)
+                mutated = True
+            elif isinstance(params, PlanAdvanceParams):
+                result = self._advance(message_id, params.task)
+                mutated = True
+            elif isinstance(params, PlanReadParams):
+                result = self._read(message_id)
+            else:
+                raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
+        if mutated and result.status == "success":
+            self._announce_progress()
+        return result
+
+    def _announce_progress(self) -> None:
+        mp = self.mp
+        if mp is None:
+            return
+        agent = mp.agent
+        if agent is None:
+            return
+        mp.announce(AgentService.frame(agent))
 
     def _message_id(self) -> int:
         uid = self.mp.uid if self.mp is not None else None

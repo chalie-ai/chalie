@@ -12,7 +12,9 @@ from datetime import timedelta
 from typing import ClassVar
 
 from configs.enums.channels import delegate_agent_id
+from configs.enums.plan_task_status import PlanTaskStatus
 from models.agent import Agent
+from models.plan_task import PlanTask
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
@@ -33,6 +35,8 @@ class AgentService:
         TurnExecution.CANCELLED: Agent.CANCELLED,
         TurnExecution.CRASHED: Agent.FAILED,
     }
+
+    _CLOSED: ClassVar[frozenset[str]] = frozenset({PlanTaskStatus.DONE.value, PlanTaskStatus.CANCELLED.value})
 
     @classmethod
     def end(cls, channel: str, turn_id: int, state: str, response_id: int | None = None) -> Agent | None:
@@ -102,11 +106,27 @@ class AgentService:
         return call.summary if call is not None else ""
 
     @classmethod
+    def plan_progress(cls, agent: Agent) -> dict[str, int] | None:
+        starts, _ = Transcript.turn_starts(agent.channel, agent.turn_id, 1, None)
+        if not starts:
+            return None
+        tasks = PlanTask.for_transcript(starts[0])
+        if not tasks:
+            return None
+        return {
+            "done": sum(1 for task in tasks if task.status in cls._CLOSED),
+            "total": len(tasks),
+        }
+
+    @classmethod
     def view(cls, agent: Agent) -> dict[str, object]:
         row = agent.to_dict()
         row["thread_id"] = row.pop("turn_id")
         row["spawned_in_thread"] = row.pop("spawned_in_turn")
-        return {**row, "channel": agent.channel, "summary": cls.summary(agent)}
+        return {
+            **row, "channel": agent.channel, "summary": cls.summary(agent),
+            "plan": cls.plan_progress(agent),
+        }
 
     @classmethod
     def frame(cls, agent: Agent) -> WsMessage:

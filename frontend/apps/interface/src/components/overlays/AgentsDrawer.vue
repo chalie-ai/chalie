@@ -6,14 +6,25 @@ import type { DelegateRef } from '@chalie/shared';
 import { webPlatformAdapter } from '@chalie/shared';
 import { useSessionStore } from '../../stores/session';
 import { useAgentsStore } from '../../stores/agents';
+import type { AgentPlan } from '../../api/agents';
 import { subagentKind } from '../../utils/delegateChannel';
 import SideDrawer from './SideDrawer.vue';
+import ProgressRing from '../shared/ProgressRing.vue';
 
 const HINT_KEY = 'task_strip_hint_shown';
 
 const session = useSessionStore();
 const agents = useAgentsStore();
 const { isOpen } = storeToRefs(agents);
+
+function planRing(plan: AgentPlan | null | undefined): { percent: number; color: string } | null {
+  if (!plan || plan.total <= 0) return null;
+  const percent = Math.round((plan.done / plan.total) * 100);
+  return {
+    percent,
+    color: `color-mix(in srgb, var(--project-green) ${percent}%, var(--project-blue))`,
+  };
+}
 
 const rows = computed(() =>
   agents.active.map((agent) => {
@@ -23,6 +34,7 @@ const rows = computed(() =>
       key: agent.agent_id,
       icon: kind.icon,
       title: agent.summary.trim() || kind.name,
+      plan: planRing(agent.plan),
     };
   }),
 );
@@ -64,7 +76,15 @@ watch(
       <span class="drawer-row__top">
         <Icon :name="row.icon" class="drawer-row__icon" :size="16" />
         <span class="drawer-row__label">{{ row.title }}</span>
-        <span class="thread-activity-dot working" aria-hidden="true" />
+        <span
+          v-if="row.plan"
+          class="agents-drawer__plan"
+          role="img"
+          :aria-label="`Plan, ${row.plan.percent}% done`"
+        >
+          <ProgressRing :percent="row.plan.percent" :color="row.plan.color" />
+        </span>
+        <span v-else class="thread-activity-dot working" aria-hidden="true" />
       </span>
     </button>
 
@@ -82,6 +102,12 @@ watch(
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+.agents-drawer__plan {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .agents-drawer__hint {

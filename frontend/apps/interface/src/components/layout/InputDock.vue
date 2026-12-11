@@ -36,6 +36,7 @@ import {
 } from '../../utils/quoteBlocks';
 import OffScreenAsks from './OffScreenAsks.vue';
 import DockError from './DockError.vue';
+import ProgressRing from '../shared/ProgressRing.vue';
 import VoicePlayerDialog from '../voice/VoicePlayerDialog.vue';
 
 const props = withDefaults(defineProps<{ dockId: string; turnId?: number | null; type?: string }>(), {
@@ -524,18 +525,7 @@ onBeforeUnmount(() => {
           aria-valuemax="100"
           :aria-valuenow="percentUsed"
         >
-          <svg class="context-ring__dial" viewBox="0 0 36 36" aria-hidden="true">
-            <circle class="context-ring__track" cx="18" cy="18" r="14" />
-            <circle
-              class="context-ring__fill"
-              cx="18"
-              cy="18"
-              r="14"
-              pathLength="100"
-              stroke-dasharray="100"
-              :stroke-dashoffset="100 - percentUsed"
-            />
-          </svg>
+          <ProgressRing :percent="percentUsed" />
           <span class="context-ring__label">{{ percentUsed }}%</span>
         </div>
         <button

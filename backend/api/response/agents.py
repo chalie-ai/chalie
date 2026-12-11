@@ -3,6 +3,11 @@ from __future__ import annotations
 from .response import Response
 
 
+class AgentPlanResponse(Response):
+    done: int
+    total: int
+
+
 class AgentResponse(Response):
     """One ``agents`` row as plain data, plus the ``channel`` it runs on and the
     ``summary`` of the call that started it."""
@@ -18,3 +23,4 @@ class AgentResponse(Response):
     context_id: int | None
     channel: str
     summary: str
+    plan: AgentPlanResponse | None = None
