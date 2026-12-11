@@ -202,7 +202,7 @@
 //!   library grows the property only that one function changes — that is where
 //!   `DavWire::propfind(url, 0, &["{urn:ietf:params:xml:ns:carddav}addressbook-home-set"])`
 //!   would go; `CARDDAV_NS` is already in `dav.rs`'s prefix table
-//!   (`dav.rs:47`, `dav.rs:57`) and `read_multistatus` is public (`dav.rs:389`).
+//!   (`dav.rs:50`, `dav.rs:60`) and `read_multistatus` is public (`dav.rs:449`).
 //! * **P14 — the sync request, byte for byte, and it moved between versions.**
 //!   `Calendar.objects()` **is** `objects_by_sync_token` (`hasattr(Calendar,
 //!   'vcard_objects')` → `False` in both trees; `collection.py:2776` is
@@ -220,10 +220,10 @@
 //!   data, which is why every contact costs a second `GET` (P16). `sync_collection_body`
 //!   reproduces the 3.7.0 order in `dav.rs`'s house style (`<?xml version="1.0"
 //!   encoding="utf-8"?>\n` and lower-case prefixes, as `propfind_body` emits at
-//!   `dav.rs:499-510`); the unused `c:` declaration is kept because v1 declares it.
-//!   Because the depth is part of the contract and `DavWire::report` pins
-//!   `Depth: 1` (`dav.rs:255-261`), the sync leg rides the transport directly — see
-//!   [`CarddavContacts::sync_report`].
+//!   `dav.rs:559-566`); the unused `c:` declaration is kept because v1 declares it.
+//!   Because the depth is part of the contract, the sync leg rides
+//!   `DavWire::report_at(url, 0, &body)` (`dav.rs:275-281`); `report` pins `Depth: 1`
+//!   and now delegates to it (`dav.rs:266-268`). See [`CarddavContacts::sync_report`].
 //! * **P15 — a refused sync `REPORT`: v1 may retry, and the retry never yields a
 //!   contact.** 3.7.0 *does* still have the fallback — `collection.py:2726` catches
 //!   `(ReportError, DAVError)` from the sync leg and falls through to `search()`
@@ -272,12 +272,12 @@
 //!   `GET /dav/cards/one.vcf`, `GET /dav/cards/two.vcf`, each answered
 //!   `text/vcard`. `card_data` is that same preference: inline entry data first
 //!   (`DavEntry::data` reads `calendar-data` and also
-//!   `{urn:ietf:params:xml:ns:carddav}address-data`, `dav.rs:189-194`), then
+//!   `{urn:ietf:params:xml:ns:carddav}address-data`, `dav.rs:200-203`), then
 //!   `GET` of `join_url(book, href)`; an empty reply means no card.
 //! * **P17 — credentials go on the wire differently.** The fake never saw an
 //!   `Authorization` header on the unchallenged probe requests (requests attaches
 //!   Basic only after a `401`, and the fake answers `207`), while
-//!   `DavWire::with_auth` sends it eagerly on every request (`dav.rs:358-367`).
+//!   `DavWire::with_auth` sends it eagerly on every request (`dav.rs:418-427`).
 //!   Left alone: that is `dav.rs`'s behaviour, not this file's, and a real server
 //!   challenges.
 //! * **P18 — v1's logging has no counterpart here.** The `mail` seam has no logger
@@ -300,7 +300,7 @@
 //!   one.vcf</D:href></C:calendar-multiget>` and **no Depth header at all**, and the
 //!   sync yields 0 contacts. Both library versions do this (3.1.0 measured on the same
 //!   script), so it is not a version delta — but `DavWire::get` accepts any `200`
-//!   without looking at `Content-Type` (`dav.rs:265-277`), so this file cannot lose a
+//!   without looking at `Content-Type` (`dav.rs:285-297`), so this file cannot lose a
 //!   card the way v1 does; divergence D10.
 //!
 //! # Divergences
@@ -348,16 +348,16 @@
 //!   same reply (P15). This file sends neither retry, so the user-visible outcome is
 //!   v1's on every refusal shape at a third of the traffic. Deliberately not a
 //!   one-line copy of `collection.py:2744`: `fetch_book` has no fallback arm at all now,
-//!   so restoring exact traffic needs both a depth-carrying `report_at` and a new
-//!   `calendar-query` body, and the hoist request below is what makes that cheap.
+//!   so restoring exact traffic needs a new bare-`VCALENDAR` query body — the depth
+//!   half has since arrived (`DavWire::report_at`, `dav.rs:275`, D11).
 //! * **D10 — no `Content-Type` gate on a `GET`.** v1's library rejects a vCard served
 //!   as `application/xml` and re-asks with a per-object `calendar-multiget` before
 //!   giving up (P20); `DavWire::get` takes any `200` body at face value
-//!   (`dav.rs:265-277`). A correctly typed server never shows the difference.
+//!   (`dav.rs:285-297`). A correctly typed server never shows the difference.
 //! * **D11 — the sync leg rides `dav.rs` at an explicit depth.** `DavWire::report`
 //!   hardcoded `Depth: 1`, which was right for `caldav` 3.1.0 and is wrong for the
 //!   3.7.0 the product runs (P14), so the seam grew `report_at(url, depth, body)` and
-//!   `report` now delegates to it at `Depth: 1` (`dav.rs:255-275`). An earlier draft
+//!   `report` now delegates to it at `Depth: 1` (`dav.rs:266-281`). An earlier draft
 //!   of this file spliced its own `Authorization: Basic` header to get around the
 //!   closed seam — a second copy of a credential encoder inside a contact handler, in
 //!   a module that indexes other people's addresses. The seam moved instead.
