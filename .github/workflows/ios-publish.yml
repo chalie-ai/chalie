@@ -1,8 +1,8 @@
-name: Publish iOS App
+name: iOS TestFlight test
 
 on:
   push:
-    branches: ['rc-*']
+    branches: [ios-flighttest]
 
 jobs:
   testflight:
@@ -17,7 +17,7 @@ jobs:
 
       - name: Read the version from the branch
         run: |
-          version="${GITHUB_REF_NAME#rc-}"
+          version="1.4.0"
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "branch $GITHUB_REF_NAME does not carry a major.minor.patch version"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
