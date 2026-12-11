@@ -18,10 +18,10 @@ function host(address: string): string {
 
   <div class="servers">
     <div v-for="server in servers" :key="server.address" class="server">
-      <p>
-        <b>Chalie on {{ server.name }}</b
-        ><span class="server__host"> · {{ host(server.address) }}</span>
-      </p>
+      <div class="server__text">
+        <b class="server__name">Chalie on {{ server.name }}</b>
+        <span class="server__host">{{ host(server.address) }}</span>
+      </div>
       <button type="button" class="btn btn-primary" @click="emit('connect', server)">
         Connect
       </button>
