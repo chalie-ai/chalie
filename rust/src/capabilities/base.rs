@@ -227,7 +227,6 @@ pub fn parameter_map(fields: Vec<Field>) -> Map<String, Value> {
 mod tests {
     use super::*;
     use crate::vault::VaultError;
-    use std::sync::OnceLock;
 
     struct NullStore;
     impl CredentialStore for NullStore {
@@ -249,21 +248,24 @@ mod tests {
         }
     }
 
-    fn common() -> &'static CapabilityCommon {
-        static COMMON: OnceLock<CapabilityCommon> = OnceLock::new();
-        COMMON.get_or_init(|| {
-            CapabilityCommon::new(
-                "/nope/manifest.yaml",
-                Arc::new(NullStore),
-                Arc::new(NullManifests),
-            )
-        })
+    /// One instance per test, never a shared one.
+    ///
+    /// `set_connected` writes through `ConnectionState`'s `AtomicBool`, so a
+    /// process-wide fixture let the two guard tests race: whichever stored last
+    /// decided both assertions, and the suite became a coin flip on libtest's thread
+    /// interleaving. `new` hands back an owned value and the atomic takes `&self`, so
+    /// sharing bought nothing but the race.
+    fn common() -> CapabilityCommon {
+        CapabilityCommon::new(
+            "/nope/manifest.yaml",
+            Arc::new(NullStore),
+            Arc::new(NullManifests),
+        )
     }
 
     #[test]
     fn connection_state_starts_down_and_the_guard_says_so() {
         let common = common();
-        common.set_connected(false);
         let guard = common.require_connected("Home Assistant", NOT_CONNECTED);
         assert!(guard.is_err());
         let body = guard.err().unwrap_or(Value::Null);
@@ -303,6 +305,5 @@ mod tests {
                 .require_connected("Home Assistant", NOT_CONNECTED)
                 .is_ok()
         );
-        common.set_connected(false);
     }
 }
