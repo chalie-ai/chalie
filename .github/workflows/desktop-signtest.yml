@@ -1,0 +1,76 @@
+name: Desktop signing test
+
+on:
+  push:
+    branches: [desktop-signtest]
+
+env:
+  TAG: v1.4.4
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      APPLE_API_KEY: ${{ secrets.APPSTORE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '24'
+
+      - name: Set up pnpm
+        run: npm install -g --ignore-scripts pnpm@11.6.0
+
+      - name: Install dependencies
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: Write the App Store Connect key
+        env:
+          APPSTORE_API_KEY: ${{ secrets.APPSTORE_API_KEY }}
+        run: |
+          umask 077
+          key_path="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$APPSTORE_API_KEY" > "$key_path"
+          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarize the app
+        working-directory: desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_ID_CERT }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+        run: |
+          version="${TAG#v}"
+          version="${version%%-*}"
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $TAG does not carry a major.minor.patch version"; exit 1; }
+          pnpm tauri build --config "{\"version\":\"$version\"}"
+
+      - name: Name the disk image
+        run: |
+          shopt -s nullglob
+          dmgs=(desktop/src-tauri/target/release/bundle/dmg/*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "expected exactly one disk image, found ${#dmgs[@]}: ${dmgs[*]}"
+            exit 1
+          fi
+          mv "${dmgs[0]}" Chalie.dmg
+
+      - name: Notarize and staple the disk image
+        run: |
+          xcrun notarytool submit Chalie.dmg --wait \
+            --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"
+          xcrun stapler staple Chalie.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=2 Chalie.dmg
+
+      - name: Keep the disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chalie-dmg
+          path: Chalie.dmg
