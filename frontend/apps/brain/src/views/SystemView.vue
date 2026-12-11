@@ -182,7 +182,7 @@ async function save(): Promise<void> {
       <h4 class="section-head">
         Archive idle threads
         <InfoTip
-          text="Archive a chat thread once nothing has happened in it — no message, no tool call — for this long. Archived threads leave your thread list and can be brought back at any time; one still working, or waiting on a subagent, is never touched."
+          text="Archive a chat thread once nothing has happened in it — no message, no tool call — for this long. Archived threads leave your thread list and can be brought back at any time; one still working, or with a subagent still running, is never touched."
         />
       </h4>
       <div class="form-group">

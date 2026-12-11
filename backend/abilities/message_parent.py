@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import ClassVar
 
 from abilities._ability import Ability
-from abilities._agents import label
 from abilities._result import ToolResult
 from abilities.message_subagent import MessageSubagentAbility
 from abilities.message_thread import THREAD_MESSAGE, MessageThreadAbility, sender as thread_sender, thread_label
@@ -89,11 +87,6 @@ class MessageParentAbility(Ability[MessageParentParams]):
         return ToolResult.ok(_SENT)
 
 
-WAITING_REMINDER = (
-    "When this turn began, these subagents were waiting for your reply: {agents}. "
-    f"Reply with `{MessageSubagentAbility.NAME}` so they can continue."
-)
-
 SPAWN_TASK = "## Task\n{task}\n\n{context}## Instructions\n{instructions}"
 
 SPAWN_CONTEXT = (
@@ -117,15 +110,6 @@ SPAWN_INSTRUCTIONS_FINISH = (
     "Simply finish it and your response will automatically reach the agent that spawned you."
 )
 
-PARENT_RESPONSE = (
-    "## What you sent to the parent agent\n{sent}\n\n"
-    "## Parent response\n{response}\n\n"
-    "## Instructions\n"
-    "Use the response to continue your work if anything else is left pending. "
-    "Do not acknowledge the receipt of this message, simply carry on whatever is left if any. "
-    "Your final response will be delivered automatically to the parent agent."
-)
-
 SUBAGENT_MESSAGE = (
     "Agent {agent_id} has sent the following message; {message}.\n---\n\n"
     f"Reply to the agent by using the {MessageSubagentAbility.NAME} to acknowledge the receipt of this message. "
@@ -147,17 +131,6 @@ def first_turn(agent: Agent, task: str) -> str:
         context = SPAWN_CONTEXT.format(context=row.content)
     instructions = SPAWN_INSTRUCTIONS_ASK if holds(agent) else SPAWN_INSTRUCTIONS_FINISH
     return SPAWN_TASK.format(task=task, context=context, instructions=instructions)
-
-
-def later_turn(channel: str, previous_turn: int, message: str) -> str:
-    sent = [
-        call
-        for call in ToolCall.by_turn(channel, previous_turn)
-        if call.tool_name == MessageParentAbility.NAME and call.state == ToolCall.DONE
-    ]
-    if not sent:
-        return message
-    return PARENT_RESPONSE.format(sent=json.loads(sent[-1].params)[Keys.message], response=message)
 
 
 def chat_turn(opener: int | None, message: str) -> str:
@@ -187,31 +160,11 @@ def sender(call: ToolCall) -> Agent:
     return agent
 
 
-def _last_model_call(channel: str, turn_id: int) -> "ToolCall | None":
-    calls = [call for call in ToolCall.by_turn(channel, turn_id) if call.tool_name not in COMPACTIONS]
-    return calls[-1] if calls else None
-
-
-def ended_on_message_parent(channel: str, turn_id: int) -> bool:
-    call = _last_model_call(channel, turn_id)
-    return call is not None and call.tool_name == MessageParentAbility.NAME and call.state == ToolCall.DONE
-
-
-def waiting_reminder(channel: str, thread_id: int, opener: int | None) -> str:
-    agents = [
-        agent
-        for agent in (
-            Agent.filter("status", Agent.WAITING)
-            .filter("spawned_by_channel", channel)
-            .filter("spawned_in_turn", thread_id)
-            .order_by("agent_id ASC")
-            .get()
-        )
-        if not AgentService.archived(agent)
-        and (call := _last_model_call(agent.channel, agent.turn_id)) is not None
-        and call.id != opener
-        and Transcript.filter("channel", channel).filter("tool_call_id", str(call.id)).exists()
-    ]
-    if not agents:
-        return ""
-    return WAITING_REMINDER.format(agents=", ".join(label(agent) for agent in agents))
+def ended_on_message_parent(channel: str, thread_id: int, opener: int | None) -> bool:
+    calls = (
+        ToolCall.by_exchange(channel, thread_id, opener) if opener is not None
+        else ToolCall.by_turn(channel, thread_id)
+    )
+    model = [call for call in calls if call.tool_name not in COMPACTIONS]
+    last = model[-1] if model else None
+    return last is not None and last.tool_name == MessageParentAbility.NAME and last.state == ToolCall.DONE

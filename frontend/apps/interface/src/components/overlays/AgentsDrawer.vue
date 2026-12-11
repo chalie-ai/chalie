@@ -23,7 +23,6 @@ const rows = computed(() =>
       key: agent.agent_id,
       icon: kind.icon,
       title: agent.summary.trim() || kind.name,
-      waiting: agent.status === 'waiting',
     };
   }),
 );
@@ -65,8 +64,7 @@ watch(
       <span class="drawer-row__top">
         <Icon :name="row.icon" class="drawer-row__icon" :size="16" />
         <span class="drawer-row__label">{{ row.title }}</span>
-        <span v-if="row.waiting" class="agents-drawer__status">waiting</span>
-        <span v-else class="thread-activity-dot working" aria-hidden="true" />
+        <span class="thread-activity-dot working" aria-hidden="true" />
       </span>
     </button>
 
@@ -83,12 +81,6 @@ watch(
   font-weight: 400;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
-}
-
-.agents-drawer__status {
-  font-family: var(--font-ui);
-  font-size: var(--fs-mono);
   color: var(--muted);
 }
 

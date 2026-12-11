@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Literal, cast, overload
 from abilities._delegate import agent_config, replies_late, reply_follow_on, reply_to_caller, replying_tools
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
-from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds, waiting_reminder
+from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds
 from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
 from configs.channels import config_for
@@ -38,7 +38,6 @@ from configs.enums.plan_task_status import PlanTaskStatus
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
 from exceptions import (
-    AgentStopped,
     CompactionFailed,
     ContextLimit,
     EmptyCompletionLoop,
@@ -198,7 +197,6 @@ class MessageProcessor:
         self.current_transcript_id: int | None = None
         self.execution: TurnExecution | None = None
         self.agent: Agent | None = None
-        self.previous_turn_id: int | None = None
         self.active_tools: list[str] = []
         self.thinking_level: str = "low"
         self.thinking_override: str | None = None
@@ -229,7 +227,6 @@ class MessageProcessor:
 
         self._consumed_through: int = 0
         self.consumed_joins: dict[int, list[Transcript]] = {}
-        self.waiting_reminder: str = ""
         self.memory_pointers: str = ""
         self._held: tuple[int, list[Callable[[], None]]] | None = None
 
@@ -366,8 +363,6 @@ class MessageProcessor:
         with mp._atomic():
             sealed = not get_vault_service().is_unlocked()
             agent = AgentService.of_channel(mp.channel)
-            if agent is not None and agent.status in (Agent.CANCELLED, Agent.FAILED):
-                raise AgentStopped(agent)
             if thread_id > 0:
                 thread = ThreadRow.of(mp.channel, thread_id)
                 if thread is not None and thread.archived:
@@ -523,8 +518,7 @@ class MessageProcessor:
     def _resume(self, agent: Agent | None) -> None:
         if agent is None:
             return
-        self.previous_turn_id = agent.turn_id
-        if not Agent.resume(agent.agent_id, self.turn_id):
+        if not Agent.resume(agent.agent_id):
             current = Agent.by_id(agent.agent_id)
             status = current.status if current is not None else "gone"
             raise RuntimeError(f"subagent #{agent.agent_id} is {status}: no turn of its can open")
@@ -643,7 +637,7 @@ class MessageProcessor:
             return False
         if awaits_reply(self.channel, self.turn_id):
             return False
-        return not ended_on_message_parent(self.channel, self.turn_id)
+        return not ended_on_message_parent(self.channel, self.turn_id, self.uid)
 
     def _blocks_waiting(self) -> bool:
         lane = self.turn_id if self.config.type_value() is not None else 0
@@ -1124,11 +1118,6 @@ class MessageProcessor:
         ).start()
 
     def _setup(self) -> None:
-        self.waiting_reminder = waiting_reminder(
-            self.channel,
-            self.history_turn_id,
-            cast("int | None", self.metadata.get("tool_call_id")),
-        )
         self.memory_pointers = (
             self.prompt_service.memory_pointers() if self.config.memory_seed else ""
         )

@@ -1,6 +1,6 @@
 import { fetchAllPages } from './pagination';
 
-export type AgentStatus = 'running' | 'waiting' | 'done' | 'cancelled' | 'failed';
+export type AgentStatus = 'running' | 'done' | 'cancelled' | 'failed';
 
 export interface Agent {
   agent_id: number;

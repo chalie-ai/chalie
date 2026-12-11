@@ -1,6 +1,5 @@
 from exceptions.chalie_exception import ChalieException
 from exceptions.exception import (
-    AgentStopped,
     AskReplyInvalid,
     CompactionFailed,
     ConflictError,
@@ -35,7 +34,6 @@ from exceptions.exception import (
 )
 
 __all__ = [
-    "AgentStopped",
     "AskReplyInvalid",
     "ChalieException",
     "CompactionFailed",

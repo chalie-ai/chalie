@@ -179,6 +179,8 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
     rows = Transcript.by_turn(channel, turn_id)
     if rows and rows[0]["role"] == "memory":
         return
+    starts, _ = Transcript.turn_starts(channel, turn_id, 1, None)
+    opener = starts[0] if starts else None
 
     name = agent.type
     execution = TurnExecution.latest(channel, turn_id)
@@ -186,7 +188,7 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
         raise RuntimeError(f"{name} #{agent.agent_id} turn {turn_id} ended without a closed turn execution")
     response_id: int | None = None
     if execution.state == TurnExecution.COMPLETED:
-        if ended_on_message_parent(channel, turn_id):
+        if ended_on_message_parent(channel, turn_id, opener):
             logger.info("[DELEGATE] %s #%d turn %d: ended on a message to its caller, no reply",
                         name, agent.agent_id, turn_id)
             return

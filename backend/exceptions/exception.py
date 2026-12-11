@@ -7,7 +7,6 @@ from exceptions.chalie_exception import ChalieException
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-    from models.agent import Agent
 
 logger = logging.getLogger(__name__)
 
@@ -91,13 +90,6 @@ class EmptyCompletionLoop(ChalieException):
 
 class CompactionFailed(ChalieException):
     pass
-
-
-class AgentStopped(ChalieException):
-
-    def __init__(self, agent: Agent) -> None:
-        super().__init__(f"subagent #{agent.agent_id} is {agent.status}: no turn of its can open")
-        self.agent = agent
 
 
 class ThreadArchived(ConflictError):

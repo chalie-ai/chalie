@@ -28,7 +28,6 @@ class Agent(Model):
         return "agents"
 
     RUNNING: ClassVar[str] = "running"
-    WAITING: ClassVar[str] = "waiting"
     DONE: ClassVar[str] = "done"
     CANCELLED: ClassVar[str] = "cancelled"
     FAILED: ClassVar[str] = "failed"
@@ -83,24 +82,19 @@ class Agent(Model):
         )
 
     @classmethod
-    def active(cls) -> Sequence[Agent]:
-        return cls.filter_in("status", (cls.RUNNING, cls.WAITING)).order_by("agent_id ASC").get()
-
-    @classmethod
     def in_progress(cls, channel: str, turn_id: int, messaged: Sequence[int]) -> list[Agent]:
-        active = (cls.RUNNING, cls.WAITING)
         spawned = cls.filter("spawned_by_channel", channel).filter("spawned_in_turn", turn_id)
         return [
-            *spawned.filter_in("status", active).get(),
-            *cls.filter_in("agent_id", messaged).filter_in("status", active).get(),
+            *spawned.filter("status", cls.RUNNING).get(),
+            *cls.filter_in("agent_id", messaged).filter("status", cls.RUNNING).get(),
         ]
 
     @classmethod
-    def resume(cls, agent_id: int, turn_id: int) -> bool:
+    def resume(cls, agent_id: int) -> bool:
         moved = (
             cls.filter("agent_id", agent_id)
-            .filter_in("status", (cls.DONE, cls.WAITING))
-            .update(status=cls.RUNNING, turn_id=turn_id)
+            .filter_in("status", (cls.DONE, cls.CANCELLED, cls.FAILED))
+            .update(status=cls.RUNNING)
         )
         return moved > 0
 

@@ -318,7 +318,7 @@ CREATE TABLE IF NOT EXISTS agents (
     type               TEXT    NOT NULL,
     prompt             TEXT    NOT NULL,
     status             TEXT    NOT NULL DEFAULT 'running'
-                       CHECK (status IN ('running', 'waiting', 'done', 'cancelled', 'failed')),
+                       CHECK (status IN ('running', 'done', 'cancelled', 'failed')),
     response_id        INTEGER REFERENCES transcript(id) ON DELETE SET NULL,
     turn_id            INTEGER NOT NULL,
     context_id         INTEGER REFERENCES transcript(id) ON DELETE SET NULL

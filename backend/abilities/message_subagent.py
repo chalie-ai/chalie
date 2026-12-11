@@ -6,36 +6,18 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""MessageSubagentAbility — send a message to a subagent the chat spawned.
-
-The message is delivered to the subagent's own channel
-(:meth:`MessageProcessor.deliver`), on the config its next turn runs on
-(:func:`agent_config`): a finished subagent picks up at once in its next
-turn, with all its earlier turns in its history, and a running one gets it as
-the turn after the one working. Its row carries this call's own
-``tool_calls`` id, and its turn the chat turn's origin, so a tool that asks
-for the person's approval there asks on the chat, as at its spawn. The result
-is the same either way, naming the label the subagent's answer will come back
-under. A subagent that ended cancelled or failed opens no turn again:
-:meth:`MessageProcessor.deliver` checks that in the transaction it queues or
-opens in, so a stop from another thread of the chat lands wholly before the
-check or wholly after the message, and on :class:`~exceptions.AgentStopped`
-the call returns what the subagent last gave
-(:meth:`AgentService.last_output`), read off the row that check read.
-"""
-
 from __future__ import annotations
 
 import json
 from typing import ClassVar, cast
 
-from abilities._agents import AgentAbility, label
+from abilities._agents import ARCHIVED_TEXT, AgentAbility, label
 from abilities._delegate import agent_config, reply_label
 from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.agent_params_bag import AgentMessageParams
 from contracts.params.param_bag import ParamBag
-from exceptions import AgentStopped
+from exceptions import ThreadArchived
 from models.agent import Agent
 from models.tool_call import ToolCall
 from services.agent_service import AgentService
@@ -81,7 +63,6 @@ class MessageSubagentAbility(AgentAbility[AgentMessageParams]):
         return self._PARAMETERS
 
     def run(self, params: AgentMessageParams) -> ToolResult:
-        # Lazy: the registry and the controller both load this module.
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
         agent = self.owned(params.agent_id)
@@ -89,23 +70,17 @@ class MessageSubagentAbility(AgentAbility[AgentMessageParams]):
             return agent
         try:
             MessageProcessor.deliver(
-                agent_config(agent), params.message, role=self.bound().channel,
+                agent_config(agent), params.message, role=self.bound().channel, thread_id=agent.turn_id,
                 tool_call_id=self.tool_call_id, origin=self.bound().origin,
             )
-        except AgentStopped as stopped:
-            # A cancelled or failed agent's last output is always its notice.
-            return ToolResult.err(cast("str", AgentService.last_output(stopped.agent)), code="agent-stopped")
+        except ThreadArchived:
+            return ToolResult.err(
+                ARCHIVED_TEXT.format(type=agent.type, agent_id=agent.agent_id), code="agent-archived",
+            )
         return ToolResult.ok(_SENT.format(label=label(agent), reply=reply_label(agent.type, agent.agent_id)))
 
 
 def awaits_reply(channel: str, turn_id: int) -> bool:
-    """Whether turn ``turn_id`` on ``channel`` still has an answer to come
-    from a subagent: one it spawned, or one it sent a message with this tool,
-    is still running or waiting for its caller's reply
-    (:meth:`~models.agent.Agent.in_progress`) — less an archived one, which no
-    tool can reply to any more (:meth:`AgentService.archived`). Both calls
-    return at once, and that answer opens a turn of its own on ``channel``
-    later."""
     messaged = [
         cast("AgentMessageParams", AgentMessageParams.from_params(json.loads(call.params))).agent_id
         for call in ToolCall.by_turn(channel, turn_id)

@@ -36,14 +36,10 @@ class AgentService:
 
     @classmethod
     def end(cls, channel: str, turn_id: int, state: str, response_id: int | None = None) -> Agent | None:
-        from abilities.message_parent import ended_on_message_parent  # noqa: PLC0415
-
         agent = cls.on_turn(channel, turn_id)
         if agent is None:
             return None
         status = cls._STATUS[state]
-        if state == TurnExecution.COMPLETED and ended_on_message_parent(channel, turn_id):
-            status = Agent.WAITING
         if not Agent.end(agent.agent_id, turn_id, status, response_id):
             return None
         return Agent.by_id(agent.agent_id)

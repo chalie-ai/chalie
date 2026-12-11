@@ -12,7 +12,7 @@ from abilities.code_agent import CodeAgentAbility
 from abilities.edit_file import EditFileAbility
 from abilities.find_tools import FindToolsAbility
 from abilities.memory_write import MemoryWrite
-from abilities.message_parent import chat_turn, first_turn, later_turn
+from abilities.message_parent import chat_turn, first_turn
 from abilities.pim_agent import PimAgentAbility
 from abilities.plan import PlanAbility, plans
 from abilities.read import ReadAbility
@@ -322,8 +322,6 @@ class PromptService:
         mp = self.mp
         if mp.agent is not None and isinstance(mp.metadata.get("agent"), Agent):
             return first_turn(mp.agent, mp.raw_input)
-        if mp.previous_turn_id is not None:
-            return later_turn(mp.channel, mp.previous_turn_id, mp.raw_input)
         return chat_turn(cast("int | None", mp.metadata.get("tool_call_id")), mp.raw_input)
 
     def _user_system_prompt(self) -> str:
@@ -354,8 +352,6 @@ class PromptService:
             if anchor is not None else (None, "")
         )
         parts.append(f"[{self._input_stamp(anchor)}] {label or 'user'}: {self._task()}{follow_up}")
-        if self.mp.waiting_reminder:
-            parts.append(self.mp.waiting_reminder)
 
         trail = self._trail()
         if trail:
