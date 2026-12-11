@@ -56,7 +56,17 @@
 //! Probes. Everything below was run against the reference implementation —
 //! CPython 3.14.6 `imaplib` and the `imapclient` 4.3.0 that v1 actually calls
 //! at `imap_handler.py:274` — either by reading its source or by driving it
-//! over a scripted in-process server; nothing here is guessed.
+//! over a scripted in-process server; nothing here is guessed. Provenance of
+//! the second one, because it is not installed where the system interpreter
+//! looks (`import imapclient` raises `ModuleNotFoundError` there, and v1 does
+//! not pin it in any requirements file): it was installed outside this repo
+//! with `pip install --target /private/tmp/imcp imapclient` and probed as
+//! `PYTHONPATH=/private/tmp/imcp python3`, reading `/private/tmp/imcp/imapclient/*.py`
+//! and driving `/private/tmp/imcp/imapclient/imapclient.py` against a
+//! `127.0.0.1:0` server; `imapclient-4.3.0.dist-info/METADATA` in that tree
+//! answers `Version: 4.3.0`. Where a claim came from the source alone it is
+//! cited by file and line; where it came from a live drive the observed bytes
+//! are quoted.
 //!
 //! 1.  v1's reference is `imapclient.IMAPClient(host, port=port, ssl=tls,
 //!     timeout=timeout)` (`imap_handler.py:274`), not imaplib directly. Driven
@@ -98,7 +108,11 @@
 //!     etc.). imaplib remembers the intent in `is_readonly`, and IMAPClient
 //!     reads the server's `[READ-ONLY]` code out of the untagged `* OK` lines
 //!     (`imapclient.py:841` `_process_select_response`). Probed: SELECT →
-//!     `('OK', [b'4'])` with `* 4 EXISTS`; EXAMINE → readonly set.
+//!     `('OK', [b'4'])` with `* 4 EXISTS`; EXAMINE → readonly set. The code may
+//!     ride on the tagged completion instead — probed with only
+//!     `KEOJ2 OK [READ-ONLY] EXAMINE completed` carrying it, and imaplib folds
+//!     a completion's `[...]` code into `untagged_responses`, so IMAPClient
+//!     still saw `b'READ-ONLY': [b'']`. Either source is read here.
 //! 6.  `search` takes criteria *tokens*, not one string: `["UID", "101:*"]`
 //!     and `["SINCE", "01-Dec-2026"]` (`imap_handler.py:290`) become
 //!     `UID SEARCH UID 101:*` and `UID SEARCH SINCE 01-Dec-2026`.
@@ -122,8 +136,9 @@
 //!     skips the wait when the server advertises `LITERAL+`
 //!     (`imapclient.py:1713`). A `{N}` inside an *untagged response* is
 //!     followed immediately by N raw octets — no continuation, and the bytes
-//!     are part of that response line (imaplib's `_get_response` reads
-//!     `int(nl[-1:])` octets straight after the line). We always wait for `+`
+//!     are part of that response line — CPython 3.14.6's loop is
+//!     `imaplib.py:1256-1274`: `data = self.read(size)`, then
+//!     `dat = self._get_line()` for the trailer (probe 22). We always wait for `+`
 //!     on the send side: correct without LITERAL+, and it keeps one code path.
 //! 10. imaplib caps a line at `_MAXLINE = 1_000_000`: `readline` (379-412)
 //!     stops accumulating at the cap and then raises `self.error` — not
@@ -231,6 +246,39 @@
 //!     name, arity and argument order is kept; `move` is the one forced
 //!     rename (Rust keyword) and `list[bytes]`/`bytes` become `&[&str]` and
 //!     `&[u8]`.
+//! 22. FETCH literal trailers, probed by driving IMAPClient 4.3.0 over a
+//!     scripted server in both shapes. Shape A, the RFC 3501 one — `{11}` CRLF,
+//!     eleven octets, CRLF, `)` CRLF — makes imaplib's trailer read
+//!     (`imaplib.py:1269`) swallow the CRLF that closes the literal as an
+//!     *empty* record, so the `)` lands as a line of its own and
+//!     `_get_response` (1195-1246) has no case for it:
+//!     `IMAP4.abort("command: FETCH => unexpected response: b')'")`, which
+//!     IMAPClient's `fetch()` propagates unchanged. Shape B — the octets
+//!     followed straight by `)` CRLF — parses, and the answer is
+//!     `{101: {b'SEQ': 5, b'FLAGS': (b'\\Seen',), b'BODY[]': b'From: a@b.c'}}`:
+//!     literal bytes verbatim, `SEQ` kept beside the UID key (probe 7). We take
+//!     both shapes — the `)` is gathered onto the FETCH list whichever line it
+//!     lands on — so a conformant server is not rejected. That tolerance is a
+//!     divergence, deliberate, and it lives in [`read_untagged`].
+//! 23. Capability timing, from the same drive: imaplib asks for CAPABILITY at
+//!     connect when the greeting carries no `[CAPABILITY ...]` code
+//!     (`_get_capabilities`, `imaplib.py:1186-1192`, which raises
+//!     `error('no CAPABILITY response from server')` on an empty answer), and
+//!     IMAPClient's own cache is filled lazily by the first `has_capability`
+//!     call inside `_raw_command` (`imapclient.py:1713`) — seen as a
+//!     `CAPABILITY` command *after* `EXAMINE` and before the first
+//!     `UID SEARCH`. We ask once, at connect, and also take the greeting's code
+//!     and any `* OK [CAPABILITY ...]` a SELECT brings, because `MOVE` has to be
+//!     known before [`ImapClient::move_messages`] can choose its verbs.
+//! 24. imaplib's untagged grouping glues the sequence number to the flag list:
+//!     for `* 3 FLAGS (\Seen \Answered \*)` it records
+//!     `b'3 (\\Seen \\Answered \\*)'`, so IMAPClient's `select_folder` answer
+//!     comes out as `{b'FLAGS': (b'(\\Seen', b'\\Answered', b'\\*'),
+//!     b'READ-ONLY': [b''], b'EXISTS': 4, ...}` — a leading `(` inside the first
+//!     flag. v1 throws every `select_folder` return value away
+//!     (`imap_handler.py:288, 327, 401, 437, 543, 548, 552, 556, 568`), so this
+//!     quirk is unobservable through v1; [`Mailbox`] keeps the flags as IMAP
+//!     spells them.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -242,10 +290,14 @@ use rustls::{ClientConfig, ClientConnection, StreamOwned};
 
 use super::mime_body::MailError;
 
-/// v1's `_SEARCH_LIMIT = 10` (`imap_handler.py:54`): a hard cap on search
-/// results, deliberately not a tool parameter. It is here, not in 3b,
-/// because the cap has to bound the *wire* reads — a server answering a
-/// broad criterion with a million ids must not be drained into memory.
+/// v1's `_SEARCH_LIMIT = 10` (`imap_handler.py:54`), kept as the constant 3b
+/// needs rather than applied here: in v1 it is a slice of the *newest* ten ids
+/// — `uids[-_SEARCH_LIMIT:]` inside `search_email` (`imap_handler.py:361`) —
+/// after the triage criteria are assembled, and v1's `_ImapClient.search`
+/// itself (`imap_handler.py:24`) hands back every UID the server lists.
+/// `ingest` (`:287-315`) then waters from that whole list, so a truncation at
+/// the wire would drop UIDs and freeze the watermark. The read is bounded
+/// anyway: no `* SEARCH` line survives `MAX_LINE` (probe 10).
 pub const SEARCH_LIMIT: usize = 10;
 
 /// The FETCH items v1 asks for, spelled as IMAP spells them: `_IMAP_FETCH_-
@@ -421,8 +473,9 @@ pub trait ImapClient: Send + Sync {
     fn login(&mut self, user: &str, password: &str) -> Result<(), MailError>;
     /// v1 `select_folder(folder, readonly=False)` — `imap_handler.py:288`.
     fn select_folder(&mut self, folder: &str, readonly: bool) -> Result<Mailbox, MailError>;
-    /// v1 `search(criteria) -> list[int]` — `imap_handler.py:290`, capped at
-    /// [`SEARCH_LIMIT`] because that cap is a wire concern.
+    /// v1 `search(criteria) -> list[int]` — `imap_handler.py:290`. Every id the
+    /// server lists: v1's `_SEARCH_LIMIT` slice is a `search_email` concern
+    /// (`imap_handler.py:361`), not part of this Protocol method.
     fn search(&mut self, criteria: &[Search]) -> Result<Vec<i64>, MailError>;
     /// v1 `fetch(uids, data)` — `imap_handler.py:293`. `data` are item names
     /// as IMAP spells them (`RFC822.HEADER`, `RFC822`, `BODYSTRUCTURE`,
@@ -1901,11 +1954,12 @@ impl ImapClient for ImapConnection {
     /// `_ImapClient.search` promises (`:24`) and what the watermark is built
     /// from (`:299-306`).
     ///
-    /// The result is capped at [`SEARCH_LIMIT`] — v1's `_SEARCH_LIMIT = 10`
-    /// (`imap_handler.py:54`), applied at the wire rather than in 3b so a
-    /// server answering a broad criterion with a million ids is never drained
-    /// into memory. v1 caps in `search_email` (`capability.py`), which is the
-    /// same cap on the same list.
+    /// Nothing is dropped: the list is exactly what the server's `* SEARCH`
+    /// lines said, because v1's `_ImapClient.search` (`imap_handler.py:24`)
+    /// promises every UID and the watermark loop consumes all of them
+    /// (`imap_handler.py:299-306`). v1's own cap, `_SEARCH_LIMIT = 10`
+    /// (`imap_handler.py:54`), is the newest-ten slice at `imap_handler.py:361`
+    /// and belongs to 3b — see [`SEARCH_LIMIT`].
     fn search(&mut self, criteria: &[Search]) -> Result<Vec<i64>, MailError> {
         let args = if criteria.is_empty() {
             "ALL".to_string()
@@ -1924,11 +1978,7 @@ impl ImapClient for ImapConnection {
             };
             let tail = line.strip_prefix("* SEARCH").unwrap_or(line);
             ids.extend(parse_search_ids(tail)?);
-            if ids.len() >= SEARCH_LIMIT {
-                break;
-            }
         }
-        ids.truncate(SEARCH_LIMIT);
         Ok(ids)
     }
 
@@ -2482,10 +2532,12 @@ mod tests {
     }
 
     // Probe 6: v1's criteria are token lists, and IMAPClient prefixes UID.
-    // The cap is v1's `_SEARCH_LIMIT = 10` (`imap_handler.py:54`), applied at
-    // the wire so a broad criterion cannot be drained into memory.
+    // Nothing is truncated: v1's `_ImapClient.search` (`imap_handler.py:24`)
+    // returns every UID and `ingest` waters from the whole list (`:299-306`),
+    // so the newest ids must survive the wire — `_SEARCH_LIMIT` is sliced off
+    // later, inside `search_email` (`:361`).
     #[test]
-    fn search_sends_uid_search_and_caps_at_ten() -> Result<(), MailError> {
+    fn search_returns_every_id_the_server_lists() -> Result<(), MailError> {
         let server = FakeServer::start(Script::new(vec![(
             "UID SEARCH",
             "* SEARCH 101 102 103 104 105 106 107 108 109 110 111 112\r\n\
@@ -2496,9 +2548,9 @@ mod tests {
             first: 101,
             last: None,
         }])?;
-        assert_eq!(ids.len(), SEARCH_LIMIT);
+        assert_eq!(ids.len(), 12);
         assert_eq!(ids.first().copied(), Some(101));
-        assert_eq!(ids.last().copied(), Some(110));
+        assert_eq!(ids.last().copied(), Some(112));
         let commands = server.commands();
         assert_eq!(
             commands.last().map(String::as_str),
@@ -2568,6 +2620,31 @@ mod tests {
             Some("UID FETCH 11 (RFC822.HEADER)"),
             "{commands:?}"
         );
+        Ok(())
+    }
+
+    // Probe 22, shape A — the RFC 3501 trailer: the literal's own CRLF is
+    // inside the 13 octets, then the literal is closed by a CRLF of its own and
+    // the paren arrives on the next line. imaplib 3.14 reads that CRLF as an
+    // empty record and then aborts on the paren
+    // (`command: FETCH => unexpected response: b')'`), and IMAPClient 4.3.0
+    // propagates the abort; a conformant server stays readable here.
+    #[test]
+    fn fetch_takes_the_rfc_literal_trailer_imapclient_aborts_on() -> Result<(), MailError> {
+        let server = FakeServer::start(Script::new(vec![(
+            "UID FETCH",
+            "* 12 FETCH (UID 12 FLAGS (\\Seen) RFC822.HEADER {13}\r\n\
+             Subject: hi\r\n\
+             \r\n\
+             )\r\n{TAG} OK FETCH completed\r\n",
+        )]))?;
+        let mut connection = server.client()?;
+        let fetched = connection.fetch(&[12], &[FETCH_HEADER])?;
+        let result = fetched.get(&12).ok_or_else(|| {
+            MailError::Io(format!("keys: {:?}", fetched.keys().collect::<Vec<_>>()))
+        })?;
+        assert_eq!(item_bytes(result, FETCH_HEADER), b"Subject: hi\r\n");
+        assert_eq!(result.uid, Some(12));
         Ok(())
     }
 

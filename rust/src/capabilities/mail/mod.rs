@@ -23,7 +23,7 @@ mod xml;
 pub use email::Email;
 pub use imap_wire::{
     FETCH_BODYSTRUCTURE, FETCH_HEADER, FETCH_RFC822, FetchResult, FetchValue, Folder, ImapClient,
-    ImapConnection, Mailbox, Search,
+    ImapConnection, Mailbox, SEARCH_LIMIT, Search,
 };
 pub use lines::{Component, LineError, Property, Stream, read_calendar_stream, read_stream};
 pub use mime_body::{
