@@ -17,6 +17,7 @@ mod lines;
 mod mime_body;
 mod mime_names;
 mod providers;
+mod smtp;
 mod triage;
 mod vcard;
 mod vevent;
@@ -40,6 +41,10 @@ pub use mime_body::{
 pub use mime_names::{content_type_for, extension_for};
 pub use providers::{
     CustomMail, ServerSettings, UnifiedProvider, discover_provider, list_supported_providers,
+};
+pub use smtp::{
+    AsciiSafePolicy, DRIVER, LettreMail, SendPolicy, SmtpCreds, SmtpError, SmtpMailer,
+    SmtpSettings, mailer_for, register,
 };
 pub use triage::{ACTIONABLE, AnchorTriage, INFORMATIONAL, NOISE, email_text};
 pub use vcard::{TYPE_OTHER, VCard, parse_vcard, read_one};
