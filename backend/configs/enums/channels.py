@@ -28,6 +28,8 @@ class Channel(str, Enum):
     MEMORY_CONVERSION = "memory_conversion"
     USER_SYNTHESIS    = "user_synthesis"
     COMPACTION      = "compaction"
+    SKILL_KEYWORDS    = "skill_keywords"
+    SKILL_DESCRIPTION = "skill_description"
     DELEGATE_PIM        = "delegate:pim"
     DELEGATE_THREAD_GIST = "delegate:thread_gist"
     DELEGATE_WEB_BROWSE  = "delegate:web_browse"

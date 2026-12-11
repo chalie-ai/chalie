@@ -16,6 +16,7 @@ from abilities.pim import PimAbility
 from abilities.plan import PlanAbility, plans
 from abilities.read import ReadAbility
 from abilities.search_files import SearchFilesAbility
+from abilities.skill import SkillAbility
 from abilities.subtask import SubtaskAbility, speaker
 from abilities.web_browse import WebBrowseAbility
 from abilities.web_search import WebSearchAbility
@@ -30,6 +31,7 @@ from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
 from services.markup import PROMPT_TAGS
 from services.personality.personality_service import personality_service
+from services import skill_service
 from services.locale_service import get_timezone_abbreviation, read_locale_fields
 from services.time_formatter_service import TimeFormatterService
 from services.turn_compaction_service import TurnCompactionService
@@ -53,6 +55,8 @@ _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
+_CHANNEL_SKILL_KEYWORDS = Channel.SKILL_KEYWORDS
+_CHANNEL_SKILL_DESCRIPTION = Channel.SKILL_DESCRIPTION
 
 _CONTENT_FIELD_PLACEHOLDER = "{{provider_content_field_name}}"
 _MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
@@ -62,6 +66,17 @@ _STAMP_FORMAT = "%a %Y-%m-%d %H:%M"
 _MEMORY_POINTER_HEADER = (
     "Memories whose keywords appear in this message "
     "(memory_read opens one, memory_search finds more):"
+)
+
+_SKILL_POINTER_HEADER = (
+    "## Related Skills\n"
+    "These skills match keywords the user used in their message. "
+    f"Use the {SkillAbility.NAME} tool to read them if they are aligned with the user's request."
+)
+
+_OFFER_SKILL = (
+    "\n\nWhen the user gives you a task with many steps or explains a workflow of how "
+    "you should do things, offer them to save it as a skill."
 )
 
 _PLAN_FIRST = (
@@ -150,6 +165,8 @@ class PromptService:
             base += _KEEPING_THE_CHAT_MOVING
         if self._can_call_bash():
             base += _SHELL_FILE_HINT
+        if self.mp.config.always_available:
+            base += _OFFER_SKILL
         if self.mp.config.RENDERS_HTML:
             subagent = delegate_type(self.mp.config.channel) is not None
             base += _PLAIN_TEXT_REPLY if subagent else _RESPONSE_FORMAT
@@ -207,6 +224,8 @@ class PromptService:
             _CHANNEL_VISION,
             _CHANNEL_COMPACTION,
             _CHANNEL_USER_SYNTHESIS,
+            _CHANNEL_SKILL_KEYWORDS,
+            _CHANNEL_SKILL_DESCRIPTION,
         ):
             return self.mp.raw_input
         raise UnroutedPromptChannel(channel)
@@ -221,6 +240,16 @@ class PromptService:
             for match in matches
         ]
         return f"\n\n{_MEMORY_POINTER_HEADER}\n" + "\n".join(lines)
+
+    def skill_pointers(self) -> str:
+        found = skill_service.matches(self.mp.raw_input)
+        if not found:
+            return ""
+        lines = [
+            f"- `{match.skill.name}`: `{summary}`" if (summary := match.skill.summary()) else f"- `{match.skill.name}`"
+            for match in found
+        ]
+        return f"\n\n{_SKILL_POINTER_HEADER}\n\n" + "\n".join(lines)
 
     def image(self) -> dict[str, str] | None:
         meta = self.mp.metadata or {}

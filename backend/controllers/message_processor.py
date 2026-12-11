@@ -231,6 +231,7 @@ class MessageProcessor:
         self.consumed_joins: dict[int, list[Transcript]] = {}
         self.waiting_reminder: str = ""
         self.memory_pointers: str = ""
+        self.skill_pointers: str = ""
         self._held: tuple[int, list[Callable[[], None]]] | None = None
 
         self.db = Database()
@@ -918,6 +919,7 @@ class MessageProcessor:
             content = (
                 self.compaction_service.checkpoint(self.prompt_service.user_prompt())
                 + self.memory_pointers
+                + self.skill_pointers
             )
             images: list[dict[str, str]] = []
             labels: list[str] = []
@@ -1131,6 +1133,9 @@ class MessageProcessor:
         )
         self.memory_pointers = (
             self.prompt_service.memory_pointers() if self.config.memory_seed else ""
+        )
+        self.skill_pointers = (
+            self.prompt_service.skill_pointers() if self.config.memory_seed else ""
         )
         self.active_tools = list(self.config.always_available or [])
         if holds(self.agent):

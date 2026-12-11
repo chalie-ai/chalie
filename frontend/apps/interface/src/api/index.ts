@@ -6,6 +6,7 @@ export { system } from './system';
 export { browser } from './browser';
 export { providers } from './providers';
 export { projects } from './projects';
+export { skills } from './skills';
 export { toggleItem } from './lists';
 
 export { getHost } from '@chalie/shared';
