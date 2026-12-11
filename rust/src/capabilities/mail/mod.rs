@@ -8,6 +8,7 @@
 //! [`super::ports`] (`ImapMail`, `MailTransport`, `CalendarStore`, `ContactSource`,
 //! `EmailTriage`) and arrive with the packages that implement them.
 
+pub mod capability;
 pub mod dav;
 mod email;
 mod imap_session;
@@ -21,6 +22,7 @@ mod vcard;
 mod vevent;
 mod xml;
 
+pub use capability::{MailCapability, MailIngest, MailSeams, MailSender, SmtpCredentials, tools};
 pub use email::Email;
 pub use imap_session::{
     ActionFailure, DeleteMail, ImapHandler, MailAction, MarkImportant, MarkRead, MoveToSpam,

@@ -279,6 +279,29 @@
 //!     (`imap_handler.py:288, 327, 401, 437, 543, 548, 552, 556, 568`), so this
 //!     quirk is unobservable through v1; [`Mailbox`] keeps the flags as IMAP
 //!     spells them.
+//! 25. SEARCH criteria as IMAPClient 4.3.0 really renders them, driven with
+//!     `PYTHONPATH=/private/tmp/imcp /opt/homebrew/bin/python3.14` (CPython
+//!     3.14.6) by spying on `IMAPClient._raw_command_untagged`, so the argument
+//!     list is read before the response is parsed. `["FROM", "plain@x.com"]`
+//!     gives `[b'FROM', b'plain@x.com']` — bare, not quoted — while
+//!     `["FROM", "a b@x.com"]` gives `[b'FROM', b'"a b@x.com"']`,
+//!     `["FROM", ""]` gives `[b'FROM', b'""']`, `["SUBJECT", "Re: hi (fwd)"]`
+//!     gives `SUBJECT "Re: hi (fwd)"`, `["SUBJECT", 'a"b']` gives
+//!     `SUBJECT "a\\"b"`, `["SUBJECT", "a\\b"]` gives `SUBJECT "a\\\\b"`, and a
+//!     single-word `["TEXT", "hi"]` gives bare `TEXT hi`. The rule is
+//!     `_quoted.maybe` (`imapclient.py:1924-1940`): escape `\` then `"`, and quote
+//!     only when the escaping changed the text, it holds a space, or it is empty.
+//!     Dates are plain atoms (`SINCE 01-Dec-2026`), `UID 42:*` is two bare tokens,
+//!     `UNANSWERED` stands alone, and everything is joined with single spaces:
+//!     `UID SEARCH FROM a@b.c SUBJECT "Q4 report" TEXT invoice SINCE 01-Dec-2026
+//!     UNANSWERED`. Two failures belong here rather than at the capability: a
+//!     non-ASCII criterion raises `UnicodeEncodeError` out of
+//!     `to_bytes(item, "us-ascii")` (`imapclient.py:1875,1899`) *before* any command
+//!     is sent — v1's default charset is us-ascii, so `subject = "héllo"` never
+//!     reaches a server — and a nested criteria list is parenthesised
+//!     (`NOT (SUBJECT foo FLAGGED)`), which no v1 path builds because every
+//!     criterion there is appended as two flat tokens by `list.extend`
+//!     (`imap_handler.py:335-351`), never nested.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -344,7 +367,22 @@ pub enum Search {
     /// `["SINCE", "<date>"]` — whole days, server-local.
     Since(i64),
     /// `["BEFORE", "<date>"]`, the mirror criterion v1 does not use yet.
+    /// v1 does use it for `date_to` once the capability stage carries that
+    /// parameter (`imap_handler.py:347-349`).
     Before(i64),
+    /// `["FROM", "<address>"]` — v1's `sender` criterion
+    /// (`imap_handler.py:335-336`). The address goes out bare when it is a legal
+    /// atom and quoted when it is not: IMAPClient answers `FROM plain@x.com` for
+    /// one and `FROM "a b@x.com"` for the other (wire probe 25), so this arm is
+    /// not `FROM "<address>"`.
+    From(String),
+    /// `["SUBJECT", "<text>"]` — v1's `subject` criterion (`:337-338`), quoted by
+    /// the same rule as [`Search::From`]: `SUBJECT Q4` for a single word,
+    /// `SUBJECT "Q4 report"` for a phrase (wire probe 25).
+    Subject(String),
+    /// The bare `UNANSWERED` key — v1's `unanswered` criterion (`:350-351`).
+    /// It carries no payload, which is why it is a unit arm and not a flag.
+    Unanswered,
     /// Free text inside a quoted SEARCH string — the only arm whose payload
     /// reaches the wire quoted, so it is escaped like a quoted string.
     Text(String),
@@ -362,9 +400,33 @@ impl Search {
             },
             Search::Since(epoch) => format!("SINCE {}", imap_date(*epoch)),
             Search::Before(epoch) => format!("BEFORE {}", imap_date(*epoch)),
+            Search::From(address) => format!("FROM {}", criterion_token(address)),
+            Search::Subject(subject) => format!("SUBJECT {}", criterion_token(subject)),
+            Search::Unanswered => "UNANSWERED".to_string(),
             Search::Text(text) => format!("TEXT {}", quote(text)),
             Search::All => "ALL".to_string(),
         }
+    }
+}
+
+/// IMAPClient's `_quoted.maybe` (`imapclient.py:1924-1940`, wire probe 25), which
+/// is what every SEARCH token v1 sends passes through: escape `\\` first, then
+/// `\"`, and quote **only** when the escaping changed the text, when it holds a
+/// space, or when it is empty. A plain address, a plain keyword and a
+/// `%d-%b-%Y` date therefore reach the wire unquoted, and the port must not wrap
+/// them or it is no longer sending what v1 sends.
+///
+/// `Search::Text` predates this helper and always quotes. That is a narrower
+/// difference — a server reads `TEXT invoice` and `TEXT "invoice"` alike — and it
+/// is recorded as a divergence rather than changed here, because 3a's tests pin
+/// the existing rendering.
+fn criterion_token(text: &str) -> String {
+    let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
+    let needs_quotes = escaped != text || text.contains(' ') || text.is_empty();
+    if needs_quotes {
+        format!("\"{escaped}\"")
+    } else {
+        text.to_string()
     }
 }
 
@@ -2584,6 +2646,76 @@ mod tests {
         assert_eq!(
             commands.last().map(String::as_str),
             Some("UID SEARCH ALL"),
+            "{commands:?}"
+        );
+        Ok(())
+    }
+
+    // Wire probe 25. Every string below is what IMAPClient 4.3.0 handed
+    // `_raw_command_untagged` for that criterion, not what RFC 3501 allows: a token
+    // is quoted (`imapclient.py:1924-1940`) only when it holds a space, a `"` or a
+    // `\`, or when it is empty, so an address, a one-word subject and a date all go
+    // out bare. `Before` is pinned here too, because the capability stage is what
+    // finally reaches it.
+    #[test]
+    fn from_subject_and_unanswered_render_as_imapclient_does() {
+        assert_eq!(
+            Search::From("plain@x.com".to_string()).to_imap(),
+            "FROM plain@x.com"
+        );
+        assert_eq!(
+            Search::From("a b@x.com".to_string()).to_imap(),
+            "FROM \"a b@x.com\""
+        );
+        assert_eq!(Search::From(String::new()).to_imap(), "FROM \"\"");
+        assert_eq!(Search::Subject("Q4".to_string()).to_imap(), "SUBJECT Q4");
+        assert_eq!(
+            Search::Subject("Re: hi (fwd)".to_string()).to_imap(),
+            "SUBJECT \"Re: hi (fwd)\""
+        );
+        assert_eq!(
+            Search::Subject("a\"b".to_string()).to_imap(),
+            "SUBJECT \"a\\\"b\""
+        );
+        assert_eq!(
+            Search::Subject("a\\b".to_string()).to_imap(),
+            "SUBJECT \"a\\\\b\""
+        );
+        assert_eq!(Search::Unanswered.to_imap(), "UNANSWERED");
+        assert_eq!(Search::Since(1_796_083_200).to_imap(), "SINCE 01-Dec-2026");
+        assert_eq!(
+            Search::Before(1_796_428_800).to_imap(),
+            "BEFORE 05-Dec-2026"
+        );
+    }
+
+    // The whole v1 filter set, in v1's own append order
+    // (`imap_handler.py:335-351`), on the socket as one command. `TEXT` is the one
+    // token the port quotes where IMAPClient would not — see [`criterion_token`] —
+    // and a server reads `TEXT invoice` and `TEXT "invoice"` alike, so the
+    // assertion records the port's rendering rather than the oracle's.
+    #[test]
+    fn v1s_criterion_set_reaches_the_wire_in_v1s_order() -> Result<(), MailError> {
+        let server = FakeServer::start(Script::new(vec![(
+            "UID SEARCH",
+            "* SEARCH 7 9\r\n{TAG} OK SEARCH completed\r\n",
+        )]))?;
+        let mut connection = server.client()?;
+        let ids = connection.search(&[
+            Search::From("a@b.c".to_string()),
+            Search::Subject("Q4 report".to_string()),
+            Search::Text("invoice".to_string()),
+            Search::Since(1_796_083_200),
+            Search::Before(1_796_428_800),
+            Search::Unanswered,
+        ])?;
+        assert_eq!(ids, vec![7, 9]);
+        let commands = server.commands();
+        assert_eq!(
+            commands.last().map(String::as_str),
+            Some(
+                "UID SEARCH FROM a@b.c SUBJECT \"Q4 report\" TEXT \"invoice\" SINCE 01-Dec-2026 BEFORE 05-Dec-2026 UNANSWERED"
+            ),
             "{commands:?}"
         );
         Ok(())
