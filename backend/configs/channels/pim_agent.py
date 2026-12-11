@@ -15,8 +15,8 @@ from abilities.contacts import ContactsAbility
 from abilities.email import EmailAbility
 from abilities.memory_read import MemoryRead
 from abilities.memory_search import MemorySearch
-from abilities.plan import PlanAbility
 
+from configs.channels._common import SUBAGENT_ALWAYS_AVAILABLE
 from configs.enums.channels import Channel
 from services.processor_config import ProcessorConfig
 
@@ -24,8 +24,8 @@ if TYPE_CHECKING:
     from configs.enums.policy_channel import PolicyChannel
 
 
-class PimConfig(ProcessorConfig):
-    """Delegate channel config for the ``pim`` tool."""
+class PimAgentConfig(ProcessorConfig):
+    """Delegate channel config for the ``pim_agent`` tool."""
 
     RENDERS_HTML: ClassVar[bool] = True
     uses_delegate_provider: ClassVar[bool] = True
@@ -34,19 +34,19 @@ class PimConfig(ProcessorConfig):
 
     def __init__(self, policy_channel: "PolicyChannel") -> None:
         super().__init__(
-            channel=Channel.DELEGATE_PIM.value,
-            role="pim",
+            channel=Channel.DELEGATE_PIM_AGENT.value,
+            role="pim_agent",
             policy_channel=policy_channel,
             always_available=[
                 EmailAbility.NAME, CalendarAbility.NAME, ContactsAbility.NAME,
-                MemorySearch.NAME, MemoryRead.NAME, PlanAbility.NAME,
+                *SUBAGENT_ALWAYS_AVAILABLE,
             ],
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,
             memory_seed=True,
         )
-        object.__setattr__(self, "prompt_channel", Channel.DELEGATE_PIM.value)
+        object.__setattr__(self, "prompt_channel", Channel.DELEGATE_PIM_AGENT.value)
 
     @property
     def system_prompt(self) -> str:

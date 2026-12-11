@@ -4,7 +4,7 @@ import threading
 from collections.abc import Callable
 from typing import cast
 
-from abilities.artifact import ArtifactAbility
+from abilities.artifact_agent import ArtifactAgentAbility
 from abilities.artifact_share import ArtifactShareAbility
 from abilities.list_threads import ListThreadsAbility
 from abilities.memory_delete import MemoryDelete
@@ -28,14 +28,14 @@ VALID_CHANNELS = {c.value for c in CHANNEL}
 VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 
 INTERNAL = frozenset({
-    ArtifactAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "chalie_docs", ThreadCompaction.NAME, "code_agent",
+    ArtifactAgentAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "browser_agent", "chalie_docs", ThreadCompaction.NAME, "code_agent",
     "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
-    "news", "pim", "plan", QuestionAbility.NAME, "read",
+    "news", "pim_agent", "plan", QuestionAbility.NAME, "read",
     "review_tool_calls", "review_transcript",
-    "save_synthesis", "search", "stop_subagent", "subtask", TurnCompaction.NAME, "web_browse",
-    "web_fetch", "web_search",
+    "save_synthesis", "search", "stop_subagent", "subtask_agent", TurnCompaction.NAME,
+    "web_fetch", "web_agent",
 })
 
 _BLOCK = "The {permission} action is not allowed. Do NOT retry."

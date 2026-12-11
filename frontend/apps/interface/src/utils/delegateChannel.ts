@@ -16,12 +16,12 @@ export interface SubagentKind {
 }
 
 const SUBAGENT_KINDS = new Map<string, SubagentKind>([
-  ['subtask', { name: 'Subtask', icon: 'bot' }],
-  ['web_search', { name: 'Web search', icon: 'search' }],
-  ['web_browse', { name: 'Web browsing', icon: 'globe' }],
-  ['pim', { name: 'Mail & calendar', icon: 'mail' }],
+  ['subtask_agent', { name: 'Subtask', icon: 'bot' }],
+  ['web_agent', { name: 'Web search', icon: 'search' }],
+  ['browser_agent', { name: 'Web browsing', icon: 'globe' }],
+  ['pim_agent', { name: 'Mail & calendar', icon: 'mail' }],
   ['code_agent', { name: 'Coding', icon: 'square-terminal' }],
-  ['artifact', { name: 'Artifact', icon: 'file-code' }],
+  ['artifact_agent', { name: 'Artifact', icon: 'file-code' }],
 ]);
 
 export function subagentKind(tool: string): SubagentKind {

@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from abilities._ability import Ability
 from abilities._image_guard import vision_error
 from abilities._result import ToolResult
+from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.browser_params_bag import (
     BrowserBackParams,
@@ -37,7 +38,7 @@ _Leaf = (BrowserOpenParams | BrowserReadParams | BrowserFindParams | BrowserClic
 
 
 class BrowserAbility(Ability[BrowserParamsBag]):
-    DISCOVERABLE: ClassVar[bool] = False
+    CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.WEB
     NAME: ClassVar[str] = "browser"
     UNTRUSTED_CONTENT: ClassVar[dict[str, str]] = {
         "open": "This is the live page as the site chose to serve it. The site's "

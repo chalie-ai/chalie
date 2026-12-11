@@ -6,34 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""WebSearchAbility — delegate a web-research task to a focused search agent.
-
-The foundational delegate-tool template.  A delegate
-tool is a standalone Ability that pairs with a typed ``ProcessorConfig``
-subclass (``WebSearchConfig``, in ``configs/channels/web_search.py`` with the
-other channel configs).  ``child_config()`` names the subclass and ``run()``
-calls ``DelegateAbility.delegate()``, which runs it through
-``MessageProcessor.process()`` — there is no MessageProcessor subclass, no
-SUBAGENT_TYPES registry, and no make_subagent_config() factory.
-
-Properties of every delegate tool:
-  - Clean context — each subagent runs on a channel of its own
-    (``delegate:<type>:<agent_id>``) and gets only its task plus the message
-    that started the spawning turn.
-  - Goal-driven system prompt — short, task-specific.
-  - Finite tool surface — always_available lists exactly what the delegate needs;
-    it does NOT pin find_tools, so the delegate cannot discover anything else.
-  - No recursion — with no find_tools pinned, a delegate can only call what is in
-    always_available; delegate tools are not in that surface, so a delegate can
-    never spawn another delegate.
-
-Permission boundary — ``policy_channel`` is inherited from the caller that
-invoked the ``web_search`` tool (``self.mp.config.policy_channel``):
-the delegate's internal tool calls are gated under the SAME policy channel as
-the caller, not a hardcoded value.  Starting ``web_search`` itself is never
-checked.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
@@ -41,7 +13,7 @@ from typing import TYPE_CHECKING, ClassVar
 from abilities._delegate import DelegateAbility
 from configs.enums.param_key import Keys
 from abilities._result import ToolResult
-from configs.channels.web_search import WebSearchConfig
+from configs.channels.web_agent import WebAgentConfig
 from contracts.params.param_bag import ParamBag
 from contracts.params.delegate_params_bag import DelegateParamsBag
 from configs.enums.ability_category import AbilityCategory
@@ -51,9 +23,9 @@ if TYPE_CHECKING:
     from services.processor_config import ProcessorConfig
 
 
-class WebSearchAbility(DelegateAbility[DelegateParamsBag]):
+class WebAgentAbility(DelegateAbility[DelegateParamsBag]):
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("search web", "search the web", "internet search", "google")
-    NAME: ClassVar[str] = "web_search"
+    NAME: ClassVar[str] = "web_agent"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
 
     def get_summary(self) -> str:
@@ -90,22 +62,16 @@ class WebSearchAbility(DelegateAbility[DelegateParamsBag]):
         "required": [Keys.instructions],
     }
 
-    # An action-less delegate: the dispatcher's ACTION_REQUIRED pre-gate (the
-    # ``""`` key covers action-less tools) rejects missing/empty ``instructions``
-    # with ``code=missing-params`` BEFORE the policy gate and BEFORE run() — so an
-    # empty instruction never spawns an expensive delegate on nothing.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.instructions,)}
 
-    # The typed input contract: the dispatch seam builds the shared delegate
-    # bag via DelegateParamsBag.from_params before run() is called.
     PARAMS: ClassVar[type[ParamBag] | None] = DelegateParamsBag
 
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
 
     @classmethod
-    def child_config(cls, caller: "ProcessorConfig") -> WebSearchConfig:
-        return WebSearchConfig(caller.policy_channel)
+    def child_config(cls, caller: "ProcessorConfig") -> WebAgentConfig:
+        return WebAgentConfig(caller.policy_channel)
 
     def run(self, params: DelegateParamsBag) -> ToolResult:
         return self.delegate(

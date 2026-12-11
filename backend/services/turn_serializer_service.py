@@ -12,8 +12,8 @@ from typing import cast
 
 from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
-from abilities.subtask import reply_from, speaker
-from abilities.web_browse import WebBrowseAbility
+from abilities.browser_agent import BrowserAgentAbility
+from abilities.subtask_agent import reply_from, speaker
 from services.ask_user import AskUser, Origin
 from services.database import Database
 from services.dispatch_service import DispatchService
@@ -168,7 +168,7 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
     if call.tool_name == BrowserAbility.NAME:
         page = _browser_page(call)
         return [page] if page else []
-    if call.tool_name != WebBrowseAbility.NAME or delegate is None:
+    if call.tool_name != BrowserAgentAbility.NAME or delegate is None:
         return []
     pages: list[dict[str, str]] = []
     for child in ToolCall.by_turn(cast("str", delegate["channel"]), cast("int", delegate["thread_id"])):

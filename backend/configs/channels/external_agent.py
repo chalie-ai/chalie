@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 from abilities.plan import PlanAbility
 from configs.channels._common import DEFAULT_ALWAYS_AVAILABLE
 from configs.channels.user import PRINCIPLES, WORKING_RULES
@@ -10,6 +12,8 @@ from services.processor_config import ProcessorConfig
 
 class EAMPConfig(ProcessorConfig):
     """External-Agent Message Processor config, one instance per agent."""
+
+    spawns_subagents: ClassVar[bool] = True
 
     _agent_name: str
     _project: str

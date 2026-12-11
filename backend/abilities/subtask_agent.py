@@ -6,20 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""SubtaskAbility — start a subtask: a turn with a clean context.
-
-A subtask is a turn one level deep: it runs on the caller's own settings (the
-user, scheduled or outside agent turn's config, re-routed onto the subtask
-channel) with its own thread and none of the caller's history. ``run()``
-starts it through :meth:`DelegateAbility.delegate`, so who waits for it is
-settled by the caller's kind, as for every delegate: the person's chat gets
-the subtask's number at once and keeps working, the answer arriving later as
-a new message labelled "Reply from subtask #N"; a scheduled task or an outside
-agent waits and gets the bare answer as the call's result. Only the chat, a
-scheduled task or an outside agent's own turn can start one, so neither a
-subtask nor any other subagent's turn can.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -32,9 +18,9 @@ from abilities.message_thread import MessageThreadAbility, thread_label
 from abilities.message_thread import sender as thread_sender
 from configs.channels import (
     EAMPConfig,
-    ExternalAgentSubtaskConfig,
-    ScheduledSubtaskConfig,
-    UserSubtaskConfig,
+    ExternalAgentSubtaskAgentConfig,
+    ScheduledSubtaskAgentConfig,
+    UserSubtaskAgentConfig,
 )
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.channels import Channel, delegate_type
@@ -52,17 +38,11 @@ if TYPE_CHECKING:
 _DO_IT_YOURSELF = "Do the work yourself in this turn."
 
 
-class SubtaskAbility(DelegateAbility[DelegateParamsBag]):
-    # The dispatcher's ACTION_REQUIRED pre-gate validates ``action`` and its
-    # params before run() — an unknown action is rejected with
-    # ``valid=('start',)`` and a missing/blank ``instructions`` with
-    # ``code=missing-params``, so run() only ever sees a populated bag.
+class SubtaskAgentAbility(DelegateAbility[DelegateParamsBag]):
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"start": (Keys.instructions,)}
-    NAME: ClassVar[str] = "subtask"
+    NAME: ClassVar[str] = "subtask_agent"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
 
-    # The typed input contract: the dispatch seam builds the shared delegate
-    # bag via DelegateParamsBag.from_params before run() is called.
     PARAMS: ClassVar[type[ParamBag] | None] = DelegateParamsBag
 
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = (
@@ -86,7 +66,6 @@ class SubtaskAbility(DelegateAbility[DelegateParamsBag]):
     }
 
     def get_summary(self) -> str:
-        # The registry's unbound template (no caller) reads as the chat.
         if self.mp is not None and not replies_late(self.mp.config.type()):
             return (
                 "Start a subtask: a turn with your own tools, settings and "
@@ -100,7 +79,7 @@ class SubtaskAbility(DelegateAbility[DelegateParamsBag]):
             "and permissions but a clean context — it sees only the message "
             "that started this turn, so give it the whole task. It returns at "
             "once with the subtask's number and you keep working; its answer arrives "
-            'later as a new message labelled "Reply from subtask #N". Use it '
+            'later as a new message labelled "Reply from subtask_agent #N". Use it '
             "for longer work to keep your context clean."
         )
 
@@ -123,78 +102,27 @@ class SubtaskAbility(DelegateAbility[DelegateParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: DelegateParamsBag) -> ToolResult:
-        mp = self.mp
-        if mp is None:
-            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-        if self.child_config(mp.config) is None:
-            return ToolResult.err(
-                "Only the user's conversation or a scheduled task can start a subtask; "
-                "a subtask or a delegate cannot.",
-                code="subtask-nested",
-                hint=_DO_IT_YOURSELF,
-            )
         return self.delegate(params.instructions, hint=_DO_IT_YOURSELF)
 
     @classmethod
-    def child_config(cls, caller: "ProcessorConfig") -> "ProcessorConfig | None":
-        """The caller's own config re-routed onto the subtask channel — or
-        ``None`` when ``caller`` may not start one. The chat and a scheduled
-        task are told by their routing type; an outside agent's own turn has
-        none, so it is told by its exact class — its subtask's config
-        subclasses it, and every other subagent's turn runs on a config of its
-        own."""
+    def child_config(cls, caller: "ProcessorConfig") -> "ProcessorConfig":
         kind = caller.type()
         if kind == ConfigTypeEnum.USER:
-            return UserSubtaskConfig()
+            return UserSubtaskAgentConfig()
         if kind == ConfigTypeEnum.SCHEDULED:
-            return ScheduledSubtaskConfig()
-        if type(caller) is EAMPConfig:
-            return ExternalAgentSubtaskConfig(caller._agent_name, caller._project)
-        return None
+            return ScheduledSubtaskAgentConfig()
+        eamp = cast("EAMPConfig", caller)
+        return ExternalAgentSubtaskAgentConfig(eamp._agent_name, eamp._project)
 
 
 def speaker(row: Transcript, *, interface: bool = False) -> str | None:
-    """The speaker label for a transcript row linked to the tool call that
-    caused it, or ``None`` so the row keeps its normal label.
-
-    Only a row whose ``tool_call_id`` is a decimal string carries a link —
-    ``append_input`` writes the caller's ``tool_calls`` id as text, while
-    older provider ids (``"call_x"``) are not links. On a linked row the
-    label names who is speaking instead of the generic ``user`` /
-    ``Scheduled task``:
-
-    * ``"Task from Chalie"`` — a subtask's own first input row, the task its
-      caller handed it (the first row on its channel). Every other
-      subagent's first row keeps its normal label.
-    * ``"Message from Chalie"`` — for the ``interface`` only, the input row
-      of a later turn on any subagent's channel: a message Chalie sent it.
-      The model reads that row under its normal label.
-    * ``"Reply from <tool> #N"`` — a delegate's late reply, ``<tool>`` being
-      the delegate the link's call ran and ``N`` the agent it spawned, read
-      off the channel its child ran on — rendered without the number when its
-      child row no longer exists or ran before each agent had a channel of
-      its own, and
-      ``"Reply from a delegate"`` when the call itself no longer exists
-      (purged). Replies land only on the user channel; the schedule channel
-      is still read because an earlier build sent scheduled tasks' replies
-      there, and those stored rows keep their label.
-    * ``"Message from <tool> #N"`` — a message a running subagent sent the
-      chat with ``message_parent``, the link being that call's own id.
-    * ``"Message from thread <label> (thread_id N)"`` — a message another of
-      the person's own chat threads sent this thread with ``message_thread``,
-      the link again being that call's own id: ``<label>`` names the sending
-      thread (its summary, or its ``#turn`` while nothing has named it) and
-      ``N`` is the ``thread_id`` a reply goes back to.
-
-    Any other channel returns ``None``.
-    """
     link = row.tool_call_id
     if link is None or not link.isdecimal():
         return None
     if delegate_type(row.channel) is not None:
         first = Transcript.filter("channel", row.channel).order_by("id ASC").first()
         if first is not None and first.id == row.id:
-            return "Task from Chalie" if delegate_type(row.channel) == SubtaskAbility.NAME else None
+            return "Task from Chalie" if delegate_type(row.channel) == SubtaskAgentAbility.NAME else None
         return "Message from Chalie" if interface else None
     if row.channel in (Channel.USER, Channel.SCHEDULE):
         call = ToolCall.get(int(link))
@@ -217,22 +145,6 @@ def speaker(row: Transcript, *, interface: bool = False) -> str | None:
 
 
 def reply_from(tool_call_id: str | None, channel: str) -> dict[str, str | None] | None:
-    """Which subagent a late reply or a mid-run message came from — plain
-    data the interface words for the person: ``{"tool_name": …, "summary": …,
-    "kind": …}``. ``kind`` is ``"message"`` for a message the subagent sent
-    with ``message_parent``, else ``"reply"``; ``tool_name`` is the
-    subagent's kind and ``summary`` the one-line summary of the call that
-    spawned it, empty when that call carried none. Both are ``None`` once the
-    link's call no longer exists (purged), when a message reads as a reply.
-    ``kind`` is also ``"thread"`` for a message another of the person's chat
-    threads sent with ``message_thread``, ``summary`` then being that thread's
-    own summary, empty while the thread carries none.
-
-    ``tool_call_id`` is the row's link and ``channel`` its channel — taken
-    apart so any producer of the two, a stored transcript row or a waiting
-    queue row, feeds it alike. ``None`` on every input :func:`speaker` does
-    not label as a reply or a message.
-    """
     link = tool_call_id
     if link is None or not link.isdecimal() or channel not in (Channel.USER, Channel.SCHEDULE):
         return None

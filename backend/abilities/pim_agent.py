@@ -6,14 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""PimAbility — delegate personal-information tasks to a focused agent.
-
-Mirrors WebSearchAbility structure-for-structure: an ability whose
-``child_config()`` names its OWN ``ProcessorConfig`` subclass (``PimConfig``)
-and whose ``run()`` calls ``DelegateAbility.delegate()``. The delegate fetches
-live data from email, calendar, contacts, and memory.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
@@ -21,7 +13,7 @@ from typing import TYPE_CHECKING, ClassVar
 from abilities._delegate import DelegateAbility
 from configs.enums.param_key import Keys
 from abilities._result import ToolResult
-from configs.channels.pim import PimConfig
+from configs.channels.pim_agent import PimAgentConfig
 from contracts.params.param_bag import ParamBag
 from contracts.params.delegate_params_bag import DelegateParamsBag
 from configs.enums.ability_category import AbilityCategory
@@ -31,7 +23,7 @@ if TYPE_CHECKING:
     from services.processor_config import ProcessorConfig
 
 
-class PimAbility(DelegateAbility[DelegateParamsBag]):
+class PimAgentAbility(DelegateAbility[DelegateParamsBag]):
 
     def get_summary(self) -> str:
         return (
@@ -71,34 +63,24 @@ class PimAbility(DelegateAbility[DelegateParamsBag]):
         "required": [Keys.instructions],
     }
 
-    # An action-less delegate: the dispatcher's ACTION_REQUIRED pre-gate (the
-    # ``""`` key covers action-less tools) rejects a missing/empty ``instructions``
-    # with ``code=missing-params`` BEFORE the policy gate and BEFORE run() — so an
-    # empty instruction never spawns an expensive delegate on an empty goal.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.instructions,)}
 
-    # The typed input contract: the dispatch seam builds the shared delegate
-    # bag via DelegateParamsBag.from_params before run() is called.
     PARAMS: ClassVar[type[ParamBag] | None] = DelegateParamsBag
 
-    SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("email", "calendar", "contacts", "reminders", "mail")
-    NAME: ClassVar[str] = "pim"
+    SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("reminders", "mail")
+    NAME: ClassVar[str] = "pim_agent"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
 
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
 
     @classmethod
-    def child_config(cls, caller: "ProcessorConfig") -> PimConfig:
-        return PimConfig(caller.policy_channel)
+    def child_config(cls, caller: "ProcessorConfig") -> PimAgentConfig:
+        return PimAgentConfig(caller.policy_channel)
 
     def run(self, params: DelegateParamsBag) -> ToolResult:
         from capabilities import load_capabilities  # noqa: PLC0415
 
-        # No mail provider connected → the delegate can only fail. Short-circuit with
-        # the canonical not-connected contract (the same code + hint the calendar /
-        # email / contacts tools return) instead of spawning an expensive delegate
-        # loop on a goal it cannot satisfy. is_connected() is a cheap in-memory read.
         cap = load_capabilities().get("mail")
         if cap is None or not cap.is_connected():
             return ToolResult.err(
@@ -110,5 +92,5 @@ class PimAbility(DelegateAbility[DelegateParamsBag]):
 
         return self.delegate(
             params.instructions,
-            hint="Rephrase the instruction or split it into smaller PIM tasks, then retry.",
+            hint="Rephrase the instruction or split it into smaller personal-information tasks, then retry.",
         )

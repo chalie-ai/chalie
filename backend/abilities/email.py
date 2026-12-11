@@ -6,6 +6,7 @@ import re
 from typing import ClassVar, cast
 
 from abilities._capability import CapabilityAbility
+from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from abilities._result import ToolResult
 from contracts.params.capability_params_bag import CapabilityParamsBag
@@ -26,7 +27,7 @@ _REAL_SENDER_NOTE = "Chalie - This email was sent by you Chalie on behalf of the
 
 
 class EmailAbility(CapabilityAbility):
-    DISCOVERABLE: ClassVar[bool] = False
+    CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.PRODUCTIVITY
     NAME: ClassVar[str] = "email"
     UNTRUSTED_CONTENT: ClassVar[dict[str, str]] = {
         "search": "Sender names and subject lines are chosen by whoever sent each "

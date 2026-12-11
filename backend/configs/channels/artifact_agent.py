@@ -22,17 +22,17 @@ if TYPE_CHECKING:
     from configs.enums.policy_channel import PolicyChannel
 
 
-class ArtifactConfig(CodeAgentConfig):
+class ArtifactAgentConfig(CodeAgentConfig):
     """The coding agent confined to one artifact file, whose path it reads back
     from the tool call that spawned it."""
 
     def __init__(self, policy_channel: "PolicyChannel") -> None:
         super().__init__(
             policy_channel,
-            channel=Channel.DELEGATE_ARTIFACT.value,
-            role="artifact",
+            channel=Channel.DELEGATE_ARTIFACT_AGENT.value,
+            role="artifact_agent",
         )
-        object.__setattr__(self, "prompt_channel", Channel.DELEGATE_ARTIFACT.value)
+        object.__setattr__(self, "prompt_channel", Channel.DELEGATE_ARTIFACT_AGENT.value)
 
     @property
     def system_prompt(self) -> str:

@@ -5,6 +5,7 @@ import threading
 from typing import TYPE_CHECKING, cast
 
 from abilities._ability import Ability
+from abilities._agents import AgentAbility
 from abilities._delegate import DelegateAbility
 from abilities._mcp_ability import _MCPAbility
 from services.file_mapper_service import FileMapperService
@@ -19,9 +20,6 @@ _registry: dict[str, Ability] | None = None
 
 
 def _load() -> dict[str, Ability]:
-    """Importing every ability module makes its class object exist; we collect the
-    concrete ones afterwards by walking ``Ability.__subclasses__()``.
-    """
     abilities_dir = FileMapperService.get_abilities_path()
     for path in sorted(abilities_dir.glob("*.py")):
         if path.name.startswith("_"):
@@ -42,10 +40,6 @@ def _load() -> dict[str, Ability]:
                 f"Duplicate ability NAME '{name}' in {subclass.__name__} "
                 f"and {result[name].__class__.__name__}"
             )
-        # A discoverable tool with no CATEGORY has no heading to render under in
-        # the find_tools menu, so it would be listed nowhere while still being
-        # activatable by name — invisible in the one surface that advertises it.
-        # Fail at load rather than ship a tool the model cannot find.
         if instance.DISCOVERABLE and instance.CATEGORY is None:
             raise ValueError(
                 f"Ability '{name}' ({subclass.__name__}) is DISCOVERABLE but "
@@ -86,18 +80,11 @@ def _get_registry() -> dict[str, Ability]:
 
 
 class AbilityRegistry:
-    """Registry of every dispatchable Ability subclass.
-
-    Tool *scope* is two flags: an ability is pinned directly on a
-    MessageProcessor (``config.always_available``) or — iff its
-    ``Ability.DISCOVERABLE`` is True — reachable through ``find_tools``. The
-    registry owns the full inventory, the dispatch lookup, and the single global
-    roster of discoverable names that ``find_tools`` searches over.
-    """
+    """Registry of every dispatchable Ability subclass: the inventory, the dispatch
+    lookup, and the names ``find_tools`` may surface."""
 
     @staticmethod
     def get(name: str) -> Ability:
-        """Raises KeyError on miss."""
         return _get_registry()[name]
 
     @staticmethod
@@ -106,35 +93,28 @@ class AbilityRegistry:
 
     @staticmethod
     def is_watchable_delegate(name: str) -> bool:
-        """Whether ``name`` is a registered delegate tool whose call runs a child
-        turn linked to it, so that turn can be watched. False for a name the
-        registry has no entry for (an MCP proxy)."""
         return isinstance(_get_registry().get(name), DelegateAbility)
 
-    @staticmethod
-    def discoverable_names() -> set[str]:
-        """The global set of ability names ``find_tools`` may surface.
+    @classmethod
+    def discoverable_names(cls, spawns_subagents: bool = True) -> set[str]:
+        return {
+            name for name, ability in _get_registry().items()
+            if ability.DISCOVERABLE
+            and (spawns_subagents or not cls.is_subagent_tool(name))
+        }
 
-        This is the single source of truth for discovery scope: every ability
-        whose ``DISCOVERABLE`` flag is True. ``find_tools`` lists exactly this
-        set in its menu and resolves names against it via ``discovery_aliases``.
-        MCP proxies (``_mcp_*``) are not in the registry — they are surfaced by
-        ``mcp_tools``.
-        """
-        return {name for name, a in _get_registry().items() if a.DISCOVERABLE}
+    @staticmethod
+    def is_subagent_tool(name: str) -> bool:
+        template = _get_registry().get(name)
+        return isinstance(template, (DelegateAbility, AgentAbility))
 
     @classmethod
-    def discovery_aliases(cls) -> dict[str, str]:
-        """Map every normalized alias → canonical name for discoverable abilities.
-
-        For each DISCOVERABLE ability the canonical normalized name AND each
-        SEARCHABLE_AS entry is mapped to the canonical name. If two abilities
-        claim the same alias, a RuntimeError is raised naming both abilities
-        and the alias so misconfiguration fails loud at build time.
-        """
+    def discovery_aliases(cls, spawns_subagents: bool = True) -> dict[str, str]:
         out: dict[str, str] = {}
         for ability in _get_registry().values():
             if not ability.DISCOVERABLE:
+                continue
+            if not spawns_subagents and cls.is_subagent_tool(ability.NAME):
                 continue
             for alias in (ability.NAME, *ability.SEARCHABLE_AS):
                 norm = re.sub(r"[^a-z0-9]+", " ", alias.lower()).strip()
@@ -152,19 +132,6 @@ class AbilityRegistry:
 
     @staticmethod
     def build_tools(mp: "MessageProcessor | None") -> list[dict[str, object]]:
-        """Resolve ``mp.active_tools`` to native tool schemas for this ACT turn.
-
-        ``active_tools`` is the live list of tool NAMES available this turn:
-        seeded with ``config.always_available`` by ``_setup`` and appended to by
-        ``find_tools``. Each name resolves to a FRESH per-turn Ability instance
-        bound to *mp* (native → registry template copy; ``_mcp_*`` → synthetic
-        ``_MCPAbility`` proxy) and its schema is assembled by the one ``final``
-        ``get_input_schema()`` — which injects ``act_summary`` (always).
-        Binding *mp* lets a getter
-        enrich for the live request (e.g. bash's cwd, find_tools' index). First-
-        seen wins on dupes; unknown names are logged and skipped. Returns ``[]``
-        when no active_tools are bound (compaction / encoder paths, or pre-_setup).
-        """
         active = list(getattr(mp, "active_tools", None) or [])
         registry = _get_registry()
 
@@ -190,8 +157,6 @@ class AbilityRegistry:
                         name,
                     )
                     continue
-                # Fresh per-turn instance bound to mp — getters may read mp to
-                # enrich (cwd / index) and the singleton template stays mp=None.
                 ability = type(template)(mp=mp)
 
             result.append(ability.get_input_schema())
@@ -200,6 +165,5 @@ class AbilityRegistry:
 
 
 def _reset_for_tests() -> None:
-    """Reset the module-level registry cache.  Test-only — never call in production."""
     global _registry
     _registry = None

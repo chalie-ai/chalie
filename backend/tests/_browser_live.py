@@ -20,7 +20,7 @@ from flask.testing import FlaskClient
 from simple_websocket import Client, ConnectionClosed
 from werkzeug.serving import make_server
 
-from configs.channels.web_browse import WebBrowseConfig
+from configs.channels.browser_agent import BrowserAgentConfig
 from configs.enums.policy_channel import PolicyChannel
 from contracts.constants.auth import SESSION_COOKIE_NAME
 from controllers.message_processor import MessageProcessor
@@ -242,7 +242,7 @@ def run_opens(
 ) -> tuple[MessageProcessor, Tab]:
     metadata: dict[str, object] = {} if origin is None else {"origin": origin}
     run = MessageProcessor(
-        WebBrowseConfig(PolicyChannel.CHAT), raw_input="browse", metadata=metadata
+        BrowserAgentConfig(PolicyChannel.CHAT), raw_input="browse", metadata=metadata
     )
     run.active_tools = list(run.config.always_available or [])
     rendered = run.dispatch_service.dispatch("browser", {"action": "open", "url": url})

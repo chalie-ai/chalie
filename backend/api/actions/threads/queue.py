@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from flask.typing import ResponseReturnValue
 
-from abilities.subtask import reply_from
+from abilities.subtask_agent import reply_from
 from api.action import Action
 from api.dto.attachment import Attachment
 from api.dto.message import ReplyFrom

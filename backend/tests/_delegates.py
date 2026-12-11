@@ -6,24 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""Shared harness for the feature tests of the subagent tools that run a turn of
-their own (``web_search``, ``web_browse``, ``code_agent``, ``pim``,
-``subtask``).
-
-A subagent's turn runs on its own thread beside its caller's — at once for a
-caller that is replied to later, one after the other for a caller that waits —
-so one ordered script cannot say whose provider call comes next.
-:class:`ChannelProvider` answers each call from the script of the channel that
-made it instead, so the order the threads reach the provider in cannot change
-what any of them is told.
-
-Everything here drives real production code against the real, fully-migrated
-SQLite database. The one substitution is the LLM network boundary,
-:data:`BUILD_CLIENT`, the factory ``ProviderService`` builds its transport
-client with. Turns that must happen in a set order are pinned by holding a
-provider call on a ``threading.Event`` (:class:`Held`), never by sleeping.
-"""
-
 from __future__ import annotations
 
 import json
@@ -39,10 +21,10 @@ from unittest.mock import patch
 
 import services.vault_service as _vault_mod
 from abilities.find_tools import FindToolsAbility
+from configs.channels.browser_agent import BrowserAgentConfig
 from configs.channels.code_agent import CodeAgentConfig
-from configs.channels.pim import PimConfig
-from configs.channels.web_browse import WebBrowseConfig
-from configs.channels.web_search import WebSearchConfig
+from configs.channels.pim_agent import PimAgentConfig
+from configs.channels.web_agent import WebAgentConfig
 from configs.enums.channels import Channel, delegate_agent_id
 from configs.enums.policy_channel import PolicyChannel
 from controllers.message_processor import MessageProcessor
@@ -56,66 +38,45 @@ from services.vault_service import _vault_state
 from services.websocket import Websocket
 from tests.helpers import SCRIPTED_LABEL, is_label_request
 
-# ProviderService builds its thin transport client via this factory call — the
-# real network boundary (see test_message_processor_runaway_loop.py).
 BUILD_CLIENT = "services.provider_service.build_client"
 
 USER = Channel.USER.value
 WAIT_S = 15.0
 
-#: How many ended subagents the ``earlier_agents`` fixture records before a
-#: test, so the first agent the test spawns is number ``EARLIER_AGENTS + 1``
-#: while its turn is number 1.
 EARLIER_AGENTS = 100
 
-# Each subagent's own config, keyed by the route its turns are answered from —
-# the subagent's tool name.
 _DELEGATE_CONFIGS: dict[str, Callable[[PolicyChannel], ProcessorConfig]] = {
-    "web_search": WebSearchConfig,
-    "web_browse": WebBrowseConfig,
+    "web_agent": WebAgentConfig,
+    "browser_agent": BrowserAgentConfig,
     "code_agent": CodeAgentConfig,
-    "pim": PimConfig,
+    "pim_agent": PimAgentConfig,
 }
-ROUTES = ("chat", "subtask", "background", "gist", *_DELEGATE_CONFIGS)
+ROUTES = ("chat", "subtask_agent", "background", "gist", *_DELEGATE_CONFIGS)
 
 
 def delegate_channel(tool_name: str) -> str:
-    """The bare channel of the *tool_name* subagent kind, which each of its
-    subagents' own channels is spelled under."""
     return _DELEGATE_CONFIGS[tool_name](PolicyChannel.CHAT).channel
 
 
 def tool(name: str, **params: object) -> dict[str, object]:
-    """A provider-shaped tool call: ``{"name": ..., "input": {...}}``."""
     return {"name": name, "input": params}
 
 
 def loads(*names: str) -> dict[str, object]:
-    """The ``find_tools`` call that loads *names*: a turn runs a tool it does
-    not pin only once it has loaded it."""
     return tool(FindToolsAbility.NAME, query=list(names))
 
 
 def calls(*tools: dict[str, object]) -> ProviderResponse:
-    """A model step that makes *tools* and says nothing."""
     return ProviderResponse(text="", model="m", tool_calls=list(tools))
 
 
 def text(answer: str) -> ProviderResponse:
-    """A model step that answers with *answer* and calls nothing."""
     return ProviderResponse(text=answer, model="m", tool_calls=None)
 
 
 class Held:
-    """A script entry that holds its turn's provider call until the test
-    releases it, then answers with *outcome* — or raises it, for a failing
-    call — after running *then* on the held turn's own thread. ``entered`` is
-    set the moment the call arrives, so the test can act on the turn while it
-    is mid-call; ``opened`` records whether the wait ended because the gate
-    opened rather than because it timed out, so a test fails on a gate that
-    never opened instead of on its downstream symptom. ``thread`` is the held
-    turn's own thread — the one that, once the turn ends, sends its late reply
-    — so a test can wait for exactly that turn to finish."""
+    """A script entry that holds its turn's provider call until the test releases
+    it, then answers with *outcome* — or raises it, for a failing call."""
 
     _GATE_TIMEOUT_S = 10.0
 
@@ -139,17 +100,12 @@ class Held:
 
 
 class ProcessDeath(BaseException):
-    """The process dying mid-call. Raised from a provider call it is no
-    ``Exception``, so nothing in the turn catches it: the turn's thread ends
-    with its execution row still open and nothing reported — what a killed
-    process leaves behind for the next boot to sweep."""
+    """The process dying mid-call, raised from a provider call: no
+    ``Exception``, so nothing in the turn catches it."""
 
 
 @contextmanager
 def process_deaths_expected() -> Iterator[None]:
-    """Let turn threads die of :class:`ProcessDeath` inside the block without
-    it counting as an unhandled thread exception; any other exception a thread
-    dies of still reaches the hook that was there before."""
     previous = threading.excepthook
 
     def hook(args: threading.ExceptHookArgs) -> None:
@@ -176,15 +132,10 @@ class Request(NamedTuple):
     definitions: tuple[dict[str, object], ...] = ()
 
     def definition(self, tool_name: str) -> dict[str, object] | None:
-        """The definition of *tool_name* as this call sent it, or ``None``
-        when it was not offered."""
         return next((d for d in self.definitions if d.get("name") == tool_name), None)
 
 
 def _as_read(request_text: str) -> str:
-    """The messages of one recorded request as the model reads them: each
-    message's text — a plain string, or the text of each of its parts — joined
-    by newlines, with the JSON escaping of the record undone."""
     out: list[str] = []
     for message in json.loads(request_text):
         content = message.get("content")
@@ -196,30 +147,12 @@ def _as_read(request_text: str) -> str:
 
 
 def _shape(dto: ProviderRequest) -> tuple[str, frozenset[str]]:
-    """A request's messages as one JSON text, and the names of the tools it offers."""
     return json.dumps(dto.messages, default=str), frozenset(str(t["name"]) for t in dto.tools or [])
 
 
 class ChannelProvider:
-    """Answers each provider call from the script of the channel that made it.
-
-    ``ProviderRequest`` names no channel, so the route is read off what the
-    request carries, most specific first: a subagent's turn is sent under that
-    subagent's own system prompt (its first line, read from the subagent's real
-    config, so a reworded prompt moves the route with it); a thread's label
-    call is read the same way off the label config's prompt; a request that
-    offers no ``find_tools`` is background work a finished turn spawns (the
-    memory step among it); a subtask's conversation opens with its "Task from
-    Chalie" row; anything else is a chat-shaped turn — the person's chat or a
-    thread reply.
-
-    Each script is consumed in order under a lock; past its end a chat-shaped
-    or subagent route gets an empty answer, a label call gets a stock label
-    (an empty one would be retried and then fail the label call), and
-    background work gets "nothing new", which is how the memory step ends a
-    pass with nothing to save. A test asserts its scripts were used
-    up (:meth:`unused`), so a response consumed by the wrong turn fails it. A callable entry runs outside the lock, so a held
-    call never blocks another route."""
+    """Answers each provider call from the script of the channel that made it, so
+    the order the threads reach the provider in cannot change what any is told."""
 
     _TERMINAL = ProviderResponse(text="", model="overflow", tool_calls=None)
     _NOTHING_NEW = ProviderResponse(text="nothing new", model="overflow", tool_calls=None)
@@ -241,11 +174,9 @@ class ChannelProvider:
         return 200000
 
     def abort(self) -> None:
-        """A stopped turn's watcher aborts its call in flight; a held call
-        still waits for its own gate, which the test opens."""
+        ...
 
     def route(self, dto: ProviderRequest) -> str:
-        """The route *dto* is answered from."""
         return self._route(dto, *_shape(dto))
 
     def _route(self, dto: ProviderRequest, text: str, names: frozenset[str]) -> str:
@@ -257,7 +188,7 @@ class ChannelProvider:
         if "find_tools" not in names:
             return "background"
         if "Task from Chalie" in text:
-            return "subtask"
+            return "subtask_agent"
         return "chat"
 
     def send(self, dto: ProviderRequest) -> ProviderResponse:
@@ -272,55 +203,38 @@ class ChannelProvider:
         return entry() if callable(entry) else entry
 
     def texts(self, route: str) -> list[str]:
-        """The messages of every call routed to *route*, in arrival order."""
         with self._lock:
             return [r.text for r in self.requests if r.route == route]
 
     def systems(self, route: str) -> list[str]:
-        """The system prompt of every call routed to *route*, in arrival order."""
         with self._lock:
             return [r.system for r in self.requests if r.route == route]
 
     def read(self, route: str) -> list[str]:
-        """What the model read on every call routed to *route*, in arrival
-        order: the text of each message, unescaped, one message after another."""
         return [_as_read(t) for t in self.texts(route)]
 
     def offered(self, route: str) -> list[frozenset[str]]:
-        """The tools offered on every call routed to *route*, in arrival order."""
         with self._lock:
             return [r.tools for r in self.requests if r.route == route]
 
     def definitions(self, route: str, tool_name: str, said: str) -> list[dict[str, object] | None]:
-        """The definition of *tool_name* as it was sent on every call routed to
-        *route* whose messages contain *said* — ``None`` on a call it was not
-        offered on — in arrival order. *said* tells apart turns that share a
-        route, such as a scheduled task and the person's chat."""
         with self._lock:
             return [r.definition(tool_name) for r in self.requests if r.route == route and said in r.text]
 
     def last(self, route: str) -> Request:
-        """The latest call routed to *route*. Read from inside a script entry,
-        it is the call that entry answers, as long as no other turn calls on
-        that route meanwhile — true while every other turn waits on this one."""
         with self._lock:
             return next(r for r in reversed(self.requests) if r.route == route)
 
     def unused(self) -> dict[str, int]:
-        """Every route whose script still holds entries, with how many."""
         with self._lock:
             return {route: len(script) for route, script in self._scripts.items() if script}
 
     def release_all(self) -> None:
-        """Open every held entry's gate, consumed or not, so no turn waits on a
-        test that has already failed."""
         for held in self._held:
             held.gate.set()
 
 
 def turn_threads() -> list[threading.Thread]:
-    """The live threads turns run on, and the background work a finished turn
-    spawns (post-turn work, the memory step)."""
     return [
         t for t in threading.enumerate()
         if t.name == "thread-gist" or t.name.startswith(("turn-", "memory-step-"))
@@ -328,9 +242,6 @@ def turn_threads() -> list[threading.Thread]:
 
 
 def drain(timeout_s: float = WAIT_S) -> None:
-    """Join every turn and the background work turns spawn — including a turn
-    a joined one opened on its way out, such as a subagent's reply — and fail
-    loudly if any is still running when the deadline passes."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         pending = turn_threads()
@@ -344,9 +255,6 @@ def drain(timeout_s: float = WAIT_S) -> None:
 
 @contextmanager
 def patched(provider: ChannelProvider) -> Iterator[None]:
-    """Serve every provider call from *provider* for the block, and before
-    leaving it open every held call and wait for every turn to end, so none
-    outlives this test's provider and database."""
     with patch(BUILD_CLIENT, return_value=provider):
         try:
             yield
@@ -360,17 +268,14 @@ def wait(event: threading.Event, what: str) -> None:
 
 
 def begin(config: ProcessorConfig, raw_input: str, turn_id: int = -1) -> MessageProcessor:
-    """Start a real turn on *config* on its own thread and return its processor."""
-    mp = MessageProcessor(config, turn_id=turn_id, raw_input=raw_input)  # inert (I2)
+    mp = MessageProcessor(config, turn_id=turn_id, raw_input=raw_input)
     mp.begin()
     return mp
 
 
 class WarningWatch(logging.Handler):
-    """A real logging handler that notes every WARNING-or-worse record it is
-    given and, when given *on_warning*, runs it on the thread that warned —
-    before the warning call returns, so a test can act at exactly that point of
-    the work that warned."""
+    """A real logging handler that notes every WARNING-or-worse record it is given
+    and, when given *on_warning*, runs it on the thread that warned."""
 
     def __init__(self, on_warning: Callable[[], None] | None = None) -> None:
         super().__init__(level=logging.WARNING)
@@ -387,11 +292,6 @@ class WarningWatch(logging.Handler):
 def watching_warnings(
     on_warning: Callable[[], None] | None = None, source_name: str = ToolCallService.__module__,
 ) -> Iterator[WarningWatch]:
-    """Watch the warnings of one service — by default the one that owns a
-    call's frames — and only them. Unrelated services warn on their own (the
-    on-device model loaders do whenever their files are absent, as on a fresh
-    checkout), and such a warning must neither trigger *on_warning* nor count
-    as a report of the failure under test."""
     watch = WarningWatch(on_warning)
     source = logging.getLogger(source_name)
     source.addHandler(watch)
@@ -402,16 +302,15 @@ def watching_warnings(
 
 
 class RecordingClient:
-    """A real socket-registry subscriber: implements the registry's
-    ``send(str)`` Protocol and captures every broadcast frame, handing each to
-    *on_frame* on the thread that broadcast it."""
+    """A real socket-registry subscriber: implements the registry's ``send(str)``
+    Protocol and captures every broadcast frame."""
 
     def __init__(self, on_frame: Callable[[dict[str, object]], None] | None = None) -> None:
         self.frames: list[dict[str, object]] = []
         self._on_frame = on_frame
 
     def close(self) -> None:
-        """Nothing to release: the captured frames stay readable after the registry lets go."""
+        ...
 
     def send(self, data: str) -> None:
         frame = json.loads(data)
@@ -422,8 +321,6 @@ class RecordingClient:
 
 @contextmanager
 def listening(on_frame: Callable[[dict[str, object]], None] | None = None) -> Iterator[RecordingClient]:
-    """A client connected to the real socket registry for the duration of the
-    block, recording every frame broadcast meanwhile."""
     listener = RecordingClient(on_frame)
     Websocket._connect(listener)
     try:
@@ -433,8 +330,6 @@ def listening(on_frame: Callable[[dict[str, object]], None] | None = None) -> It
 
 
 def _forget_vault() -> None:
-    """Drop the process's unlocked vault key and its service, so no other
-    test inherits the vault one test unlocked."""
     _vault_state.dek = None
     _vault_mod._vault_service_instance = None
 
@@ -446,13 +341,6 @@ def run_turn(
     on_frame: Callable[[dict[str, object]], None] | None = None,
     turn_id: int = -1,
 ) -> tuple[MessageProcessor, list[dict[str, object]]]:
-    """Drive a real turn on *config* to its end against *provider*, then open
-    every held call — so a subagent held there finishes only after its caller's
-    turn has ended — and wait for every turn that follows, a subagent's reply
-    among them. *turn_id* sends into an existing turn (a thread reply) or names
-    the turn a caller that owns its ids runs as (a schedule's). Returns the
-    processor and every frame the socket registry saw meanwhile (each also
-    handed to *on_frame*, on the thread that broadcast it)."""
     with listening(on_frame) as listener, patched(provider):
         mp = begin(config, raw_input, turn_id)
         mp.result()
@@ -462,7 +350,6 @@ def run_turn(
 
 
 def calls_of(db: sqlite3.Connection, tool_name: str) -> list[sqlite3.Row]:
-    """Every call of *tool_name*, oldest first."""
     return db.execute(
         "SELECT id, state, result, ended_at, created_at FROM tool_calls WHERE tool_name = ? ORDER BY id",
         (tool_name,),
@@ -477,9 +364,6 @@ class Child(NamedTuple):
 
 
 def child(db: sqlite3.Connection, kind: str, call_id: int) -> Child:
-    """The turn of the subagent the call *call_id* started — read off the
-    turn's first input row, which carries the call's id, on the own channel of
-    a subagent of *kind* (that kind's bare channel)."""
     rows = db.execute(
         "SELECT channel, turn_id FROM transcript WHERE tool_call_id = ? ORDER BY id", (str(call_id),),
     ).fetchall()
@@ -492,9 +376,6 @@ def child(db: sqlite3.Connection, kind: str, call_id: int) -> Child:
 
 
 def agent_number(channel: str) -> int:
-    """The number the model knows the subagent running on *channel* by — its
-    row's ``agent_id``; the row must exist, with *channel* as its own. Read on
-    the calling thread's own connection, so a provider entry may call it."""
     agent_id = delegate_agent_id(channel)
     assert agent_id is not None, f"{channel} is no subagent's own channel"
     agent = Agent.by_id(agent_id)
@@ -503,8 +384,6 @@ def agent_number(channel: str) -> int:
 
 
 def replies(db: sqlite3.Connection, call_id: int, channel: str = USER) -> list[sqlite3.Row]:
-    """Every reply row sent back for the call *call_id*: an input row on the
-    caller's *channel* linked to that call."""
     return db.execute(
         "SELECT content, turn_id, joined FROM transcript "
         "WHERE channel = ? AND role = 'user' AND tool_call_id = ? ORDER BY id",
@@ -513,7 +392,6 @@ def replies(db: sqlite3.Connection, call_id: int, channel: str = USER) -> list[s
 
 
 def linked_rows(db: sqlite3.Connection, channel: str) -> list[sqlite3.Row]:
-    """Every row on *channel* that carries a tool call's id, oldest first."""
     return db.execute(
         "SELECT role, content, turn_id, tool_call_id FROM transcript "
         "WHERE channel = ? AND tool_call_id IS NOT NULL ORDER BY id",
@@ -522,7 +400,6 @@ def linked_rows(db: sqlite3.Connection, channel: str) -> list[sqlite3.Row]:
 
 
 def assistant_texts(db: sqlite3.Connection, channel: str, turn_id: int) -> list[str]:
-    """Every assistant row of one turn, oldest first."""
     return [
         cast("str", r["content"]) for r in db.execute(
             "SELECT content FROM transcript WHERE channel = ? AND turn_id = ? AND role = 'assistant' ORDER BY id",
@@ -532,7 +409,6 @@ def assistant_texts(db: sqlite3.Connection, channel: str, turn_id: int) -> list[
 
 
 def execution(channel: str, turn_id: int) -> TurnExecution:
-    """The latest execution of one turn, which must exist."""
     found = TurnExecution.latest(channel, turn_id)
     assert found is not None, f"no turn execution for {channel} turn {turn_id}"
     return found

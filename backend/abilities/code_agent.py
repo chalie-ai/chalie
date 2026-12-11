@@ -6,26 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""CodeAgentAbility — delegate a coding task to a focused agent with a scratch workspace.
-
-Mirrors WebSearchAbility/PimAbility structure-for-structure: an ability whose
-``child_config()`` names its OWN ``ProcessorConfig`` subclass
-(``CodeAgentConfig``) and whose ``run()`` calls ``DelegateAbility.delegate()``.
-The delegate works in a scratch workspace (the conventional code_agent
-location — not a containment boundary) and can execute a written ``.ts`` file
-through ``run_script`` with full permissions — replacing the deleted
-``code_eval`` one-shot stdin sandbox with a real, persistent, multi-step coding
-loop.
-
-Toolset: read, search_files, write_file, make_dir, delete, set_permissions,
-move, edit_file, run_script.
-
-The hand-off contract — what the delegate's final answer must contain (script
-paths, parameters, expected output) — is a prompt instruction in
-``CodeAgentConfig.system_prompt``, so the delegate's own text is the whole
-result; ``run()`` passes it through unchanged.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
@@ -45,17 +25,10 @@ if TYPE_CHECKING:
 
 
 class CodeAgentAbility(DelegateAbility[DelegateParamsBag]):
-    # An action-less delegate: the dispatcher's ACTION_REQUIRED pre-gate (the
-    # ``""`` key covers action-less tools) rejects a missing/empty ``instructions``
-    # with ``code=missing-params`` BEFORE the policy gate and BEFORE run() — so an
-    # empty instruction never spawns an expensive delegate on an empty goal.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.instructions,)}
     NAME: ClassVar[str] = "code_agent"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
 
-    # The typed input contract: the dispatch seam builds the bag via
-    # The dispatch seam builds the shared delegate bag via
-    # DelegateParamsBag.from_params before run() is called.
     PARAMS: ClassVar[type[ParamBag] | None] = DelegateParamsBag
 
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("coding agent", "code assistant", "coding task", "write code")
@@ -109,7 +82,6 @@ class CodeAgentAbility(DelegateAbility[DelegateParamsBag]):
         return CodeAgentConfig(caller.policy_channel)
 
     def run(self, params: DelegateParamsBag) -> ToolResult:
-        # Ensure the scratch workspace exists before the delegate runs.
         FileMapperService.get_code_agent_workspace_path().mkdir(
             parents=True, exist_ok=True
         )

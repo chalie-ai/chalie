@@ -11,21 +11,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from abilities.bash import BashAbility
-from abilities.memory_read import MemoryRead
-from abilities.memory_search import MemorySearch
 from abilities.news import NewsAbility
-from abilities.plan import PlanAbility
 from abilities.read import ReadAbility
 from abilities.search import SearchAbility
 from abilities.web_fetch import WebFetchAbility
 
+from configs.channels._common import SUBAGENT_ALWAYS_AVAILABLE
 from configs.enums.channels import Channel
 from services.processor_config import ProcessorConfig
 
 if TYPE_CHECKING:
     from configs.enums.policy_channel import PolicyChannel
 
-_WEB_SEARCH_TOOLS: tuple[str, ...] = (
+_WEB_AGENT_TOOLS: tuple[str, ...] = (
     SearchAbility.NAME,
     NewsAbility.NAME,
     WebFetchAbility.NAME,
@@ -34,8 +32,8 @@ _WEB_SEARCH_TOOLS: tuple[str, ...] = (
 )
 
 
-class WebSearchConfig(ProcessorConfig):
-    """Delegate channel config for the ``web_search`` tool."""
+class WebAgentConfig(ProcessorConfig):
+    """Delegate channel config for the ``web_agent`` tool."""
 
     RENDERS_HTML: ClassVar[bool] = True
     uses_delegate_provider: ClassVar[bool] = True
@@ -43,18 +41,18 @@ class WebSearchConfig(ProcessorConfig):
     thinking_mode: ClassVar[str] = "low"
 
     def __init__(self, policy_channel: "PolicyChannel") -> None:
-        tools = list(_WEB_SEARCH_TOOLS)
+        tools = list(_WEB_AGENT_TOOLS)
         super().__init__(
-            channel=Channel.DELEGATE_WEB_SEARCH.value,
-            role="web_search",
+            channel=Channel.DELEGATE_WEB_AGENT.value,
+            role="web_agent",
             policy_channel=policy_channel,
-            always_available=[*tools, MemorySearch.NAME, MemoryRead.NAME, PlanAbility.NAME],
+            always_available=[*tools, *SUBAGENT_ALWAYS_AVAILABLE],
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,
             memory_seed=True,
         )
-        object.__setattr__(self, "prompt_channel", Channel.DELEGATE_WEB_SEARCH.value)
+        object.__setattr__(self, "prompt_channel", Channel.DELEGATE_WEB_AGENT.value)
 
     @property
     def system_prompt(self) -> str:

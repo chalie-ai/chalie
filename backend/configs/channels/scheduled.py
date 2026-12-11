@@ -26,6 +26,7 @@ class ScheduledConfig(ProcessorConfig):
     BROADCASTS_STATE: ClassVar[bool] = True
     RENDERS_HTML: ClassVar[bool] = True
     RENDERS_CARDS: ClassVar[bool] = True
+    spawns_subagents: ClassVar[bool] = True
 
     def __init__(self) -> None:
         super().__init__(

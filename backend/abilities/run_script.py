@@ -15,6 +15,7 @@ from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
+from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.run_script_params_bag import RunScriptParamsBag
@@ -29,7 +30,7 @@ _DENO_RUN_FLAGS: tuple[str, ...] = ("run", "--no-config", "-A")
 
 
 class RunScriptAbility(Ability[RunScriptParamsBag]):
-    DISCOVERABLE: ClassVar[bool] = False
+    CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.SYSTEM
 
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.path,)}
 

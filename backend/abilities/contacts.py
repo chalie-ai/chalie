@@ -1,35 +1,3 @@
-"""
-ContactsAbility — Search and look up contacts from the local people index.
-
-Both actions are READS answered inline against the data graph (the same
-``user_specific`` rows the CardDAV ingest writes via
-``contact_resolver.index_contact_profile``), so contacts work offline regardless
-of whether the mail capability is currently connected — local data has no live
-dependency. The capability/connected gate is consulted only as a fallback: when a
-read finds NOTHING and mail is not connected, the base's ``code=not-connected``
-remediation is surfaced so the user still learns how to populate the index.
-
-The mail capability (CAPABILITY_KEY="mail") is consulted only inside
-``_not_connected`` — this ability owns its whole ``run()`` flow and does not use
-the ``CapabilityAbility`` handler-dispatch base.
-
-``get`` carries a precision contract — ``resolve()`` is fuzzy (FTS5 prefix-match
-over the contact kind, no score threshold), so taking ``matches[0]`` could hand
-back the wrong person. A relevance predicate splits the fuzzy candidates into
-three fixed outcomes (calendar precedent):
-
-* exactly 1 relevant → that contact.
-* ≥2 relevant → ``code=ambiguous-match`` with the candidate rows in the body —
-  never a silent first-hit pick.
-* 0 relevant → ``code=not-found`` with a closest-match hint naming the top fuzzy
-  candidates (or the base not-connected error when the index is empty).
-
-Every action returns a :class:`ToolResult` built only via ``ok`` / ``err``; the
-rich contacts card travels via ``ToolResult(rich=…)`` and the dispatcher owns the
-ordinal + the single span instruction. This ability never formats a wire
-envelope.
-"""
-
 from __future__ import annotations
 
 import json
@@ -37,6 +5,7 @@ from typing import ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
+from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.contacts_params_bag import (
     ContactsGetParams,
@@ -48,20 +17,15 @@ from models.contact import ContactRow
 
 
 class ContactsAbility(Ability[ContactsParamsBag]):
-    DISCOVERABLE: ClassVar[bool] = False  # pim-delegate-exclusive; pinned on PimConfig only
+    CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.PRODUCTIVITY
     NAME: ClassVar[str] = "contacts"
     CAPABILITY_KEY: ClassVar[str] = "mail"
     NOT_CONNECTED_HINT: ClassVar[str] = (
         "Configure the mail integration in the Brain dashboard."
     )
 
-    # The typed input contract: the dispatch seam builds the bag via
-    # ContactsParamsBag.from_params before run() is called.
     PARAMS: ClassVar[type[ParamBag] | None] = ContactsParamsBag
 
-    # Pre-gated by the dispatcher BEFORE run(): get requires an identifier; list
-    # requires nothing (an empty query lists the whole book). An unknown action
-    # is rejected here and again by the bag's router.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
         "list": (),
         "get": (Keys.identifier,),
@@ -118,13 +82,7 @@ class ContactsAbility(Ability[ContactsParamsBag]):
         "required": [Keys.action],
     }
 
-    # ── Entry point — both actions are inline reads against the local index ─────
-
     def run(self, params: ContactsParamsBag) -> ToolResult:
-        # The router factory only ever yields the two leaves; the isinstance
-        # chain is the narrowing that hands each handler its exact leaf type.
-        # The trailing branch catches only a hand-built foreign subclass (or
-        # the bare router) — loudly.
         if isinstance(params, ContactsListParams):
             return self._list(params)
         if isinstance(params, ContactsGetParams):
@@ -134,8 +92,6 @@ class ContactsAbility(Ability[ContactsParamsBag]):
             code="unknown-action",
             valid=("list", "get"),
         )
-
-    # ── list ────────────────────────────────────────────────────────────────
 
     def _list(self, params: ContactsListParams) -> ToolResult:
         from capabilities.contact_resolver import _parse_contact_row, resolve
@@ -177,8 +133,6 @@ class ContactsAbility(Ability[ContactsParamsBag]):
             count=len(contacts),
         )
 
-    # ── get — three-outcome precision contract ────────────────────────────────
-
     def _get(self, params: ContactsGetParams) -> ToolResult:
         from capabilities.contact_resolver import resolve
 
@@ -211,8 +165,6 @@ class ContactsAbility(Ability[ContactsParamsBag]):
                 action="get",
             )
 
-        # 0 relevant but fuzzy candidates exist — surface them as a closest-match
-        # hint so the model can re-issue with an exact name, never a wrong pick.
         names = ", ".join(_contact_name(c) for c in candidates[:3])
         return ToolResult.err(
             f"No exact contact match for {identifier!r}.",
@@ -221,12 +173,7 @@ class ContactsAbility(Ability[ContactsParamsBag]):
             action="get",
         )
 
-    # ── Not-connected fallback (only when a read found nothing) ────────────────
-
     def _not_connected(self, action: str) -> "ToolResult | None":
-        """Return the base's not-connected error when mail is absent / not
-        connected, else ``None`` (an empty index on a connected account is a real
-        empty result, not a remediation case)."""
         from capabilities import load_capabilities
 
         cap = load_capabilities().get(self.CAPABILITY_KEY)
@@ -240,20 +187,7 @@ class ContactsAbility(Ability[ContactsParamsBag]):
         return None
 
 
-# ---------------------------------------------------------------------------
-# Relevance predicate + contact field accessors
-# ---------------------------------------------------------------------------
-
-
 def _is_relevant(identifier: str, contact: dict[str, object]) -> bool:
-    """A fuzzy candidate is *relevant* to *identifier* when the identifier
-    ci-equals the contact's fn / name / nickname or any email value, OR when every
-    word of the identifier appears as a ci word-prefix in the contact's fn (so
-    "Mike" matches "Mike Borg" but "Smith Family" does not match "John Smith").
-
-    This is the precision filter that turns the unthresholded FTS candidate set
-    into the three fixed get outcomes — without it ``resolve()`` would hand back a
-    near-arbitrary first hit for almost any query on a non-empty index."""
     needle = identifier.strip().lower()
     if not needle:
         return False

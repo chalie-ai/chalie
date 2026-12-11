@@ -46,6 +46,7 @@ class UserConfig(ProcessorConfig):
     RENDERS_HTML: ClassVar[bool] = True
     RENDERS_CARDS: ClassVar[bool] = True
     BROADCASTS_STATE = True
+    spawns_subagents: ClassVar[bool] = True
 
     def __init__(self) -> None:
         super().__init__(

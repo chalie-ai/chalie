@@ -12,22 +12,20 @@ from typing import TYPE_CHECKING, ClassVar
 
 from abilities.bash import BashAbility
 from abilities.browser import BrowserAbility
-from abilities.memory_read import MemoryRead
-from abilities.memory_search import MemorySearch
-from abilities.plan import PlanAbility
 from abilities.read import ReadAbility
 from abilities.rotate import RotateAbility
 from abilities.vision import VisionAbility
 from abilities.web_fetch import WebFetchAbility
 from abilities.zoom import ZoomAbility
 
+from configs.channels._common import SUBAGENT_ALWAYS_AVAILABLE
 from configs.enums.channels import Channel
 from services.processor_config import ProcessorConfig
 
 if TYPE_CHECKING:
     from configs.enums.policy_channel import PolicyChannel
 
-_WEB_BROWSE_TOOLS: tuple[str, ...] = (
+_BROWSER_AGENT_TOOLS: tuple[str, ...] = (
     BrowserAbility.NAME,
     WebFetchAbility.NAME,
     ReadAbility.NAME,
@@ -38,24 +36,24 @@ _WEB_BROWSE_TOOLS: tuple[str, ...] = (
 )
 
 
-class WebBrowseConfig(ProcessorConfig):
-    """Delegate channel config for the ``web_browse`` tool."""
+class BrowserAgentConfig(ProcessorConfig):
+    """Delegate channel config for the ``browser_agent`` tool."""
 
     RENDERS_HTML: ClassVar[bool] = True
     uses_delegate_provider: ClassVar[bool] = True
 
     def __init__(self, policy_channel: "PolicyChannel") -> None:
         super().__init__(
-            channel=Channel.DELEGATE_WEB_BROWSE.value,
-            role="web_browse",
+            channel=Channel.DELEGATE_BROWSER_AGENT.value,
+            role="browser_agent",
             policy_channel=policy_channel,
-            always_available=[*_WEB_BROWSE_TOOLS, MemorySearch.NAME, MemoryRead.NAME, PlanAbility.NAME],
+            always_available=[*_BROWSER_AGENT_TOOLS, *SUBAGENT_ALWAYS_AVAILABLE],
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,
             memory_seed=True,
         )
-        object.__setattr__(self, "prompt_channel", Channel.DELEGATE_WEB_BROWSE.value)
+        object.__setattr__(self, "prompt_channel", Channel.DELEGATE_BROWSER_AGENT.value)
 
     @property
     def system_prompt(self) -> str:

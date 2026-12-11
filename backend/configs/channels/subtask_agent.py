@@ -16,9 +16,9 @@ from configs.channels.user import UserConfig
 from configs.enums.channels import Channel
 
 
-def _as_subtask(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
+def _as_subtask_agent(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
     object.__setattr__(config, "prompt_channel", config.prompt_channel or config.channel)
-    object.__setattr__(config, "channel", Channel.DELEGATE_SUBTASK.value)
+    object.__setattr__(config, "channel", Channel.DELEGATE_SUBTASK_AGENT.value)
     object.__setattr__(config, "external_turn_id", False)
     excluded = (QuestionAbility.NAME, MemoryWrite.NAME)
     object.__setattr__(
@@ -26,40 +26,43 @@ def _as_subtask(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
     )
 
 
-class UserSubtaskConfig(UserConfig):
+class UserSubtaskAgentConfig(UserConfig):
     """A subtask started from the user's conversation."""
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
+    spawns_subagents = False
 
     def __init__(self) -> None:
         super().__init__()
-        _as_subtask(self)
+        _as_subtask_agent(self)
 
     def type(self) -> None:
         return None
 
 
-class ScheduledSubtaskConfig(ScheduledConfig):
+class ScheduledSubtaskAgentConfig(ScheduledConfig):
     """A subtask started from a scheduled task."""
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
+    spawns_subagents = False
 
     def __init__(self) -> None:
         super().__init__()
-        _as_subtask(self)
+        _as_subtask_agent(self)
 
     def type(self) -> None:
         return None
 
 
-class ExternalAgentSubtaskConfig(EAMPConfig):
+class ExternalAgentSubtaskAgentConfig(EAMPConfig):
     """A subtask started by an outside agent."""
 
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
+    spawns_subagents = False
 
     def __init__(self, agent_name: str, project: str) -> None:
         super().__init__(agent_name, project)
-        _as_subtask(self)
+        _as_subtask_agent(self)

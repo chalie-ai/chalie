@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, ClassVar
 from abilities._delegate import DelegateAbility
 from abilities._result import ToolResult
 from abilities.artifact_share import ArtifactShareAbility
-from configs.channels.artifact import ArtifactConfig
+from configs.channels.artifact_agent import ArtifactAgentConfig
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.artifact_params_bag import ArtifactParamsBag
@@ -24,11 +24,11 @@ if TYPE_CHECKING:
     from services.processor_config import ProcessorConfig
 
 
-class ArtifactAbility(DelegateAbility[ArtifactParamsBag]):
+class ArtifactAgentAbility(DelegateAbility[ArtifactParamsBag]):
     """Subagent that writes or edits a single artifact HTML file, then shares it
     with the user automatically."""
 
-    NAME: ClassVar[str] = "artifact"
+    NAME: ClassVar[str] = "artifact_agent"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.name_, Keys.prompt)}
     PARAMS: ClassVar[type[ParamBag] | None] = ArtifactParamsBag
@@ -79,8 +79,8 @@ class ArtifactAbility(DelegateAbility[ArtifactParamsBag]):
         return self._PARAMETERS
 
     @classmethod
-    def child_config(cls, caller: "ProcessorConfig") -> ArtifactConfig:
-        return ArtifactConfig(caller.policy_channel)
+    def child_config(cls, caller: "ProcessorConfig") -> ArtifactAgentConfig:
+        return ArtifactAgentConfig(caller.policy_channel)
 
     def run(self, params: ArtifactParamsBag) -> ToolResult:
         try:

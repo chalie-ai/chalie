@@ -29,6 +29,7 @@ class ProcessorConfig(ABC):
     uses_vision_provider: ClassVar[bool] = False
     uses_delegate_provider: ClassVar[bool] = False
     caches_prefix: ClassVar[bool] = True
+    spawns_subagents: ClassVar[bool] = False
 
     channel: str
     role: str

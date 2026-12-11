@@ -28,14 +28,14 @@ class Channel(str, Enum):
     MEMORY_CONVERSION = "memory_conversion"
     USER_SYNTHESIS    = "user_synthesis"
     COMPACTION      = "compaction"
-    DELEGATE_PIM        = "delegate:pim"
+    DELEGATE_PIM_AGENT     = "delegate:pim_agent"
     DELEGATE_THREAD_GIST = "delegate:thread_gist"
-    DELEGATE_WEB_BROWSE  = "delegate:web_browse"
-    DELEGATE_WEB_SEARCH  = "delegate:web_search"
+    DELEGATE_BROWSER_AGENT = "delegate:browser_agent"
+    DELEGATE_WEB_AGENT   = "delegate:web_agent"
     DELEGATE_VISION      = "delegate:vision"
     DELEGATE_CODE_AGENT  = "delegate:code_agent"
-    DELEGATE_ARTIFACT    = "delegate:artifact"
-    DELEGATE_SUBTASK     = "delegate:subtask"
+    DELEGATE_ARTIFACT_AGENT = "delegate:artifact_agent"
+    DELEGATE_SUBTASK_AGENT  = "delegate:subtask_agent"
     EXTERNAL_AGENT = "external-agent"
 
     @classmethod
@@ -48,12 +48,12 @@ class Channel(str, Enum):
 
 
 WATCHABLE_DELEGATE_CHANNELS: frozenset[str] = frozenset({
-    Channel.DELEGATE_WEB_SEARCH.value,
-    Channel.DELEGATE_WEB_BROWSE.value,
-    Channel.DELEGATE_PIM.value,
+    Channel.DELEGATE_WEB_AGENT.value,
+    Channel.DELEGATE_BROWSER_AGENT.value,
+    Channel.DELEGATE_PIM_AGENT.value,
     Channel.DELEGATE_CODE_AGENT.value,
-    Channel.DELEGATE_ARTIFACT.value,
-    Channel.DELEGATE_SUBTASK.value,
+    Channel.DELEGATE_ARTIFACT_AGENT.value,
+    Channel.DELEGATE_SUBTASK_AGENT.value,
 })
 
 
