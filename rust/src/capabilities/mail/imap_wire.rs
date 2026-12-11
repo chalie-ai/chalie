@@ -295,6 +295,11 @@ use super::mime_body::MailError;
 /// — `uids[-_SEARCH_LIMIT:]` inside `search_email` (`imap_handler.py:361`) —
 /// after the triage criteria are assembled, and v1's `_ImapClient.search`
 /// itself (`imap_handler.py:24`) hands back every UID the server lists.
+/// Applied in Rust that cap is a *tail* slice, `&ids[ids.len().saturating_sub(n)..]`;
+/// `ids.truncate(n)` keeps the oldest and is the wrong direction — it drops the
+/// newest hits and freezes `ingest`'s watermark forever. Nothing in this file
+/// caps anything, so any note saying `imap_wire.rs` truncates the id list is
+/// stale (it described the code as of `737012e4`, removed at `df4736ea`).
 /// `ingest` (`:287-315`) then waters from that whole list, so a truncation at
 /// the wire would drop UIDs and freeze the watermark. The read is bounded
 /// anyway: no `* SEARCH` line survives `MAX_LINE` (probe 10).
@@ -474,12 +479,19 @@ pub trait ImapClient: Send + Sync {
     /// v1 `select_folder(folder, readonly=False)` — `imap_handler.py:288`.
     fn select_folder(&mut self, folder: &str, readonly: bool) -> Result<Mailbox, MailError>;
     /// v1 `search(criteria) -> list[int]` — `imap_handler.py:290`. Every id the
-    /// server lists: v1's `_SEARCH_LIMIT` slice is a `search_email` concern
-    /// (`imap_handler.py:361`), not part of this Protocol method.
+    /// server lists, across every `* SEARCH` line, in the order the server
+    /// listed them (ascending UID in practice, pinned by the fake-server test).
+    /// Nothing is capped here: v1's `_SEARCH_LIMIT` slice is a `search_email`
+    /// concern (`imap_handler.py:361`), not part of this Protocol method, and a
+    /// caller that wants the newest `n` takes them off the *end* — see
+    /// [`SEARCH_LIMIT`] for why a head slice loses mail.
     fn search(&mut self, criteria: &[Search]) -> Result<Vec<i64>, MailError>;
     /// v1 `fetch(uids, data)` — `imap_handler.py:293`. `data` are item names
     /// as IMAP spells them (`RFC822.HEADER`, `RFC822`, `BODYSTRUCTURE`,
-    /// `BODY[]`, `ENVELOPE`), keyed back by that same name.
+    /// `BODY[]`, `ENVELOPE`), keyed back by that same name inside each
+    /// [`FetchResult`]. The outer map is keyed by UID and therefore ordered
+    /// ascending, so the newest message is the last entry
+    /// (`.values().next_back()`), never the first.
     fn fetch(
         &mut self,
         uids: &[i64],
