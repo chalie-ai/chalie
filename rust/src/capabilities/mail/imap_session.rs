@@ -2863,4 +2863,73 @@ mod tests {
         assert_eq!(mapped(SearchCriterion::Triage("actionable".into())), None);
         assert_eq!(mapped(SearchCriterion::Keyword(" ".into())), None);
     }
+
+    /// The seam at `capabilities/ports.rs:365` carries a `limit`; v1's cap is
+    /// deliberately not one (`imap_handler.py:52-53`: a model-controlled limit is an
+    /// unbounded mailbox dump). The reconciliation is `min(limit, SEARCH_LIMIT)` in
+    /// `search_email`, and it has to hold at the wire and not only in the output: a
+    /// caller asking for 500 still FETCHes the newest ten. Without this pin a later
+    /// "improvement" that trusts the caller's limit reintroduces the dump v1 refused.
+    #[test]
+    fn a_limit_above_the_cap_still_answers_ten() {
+        let ids: Vec<i64> = (1..=25).collect();
+        let (headers, structure) = listed(&ids);
+        let fake = Fake {
+            ids,
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("actionable"));
+        let out = handler.search(&[SearchCriterion::Keyword("invoice".into())], 500);
+        let newest: Vec<i64> = (16..=25).collect();
+        assert!(
+            sent(
+                &calls,
+                &format!("FETCH {newest:?} [\"RFC822.HEADER\", \"BODYSTRUCTURE\"]")
+            ),
+            "{:?}",
+            transcript(&calls)
+        );
+        assert!(!sent(&calls, "FETCH [1, 2"));
+        assert_eq!(
+            out["emails"].as_array().cloned().unwrap_or_default().len(),
+            10
+        );
+        assert_eq!(out["count"].as_i64(), Some(10));
+    }
+
+    /// Probe 24, pinned. With no classifier at all every row carries v1's default
+    /// label (`triage_of`'s `unwrap_or_else`), so a filter asking for any other label
+    /// drops every row (`:370-371`). In v1 a failing triage was an exception and the
+    /// whole call came back as `{"error": …}` (`:383-385`); this seam has no
+    /// exception path, so the honest answer is an empty list and a `count` of zero —
+    /// with the search itself still sent, so nobody later "fixes" this into silently
+    /// dropping the query.
+    #[test]
+    fn an_absent_classifier_under_another_filter_answers_zero() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, None);
+        let out = handler.search(&[SearchCriterion::Triage("actionable".into())], 10);
+        assert!(
+            sent(
+                &calls,
+                &format!("SEARCH SINCE {}", imap_date(ImapHandler::window()))
+            ),
+            "{:?}",
+            transcript(&calls)
+        );
+        assert_eq!(
+            out["emails"].as_array().cloned().unwrap_or_default().len(),
+            0
+        );
+        assert_eq!(out["count"].as_i64(), Some(0));
+        assert_eq!(out.get("error"), None);
+    }
 }
