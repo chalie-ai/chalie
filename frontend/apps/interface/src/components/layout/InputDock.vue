@@ -253,7 +253,10 @@ async function selectLevel(next: Level): Promise<void> {
   if (!model) return;
   const saved = await system
     .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: next })
-    .catch(() => null);
+    .catch((err: unknown) => {
+      console.warn('[InputDock] model or thinking level save failed', err);
+      return null;
+    });
   if (!saved) return;
   providerId.value = saved.provider_id;
   level.value = asLevel(saved.thinking_level);
