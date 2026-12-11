@@ -281,8 +281,10 @@
 //! - v1's six search parameters (`sender`, `subject`, `keyword`, `date_from`,
 //!   `date_to`, `unanswered`) and its post-hoc `triage` filter (`:328-354`) have
 //!   no route through the frozen seam, which carries one query string and a
-//!   limit, and `FROM`, `SUBJECT`, `BEFORE` and `UNANSWERED` have no [`Search`]
-//!   arm either (`imap_wire.rs:340-353`). The port applies the `TEXT` arm or v1's
+//!   limit, and `FROM`, `SUBJECT` and `UNANSWERED` have no [`Search`] arm either
+//!   (`imap_wire.rs:340-353`); `SINCE`, `BEFORE` and `TEXT` do, which is why the
+//!   widening needed at the capability stage is three arms, not five. The port
+//!   applies the `TEXT` arm or v1's
 //!   own 7-day window (probe 27) and echoes only what it applied.
 //! - The ingest watermark is the maximum UID of the cycle (probe 25). v1 reaches
 //!   the same value through `max()` (`:303`) so the two agree, but the port never
