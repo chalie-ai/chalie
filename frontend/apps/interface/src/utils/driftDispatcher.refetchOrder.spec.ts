@@ -72,7 +72,6 @@ async function makeWorld() {
   registerSessionHooks({
     getPanelThreadId: () => null,
     getPanelType: () => 'user',
-    setErrorMessage: () => { },
     finishTurn: async () => { },
   });
 

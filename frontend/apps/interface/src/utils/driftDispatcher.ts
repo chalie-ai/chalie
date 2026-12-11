@@ -27,7 +27,6 @@ import type { Agent } from '../api/agents';
 export interface SessionHooks {
   getPanelThreadId(): number | null;
   getPanelType(): string;
-  setErrorMessage(message: string): void;
   finishTurn(turnId: number, type: string): Promise<void>;
   closePanel?(): void;
   refreshArchivedCount?(): void;
@@ -245,9 +244,6 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   void _refetchAndUpsert(exec.thread_id, type, { force: true }).catch((err: unknown) => {
     console.warn('[driftDispatcher] settle refetch failed for turn', exec.thread_id, type, err);
   });
-  if (exec.state === 'crashed') {
-    h.setErrorMessage('Turn failed unexpectedly');
-  }
   if (!isOpenPanelTurn(exec.thread_id, type)) {
     setTurnDone(exec.thread_id, type, true);
   } else {

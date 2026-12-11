@@ -32,7 +32,6 @@ import ProjectThreadsMenu from './ProjectThreadsMenu.vue';
 import InputDock from '../layout/InputDock.vue';
 import { HAS_DOCK } from '../../utils/hasDock';
 import { useThreadSidebarStore } from '../../stores/threadSidebar';
-import DockError from '../layout/DockError.vue';
 
 const THREAD_SURFACE_ID = 'thread-panel';
 const DELEGATE_SURFACE_ID = 'delegate-pop-out';
@@ -92,7 +91,6 @@ function focusLeadControl(): void {
 }
 
 function close(): void {
-  session.dismissRenameError();
   session.showList(archived.value);
   session.closeThreadPanel();
 }
@@ -174,7 +172,6 @@ function startRename(): void {
 
 function cancelRename(): void {
   renaming.value = false;
-  session.dismissRenameError();
 }
 
 async function saveRename(): Promise<void> {
@@ -248,10 +245,10 @@ async function _openTurn(turnId: number, type: string): Promise<void> {
     applyBlock(block);
     upsertTurnToSurfaces(block, block.type, { ticket });
     hydrated.value = true;
-  } catch {
+  } catch (err) {
     if (session.panelThreadId !== turnId || session.panelType !== type) return;
     hydrated.value = true;
-    session.errorMessage = 'Failed to load this thread';
+    console.warn('[ThreadPanel] thread', turnId, 'failed to load', err);
   } finally {
     if (session.panelThreadId === turnId && session.panelType === type) {
       session.threadExpanding = false;
@@ -291,7 +288,6 @@ async function _openDelegate(target: DelegateRef): Promise<void> {
     if (!isOpenDelegate(target)) return;
     console.warn('[ThreadPanel] delegate turn', target.thread_id, 'on', target.channel, 'failed to load', err);
     hydrated.value = true;
-    session.errorMessage = 'Failed to load this transcript';
   }
 }
 
@@ -411,7 +407,6 @@ async function loadOlder(): Promise<void> {
     if (seq !== openSeq) return;
     console.warn('[ThreadPanel] older messages failed to load', err);
     pagerArmed = false;
-    session.errorMessage = 'Failed to load older messages';
     return;
   } finally {
     if (seq === openSeq) loadingOlder = false;
@@ -566,11 +561,6 @@ onBeforeUnmount(() => {
 
       <PendingMessages v-if="pendingLane" :type="pendingLane.type" :thread-id="pendingLane.threadId" />
     </div>
-
-    <DockError
-      v-if="delegateMode || session.panelThreadId == null || archived"
-      class="thread-panel__error"
-    />
 
     <InputDock
       v-if="!delegateMode && session.panelThreadId != null && !archived"
@@ -773,12 +763,6 @@ onBeforeUnmount(() => {
   overflow-anchor: none;
   padding: 32px 0 var(--space-lg);
   mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 24px), transparent);
-}
-
-.thread-panel__error {
-  flex-shrink: 0;
-  max-width: none;
-  margin: 0 var(--space-lg) var(--space-md);
 }
 
 .thread-panel__archived {
