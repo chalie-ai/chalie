@@ -321,7 +321,7 @@ function onKeydown(e: KeyboardEvent): void {
 <style scoped lang="scss">
 .browser-panel {
   position: fixed;
-  top: 56px;
+  top: var(--presence-bar-h);
   right: 0;
   bottom: 0;
   width: min(95%, 1280px);

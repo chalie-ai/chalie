@@ -7,6 +7,7 @@ export type { UnlistenFn };
 export interface SetupState {
   server: string | null;
   local: string | null;
+  can_install: boolean;
 }
 
 export interface DiscoveredServer {

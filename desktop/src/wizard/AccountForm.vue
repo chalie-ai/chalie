@@ -51,7 +51,7 @@ function submit(): void {
 
       <label for="username">Username</label>
       <input id="username" v-model="username" autocapitalize="off" autocorrect="off"
-             spellcheck="false" autocomplete="username" />
+             spellcheck="false" autocomplete="username" enterkeyhint="go" />
 
       <label for="password">Password</label>
       <input id="password" v-model="password" type="password" autocomplete="new-password" />

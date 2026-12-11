@@ -1,3 +1,11 @@
+#app {
+  padding:
+    calc(var(--space-lg) + env(safe-area-inset-top, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-right, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-bottom, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-left, 0px));
+}
+
 .wizard .back {
   display: inline-flex;
   align-items: center;

@@ -64,6 +64,12 @@
   --dock-width:  min(80%, 1200px);
 
   --thread-sidebar-width: 280px;
+
+  --safe-top: env(safe-area-inset-top);
+  --safe-right: env(safe-area-inset-right);
+  --safe-bottom: env(safe-area-inset-bottom);
+  --safe-left: env(safe-area-inset-left);
+  --presence-bar-h: calc(56px + var(--safe-top));
 }
 
 .thread-panel {
@@ -107,8 +113,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 56px;
-  padding: 0 var(--space-lg);
+  height: var(--presence-bar-h);
+  padding: var(--safe-top) max(var(--space-lg), var(--safe-right)) 0 max(var(--space-lg), var(--safe-left));
   background: var(--surface);
 }
 
@@ -124,7 +130,7 @@ body {
   --spine-pad-x: var(--space-lg);
   width: 100%;
   max-width: 100%;
-  padding: calc(56px + var(--space-xl)) var(--spine-pad-x) calc(var(--dock-height, 80px) + var(--space-xl));
+  padding: calc(var(--presence-bar-h) + var(--space-xl)) var(--spine-pad-x) calc(var(--dock-height, 80px) + var(--space-xl));
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -132,7 +138,7 @@ body {
 
 .conversation-spine.thread-list--docked {
   position: fixed;
-  top: 56px;
+  top: var(--presence-bar-h);
   bottom: 0;
   left: 0;
   z-index: 130;
@@ -205,7 +211,7 @@ body {
   left: 0;
   right: 0;
   z-index: 100;
-  padding: var(--space-md) var(--space-lg);
+  padding: var(--space-md) max(var(--space-lg), var(--safe-right)) max(var(--space-md), var(--safe-bottom)) max(var(--space-lg), var(--safe-left));
   background: var(--surface);
 }
 
@@ -683,14 +689,18 @@ body {
   }
 
   :root { --dock-width: 90vw; }
-  .input-dock { padding: var(--space-sm) 0; }
+  .input-dock {
+    padding: var(--space-sm) var(--safe-right) max(var(--space-sm), var(--safe-bottom)) var(--safe-left);
+  }
 
   .thread-panel { --read-measure: min(670px, 90vw); }
 
   .model-select { position: static; }
   .model-select__menu { right: 0; max-width: none; }
 
-  .presence-bar { padding: 0 var(--space-md); }
+  .presence-bar {
+    padding: var(--safe-top) max(var(--space-md), var(--safe-right)) 0 max(var(--space-md), var(--safe-left));
+  }
 
   input,
   textarea,

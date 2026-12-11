@@ -1,17 +1,30 @@
-use std::collections::HashSet;
-use std::net::IpAddr;
-use std::time::{Duration, Instant};
-
-use mdns_sd::{instance_name_unescaped, Receiver, ResolvedService, ServiceDaemon, ServiceEvent};
 use serde::Serialize;
 
-use crate::config::{Mode, ServerAddress, LOCAL_HOST};
+#[cfg(target_vendor = "apple")]
+use crate::config::ServerAddress;
+#[cfg(desktop)]
+use crate::config::{Mode, LOCAL_HOST};
+#[cfg(desktop)]
 use crate::install;
+#[cfg(target_vendor = "apple")]
 use crate::server;
+#[cfg(target_vendor = "apple")]
+use astro_dnssd::{BrowseError, Service, ServiceBrowser, ServiceBrowserBuilder, ServiceEventType};
+#[cfg(target_vendor = "apple")]
+use std::collections::HashSet;
+#[cfg(target_vendor = "apple")]
+use std::net::IpAddr;
+#[cfg(target_vendor = "apple")]
+use std::time::{Duration, Instant};
 
-const SERVICE_TYPE: &str = "_chalie._tcp.local.";
+#[cfg(target_vendor = "apple")]
+const SERVICE_TYPE: &str = "_chalie._tcp";
+#[cfg(target_vendor = "apple")]
 const NAME_PREFIX: &str = "Chalie on ";
+#[cfg(target_vendor = "apple")]
 const BROWSE_TIME: Duration = Duration::from_secs(3);
+#[cfg(target_vendor = "apple")]
+const ADDRESS_TIME: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Serialize)]
 pub(crate) struct DiscoveredServer {
@@ -21,13 +34,16 @@ pub(crate) struct DiscoveredServer {
     installed_local: bool,
 }
 
+#[cfg(target_vendor = "apple")]
 #[derive(Debug)]
 struct Announcement {
+    instance: String,
     name: String,
-    host: String,
     port: u16,
+    addresses: Vec<IpAddr>,
 }
 
+#[cfg(target_vendor = "apple")]
 pub(crate) async fn discover() -> Vec<DiscoveredServer> {
     let announcements = match tauri::async_runtime::spawn_blocking(browsing).await {
         Ok(announcements) => announcements,
@@ -37,41 +53,57 @@ pub(crate) async fn discover() -> Vec<DiscoveredServer> {
         }
     };
     let mut seen = HashSet::new();
-    let mut checks = Vec::new();
+    let mut searches = Vec::new();
     for announcement in announcements {
-        let stated = format!("http://{}:{}", announcement.host, announcement.port);
-        let address = match ServerAddress::parse(&stated) {
-            Ok(address) => address,
-            Err(problem) => {
-                log::warn!("{stated} is not a usable Chalie address: {problem}");
+        let mut checks = Vec::new();
+        for host in hosts(&announcement) {
+            let stated = format!("http://{host}:{}", announcement.port);
+            let address = match ServerAddress::parse(&stated) {
+                Ok(address) => address,
+                Err(problem) => {
+                    log::warn!("{stated} is not a usable Chalie address: {problem}");
+                    continue;
+                }
+            };
+            if !seen.insert(address.to_string()) {
                 continue;
             }
-        };
-        if !seen.insert(address.to_string()) {
-            continue;
+            checks.push(tauri::async_runtime::spawn(answered(
+                announcement.name.clone(),
+                address,
+            )));
         }
-        checks.push(tauri::async_runtime::spawn(answered(
-            announcement.name,
-            address,
-        )));
+        searches.push(checks);
     }
     let mut servers = Vec::new();
-    for check in checks {
-        match check.await {
-            Ok(Some(server)) => servers.push(server),
-            Ok(None) => {}
-            Err(problem) => log::warn!("a found Chalie was never checked to the end: {problem}"),
+    for checks in searches {
+        for check in checks {
+            match check.await {
+                Ok(Some(server)) => {
+                    servers.push(server);
+                    break;
+                }
+                Ok(None) => {}
+                Err(problem) => log::warn!("a found Chalie was never checked to the end: {problem}"),
+            }
         }
     }
     servers.sort_by(|found, other| found.name.cmp(&other.name));
     servers
 }
 
+#[cfg(not(target_vendor = "apple"))]
+pub(crate) async fn discover() -> Vec<DiscoveredServer> {
+    log::info!("this platform does not look for Chalie on the network yet");
+    Vec::new()
+}
+
+#[cfg(target_vendor = "apple")]
 async fn answered(name: String, address: ServerAddress) -> Option<DiscoveredServer> {
     let written = address.to_string();
     match server::probe(&address).await {
         Ok(status) => Some(DiscoveredServer {
-            installed_local: install::mode_when_saving(&address) == Mode::Local,
+            installed_local: installed_local(&address),
             name,
             address: written,
             has_master_account: status.has_master_account,
@@ -83,46 +115,45 @@ async fn answered(name: String, address: ServerAddress) -> Option<DiscoveredServ
     }
 }
 
+#[cfg(desktop)]
+fn installed_local(address: &ServerAddress) -> bool {
+    install::mode_when_saving(address) == Mode::Local
+}
+
+#[cfg(all(target_vendor = "apple", not(desktop)))]
+fn installed_local(_address: &ServerAddress) -> bool {
+    false
+}
+
+#[cfg(target_vendor = "apple")]
 fn browsing() -> Vec<Announcement> {
-    let daemon = match ServiceDaemon::new() {
-        Ok(daemon) => daemon,
+    let browser = match ServiceBrowserBuilder::new(SERVICE_TYPE).browse() {
+        Ok(browser) => browser,
         Err(problem) => {
-            log::warn!("there is no mDNS daemon to search the network with: {problem}");
+            log::warn!("the network cannot be searched: {problem}");
             return Vec::new();
         }
     };
-    let announcements = match daemon.browse(SERVICE_TYPE) {
-        Ok(receiver) => collect(&receiver, &own_addresses()),
-        Err(problem) => {
-            log::warn!("the network cannot be searched: {problem}");
-            Vec::new()
-        }
-    };
-    if let Err(problem) = daemon.stop_browse(SERVICE_TYPE) {
-        log::warn!("the network search was not stopped cleanly: {problem}");
-    }
-    if let Err(problem) = daemon.shutdown() {
-        log::warn!("the mDNS daemon did not shut down: {problem}");
-    }
-    announcements
+    collect(&browser)
 }
 
-fn collect(receiver: &Receiver<ServiceEvent>, own: &HashSet<IpAddr>) -> Vec<Announcement> {
+#[cfg(target_vendor = "apple")]
+fn collect(browser: &ServiceBrowser) -> Vec<Announcement> {
     let deadline = Instant::now() + BROWSE_TIME;
-    let mut announcements = Vec::new();
+    let mut announcements: Vec<Announcement> = Vec::new();
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             break;
         }
-        match receiver.recv_timeout(left) {
-            Ok(ServiceEvent::ServiceResolved(service)) => {
-                if let Some(announcement) = announcement(&service, own) {
+        match browser.recv_timeout(left) {
+            Ok(service) => {
+                if let Some(announcement) = announcement(&service) {
                     log::info!("announced: {announcement:?}");
-                    announcements.push(announcement);
+                    announce(&mut announcements, announcement);
                 }
             }
-            Ok(event) => log::info!("network event: {event:?}"),
+            Err(BrowseError::Timeout) => break,
             Err(problem) => {
                 log::info!("the network search ended: {problem}");
                 break;
@@ -132,27 +163,66 @@ fn collect(receiver: &Receiver<ServiceEvent>, own: &HashSet<IpAddr>) -> Vec<Anno
     announcements
 }
 
-fn announcement(service: &ResolvedService, own: &HashSet<IpAddr>) -> Option<Announcement> {
-    let host = announced_host(service, own)?;
+#[cfg(target_vendor = "apple")]
+fn announce(announcements: &mut Vec<Announcement>, announcement: Announcement) {
+    for found in announcements.iter_mut() {
+        if found.instance != announcement.instance || found.port != announcement.port {
+            continue;
+        }
+        for address in announcement.addresses {
+            if !found.addresses.contains(&address) {
+                found.addresses.push(address);
+            }
+        }
+        return;
+    }
+    announcements.push(announcement);
+}
+
+#[cfg(target_vendor = "apple")]
+fn announcement(service: &Service) -> Option<Announcement> {
+    if service.event_type != ServiceEventType::Added {
+        log::info!("{} stopped being announced", service.name);
+        return None;
+    }
+    if service.hostname.is_empty() || service.port == 0 {
+        log::info!("{} was found but never resolved", service.name);
+        return None;
+    }
     Some(Announcement {
-        name: instance_name(service.get_fullname()),
-        host,
-        port: service.get_port(),
+        instance: service.name.clone(),
+        name: instance_name(&service.name),
+        port: service.port,
+        addresses: addresses(service),
     })
 }
 
-fn announced_host(service: &ResolvedService, own: &HashSet<IpAddr>) -> Option<String> {
-    if service
-        .get_addresses()
-        .iter()
-        .map(|address| address.to_ip_addr())
-        .any(|address| own.contains(&address))
-    {
-        return Some(LOCAL_HOST.to_string());
+#[cfg(desktop)]
+fn hosts(announcement: &Announcement) -> Vec<String> {
+    let own = own_addresses();
+    if announcement.addresses.iter().any(|address| own.contains(address)) {
+        return vec![LOCAL_HOST.to_string()];
     }
-    preferred_host(service)
+    ordered(&announcement.addresses)
 }
 
+#[cfg(all(target_vendor = "apple", not(desktop)))]
+fn hosts(announcement: &Announcement) -> Vec<String> {
+    ordered(&announcement.addresses)
+}
+
+#[cfg(target_vendor = "apple")]
+fn addresses(service: &Service) -> Vec<IpAddr> {
+    match service.resolve_socket_addrs(ADDRESS_TIME) {
+        Ok(sockets) => sockets.into_iter().map(|socket| socket.ip()).collect(),
+        Err(problem) => {
+            log::info!("{} never said where it lives: {problem}", service.hostname);
+            Vec::new()
+        }
+    }
+}
+
+#[cfg(desktop)]
 fn own_addresses() -> HashSet<IpAddr> {
     match if_addrs::get_if_addrs() {
         Ok(interfaces) => interfaces
@@ -166,24 +236,22 @@ fn own_addresses() -> HashSet<IpAddr> {
     }
 }
 
-fn instance_name(fullname: &str) -> String {
-    let instance = instance_name_unescaped(fullname);
-    instance
-        .strip_prefix(NAME_PREFIX)
-        .unwrap_or(&instance)
+#[cfg(target_vendor = "apple")]
+fn instance_name(name: &str) -> String {
+    name.strip_prefix(NAME_PREFIX)
+        .unwrap_or(name)
         .trim()
         .to_string()
 }
 
-fn preferred_host(service: &ResolvedService) -> Option<String> {
-    service
-        .get_addresses()
-        .iter()
-        .map(|address| address.to_ip_addr())
-        .min_by_key(|address| (standing(*address), written(*address)))
-        .map(written)
+#[cfg(target_vendor = "apple")]
+fn ordered(addresses: &[IpAddr]) -> Vec<String> {
+    let mut ranked = addresses.to_vec();
+    ranked.sort_by_key(|address| (standing(*address), written(*address)));
+    ranked.iter().copied().map(written).collect()
 }
 
+#[cfg(target_vendor = "apple")]
 fn standing(address: IpAddr) -> u8 {
     match address {
         IpAddr::V4(address) if address.is_loopback() => 3,
@@ -195,6 +263,7 @@ fn standing(address: IpAddr) -> u8 {
     }
 }
 
+#[cfg(target_vendor = "apple")]
 fn written(address: IpAddr) -> String {
     match address {
         IpAddr::V4(address) => address.to_string(),

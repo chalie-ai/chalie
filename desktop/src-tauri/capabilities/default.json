@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Tauri's core default permissions for the main window, and nothing else: the bundled setup wizard needs no plugin permissions.",
+  "description": "Tauri's core default permissions for the main window, plus the opener plugin's default urls so links the page opens land in the browser.",
   "windows": ["main"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "opener:default"
   ]
 }
