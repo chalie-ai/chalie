@@ -1006,6 +1006,78 @@ pub fn parse_internaldate(text: &str) -> Option<i64> {
     Some(local - sign * (offset_hours * 3_600 + offset_minutes * 60))
 }
 
+/// v1's `_imap_date` (`imap_handler.py:83-88`) answered in epoch seconds, which is the
+/// shape [`Search::Since`] and [`Search::Before`] carry. Both of its arms are read, and
+/// they agree on the day: a value whose first ten characters are `%Y-%m-%d` (Python's
+/// slice is over code points, and `strptime` demands its own field shapes — probe 1,
+/// probe 4), and a value that is already the `%d-%b-%Y` token [`imap_date`] writes,
+/// which is the token v1's untouched arm hands the server when a caller types one.
+///
+/// `None` is a value that is not a date at all. v1 sends it verbatim and takes the
+/// server's `BAD`, which reaches the caller as `{"error": ...}` (`imap_handler.py:386`);
+/// this layer answers it one step earlier, because [`Search`] deliberately has no arm
+/// for an arbitrary string in a date position — that is what keeps a caller's text from
+/// becoming a criterion (`imap_handler.py:343-349` is the only place a raw string ever
+/// reached a `SINCE`).
+pub fn date_epoch(value: &str) -> Option<i64> {
+    let head: String = value.chars().take(10).collect();
+    let (year, month, day) = iso_day(&head).or_else(|| imap_day(value))?;
+    if year < 1 || month < 1 || day < 1 || day > days_in_month(year, month) {
+        return None;
+    }
+    Some(days_from_civil(year, month, day) * 86_400)
+}
+
+/// CPython's `strptime(text, "%Y-%m-%d")`, regex and all (`_strptime.py` builds `%Y`
+/// as exactly four digits, `%m` as `1[0-2]|0[1-9]|[1-9]` and `%d` as
+/// `3[01]|[12]\d|0[1-9]|[1-9]| [1-9]`, and the whole format has to match to the end of
+/// the slice). Range-checking the numbers rather than matching those alternations is the
+/// same decision — `2026-13-01`, `2026-00-10`, `2026-12-00`, `2026-12-32` and
+/// `2026-12-1x` all fail either way (probe 4) — except for a leading space, which only
+/// `%d` allows, so only `day` is stripped.
+fn iso_day(text: &str) -> Option<(i64, u32, u32)> {
+    let (year, rest) = text.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    let year = i64::from(digits(year, 4, 4, false)?);
+    let month = digits(month, 1, 2, false)?;
+    let day = digits(day, 1, 2, true)?;
+    if !(1..=12).contains(&month) {
+        return None;
+    }
+    Some((year, month, day))
+}
+
+/// RFC 3501's `date` — `day "-" month "-" year`, the form `imap_date` renders and the
+/// form a server reads after `SINCE`, with a case-insensitive month name (probe 4).
+fn imap_day(text: &str) -> Option<(i64, u32, u32)> {
+    let (day, rest) = text.split_once('-')?;
+    let (month, year) = rest.split_once('-')?;
+    let day = digits(day, 1, 2, false)?;
+    let year = i64::from(digits(year, 4, 4, false)?);
+    let month = MONTHS
+        .iter()
+        .position(|name| name.eq_ignore_ascii_case(month))
+        .and_then(|index| u32::try_from(index + 1).ok())?;
+    Some((year, month, day))
+}
+
+/// One numeric field of a date: between `shortest` and `longest` ASCII digits, with the
+/// space `%d`'s alternation allows. A field that is any longer, or carries anything else
+/// — `_`, `x`, an Arabic-Indic digit — is not a date, which is v1's `ValueError` arm
+/// (probe 4) and the divergence recorded for non-ASCII digits at [`crate::capabilities::mail::imap_session`].
+fn digits(text: &str, shortest: usize, longest: usize, allow_space: bool) -> Option<u32> {
+    let text = if allow_space {
+        text.strip_prefix(' ').unwrap_or(text)
+    } else {
+        text
+    };
+    let width = text.len();
+    if width < shortest || width > longest || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>().ok()
+}
+
 /// The length of a month in the proleptic Gregorian calendar, leap year
 /// included — the range CPython's `strptime` checks `day` against, and the one
 /// piece of calendar knowledge `parse_internaldate` needs beyond Hinnant's

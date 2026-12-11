@@ -263,16 +263,65 @@
 //!     **bytes** atoms, which is why v1 folds (`:126`, `:129`) and why the token
 //!     scan of probe 14 decides the same thing on the wire's rendered text.
 //!
+//! Search-criterion probes, run for this path. Scripts kept out of the repo at
+//!     `/private/tmp/oracle/v1/{p1_v1,p2_imapclient,p3_dates,p4_strptime}.py`
+//!     and re-run against the oracle of probe 15 (CPython 3.14.6 at
+//!     `/opt/homebrew/bin/python3.14`, IMAPClient 4.3.0 from `/private/tmp/imcp` on
+//!     `PYTHONPATH`) before the code below was written; the answers quoted are what
+//!     those runs printed.
+//!  S1. `p1_v1.py`: the v1 module cannot be imported (`ModuleNotFoundError: No module
+//!     named 'yaml'`), so `_imap_date` (`imap_handler.py:83-88`) was replicated from
+//!     the source text and driven. First arm: `2026-12-01` → `01-Dec-2026`,
+//!     `2026-12-01T09:30:00Z` → `01-Dec-2026`, `2026-1-5` → `05-Jan-2026`,
+//!     `2026-12-1` → `01-Dec-2026`, `2026-12-01 extra` → `01-Dec-2026`,
+//!     `0001-01-01` → `01-Jan-0001`, `1969-07-20` → `20-Jul-1969`,
+//!     `9999-12-31` → `31-Dec-9999`, `2024-02-29` → `29-Feb-2024`. Second arm,
+//!     untouched: `01-Dec-2026` → itself, `next week` → itself, `` → ``,
+//!     `   ` → three spaces, `2026-13-01`, `2026-02-30`, `2026-12-32`, `2023-02-29`,
+//!     `0000-01-01`, `26-12-01`, `  2026-12-01  ` → all themselves. The date must
+//!     live inside the first ten characters: an eleven-character `2026-12-01 ` has a
+//!     ten-character slice of `2026-12-01` and converts, while the
+//!     nine-character `2026-1-5 ` does not.
+//!  S2. `p2_imapclient.py`: IMAPClient 4.3.0's `_normalise_search_criteria` renders
+//!     v1's list, in order, one space between items —
+//!     `FROM a@b.c SUBJECT "Q4 report" TEXT invoice SINCE 01-Dec-2026 UNANSWERED` —
+//!     with quoting from `_quoted.maybe` (`imapclient.py:1924-1940`): `a@b.c` bare,
+//!     `Q4 report` quoted for its space, `o"brian@x.com` → `"o\"brian@x.com"`,
+//!     `a\b@x.com` → `"a\\b@x.com"`, `""` → `""`. An empty criterion list is
+//!     refused by the library itself: `InvalidCriteriaError: no criteria specified`,
+//!     which is why v1's `if not criteria:` fallback (`:356-359`) is load-bearing and
+//!     not cosmetic, and why [`ImapHandler::criteria`] can never hand the wire an
+//!     empty list.
+//!  S3. `p3_dates.py`: a v1 `datetime` in a date slot is formatted, not encoded —
+//!     `["SINCE", datetime(2026, 12, 1, 9, 30)]` → `SINCE 01-Dec-2026`, so the hour,
+//!     minute and second `utc_now()` carries are gone before the criterion leaves and
+//!     the 7-day window begins at midnight UTC. A passthrough string with a space is
+//!     quoted: `_imap_date("next week")` → `SINCE "next week"`. The ASCII guard's
+//!     wording, which is what reaches v1's `except` as `str(exc)` (`:386`):
+//!     `héllo` → `'ascii' codec can't encode character '\xe9' in position 1: ordinal
+//!     not in range(128)`, `José@x.com` → the same at position 3, `ñ` → `\xf1` at 0,
+//!     `日` → `\u65e5` at 0, `x😀y` → `\U0001f600` at 1, and a run is described as a
+//!     range: `日本語` → `characters in position 0-2`, `aééfb` → `characters in
+//!     position 1-2`. The index is inside the item being encoded, never inside the
+//!     command line, and the escape width follows the code point.
+//!  S4. `p4_strptime.py`: the field shapes that ten-character slice has to satisfy
+//!     (`_strptime.py` builds `%Y` as exactly four digits, `%m` as
+//!     `1[0-2]|0[1-9]|[1-9]` and `%d` as `3[01]|[12]\d|0[1-9]|[1-9]| [1-9]`, and the
+//!     format has to consume the slice): `2026-1- 5` → `05-Jan-2026` — the one space
+//!     `%d` allows is a leading one — while `2026-1-5 `, ` 2026-1-5`, `2026- 1-5`,
+//!     `2026-12-1x`, `2026-0-1`, `26-12-1`, `12345-12-01`, `2026_1_5` and `0000-1-1`
+//!     all fail (year 0 is outside CPython's calendar range), and `2026-12-01T2` and
+//!     `0001-1-1` succeed.
+//!
 //! Divergences from v1 that this lane could not close, each repeated at the call
 //! site it belongs to:
 //!
 //! - The seam's `limit` can only lower v1's cap, never lift it: v1's
 //!   `_SEARCH_LIMIT` is deliberately not a parameter (`imap_handler.py:52-53`), so
 //!   [`ImapHandler::search_email`] takes `min(limit, SEARCH_LIMIT)`.
-//! - The wire's [`Search`] has no FROM, SUBJECT or UNANSWERED arm
-//!   (`imap_wire.rs:340-353`), so v1's filter set at `:334-349` cannot be
-//!   carried through the frozen seam at all; this port maps the one text filter
-//!   the enum can express.
+//! - [`Search::Text`] is always quoted (`imap_wire.rs:406`, `:419-422`) where
+//!   IMAPClient would send `TEXT invoice` bare (probe S2). A server reads both the
+//!   same way; 3a's tests pin the rendering, so the port kept it and records it.
 //! - A `MOVE` that fails for a reason other than a missing capability no longer
 //!   falls back to copy + delete + expunge: v1's fallback is a bare `except`
 //!   (`:560-565`) while the wire gates it on the `MOVE` capability probe (wire
@@ -287,14 +336,27 @@
 //!   (`:299`, `:366`), the port walks a `BTreeMap` in UID order; the listing
 //!   re-sorts descending anyway, and the ingest items are the same set either
 //!   way.
-//! - v1's six search parameters (`sender`, `subject`, `keyword`, `date_from`,
-//!   `date_to`, `unanswered`) and its post-hoc `triage` filter (`:328-354`) have
-//!   no route through the frozen seam, which carries one query string and a
-//!   limit, and `FROM`, `SUBJECT` and `UNANSWERED` have no [`Search`] arm either
-//!   (`imap_wire.rs:340-353`); `SINCE`, `BEFORE` and `TEXT` do, which is why the
-//!   widening needed at the capability stage is three arms, not five. The port
-//!   applies the `TEXT` arm or v1's
-//!   own 7-day window (probe 27) and echoes only what it applied.
+//! - A date filter that is not a date is refused here rather than sent. v1 hands
+//!   `_imap_date`'s untouched second arm to the server (`:83-88`, `:345`, `:348`), which
+//!   IMAPClient quotes and the server answers `BAD` (probe S3: `_imap_date("next
+//!   week")` → `SINCE "next week"`), and v1's `except` turns that into
+//!   `{"error": ...}` (`:386`). [`Search::Since`] and [`Search::Before`] carry epoch
+//!   seconds and there is no arm for a free token — widening them is not this file's
+//!   call — so the port answers the same shape, `{"error": "date_from must be a date:
+//!   next week"}`, one round trip earlier. Same outcome, different words: this is the
+//!   one place the error text is the port's and not v1's.
+//! - v1 reads every param with `(cast(str, params.get(k)) or "").strip()`
+//!   (`:330-334`), and `cast` is a typing cast: a `date_to` of `7` reaches
+//!   `_imap_date` as an `int` and `7[:10]` raises `TypeError`, so v1 answers
+//!   `{"error": "'int' object is not subscriptable"}` (`:386`). The capability's param
+//!   read (`capability.rs`, `param_text`) stringifies what is not a string, and a
+//!   non-date string is refused by the bullet above. No non-string param is defined by
+//!   v1's card (`capability.py:786-795`), so the case is unreachable from the tool.
+//! - The ASCII guard runs per filter in v1's order and stops at the first offender,
+//!   while v1 builds the whole criterion list first and encodes it in one pass
+//!   (probe S2). Two filters that are both non-ASCII therefore name the same character
+//!   here as there — the list order is v1's — but a filter the port refuses never
+//!   reaches the ones behind it.
 //! - The ingest watermark is the maximum UID of the cycle (probe 25). v1 reaches
 //!   the same value through `max()` (`:303`) so the two agree, but the port never
 //!   re-derives it from the order of the response.
@@ -307,11 +369,12 @@ use laravel::time::Timestamp;
 use serde_json::{Map, Value};
 
 use crate::agent::params::truthy;
-use crate::capabilities::ports::{EmailTriage, ImapSession};
+use crate::capabilities::ports::{EmailTriage, ImapSession, SearchCriterion};
 use crate::services::locale::utc_now;
 
 use super::imap_wire::{
-    FETCH_BODYSTRUCTURE, FETCH_HEADER, FETCH_RFC822, FetchValue, ImapClient, Search,
+    FETCH_BODYSTRUCTURE, FETCH_HEADER, FETCH_RFC822, FetchValue, ImapClient, Search, date_epoch,
+    imap_date,
 };
 use super::mime_body::{
     MailError, attachment_meta, extract_attachments, extract_body, parse_headers,
@@ -417,6 +480,31 @@ impl Uid {
 /// (`:424-426`, `:449-451`, `:471`, `:569`). The seam has no `Result`, which is
 /// why the mapping of [`MailError`]'s `Display` into this key lives at this layer
 /// and not in `mime_body` or `imap_wire`.
+/// How CPython names one character in a `UnicodeEncodeError`: `\xe9` below U+0100,
+/// `\u65e5` below U+10000, `\U0001f600` above (probes 2, 3 and 5 — the width follows the
+/// code point, not the value).
+fn escape(ch: char) -> String {
+    let code = u32::from(ch);
+    match code {
+        0..=0xFF => format!("\\x{code:02x}"),
+        0x100..=0xFFFF => format!("\\u{code:04x}"),
+        _ => format!("\\U{code:08x}"),
+    }
+}
+
+/// v1's `if triage_filter and item["triage"] != triage_filter: continue` (`:370-371`).
+/// An absent `triage` key can only mean the row was never classified, and v1 reads
+/// `item["triage"]` unguarded there, so a row without one drops out.
+fn email_is_wanted(email: &Map<String, Value>, wanted: Option<&str>) -> bool {
+    match wanted {
+        None => true,
+        Some(label) => email
+            .get("triage")
+            .and_then(Value::as_str)
+            .is_some_and(|triage| triage == label),
+    }
+}
+
 fn error_value<S: Into<String>>(reason: S) -> Value {
     let mut out = Map::new();
     out.insert("error".to_string(), Value::String(reason.into()));
@@ -921,7 +1009,7 @@ impl ImapHandler {
     /// v1's `utc_now() - timedelta(days=_INITIAL_DAYS)` (`:289`, `:356`) as the
     /// epoch seconds [`Search::Since`] wants. The wire renders the criterion into
     /// `SINCE dd-Mmm-yyyy` itself (`imap_wire.rs:357-362`), and that rendering is
-    /// probe 1's truncation: the hour, minute and second v1's `utc_now()` carries
+    /// probe S3's truncation: the hour, minute and second v1's `utc_now()` carries
     /// are dropped on the way out, so the window really begins at 00:00:00 UTC of
     /// the day seven days back.
     fn window() -> i64 {
@@ -930,14 +1018,165 @@ impl ImapHandler {
             .saturating_sub(INITIAL_DAYS * SECONDS_PER_DAY)
     }
 
-    /// The criteria v1 hands `search` (`:328-358`). Of its filter set the frozen
-    /// seam can carry only this one: `query` is v1's `keyword` (`:339-341`). The
-    /// `Since` fallback is v1's own no-criteria window (`:355-358`).
-    fn criteria(query: &str, window: i64) -> Vec<Search> {
-        if query.is_empty() {
-            return vec![Search::Since(window)];
+    /// v1's criterion list and the fallback that follows it (`:328-359`): every filter
+    /// as the criterion v1 appends for it, in v1's own order, and when no filter was
+    /// present at all, the seven-day `SINCE` window (`:356-358`). The `bool` is v1's
+    /// `if not criteria:` at `:356`: it decides whether the echo gains a `date_from`
+    /// the caller never typed, the only value in that dict this layer invents (`:359`).
+    ///
+    /// A filter that is present but cannot be carried is an error, not a dropped
+    /// filter. v1 hands the server `_imap_date`'s output and a non-date there is a
+    /// `BAD` reply, so the caller gets `{"error": ...}` from v1 and gets one from here
+    /// too; searching without the filter the caller asked for is the one answer that
+    /// would be wrong in both directions.
+    fn criteria(list: &[SearchCriterion], window: i64) -> Result<(Vec<Search>, bool), MailError> {
+        let mut wire = Vec::new();
+        for criterion in list {
+            if let Some(shape) = Self::wire_of(criterion)? {
+                wire.push(shape);
+            }
         }
-        vec![Search::Text(query.to_string())]
+        // v1 tests the list it just built, so a `triage` filter — which is never
+        // appended there (`:353-355`) — does not by itself keep the window away.
+        let fell_back = wire.is_empty();
+        if fell_back {
+            wire.push(Search::Since(window));
+        }
+        Ok((wire, fell_back))
+    }
+
+    /// One filter as the criterion v1 appends for it (`:335-352`), or `None` where
+    /// v1's `if` would not have fired. The order of the arms is v1's order, and each
+    /// value passes the ASCII guard IMAPClient puts on every SEARCH token before the
+    /// command goes out (`imapclient.py:1875,1899`, probes S2 and S3).
+    fn wire_of(criterion: &SearchCriterion) -> Result<Option<Search>, MailError> {
+        if !criterion.is_criterion() {
+            return Ok(None);
+        }
+        let shape = match criterion {
+            SearchCriterion::Sender(sender) => {
+                let sender = sender.trim();
+                Self::ascii(sender)?;
+                Search::From(sender.to_string())
+            }
+            SearchCriterion::Subject(subject) => {
+                let subject = subject.trim();
+                Self::ascii(subject)?;
+                Search::Subject(subject.to_string())
+            }
+            SearchCriterion::Keyword(keyword) => {
+                let keyword = keyword.trim();
+                Self::ascii(keyword)?;
+                Search::Text(keyword.to_string())
+            }
+            SearchCriterion::DateFrom(value) => Search::Since(Self::date_bound(value, criterion)?),
+            SearchCriterion::DateTo(value) => Search::Before(Self::date_bound(value, criterion)?),
+            SearchCriterion::Unanswered => Search::Unanswered,
+            SearchCriterion::Triage(_) => return Ok(None),
+        };
+        Ok(Some(shape))
+    }
+
+    /// A date filter as the epoch seconds the wire's date arms carry. v1 renders it
+    /// with `_imap_date` (`:83-88`) and puts that token after `SINCE` or `BEFORE`
+    /// (`:345`, `:348`); [`date_epoch`] reads the same two arms, so `2026-12-01`,
+    /// `2026-12-01T09:30:00Z` and `01-Dec-2026` all become the `01-Dec-2026` v1 sends
+    /// and anything else is refused here rather than by a server (probes S1, S4).
+    fn date_bound(value: &str, criterion: &SearchCriterion) -> Result<i64, MailError> {
+        let rendered = Self::date_text(value);
+        Self::ascii(&rendered)?;
+        date_epoch(&rendered)
+            .ok_or_else(|| MailError::Io(format!("{} must be a date: {value}", criterion.key(),)))
+    }
+
+    /// v1's `_imap_date` (`:83-88`), both arms: a value whose first ten characters
+    /// parse as a date is re-rendered `%d-%b-%Y`, and anything else is handed back
+    /// untouched for the server to reject — `_imap_date("nope")` is `"nope"` and
+    /// `_imap_date("01-Dec-2026")` is `"01-Dec-2026"` (probes S1, S4).
+    fn date_text(value: &str) -> String {
+        match date_epoch(value) {
+            Some(moment) => imap_date(moment),
+            None => value.to_string(),
+        }
+    }
+
+    /// IMAPClient encodes every SEARCH token as us-ascii before it sends a line
+    /// (`imapclient.py:1875`, probe S2), so a non-ASCII filter is a
+    /// `UnicodeEncodeError` that never reaches a server, which v1's `except` turns
+    /// into `{"error": ...}` at `imap_handler.py:386`. The text is reproduced token
+    /// for token rather than mangled into UTF-8: a single character names it, a run
+    /// names the range, and both are the character index within the item being
+    /// encoded, not within the line (probe S3).
+    fn ascii(value: &str) -> Result<(), MailError> {
+        let chars: Vec<char> = value.chars().collect();
+        let Some(first) = chars.iter().position(|ch| !ch.is_ascii()) else {
+            return Ok(());
+        };
+        let mut last = first;
+        while last + 1 < chars.len() && !chars[last + 1].is_ascii() {
+            last += 1;
+        }
+        let span = if first == last {
+            format!("character '{}' in position {first}", escape(chars[first]))
+        } else {
+            format!("characters in position {first}-{last}")
+        };
+        Err(MailError::Io(format!(
+            "'ascii' codec can't encode {span}: ordinal not in range(128)"
+        )))
+    }
+
+    /// v1's `query` echo (`:337`, `:340`, `:343`, `:346`, `:349`, `:352`, `:355`) in
+    /// the order v1 writes it: one key per filter that survived, under v1's param
+    /// name, holding the value **as the caller wrote it** — which is why the dates are
+    /// not the `%d-%b-%Y` string beside them on the wire (`:346`) — `unanswered` as a
+    /// bare `True` (`:352`) and `triage` lower-cased (`:355`).
+    fn echo_of(list: &[SearchCriterion], window: i64, fell_back: bool) -> Map<String, Value> {
+        let mut echo = Map::new();
+        for criterion in list {
+            match criterion {
+                SearchCriterion::Unanswered if criterion.is_criterion() => {
+                    echo.insert(criterion.key().to_string(), Value::Bool(true));
+                }
+                SearchCriterion::Sender(value)
+                | SearchCriterion::Subject(value)
+                | SearchCriterion::Keyword(value)
+                | SearchCriterion::DateFrom(value)
+                | SearchCriterion::DateTo(value)
+                    if criterion.is_criterion() =>
+                {
+                    echo.insert(
+                        criterion.key().to_string(),
+                        Value::String(value.trim().to_string()),
+                    );
+                }
+                // v1 lower-cases `triage` and never strips it (`:353`), so a
+                // whitespace-only filter is still a filter it both echoes and obeys.
+                SearchCriterion::Triage(value) if !value.is_empty() => {
+                    echo.insert(
+                        criterion.key().to_string(),
+                        Value::String(value.to_lowercase()),
+                    );
+                }
+                _ => {}
+            }
+        }
+        if fell_back {
+            echo.insert(
+                "date_from".to_string(),
+                Value::String(Self::date_from(window)),
+            );
+        }
+        echo
+    }
+
+    /// v1's `triage_filter` (`:353`), the filter that never reaches the server and
+    /// drops rows the handler already fetched (`:370-371`).
+    fn row_filter(list: &[SearchCriterion]) -> Option<String> {
+        list.iter().find_map(|criterion| match criterion {
+            SearchCriterion::Triage(value) if !value.is_empty() => Some(value.to_lowercase()),
+            _ => None,
+        })
     }
 
     /// v1's `date_from` echo (`:358`): the start of that same window as
@@ -984,6 +1223,7 @@ impl ImapHandler {
         client: &mut dyn ImapClient,
         triage: &dyn EmailTriage,
         ids: &[i64],
+        wanted: Option<&str>,
     ) -> Result<Vec<Value>, MailError> {
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -1014,36 +1254,44 @@ impl ImapHandler {
                     found.items.get(FETCH_BODYSTRUCTURE),
                 )),
             );
-            emails.push(Value::Object(email));
+            // v1's post-fetch filter (`:370-371`): the label is decided first, so a
+            // row that does not match is dropped *after* it was classified, and the
+            // count beside the listing is `len(results)` of what survived (`:383`).
+            if email_is_wanted(&email, wanted) {
+                emails.push(Value::Object(email));
+            }
         }
         Ok(emails)
     }
 
-    /// v1 `search` (`:323-388`): read-only `INBOX` (`:327`, probe 17), the
-    /// criteria, v1's newest-`limit` slice (`:361`), the listing, and the
-    /// `{emails, count, query}` envelope (`:362`, `:385`).
+    /// v1 `search` (`:324-386`): read-only `INBOX` (`:327`, probe 17), the criteria
+    /// v1 assembled from the seven filters (`:328-359`), v1's newest-`limit` slice of
+    /// the ids the server listed (`:361`), the listing with v1's row filter inside it
+    /// (`:370-371`), and the `{emails, count, query}` envelope (`:363`, `:383`).
+    ///
+    /// Two orders matter and both are v1's. The slice is taken **before** the fetch and
+    /// the filter, so a triage category narrows at most ten rows and never more; and
+    /// `count` is `len(results)` **after** the filter, so it can come back under the cap
+    /// (`:383`) — a count of hits would be a number v1 never returns.
     ///
     /// `limit` can only lower v1's cap, never lift it — `_SEARCH_LIMIT` is not a
-    /// parameter in v1 (`:52-53`) — so it is taken as `min(limit, SEARCH_LIMIT)`.
-    /// The `query` echo carries only what this layer could apply: the seam hands
-    /// it one string where v1 had six filters (`:328-351`), so a text search
-    /// echoes v1's `keyword` key and a windowed one echoes `date_from`.
-    fn search_email(&self, query: &str, limit: usize) -> Result<Value, MailError> {
+    /// parameter in v1 (`:52-53`) — so it is applied as `min(limit, SEARCH_LIMIT)`.
+    fn search_email(&self, list: &[SearchCriterion], limit: usize) -> Result<Value, MailError> {
         let window = Self::window();
-        let criteria = Self::criteria(query, window);
-        let mut echo = Map::new();
-        if query.is_empty() {
-            echo.insert(
-                "date_from".to_string(),
-                Value::String(Self::date_from(window)),
-            );
-        } else {
-            echo.insert("keyword".to_string(), Value::String(query.to_string()));
-        }
         let mut client = self.client();
+        // v1 opens the mailbox (`:327`) before it builds a single criterion, so a filter
+        // this layer refuses is still refused after the `EXAMINE` the server saw.
         client.select_folder(INBOX, true)?;
+        let (criteria, fell_back) = Self::criteria(list, window)?;
+        let echo = Self::echo_of(list, window, fell_back);
+        let wanted = Self::row_filter(list);
         let ids = Self::newest(client.search(&criteria)?, limit.min(SEARCH_LIMIT));
-        let emails = Self::listing(client.as_mut(), self.triage.as_ref(), &ids)?;
+        let emails = Self::listing(
+            client.as_mut(),
+            self.triage.as_ref(),
+            &ids,
+            wanted.as_deref(),
+        )?;
         let count = i64::try_from(emails.len()).unwrap_or(i64::MAX);
         let mut out = Map::new();
         out.insert("emails".to_string(), Value::Array(emails));
@@ -1120,8 +1368,8 @@ impl ImapHandler {
 }
 
 impl ImapSession for ImapHandler {
-    fn search(&self, query: &str, limit: usize) -> Value {
-        match self.search_email(query, limit) {
+    fn search(&self, criteria: &[SearchCriterion], limit: usize) -> Value {
+        match self.search_email(criteria, limit) {
             Ok(value) => value,
             Err(error) => error_value(error.to_string()),
         }
@@ -1534,7 +1782,7 @@ mod tests {
             ..Fake::default()
         };
         let (handler, calls) = session(fake, Some("actionable"));
-        let out = handler.search("invoice", 10);
+        let out = handler.search(&[SearchCriterion::Keyword("invoice".into())], 10);
         let newest: Vec<i64> = (16..=25).collect();
         assert!(sent(
             &calls,
@@ -1569,7 +1817,7 @@ mod tests {
             ..Fake::default()
         };
         let (handler, _calls) = session(fake, Some("noise"));
-        let out = handler.search("invoice", 10);
+        let out = handler.search(&[SearchCriterion::Keyword("invoice".into())], 10);
         let email = out["emails"][0].as_object().cloned().unwrap_or_default();
         let mut keys: Vec<String> = email.keys().cloned().collect();
         keys.sort();
@@ -1618,7 +1866,7 @@ mod tests {
             ..Fake::default()
         };
         let (handler, _calls) = session(fake, Some("actionable"));
-        let out = handler.search("invoice", 10);
+        let out = handler.search(&[SearchCriterion::Keyword("invoice".into())], 10);
         let emails = out["emails"].as_array().cloned().unwrap_or_default();
         let thread_of = |uid: i64| {
             emails
@@ -1642,7 +1890,7 @@ mod tests {
             ..Fake::default()
         };
         let (handler, _calls) = session(fake, None);
-        let out = handler.search("invoice", 10);
+        let out = handler.search(&[SearchCriterion::Keyword("invoice".into())], 10);
         assert_eq!(out["count"].as_i64(), Some(1));
         assert_eq!(out["emails"][0]["triage"].as_str(), Some(INFORMATIONAL));
     }
@@ -1662,7 +1910,7 @@ mod tests {
         // A fixed instant, the same one `services/locale.rs:574` pins: the echo is
         // `%Y-%m-%d` of the window start, not the criterion string the wire sends.
         assert_eq!(ImapHandler::date_from(1_796_896_800), "2026-12-10");
-        let out = handler.search("", 10);
+        let out = handler.search(&[], 10);
         assert!(sent(&calls, "SEARCH SINCE "));
         // Probe 1: `dd-Mmm-yyyy` and nothing else on that line — the hour, minute
         // and second v1's `utc_now()` carries are gone before the criterion is.
@@ -1806,7 +2054,7 @@ mod tests {
             ..Fake::default()
         };
         let (handler, calls) = session(fake, Some("noise"));
-        let out = handler.search("invoice", 10);
+        let out = handler.search(&[SearchCriterion::Keyword("invoice".into())], 10);
         assert_eq!(out["error"].as_str(), Some("connection reset"));
         assert_eq!(out.as_object().map(Map::len), Some(1));
         assert!(sent(&calls, "EXAMINE INBOX"));
@@ -2101,5 +2349,518 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap_or(());
         assert!(sent(&calls, &format!("FETCH [7] [\"{FETCH_RFC822}\"]")));
         assert!(sent(&calls, "EXAMINE INBOX"));
+    }
+
+    /// The classifier the triage filter needs to be exercised for real: it answers from
+    /// the row's own UID, so some rows survive `triage: actionable` and some do not.
+    struct EvenActionable;
+
+    impl EmailTriage for EvenActionable {
+        fn classify(&self, item: &Map<String, Value>) -> Option<String> {
+            let uid = item.get("uid").and_then(Value::as_i64).unwrap_or_default();
+            (uid % 2 == 0).then(|| "actionable".to_string())
+        }
+    }
+
+    /// The one line this seam is judged on. Every filter is present at once and the
+    /// `SEARCH` the server is handed carries six criteria in v1's own order — FROM,
+    /// SUBJECT, TEXT, SINCE, BEFORE, UNANSWERED (`:335-352`) — with `triage` nowhere on
+    /// it, because v1 only ever filters rows with it (`:353-355`, `:370-371`). The echo
+    /// is v1's `query` dict, dates as the caller wrote them (`:346`) and `unanswered`
+    /// as a bare `true` (`:352`).
+    #[test]
+    fn every_filter_reaches_the_server_in_v1s_own_order() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("actionable"));
+        let list = [
+            SearchCriterion::Sender("ada@example.com".to_string()),
+            SearchCriterion::Subject("Q4 report".to_string()),
+            SearchCriterion::Keyword("invoice".to_string()),
+            SearchCriterion::DateFrom("2026-12-01".to_string()),
+            SearchCriterion::DateTo("2026-12-05".to_string()),
+            SearchCriterion::Unanswered,
+            SearchCriterion::Triage("actionable".to_string()),
+        ];
+        let out = handler.search(&list, 10);
+        let line = transcript(&calls)
+            .into_iter()
+            .find(|call| call.starts_with("SEARCH "))
+            .unwrap_or_default();
+        assert_eq!(
+            line,
+            "SEARCH FROM ada@example.com SUBJECT \"Q4 report\" TEXT \"invoice\" \
+             SINCE 01-Dec-2026 BEFORE 05-Dec-2026 UNANSWERED"
+        );
+        // v1's `date_to` is the BEFORE arm (`:348`), never a second SINCE.
+        assert!(line.contains("BEFORE 05-Dec-2026"), "{line}");
+        let query = out["query"].as_object().cloned().unwrap_or_default();
+        assert_eq!(query.len(), 7);
+        assert_eq!(query["sender"].as_str(), Some("ada@example.com"));
+        assert_eq!(query["subject"].as_str(), Some("Q4 report"));
+        assert_eq!(query["keyword"].as_str(), Some("invoice"));
+        assert_eq!(query["date_from"].as_str(), Some("2026-12-01"));
+        assert_eq!(query["date_to"].as_str(), Some("2026-12-05"));
+        assert_eq!(query["unanswered"], Value::Bool(true));
+        assert_eq!(query["triage"].as_str(), Some("actionable"));
+    }
+
+    /// The defect this path had: a filter carrying a space was two filters in the old
+    /// string encoding, so a display-name sender lost its address. Here it is one
+    /// quoted token, escaped the way IMAPClient's `_quoted.maybe` escapes it, and the
+    /// echo gives the caller's string back whole.
+    #[test]
+    fn a_sender_with_a_space_and_a_quote_is_one_token() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, None);
+        let sender = r#"Ada "DJ" Lovelace <ada@example.com>"#;
+        let out = handler.search(&[SearchCriterion::Sender(sender.to_string())], 10);
+        assert!(
+            sent(
+                &calls,
+                r#"SEARCH FROM "Ada \"DJ\" Lovelace <ada@example.com>""#
+            ),
+            "{:?}",
+            transcript(&calls)
+        );
+        assert_eq!(out["query"]["sender"].as_str(), Some(sender));
+        // v1 strips the param before it tests and echoes it (`:330`), so padding is
+        // not part of the filter — but the interior space and quote still are.
+        let padded = handler.search(&[SearchCriterion::Sender(format!("  {sender}  "))], 10);
+        assert_eq!(padded["query"]["sender"].as_str(), Some(sender));
+    }
+
+    /// IMAPClient encodes every SEARCH token as us-ascii (`imapclient.py:1875`), so a
+    /// non-ASCII filter never reaches a server. It is refused with v1's error shape
+    /// (`:386`) rather than sent as UTF-8 the server would answer `BAD` to, and the
+    /// text names the offending character the way CPython does (probe S3).
+    #[test]
+    fn a_non_ascii_filter_is_refused_and_not_mangled() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("noise"));
+        let out = handler.search(
+            &[SearchCriterion::Subject("caf\u{e9} au lait".to_string())],
+            10,
+        );
+        let error = out["error"].as_str().unwrap_or_default();
+        assert!(
+            error.starts_with("'ascii' codec can't encode character '\\xe9' in position 3"),
+            "{error}"
+        );
+        assert!(error.ends_with("ordinal not in range(128)"), "{error}");
+        assert_eq!(out.as_object().map(Map::len), Some(1));
+        // The mailbox was opened (`:327` precedes the filter building), the search was
+        // not: no criterion line went out, and nothing was fetched.
+        assert!(sent(&calls, "EXAMINE INBOX"));
+        assert!(
+            !transcript(&calls)
+                .iter()
+                .any(|call| call.starts_with("SEARCH "))
+        );
+        assert!(
+            !transcript(&calls)
+                .iter()
+                .any(|call| call.starts_with("FETCH "))
+        );
+    }
+
+    /// v1's `_imap_date` (`:83-88`) has two arms and both are reproduced: the first ten
+    /// characters of an ISO value are parsed and re-rendered `%d-%b-%Y`, and anything
+    /// else is returned untouched — a value already in IMAP form survives as itself
+    /// (probes 1 and 4).
+    #[test]
+    fn imap_date_renders_the_iso_arm_and_passes_the_other_through() {
+        assert_eq!(ImapHandler::date_text("2026-12-01"), "01-Dec-2026");
+        assert_eq!(
+            ImapHandler::date_text("2026-12-01T09:30:00+00:00"),
+            "01-Dec-2026"
+        );
+        assert_eq!(ImapHandler::date_text("01-Dec-2026"), "01-Dec-2026");
+        assert_eq!(ImapHandler::date_text("nope"), "nope");
+        assert_eq!(ImapHandler::date_text(""), "");
+        assert_eq!(ImapHandler::date_text("31-Dec-2026"), "31-Dec-2026");
+        // Only the first ten characters are looked at, which is what makes v1's
+        // datetime strings collapse onto the day (`:85-87`).
+        assert_eq!(
+            ImapHandler::date_text("2026-12-01 not a time at all"),
+            "01-Dec-2026"
+        );
+    }
+
+    /// The oracle table for `_imap_date` (`imap_handler.py:83-88`), every row copied
+    /// out of what the probes printed: S1 for the two arms, S4 for the field shapes
+    /// that ten-character slice has to satisfy. The passthrough rows are written as the
+    /// value itself, so a port that trimmed, folded or reformatted one of them fails
+    /// here rather than sending a token v1 never sent.
+    #[test]
+    fn the_oracle_table_of_v1s_date_arms() {
+        let rendered: [(&str, &str); 16] = [
+            ("2026-12-01", "01-Dec-2026"),
+            ("2026-12-01T09:30:00Z", "01-Dec-2026"),
+            ("2026-12-01T2", "01-Dec-2026"),
+            ("2026-12-01 extra", "01-Dec-2026"),
+            ("2026-12-01 ", "01-Dec-2026"),
+            ("2026-1-5", "05-Jan-2026"),
+            ("2026-11-5", "05-Nov-2026"),
+            ("2026-12-1", "01-Dec-2026"),
+            ("2026-1- 5", "05-Jan-2026"),
+            ("0001-01-01", "01-Jan-0001"),
+            ("0001-1-1", "01-Jan-0001"),
+            ("0099-12-31", "31-Dec-0099"),
+            ("0100-01-01", "01-Jan-0100"),
+            ("1899-12-31", "31-Dec-1899"),
+            ("1969-07-20", "20-Jul-1969"),
+            ("2024-02-29", "29-Feb-2024"),
+        ];
+        for (given, want) in rendered {
+            assert_eq!(ImapHandler::date_text(given), want, "first arm: {given}");
+        }
+        let untouched: [&str; 19] = [
+            "01-Dec-2026",
+            "05-Dec-2026",
+            "next week",
+            "",
+            "   ",
+            "2026-13-01",
+            "2026-02-30",
+            "2026-12-32",
+            "2023-02-29",
+            "2026-00-10",
+            "2026-12-00",
+            "2026-12-1x",
+            "26-12-01",
+            "0000-01-01",
+            "+2026-12-01",
+            "20260101",
+            "  2026-12-01  ",
+            "2026-1-5 ",
+            "12345-12-01",
+        ];
+        for given in untouched {
+            assert_eq!(
+                ImapHandler::date_text(given),
+                given,
+                "second arm: {given:?}"
+            );
+        }
+        // 9999 is the far end CPython renders and this parse reaches (S1).
+        assert_eq!(ImapHandler::date_text("9999-12-31"), "31-Dec-9999");
+    }
+
+    /// The passthrough arm cannot be put on this wire — `Search::Since` carries epoch
+    /// seconds, not a token — so a non-date is refused here with v1's own error shape
+    /// instead of being sent for the server to answer `BAD` to. Divergence D3.
+    #[test]
+    fn a_date_that_is_not_a_date_is_refused_before_the_wire() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("noise"));
+        let out = handler.search(&[SearchCriterion::DateFrom("last tuesday".to_string())], 10);
+        assert_eq!(
+            out["error"].as_str(),
+            Some("date_from must be a date: last tuesday")
+        );
+        assert!(
+            !transcript(&calls)
+                .iter()
+                .any(|call| call.starts_with("SEARCH "))
+        );
+        let back = handler.search(&[SearchCriterion::DateTo("sometime".to_string())], 10);
+        assert_eq!(
+            back["error"].as_str(),
+            Some("date_to must be a date: sometime")
+        );
+    }
+
+    /// v1 reads an empty or whitespace-only param as absent (`:330-334`, the `.strip()`
+    /// then `if sender:` shape), so a call that carries every key but no values is the
+    /// no-criteria call: the 7-day window goes on the wire as `SINCE dd-Mmm-yyyy` and
+    /// the echo gains the window start as a `%Y-%m-%d` the caller never typed
+    /// (`:356-359`).
+    #[test]
+    fn empty_params_are_absent_so_the_window_answers() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("noise"));
+        let list = [
+            SearchCriterion::Sender(String::new()),
+            SearchCriterion::Subject("   ".to_string()),
+            SearchCriterion::Keyword(String::new()),
+            SearchCriterion::DateFrom(" ".to_string()),
+            SearchCriterion::DateTo(String::new()),
+            SearchCriterion::Triage(String::new()),
+        ];
+        let out = handler.search(&list, 10);
+        let window = ImapHandler::window();
+        assert!(
+            sent(&calls, &format!("SEARCH SINCE {}", imap_date(window))),
+            "{:?}",
+            transcript(&calls)
+        );
+        assert_eq!(out["query"].as_object().map(Map::len), Some(1));
+        assert_eq!(
+            out["query"]["date_from"].as_str(),
+            Some(ImapHandler::date_from(window).as_str())
+        );
+        assert_eq!(out["query"]["date_from"].as_str().map(str::len), Some(10));
+    }
+
+    /// `triage` is not a wire criterion, so on its own it leaves v1's `criteria` list
+    /// empty and the fallback still fires (`:353-359`): the window is searched and the
+    /// echo carries both the filter and the invented `date_from`.
+    #[test]
+    fn a_triage_only_search_still_runs_on_the_window() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("actionable"));
+        let out = handler.search(&[SearchCriterion::Triage("actionable".to_string())], 10);
+        let line = transcript(&calls)
+            .into_iter()
+            .find(|call| call.starts_with("SEARCH "))
+            .unwrap_or_default();
+        assert_eq!(
+            line,
+            format!("SEARCH SINCE {}", imap_date(ImapHandler::window()))
+        );
+        let query = out["query"].as_object().cloned().unwrap_or_default();
+        assert_eq!(query.len(), 2);
+        assert_eq!(query["triage"].as_str(), Some("actionable"));
+        assert!(query.contains_key("date_from"));
+    }
+
+    /// The order of the two cuts, both pinned by v1: the cap is the tail slice taken
+    /// BEFORE the filter (`:361`), so 25 ids means 16..=25 are fetched and the oldest
+    /// nine are never touched; `count` is counted AFTER the filter (`:383`), so it is
+    /// five here — under the cap, and not the ten rows the server was asked for.
+    #[test]
+    fn triage_filters_after_the_cap_and_count_follows() {
+        let ids: Vec<i64> = (1..=25).collect();
+        let (headers, structure) = listed(&ids);
+        let fake = Fake {
+            ids,
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let calls = Arc::clone(&fake.calls);
+        let handler = ImapHandler::new(
+            Box::new(fake),
+            Arc::new(EvenActionable),
+            Arc::new(ScriptedMessage),
+        );
+        let newest: Vec<i64> = (16..=25).collect();
+        let out = handler.search(
+            &[
+                SearchCriterion::Keyword("invoice".to_string()),
+                SearchCriterion::Triage("actionable".to_string()),
+            ],
+            10,
+        );
+        assert!(sent(
+            &calls,
+            &format!("FETCH {newest:?} [\"RFC822.HEADER\", \"BODYSTRUCTURE\"]")
+        ));
+        assert!(!sent(&calls, "FETCH [1, 2"), "{:?}", transcript(&calls));
+        let emails = out["emails"].as_array().cloned().unwrap_or_default();
+        assert_eq!(emails.len(), 5);
+        assert_eq!(out["count"].as_i64(), Some(5));
+        assert!(out["count"].as_i64() < Some(10));
+        // v1's `sorted(reverse=True)` (`:366`) survives the filter: newest first.
+        let uids = emails
+            .iter()
+            .map(|email| email["uid"].as_i64().unwrap_or_default())
+            .collect::<Vec<i64>>();
+        assert_eq!(
+            uids,
+            newest
+                .iter()
+                .rev()
+                .copied()
+                .filter(|uid| uid % 2 == 0)
+                .collect::<Vec<i64>>()
+        );
+        assert_eq!(out["query"]["triage"].as_str(), Some("actionable"));
+        assert_eq!(out["query"]["keyword"].as_str(), Some("invoice"));
+    }
+
+    /// v1 lower-cases the filter once (`:353`) and compares it to the label the
+    /// classifier answered, so an uppercase filter matches the lowercase label and the
+    /// echo carries what v1's dict carried: the folded text.
+    #[test]
+    fn the_triage_filter_is_folded_the_way_v1_folds_it() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("actionable"));
+        let out = handler.search(&[SearchCriterion::Triage("ACTIONABLE".to_string())], 10);
+        assert_eq!(out["count"].as_i64(), Some(1));
+        assert_eq!(out["query"]["triage"].as_str(), Some("actionable"));
+        assert!(sent(&calls, "EXAMINE INBOX"));
+    }
+
+    /// …and a whitespace-only filter is a filter, not an absent one (`:353` is
+    /// `(… or "").lower()`, with no strip): v1 echoes the padding and every row fails
+    /// `item["triage"] != triage_filter` (`:370-371`), so the listing comes back empty
+    /// while the search itself still ran on the window.
+    #[test]
+    fn a_whitespace_triage_filters_every_row_out_and_is_echoed_padded() {
+        let (headers, structure) = listed(&[4, 3]);
+        let fake = Fake {
+            ids: vec![4, 3],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("actionable"));
+        let out = handler.search(&[SearchCriterion::Triage("   ".to_string())], 10);
+        assert_eq!(out["count"].as_i64(), Some(0));
+        assert_eq!(out["emails"].as_array().map(Vec::len), Some(0));
+        assert_eq!(out["query"]["triage"].as_str(), Some("   "));
+        // v1's `criteria` list never held the filter, so the window fallback fired.
+        assert_eq!(
+            transcript(&calls)
+                .into_iter()
+                .find(|call| call.starts_with("SEARCH "))
+                .unwrap_or_default(),
+            format!("SEARCH SINCE {}", imap_date(ImapHandler::window()))
+        );
+        assert!(
+            out["query"]
+                .as_object()
+                .is_some_and(|query| query.contains_key("date_from"))
+        );
+    }
+
+    /// Unanswered is a bare keyword criterion (`:350-352`) — no token, no quoting — and
+    /// it is the only filter v1 echoes as a boolean rather than as a string.
+    #[test]
+    fn unanswered_is_a_bare_criterion_and_a_boolean_echo() {
+        let (headers, structure) = listed(&[4]);
+        let fake = Fake {
+            ids: vec![4],
+            headers,
+            structure,
+            ..Fake::default()
+        };
+        let (handler, calls) = session(fake, Some("noise"));
+        let out = handler.search(&[SearchCriterion::Unanswered], 10);
+        assert_eq!(
+            transcript(&calls)
+                .into_iter()
+                .find(|call| call.starts_with("SEARCH "))
+                .unwrap_or_default(),
+            "SEARCH UNANSWERED"
+        );
+        assert_eq!(out["query"]["unanswered"], Value::Bool(true));
+        assert_eq!(out["query"].as_object().map(Map::len), Some(1));
+    }
+
+    /// The two helpers the whole mapping is keyed on: `key` is v1's param name and the
+    /// echo key (`:337-355`), and `is_criterion` is v1's `if` — false for a whitespace
+    /// value, false for `triage`, which never reaches the server.
+    #[test]
+    fn criterion_keys_and_the_absent_test_follow_v1() {
+        assert_eq!(SearchCriterion::Sender("x".into()).key(), "sender");
+        assert_eq!(SearchCriterion::Subject("x".into()).key(), "subject");
+        assert_eq!(SearchCriterion::Keyword("x".into()).key(), "keyword");
+        assert_eq!(SearchCriterion::DateFrom("x".into()).key(), "date_from");
+        assert_eq!(SearchCriterion::DateTo("x".into()).key(), "date_to");
+        assert_eq!(SearchCriterion::Unanswered.key(), "unanswered");
+        assert_eq!(SearchCriterion::Triage("x".into()).key(), "triage");
+        for value in ["", "   "] {
+            assert!(!SearchCriterion::Sender(value.into()).is_criterion());
+            assert!(!SearchCriterion::Subject(value.into()).is_criterion());
+            assert!(!SearchCriterion::Keyword(value.into()).is_criterion());
+            assert!(!SearchCriterion::DateFrom(value.into()).is_criterion());
+            assert!(!SearchCriterion::DateTo(value.into()).is_criterion());
+        }
+        assert!(SearchCriterion::Unanswered.is_criterion());
+        // `triage` is v1's seventh param and never one of its `criteria` (`:353-355`),
+        // so `is_criterion` — the wire test — is false for it, while `echo_of` still
+        // echoes it and `row_filter` still filters rows with it.
+        assert!(!SearchCriterion::Triage("actionable".into()).is_criterion());
+        assert_eq!(
+            ImapHandler::wire_of(&SearchCriterion::Triage("actionable".into())).unwrap_or_default(),
+            None
+        );
+        assert_eq!(
+            ImapHandler::wire_of(&SearchCriterion::Sender(" ".into())).unwrap_or_default(),
+            None
+        );
+    }
+
+    /// The seven v1 filters, mapped one to one onto the wire shapes (`:335-352`):
+    /// FROM, SUBJECT, TEXT, SINCE, BEFORE, UNANSWERED, and nothing for `triage`. The
+    /// `Search::All` arm is not v1's — it belongs to the ingest window — so a search
+    /// never silently degrades to it.
+    #[test]
+    fn criteria_map_onto_the_six_wire_shapes_and_no_more() {
+        let mapped = |criterion: SearchCriterion| {
+            ImapHandler::wire_of(&criterion)
+                .unwrap_or_default()
+                .map(|shape| shape.to_imap())
+        };
+        assert_eq!(
+            mapped(SearchCriterion::Sender("a@b.c".into())),
+            Some("FROM a@b.c".to_string())
+        );
+        assert_eq!(
+            mapped(SearchCriterion::Subject("Q4".into())),
+            Some("SUBJECT Q4".to_string())
+        );
+        assert_eq!(
+            mapped(SearchCriterion::Keyword("invoice".into())),
+            Some("TEXT \"invoice\"".to_string())
+        );
+        assert_eq!(
+            mapped(SearchCriterion::DateFrom("2026-12-01".into())),
+            Some("SINCE 01-Dec-2026".to_string())
+        );
+        assert_eq!(
+            mapped(SearchCriterion::DateTo("2026-12-05".into())),
+            Some("BEFORE 05-Dec-2026".to_string())
+        );
+        assert_eq!(
+            mapped(SearchCriterion::Unanswered),
+            Some("UNANSWERED".to_string())
+        );
+        assert_eq!(mapped(SearchCriterion::Triage("actionable".into())), None);
+        assert_eq!(mapped(SearchCriterion::Keyword(" ".into())), None);
     }
 }

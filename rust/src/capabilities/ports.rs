@@ -272,6 +272,86 @@ pub struct TelegramOutcome {
 // Mail
 // ---------------------------------------------------------------------------
 
+/// One of the seven filters v1's `search_email` accepts (`capability.py:786-795`),
+/// carried to the seam as a shape rather than smuggled through a string.
+///
+/// Documented against v1's `search()` (`imap_handler.py:328-355`), which appends to
+/// the criterion list in this order: `Sender` at `:335-337`
+/// (`criteria.extend(["FROM", sender])`), `Subject` at `:338-340`
+/// (`["SUBJECT", subject]`), `Keyword` at `:341-343` (`["TEXT", keyword]`), `DateFrom`
+/// at `:344-346` (`["SINCE", _imap_date(date_from)]`), `DateTo` at `:347-349`
+/// (`["BEFORE", _imap_date(date_to)]`) and `Unanswered` at `:350-352`
+/// (`criteria.append("UNANSWERED")`), the only one with no value. Each is echoed back
+/// to the caller under the same name, and the dates are echoed **verbatim**: v1 writes
+/// the param into `query` at `:346` and `:349` and renders `_imap_date` (`:83-88`)
+/// only for the server (the search probes are recorded in `mail::imap_session`, S1).
+///
+/// `Triage` is v1's seventh param (`:353-355`), lower-cased and never stripped. The
+/// server is never told about it: the handler filters the rows it got back
+/// (`:370-371`) and then counts what is left (`:383`), so `count` comes back under the
+/// cap. It is still echoed (`:355`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SearchCriterion {
+    /// v1's `sender`, stripped at `:330` and sent as `FROM`: `imap_handler.py:335-337`.
+    Sender(String),
+    /// v1's `subject`, stripped at `:331` and sent as `SUBJECT`: `:338-340`.
+    Subject(String),
+    /// v1's `keyword`, stripped at `:332` and sent as `TEXT`: `:341-343`. The param the
+    /// model is handed is spelled the same way (`capability.py:788`).
+    Keyword(String),
+    /// v1's `date_from`, stripped at `:333`, rendered by `_imap_date` (`:83-88`) for
+    /// the server and echoed as this value: `:344-346`.
+    DateFrom(String),
+    /// v1's `date_to`, the same shape as [`SearchCriterion::DateFrom`] but a `BEFORE`
+    /// bound: `:347-349`.
+    DateTo(String),
+    /// v1's `unanswered`, tested for truthiness rather than stripped (`:350`), so it
+    /// is only ever present when a caller asked for it: `:350-352`.
+    Unanswered,
+    /// v1's `triage`, folded at `:353`, echoed at `:355` and applied to the rows at
+    /// `:370-371`. v1 folds it once; a caller that hands it unfolded is folded again
+    /// by the handler, which is the same value by `:353`.
+    Triage(String),
+}
+
+impl SearchCriterion {
+    /// v1's param name, which is also the key it is echoed under in the `query`
+    /// object (`imap_handler.py:337`, `:340`, `:343`, `:346`, `:349`, `:352`, `:355`,
+    /// returned at `:383`).
+    #[must_use]
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::Sender(_) => "sender",
+            Self::Subject(_) => "subject",
+            Self::Keyword(_) => "keyword",
+            Self::DateFrom(_) => "date_from",
+            Self::DateTo(_) => "date_to",
+            Self::Unanswered => "unanswered",
+            Self::Triage(_) => "triage",
+        }
+    }
+
+    /// Whether this filter reaches the wire. `triage` never does — v1 filters the rows
+    /// after the search (`imap_handler.py:370-371`) — and every other param is read as
+    /// absent once stripped, which is the shape of v1's
+    /// `sender = (params.get("sender") or "").strip()` at `:330` followed by
+    /// `if sender:` at `:335`. A value that arrives here is meant to be stripped
+    /// already; the trim is the belt, so no caller can talk the wire into a `FROM`
+    /// with nothing after it.
+    #[must_use]
+    pub fn is_criterion(&self) -> bool {
+        match self {
+            Self::Triage(_) => false,
+            Self::Unanswered => true,
+            Self::Sender(value)
+            | Self::Subject(value)
+            | Self::Keyword(value)
+            | Self::DateFrom(value)
+            | Self::DateTo(value) => !value.trim().is_empty(),
+        }
+    }
+}
+
 /// The IMAP half: v1 opens a client per call (`capability.py:469`
 /// `_open_imap_client`) and runs one closure against it (`capability.py:498`
 /// `_run_imap`). The methods below are that closure's shape, one per v1 handler:
@@ -282,7 +362,7 @@ pub struct TelegramOutcome {
 /// FETCH bodies, MIME parsing, COPY/MOVE/STORE — is this seam's job; the
 /// capability keeps the watermark, the account resolution and the result shaping.
 pub trait ImapSession: Send + Sync {
-    fn search(&self, query: &str, limit: usize) -> Value;
+    fn search(&self, criteria: &[SearchCriterion], limit: usize) -> Value;
 
     fn read(&self, uid: &str, full: bool) -> Value;
 

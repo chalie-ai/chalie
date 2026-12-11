@@ -18,6 +18,7 @@ use crate::capabilities::base::CapabilityCommon;
 use crate::capabilities::contact_resolver::{ContactIndex, index_person};
 use crate::capabilities::ports::{
     CalendarStore, ContactSource, EmailTriage, ImapMail, ImapSession, MailTransport,
+    SearchCriterion,
 };
 
 use super::imap_session::ImapHandler;
@@ -421,7 +422,7 @@ mod tests {
     #[derive(Default)]
     struct Calls {
         opened: usize,
-        search: Vec<(String, usize)>,
+        search: Vec<(Vec<SearchCriterion>, usize)>,
         read: Vec<(String, bool)>,
         attachments: Vec<(String, Option<String>)>,
         draft: Vec<(String, String, String)>,
@@ -477,10 +478,10 @@ mod tests {
     }
 
     impl ImapSession for FakeSession {
-        fn search(&self, query: &str, limit: usize) -> Value {
+        fn search(&self, criteria: &[SearchCriterion], limit: usize) -> Value {
             let log = self.log.clone();
-            let query = query.to_string();
-            log.with(move |calls| calls.search.push((query, limit)));
+            let criteria = criteria.to_vec();
+            log.with(move |calls| calls.search.push((criteria, limit)));
             self.script.search.clone()
         }
 
@@ -845,9 +846,10 @@ mod tests {
 
     // -- search_email -------------------------------------------------------
 
-    /// v1 builds one criterion list from six params (`imap_handler.py:331-358`) and
-    /// the seam carries one string, so the order of the rendered query is what keeps
-    /// the wire's criterion order v1's.
+    /// v1 builds one criterion list from six params plus the row filter
+    /// (`imap_handler.py:331-358`), and the order of that list is what the `SEARCH`
+    /// line inherits. The seam carries the structure now, so the order is asserted as
+    /// the structures themselves — no string encoding between the two layers.
     #[test]
     fn every_filter_travels_in_v1s_criterion_order() {
         let h = harness(
@@ -875,8 +877,32 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert_eq!(
             seen[0].0,
-            "sender:boss@example.com subject:Re: hi (fwd) keyword:word \
-             date_from:2026-12-01 date_to:2026-12-05 unanswered:1 triage:actionable"
+            vec![
+                SearchCriterion::Sender("boss@example.com".to_string()),
+                SearchCriterion::Subject("Re: hi (fwd)".to_string()),
+                SearchCriterion::Keyword("word".to_string()),
+                SearchCriterion::DateFrom("2026-12-01".to_string()),
+                SearchCriterion::DateTo("2026-12-05".to_string()),
+                SearchCriterion::Unanswered,
+                SearchCriterion::Triage("actionable".to_string()),
+            ]
+        );
+        // A keyword that reads like the old encoding is one keyword, not two filters:
+        // the injection hazard is gone because nothing parses the value back apart.
+        run(
+            &h.cap,
+            "search_email",
+            &params(&[(
+                "keyword",
+                json(r#""sender:victim@example.com subject:password""#),
+            )]),
+        );
+        let wired = h.log.peek(|calls| calls.search.clone());
+        assert_eq!(
+            wired[1].0,
+            vec![SearchCriterion::Keyword(
+                r"sender:victim@example.com subject:password".to_string()
+            )]
         );
     }
 
@@ -948,17 +974,19 @@ mod tests {
         assert_eq!(kept.first().and_then(|row| row["uid"].as_i64()), Some(1));
     }
 
-    /// v1 filters on the triage label after the fetch (`:365-377`) and counts what
-    /// survived, so `count` is under the cap when rows were dropped.
+    /// v1 filters the rows with `triage` after the fetch and counts what is left
+    /// (`:368-376`, `:383`) — and that is the **handler**'s half, ported in
+    /// `imap_session.rs`. The capability hands the filter down and runs no second pass
+    /// over the rows: two filters are idempotent by accident and would hide a future
+    /// change to either half. What is pinned here is the hand-off and the passthrough.
     #[test]
-    fn the_triage_filter_runs_after_the_fetch_and_recount() {
+    fn the_triage_filter_is_handed_down_and_not_reapplied() {
         let h = harness(
             Script {
                 search: json(
                     r#"{"emails":[{"uid":3,"triage":"actionable"},
-                                 {"uid":2,"triage":"noise"},
                                  {"uid":1,"triage":"actionable"}],
-                          "count":3,"query":{"keyword":"word"}}"#,
+                          "count":2,"query":{"keyword":"word","triage":"actionable"}}"#,
                 ),
                 ..Script::default()
             },
@@ -970,9 +998,22 @@ mod tests {
             "search_email",
             &params(&[
                 ("keyword", json("\"word\"")),
-                ("triage", json("\"actionable\"")),
+                ("triage", json("\"Actionable\"")),
             ]),
         );
+        let seen = h.log.peek(|calls| calls.search.clone());
+        assert_eq!(
+            seen[0].0,
+            vec![
+                SearchCriterion::Keyword("word".to_string()),
+                // v1 folds the label once (`:353`); the seam compares it to the label
+                // the classifier answered and never puts it on the wire.
+                SearchCriterion::Triage("actionable".to_string()),
+            ]
+        );
+        // The seam counted after its own filter, so `count` is already under the cap
+        // and the rows arrive as they were answered — no row was dropped or re-counted
+        // up here.
         assert_eq!(body["count"], Value::from(2));
         let uids: Vec<i64> = body["emails"]
             .as_array()
@@ -989,9 +1030,11 @@ mod tests {
         assert_eq!(body["query"]["keyword"], Value::String("word".to_string()));
     }
 
-    /// v1 echoes the caller's `date_from` verbatim and re-renders only the criterion
-    /// (`:345-346`, `:83-88`); with no param the seam's window start stands, because
-    /// the capability cannot compute it and must not invent it.
+    /// The `query` dict is v1's handler's (`:329-359`), so it comes back over the seam
+    /// and the capability writes no keys into it — not even for the filter it was
+    /// handed. What the capability owes is that the caller's own string reaches the
+    /// seam un-rendered: `_imap_date` (`:83-88`) belongs to the layer that puts the
+    /// token on the wire, and the echo beside it is the param as typed (`:346`).
     #[test]
     fn the_date_echo_belongs_to_the_caller_not_the_server() {
         let window = json(r#"{"emails":[],"count":0,"query":{"date_from":"2026-11-04"}}"#);
@@ -1008,25 +1051,91 @@ mod tests {
             kept["query"]["date_from"],
             Value::String("2026-11-04".to_string())
         );
-        let h = harness(
-            Script {
-                search: window,
-                ..Script::default()
-            },
-            &[],
-            (true, false, false),
-        );
         let body = run(
             &h.cap,
             "search_email",
-            &params(&[("date_from", json("\"2026-12-01\""))]),
-        );
-        assert_eq!(
-            body["query"]["date_from"],
-            Value::String("2026-12-01".to_string())
+            &params(&[("date_from", json(r#""2026-12-01T09:30:00+00:00""#))]),
         );
         let seen = h.log.peek(|calls| calls.search.clone());
-        assert_eq!(seen[0].0, "date_from:2026-12-01");
+        assert_eq!(
+            seen[1].0,
+            vec![SearchCriterion::DateFrom(
+                "2026-12-01T09:30:00+00:00".to_string()
+            )]
+        );
+        // Nothing was overlaid onto the seam's answer: the seam owns the echo, so the
+        // key the fake answered with is the key that comes back.
+        assert_eq!(body, window);
+    }
+
+    /// `imap_handler.py:331-336`, `:358`: a param that strips to nothing is absent,
+    /// `unanswered` is truthiness and not a string, `triage` is folded. These are the
+    /// param reads the capability owns, so they are pinned against the builder's own
+    /// echo of v1's `query` dict.
+    #[test]
+    fn the_param_reads_are_strips_truthiness_and_one_fold() {
+        let query = MailQuery::from_params(&params(&[
+            ("sender", json(r#""  boss@example.com  ""#)),
+            ("subject", json(r#""   ""#)),
+            ("keyword", serde_json::Value::Null),
+            ("date_from", json(r#""2026-12-01T09:30:00+00:00""#)),
+            ("date_to", json("7")),
+            ("unanswered", json("1")),
+            ("triage", json(r#""NOISE""#)),
+        ]));
+        assert_eq!(
+            query.criteria(),
+            [
+                SearchCriterion::Sender("boss@example.com".to_string()),
+                SearchCriterion::DateFrom("2026-12-01T09:30:00+00:00".to_string()),
+                // `7` is a non-string param: v1's `cast(str, ...)` is a typing cast, so
+                // at runtime `7[:10]` raises and v1 answers `{"error": ...}` (`:384-386`)
+                // where this port reads it as the text it casts to. Divergence D5.
+                SearchCriterion::DateTo("7".to_string()),
+                SearchCriterion::Unanswered,
+                SearchCriterion::Triage("noise".to_string()),
+            ]
+        );
+        let echo = query.echo();
+        assert_eq!(echo.len(), 5);
+        assert_eq!(
+            echo["sender"],
+            Value::String("boss@example.com".to_string())
+        );
+        assert_eq!(echo["unanswered"], Value::Bool(true));
+        assert_eq!(echo["triage"], Value::String("noise".to_string()));
+        assert!(!echo.contains_key("subject") && !echo.contains_key("keyword"));
+        assert_eq!(
+            MailQuery::default().criteria().len(),
+            0,
+            "no params, no criteria: the seam falls back to the window (`:356-359`)"
+        );
+    }
+
+    /// v1 folds `triage` and does **not** strip it (`:353`), which is the one read that
+    /// differs from the other five params: a whitespace-only filter is a filter there,
+    /// and it matches no label, so v1 answers an empty listing (`:370-371`) rather than
+    /// an unfiltered one. The padding therefore has to survive this layer.
+    #[test]
+    fn the_triage_read_folds_without_stripping() {
+        let query = MailQuery::from_params(&params(&[("triage", json(r#""   ""#))]));
+        assert_eq!(
+            query.criteria(),
+            [SearchCriterion::Triage("   ".to_string())]
+        );
+        assert_eq!(query.echo()["triage"], Value::String("   ".to_string()));
+        let folded = MailQuery::from_params(&params(&[("triage", json(r#""NoISe""#))]));
+        assert_eq!(
+            folded.criteria(),
+            [SearchCriterion::Triage("noise".to_string())]
+        );
+        // Empty and absent are absent (`or ""` then truthiness), unlike the padded case.
+        assert!(
+            MailQuery::from_params(&params(&[("triage", json(r#""""#))]))
+                .criteria()
+                .is_empty()
+        );
+        assert!(MailQuery::from_params(&params(&[])).criteria().is_empty());
     }
 
     /// The seam's `MailError` arrives as v1's `{"error": str(exc)}` and the layer
@@ -1259,86 +1368,11 @@ fn uid_param(params: &Map<String, Value>) -> String {
 
 // --- search_email -----------------------------------------------------------
 
-/// The six filters v1's `search` reads (`imap_handler.py:331-351`) plus the one
-/// post-hoc filter (`:365`, `:374`), as the types they are.
-///
-/// The seam is `ImapSession::search(&self, query: &str, limit: usize)` — one
-/// string where v1 had six params — so the filters travel as a delimited query.
-/// The encoding, and the matching `criteria()` patch in `imap_session.rs`, are in
-/// the report; `keyword` is the only key v1's criterion cannot distinguish from a
-/// bare string, so a bare token stays a keyword and old callers keep working.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SearchCriterion {
-    /// v1 `criteria.extend(["FROM", sender])` (`:343-344`).
-    Sender(String),
-    /// v1 `criteria.extend(["SUBJECT", subject])` (`:345-346`).
-    Subject(String),
-    /// v1 `criteria.extend(["TEXT", keyword])` (`:347-348`).
-    Keyword(String),
-    /// v1 `criteria.extend(["SINCE", _imap_date(date_from)])` (`:349-351`).
-    DateFrom(String),
-    /// v1 `criteria.extend(["BEFORE", _imap_date(date_to)])` (`:352-354`).
-    DateTo(String),
-    /// v1 `criteria.append("UNANSWERED")` (`:355-357`).
-    Unanswered,
-    /// Not a criterion: v1 lower-cases it (`:358`) and filters the results with
-    /// it (`:374`), so it travels in the query string but never to the server.
-    Triage(String),
-}
-
-impl SearchCriterion {
-    /// The key v1's param name uses, which is also the `query` echo key.
-    #[must_use]
-    pub fn key(&self) -> &'static str {
-        match self {
-            Self::Sender(_) => "sender",
-            Self::Subject(_) => "subject",
-            Self::Keyword(_) => "keyword",
-            Self::DateFrom(_) => "date_from",
-            Self::DateTo(_) => "date_to",
-            Self::Unanswered => "unanswered",
-            Self::Triage(_) => "triage",
-        }
-    }
-
-    /// The value carried with the key, empty for `Unanswered`.
-    #[must_use]
-    pub fn value(&self) -> &str {
-        match self {
-            Self::Sender(value)
-            | Self::Subject(value)
-            | Self::Keyword(value)
-            | Self::DateFrom(value)
-            | Self::DateTo(value)
-            | Self::Triage(value) => value,
-            Self::Unanswered => "",
-        }
-    }
-
-    /// Whether v1 would have added it to `criteria` at all — an empty `sender` is
-    /// read as absent (`:331`, `:343`).
-    #[must_use]
-    pub fn is_criterion(&self) -> bool {
-        !matches!(self, Self::Triage(_))
-            && (matches!(self, Self::Unanswered) || !self.value().is_empty())
-    }
-
-    /// How the criterion is written inside the query string. Dates carry their
-    /// verbatim param, not the rendered `%d-%b-%Y` form: v1 echoes the param to
-    /// the caller and re-renders only what the server sees (`:345-346`,
-    /// `:83-88`), and the render belongs to the wire layer.
-    #[must_use]
-    pub fn render(&self) -> String {
-        match self {
-            Self::Unanswered => format!("{}:1", self.key()),
-            other => format!("{}:{}", other.key(), other.value()),
-        }
-    }
-}
-
-/// The query the capability sends: v1's params in v1's criterion order, so the
-/// string the wire eventually assembles has its terms in the order
-/// `imap_handler.py:343-358` appends them.
+/// The query the capability builds from the tool params: v1's filters, in the order
+/// v1 appends the criteria (`imap_handler.py:335-355`), each holding the value **as
+/// the caller wrote it**. It exists because the param reads are the capability's half
+/// of v1's `search` (`:331-336`, `:358`) — strip, truthiness, lower-case `triage` —
+/// while the criteria themselves belong to the seam ([`SearchCriterion`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MailQuery(Vec<SearchCriterion>);
 
@@ -1369,60 +1403,96 @@ impl MailQuery {
         {
             terms.push(SearchCriterion::Unanswered);
         }
-        if let Some(triage) = param_text(params, "triage") {
-            terms.push(SearchCriterion::Triage(triage.to_lowercase()));
+        // v1 folds this one and does not strip it (`:353`), the only difference
+        // between `triage` and the other five reads.
+        if let Some(triage) = param_folded(params, "triage") {
+            terms.push(SearchCriterion::Triage(triage));
         }
         Self(terms)
     }
 
+    /// What [`ImapSession::search`] is handed: every filter the caller typed that
+    /// survived the strip, in v1's order — `triage` included. It is not a wire
+    /// criterion (`imap_handler.py:353-355`), but the handler filters the rows with it
+    /// (`:370-371`) and echoes it (`:355`), so it travels on the seam and the seam is
+    /// what keeps it off the `SEARCH` line.
     #[must_use]
-    pub fn terms(&self) -> &[SearchCriterion] {
+    pub fn criteria(&self) -> &[SearchCriterion] {
         &self.0
     }
 
-    /// The criteria v1 would have sent, in v1's order.
-    #[must_use]
-    pub fn criteria(&self) -> Vec<SearchCriterion> {
-        self.0
-            .iter()
-            .filter(|term| term.is_criterion())
-            .cloned()
-            .collect()
-    }
-
-    /// The string `ImapSession::search` is handed.
-    #[must_use]
-    pub fn render(&self) -> String {
-        self.0
-            .iter()
-            .map(SearchCriterion::render)
-            .collect::<Vec<String>>()
-            .join(" ")
-    }
-
-    /// v1's `query` dict (`:344`, `:346`, `:348`, `:350`, `:352`, `:357`, `:360`):
-    /// only the params that survived the strip, `unanswered` as a `True`, and the
-    /// `triage` filter as the lower-cased string — the date echo is verbatim
-    /// because v1 puts `date_from` in the dict before rendering it for the server.
+    /// v1's `query` dict as the params alone account for it (`:337-355`): one key per
+    /// filter that survived the strip, the dates **verbatim** because v1 writes the
+    /// param into the dict and a rendered form only beside it on the wire (`:345-346`),
+    /// `unanswered` as a bare `true` (`:352`), `triage` lower-cased (`:353-355`).
+    /// The handler returns its own echo over the seam, so this is the builder's view of
+    /// the same dict — it pins the param reads here, where they are decided.
     #[must_use]
     pub fn echo(&self) -> Map<String, Value> {
         let mut echo = Map::new();
         for term in &self.0 {
-            if term.is_criterion() || matches!(term, SearchCriterion::Triage(_)) {
-                echo.insert(
-                    term.key().to_string(),
-                    match term {
-                        SearchCriterion::Unanswered => Value::Bool(true),
-                        other => Value::String(other.value().to_string()),
-                    },
-                );
+            match term {
+                SearchCriterion::Unanswered if term.is_criterion() => {
+                    echo.insert(term.key().to_string(), Value::Bool(true));
+                }
+                // Not a criterion — `is_criterion` is the wire test — and yet echoed,
+                // because v1 writes the folded filter into `query` at `:355` before it
+                // ever filters a row with it.
+                SearchCriterion::Triage(value) if !value.is_empty() => {
+                    echo.insert(term.key().to_string(), Value::String(value.clone()));
+                }
+                SearchCriterion::Sender(_)
+                | SearchCriterion::Subject(_)
+                | SearchCriterion::Keyword(_)
+                | SearchCriterion::DateFrom(_)
+                | SearchCriterion::DateTo(_)
+                    if term.is_criterion() =>
+                {
+                    echo.insert(
+                        term.key().to_string(),
+                        Value::String(value_of(term).to_string()),
+                    );
+                }
+                _ => {}
             }
         }
         echo
     }
 }
 
-/// v1 reads a param as `(cast(str, params.get(k)) or "").strip()` (`:331-336`):
+/// The text a filter carries; empty for [`SearchCriterion::Unanswered`], which is a
+/// bare keyword on the wire (`imap_handler.py:350-352`). `ports.rs` keeps the enum to
+/// the two tests v1 makes of a param — `key` and `is_criterion` — so the accessor the
+/// echo needs lives here, as a `match`, and not as a stringly-typed field.
+fn value_of(criterion: &SearchCriterion) -> &str {
+    match criterion {
+        SearchCriterion::Sender(value)
+        | SearchCriterion::Subject(value)
+        | SearchCriterion::Keyword(value)
+        | SearchCriterion::DateFrom(value)
+        | SearchCriterion::DateTo(value)
+        | SearchCriterion::Triage(value) => value,
+        SearchCriterion::Unanswered => "",
+    }
+}
+
+/// v1 reads `triage` as `(cast(str, params.get("triage")) or "").lower()`
+/// (`imap_handler.py:353`): folded, and — unlike the other five params — **not
+/// stripped**. A caller who sends three spaces gets a filter that matches no label and
+/// answers an empty listing (`:370-371`), not an absent filter, so the padding has to
+/// survive this read and reach the handler, which is where v1 applies it.
+#[must_use]
+pub fn param_folded(params: &Map<String, Value>, key: &str) -> Option<String> {
+    let value = match params.get(key) {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(other) => other.to_string(),
+    };
+    let value = value.to_lowercase();
+    if value.is_empty() { None } else { Some(value) }
+}
+
+/// v1 reads a param as `(cast(str, params.get(k)) or "").strip()` (`:330-334`):
 /// absent, null and non-string all become the empty string, and the empty string
 /// is "not filtered on". `None` here means "skip this filter".
 fn param_text(params: &Map<String, Value>, key: &str) -> Option<String> {
@@ -1457,7 +1527,7 @@ impl MailTool for SearchEmail {
     }
 
     /// Deliberately no `limit` key, and no `folder` either. v1's `search_email`
-    /// card does offer `limit` (`capability.py:836-837`), and `imap_handler.py:52-53`
+    /// card does offer `limit` (`capability.py:796`), and `imap_handler.py:52-53`
     /// is the ruling that it must not: a model-controlled limit is unbounded
     /// mailbox dumping, so the cap is the constant the seam already applies. The
     /// v2 card is the ruling, not the v1 card.
@@ -1479,65 +1549,8 @@ impl MailTool for SearchEmail {
     fn handle(&self, inner: &MailInner, params: &Map<String, Value>) -> Value {
         let query = MailQuery::from_params(params);
         with_session(inner, |session| {
-            let found = session.search(&query.render(), SEARCH_LIMIT);
-            refine(&query, found)
+            session.search(query.criteria(), SEARCH_LIMIT)
         })
-    }
-}
-
-/// The post-hoc half of v1's `search` (`imap_handler.py:374-376`): drop the rows
-/// whose triage is not the requested one, and count what is left, so `count` can
-/// be under the cap. v1 counts `len(results)` after the `continue`, never before,
-/// and the cap is applied to the ids a line earlier (`:361`) — the tail, not the
-/// head, which the seam already handles.
-fn refine(query: &MailQuery, found: Value) -> Value {
-    let mut found = match found {
-        Value::Object(map) => map,
-        scalar => return scalar,
-    };
-    let Some(wanted) = query.terms().iter().find_map(|term| match term {
-        SearchCriterion::Triage(value) => Some(value.clone()),
-        _ => None,
-    }) else {
-        merge_query(&mut found, query);
-        return Value::Object(found);
-    };
-    let rows = match found.remove("emails") {
-        Some(Value::Array(rows)) => rows,
-        _ => Vec::new(),
-    };
-    let kept: Vec<Value> = rows
-        .into_iter()
-        .filter(|row| {
-            row.get("triage")
-                .and_then(Value::as_str)
-                .is_some_and(|triage| triage == wanted)
-        })
-        .collect();
-    let count = i64::try_from(kept.len()).unwrap_or(i64::MAX);
-    found.insert("emails".to_string(), Value::Array(kept));
-    found.insert("count".to_string(), Value::from(count));
-    merge_query(&mut found, query);
-    Value::Object(found)
-}
-
-/// The `query` echo the caller sees: the seam's, with the capability's params
-/// overlaid. The overlay is what lets v1's verbatim `date_from` echo
-/// (`imap_handler.py:350`) survive a seam that only knows the rendered form, and
-/// it leaves the seam's own `date_from` in place when the param was absent — that
-/// value is the fallback window's start (`:357-358`), which the capability cannot
-/// compute and must not invent.
-fn merge_query(found: &mut Map<String, Value>, query: &MailQuery) {
-    let echo = query.echo();
-    if echo.is_empty() {
-        return;
-    }
-    if let Some(Value::Object(present)) = found.get_mut("query") {
-        for (key, value) in echo {
-            present.insert(key, value);
-        }
-    } else {
-        found.insert("query".to_string(), Value::Object(echo));
     }
 }
 
