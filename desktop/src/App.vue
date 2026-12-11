@@ -44,6 +44,8 @@ const NATIVE_START_TEXT: Partial<Record<InstallPhase, string>> = {
 
 const CHANGE_SERVER = 'change-server';
 
+const CONNECTING_CARD_DELAY = 1500;
+
 const FIRST_SCREENS: Step[] = ['found', 'none', 'server', 'install'];
 
 const changingServer = new URLSearchParams(window.location.search).has(CHANGE_SERVER);
@@ -59,6 +61,9 @@ const notice = ref('');
 const failure = ref<{ text: string; detail: string } | null>(null);
 const nativeStartPhase = ref<InstallPhase | null>(null);
 const retry = ref<() => void>(() => {});
+const connectingCardShown = ref(true);
+
+let connectingCardTimer: ReturnType<typeof setTimeout> | undefined;
 
 const connectingLead = computed(
   () =>
@@ -74,9 +79,26 @@ let current = 0;
 
 function begin(next: Step): number {
   current += 1;
+  stopConnectingCardTimer();
+  connectingCardShown.value = true;
   step.value = next;
   failure.value = null;
   return current;
+}
+
+function stopConnectingCardTimer(): void {
+  if (connectingCardTimer === undefined) return;
+  clearTimeout(connectingCardTimer);
+  connectingCardTimer = undefined;
+}
+
+function holdConnectingCard(): void {
+  stopConnectingCardTimer();
+  connectingCardShown.value = false;
+  connectingCardTimer = setTimeout(() => {
+    connectingCardTimer = undefined;
+    connectingCardShown.value = true;
+  }, CONNECTING_CARD_DELAY);
 }
 
 onMounted(start);
@@ -104,6 +126,7 @@ async function start(): Promise<void> {
 
 async function resume(): Promise<void> {
   const token = begin('connecting');
+  holdConnectingCard();
   retry.value = () => void resume();
   nativeStartPhase.value = null;
   let unlisten: UnlistenFn | undefined;
@@ -121,10 +144,12 @@ async function resume(): Promise<void> {
     step.value = 'credentials';
   } catch (error) {
     if (token !== current) return;
+    connectingCardShown.value = true;
     nativeStartPhase.value = null;
     failure.value = describeError(error, 'start');
   } finally {
     void unlisten?.();
+    if (token === current) stopConnectingCardTimer();
   }
 }
 
@@ -204,7 +229,7 @@ function backToSaved(): void {
 </script>
 
 <template>
-  <main class="login-card wizard">
+  <main v-if="step !== 'connecting' || connectingCardShown" class="login-card wizard">
     <button
       v-if="canReturnToSaved"
       type="button"

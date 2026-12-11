@@ -1,3 +1,5 @@
+#[cfg(target_os = "ios")]
+use tauri::webview::cookie::time::OffsetDateTime;
 use tauri::webview::Cookie;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
@@ -72,8 +74,16 @@ pub(crate) async fn hand_over_session(
     }
     let mut cookie = session.cookie().clone();
     cookie.set_domain(address.host().to_string());
-    cookie.unset_expires();
-    cookie.set_max_age(None);
+    #[cfg(not(target_os = "ios"))]
+    {
+        cookie.unset_expires();
+        cookie.set_max_age(None);
+    }
+    #[cfg(target_os = "ios")]
+    if let Some(max_age) = cookie.max_age() {
+        cookie.set_expires(OffsetDateTime::now_utc() + max_age);
+        cookie.set_max_age(None);
+    }
     store_session_cookie(window, address, cookie, then).await
 }
 
@@ -105,7 +115,7 @@ async fn store_session_cookie(
     then(window)
 }
 
-fn navigate_to_server(window: &WebviewWindow, address: &ServerAddress) -> AppResult<()> {
+pub(crate) fn navigate_to_server(window: &WebviewWindow, address: &ServerAddress) -> AppResult<()> {
     let url = address.base_url()?;
     log::info!("navigating main window to {url}");
     window.navigate(url).map_err(|e| AppError::Webview {

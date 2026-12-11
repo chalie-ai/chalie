@@ -8,8 +8,9 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_foundation::{
-    ns_string, NSArray, NSHTTPCookie, NSHTTPCookieDomain, NSHTTPCookieName, NSHTTPCookiePath,
-    NSHTTPCookiePropertyKey, NSHTTPCookieSecure, NSHTTPCookieValue, NSMutableDictionary, NSString,
+    ns_string, NSArray, NSDate, NSHTTPCookie, NSHTTPCookieDomain, NSHTTPCookieExpires,
+    NSHTTPCookieName, NSHTTPCookiePath, NSHTTPCookiePropertyKey, NSHTTPCookieSecure,
+    NSHTTPCookieValue, NSMutableDictionary, NSString,
 };
 use objc2_web_kit::{WKHTTPCookieStore, WKWebViewConfiguration};
 use tokio::sync::oneshot;
@@ -147,6 +148,10 @@ unsafe fn ns_cookie(cookie: &Cookie<'_>) -> Option<Retained<NSHTTPCookie>> {
             ns_string!("FALSE")
         };
         properties.insert(ns_string!("HttpOnly"), http_only);
+    }
+    if let Some(expires) = cookie.expires_datetime() {
+        let expires = NSDate::dateWithTimeIntervalSince1970(expires.unix_timestamp() as f64);
+        properties.insert(NSHTTPCookieExpires, &expires);
     }
     NSHTTPCookie::cookieWithProperties(&properties)
 }

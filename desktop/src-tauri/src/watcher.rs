@@ -283,7 +283,10 @@ fn back_on_the_server(window: &WebviewWindow, address: &ServerAddress, wizard: O
     }
 }
 
-async fn held_session(window: &WebviewWindow, address: &ServerAddress) -> Option<SessionCookie> {
+pub(crate) async fn held_session(
+    window: &WebviewWindow,
+    address: &ServerAddress,
+) -> Option<SessionCookie> {
     let url = match address.base_url() {
         Ok(url) => url,
         Err(problem) => {

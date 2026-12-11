@@ -99,9 +99,31 @@ export class WebSocketService {
 
   private readonly staleThresholdMs = 90000;
   private readonly livenessCheckMs = 30000;
+  private readonly connectTimeoutMs = 10000;
   private lastInboundAt = 0;
   private livenessTimer: Interval | null = null;
-  private readonly onFocus = (): void => this.ensureAlive();
+  private connectTimer: Timer | null = null;
+  private connectStartedAt = 0;
+  private hiddenAt = 0;
+  private resumeListenersRegistered = false;
+  private readonly onResume = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      this.hiddenAt = Date.now();
+      return;
+    }
+    this.reconnectDelay = 1000;
+    const hiddenFor = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
+    this.hiddenAt = 0;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+      this.connect();
+    } else if (hiddenFor >= this.livenessCheckMs) {
+      this.forceReconnect();
+    } else {
+      this.ensureAlive();
+    }
+  };
 
   constructor(private readonly getHost: GetHost) {}
 
@@ -126,6 +148,27 @@ export class WebSocketService {
     this.connectHandler = handler;
   }
 
+  private registerResumeListeners(): void {
+    if (this.resumeListenersRegistered) return;
+    this.resumeListenersRegistered = true;
+    globalThis.addEventListener('focus', this.onResume);
+    globalThis.addEventListener('pageshow', this.onResume);
+    globalThis.addEventListener('online', this.onResume);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onResume);
+    }
+  }
+  private removeResumeListeners(): void {
+    if (!this.resumeListenersRegistered) return;
+    this.resumeListenersRegistered = false;
+    globalThis.removeEventListener('focus', this.onResume);
+    globalThis.removeEventListener('pageshow', this.onResume);
+    globalThis.removeEventListener('online', this.onResume);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onResume);
+    }
+  }
+
   connect(): void {
     if (
       this.ws &&
@@ -134,7 +177,7 @@ export class WebSocketService {
       return;
     }
     this.intentionallyClosed = false;
-    globalThis.addEventListener('focus', this.onFocus);
+    this.registerResumeListeners();
     let ws: WebSocket;
     try {
       ws = new WebSocket(this.buildWsUrl());
@@ -144,13 +187,23 @@ export class WebSocketService {
       return;
     }
     this.ws = ws;
+    this.connectStartedAt = Date.now();
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
 
+    this.clearConnectTimer();
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (this.ws !== ws || ws.readyState !== WebSocket.CONNECTING) return;
+      this.dropSocket(ws);
+      this.scheduleReconnect();
+    }, this.connectTimeoutMs);
+
     ws.onopen = () => {
+      this.clearConnectTimer();
       this.connected = true;
       this.reconnectDelay = 1000;
       this.lastInboundAt = Date.now();
@@ -171,6 +224,7 @@ export class WebSocketService {
       this.dispatch(data);
     };
     ws.onclose = () => {
+      this.clearConnectTimer();
       this.connected = false;
       this.stopLivenessWatch();
       this.notifyDisconnect();
@@ -182,8 +236,9 @@ export class WebSocketService {
 
   close(): void {
     this.intentionallyClosed = true;
-    globalThis.removeEventListener('focus', this.onFocus);
+    this.removeResumeListeners();
     this.stopLivenessWatch();
+    this.clearConnectTimer();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -226,8 +281,27 @@ export class WebSocketService {
     if (this.intentionallyClosed) return;
     if (Date.now() - this.lastInboundAt > this.staleThresholdMs) this.forceReconnect();
   }
+  private clearConnectTimer(): void {
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+  private dropSocket(ws: WebSocket): void {
+    if (this.ws === ws) this.ws = null;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onclose = null;
+    ws.onerror = null;
+    try {
+      ws.close();
+    } catch {
+    }
+  }
+
   private forceReconnect(): void {
     this.stopLivenessWatch();
+    this.clearConnectTimer();
     const stale = this.ws;
     this.ws = null;
     this.connected = false;
@@ -246,6 +320,17 @@ export class WebSocketService {
   }
 
   private ensureAlive(): void {
+    const ws = this.ws;
+    if (
+      ws &&
+      ws.readyState === WebSocket.CONNECTING &&
+      Date.now() - this.connectStartedAt > this.connectTimeoutMs
+    ) {
+      this.clearConnectTimer();
+      this.dropSocket(ws);
+      this.connect();
+      return;
+    }
     if (!this.isConnected) {
       this.connect();
       return;

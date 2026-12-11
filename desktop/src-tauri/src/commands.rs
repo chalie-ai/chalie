@@ -153,6 +153,12 @@ pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnect
             message: "no server has been configured yet".to_string(),
         });
     };
+    if enter_held_session(&window, &config).await {
+        return Ok(AutoConnectResult {
+            needs_credentials: false,
+            username: None,
+        });
+    }
     log::info!("relaunch: signing in again to {}", config.address);
     #[cfg_attr(mobile, allow(unused_mut))]
     let mut outcome = sign_in_again(&window, &config).await;
@@ -195,6 +201,30 @@ pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnect
             Err(other)
         }
     }
+}
+
+async fn enter_held_session(window: &WebviewWindow, config: &ServerConfig) -> bool {
+    let address = &config.address;
+    let Some(session) = watcher::held_session(window, address).await else {
+        return false;
+    };
+    let status = match server::status_with_session(address, Some(&session)).await {
+        Ok(status) => status,
+        Err(problem) => {
+            log::info!("relaunch: the session the window holds was refused: {problem}");
+            return false;
+        }
+    };
+    if !status.has_session {
+        return false;
+    }
+    if let Err(problem) = session::navigate_to_server(window, address) {
+        log::warn!("relaunch: the window could not be shown {address}: {problem}");
+        return false;
+    }
+    watcher::arm(window.app_handle(), address);
+    log::info!("relaunch: the window is still signed in to {address}");
+    true
 }
 
 async fn sign_in_again(window: &WebviewWindow, config: &ServerConfig) -> AppResult<()> {
