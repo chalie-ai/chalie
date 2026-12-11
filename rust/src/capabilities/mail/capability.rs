@@ -23,6 +23,7 @@ use crate::capabilities::ports::{
 
 use super::imap_session::ImapHandler;
 use super::imap_wire::SEARCH_LIMIT;
+use super::providers::{CustomMail, UnifiedProvider, discover_provider};
 use crate::services::locale::utc_now;
 use laravel::time::Timestamp;
 
@@ -99,6 +100,14 @@ pub const ERR_PASSWORD_REQUIRED: &str = "[mail] configure(): 'password' is requi
 // Numbers
 // ---------------------------------------------------------------------------
 
+/// v1 `caldav_handler._DEFAULT_PAST_DAYS` (`caldav_handler.py:24`) — how far back the
+/// CalDAV ingest leg reaches. Not the list tool's window, which is [`moment`] plus
+/// [`EVENT_DEFAULT_FUTURE_DAYS`].
+pub const INGEST_PAST_DAYS: i64 = 30;
+/// v1 `caldav_handler._DEFAULT_FUTURE_DAYS` (`:25`), the forward half of the same
+/// window. Both are 30, and v1 keeps them as two names, so the port does too.
+pub const INGEST_FUTURE_DAYS: i64 = 30;
+
 /// v1 `_do_monitor`'s throttle (`capability.py:444`): the CardDAV sync runs on
 /// every twelfth cycle, not every cycle.
 pub const MONITOR_EVERY_CYCLES: u64 = 12;
@@ -133,6 +142,28 @@ fn error<S: Into<String>>(reason: S) -> Value {
     let mut body = Map::new();
     body.insert("error".to_string(), Value::String(reason.into()));
     Value::Object(body)
+}
+
+/// v1's `%s` in every `logger.exception("[mail] ingest() X: %s", exc)` — the text of
+/// the failure, which in v2 arrives as the `error` string of a seam answer.
+fn reason_of(value: &Value) -> String {
+    value
+        .get("error")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| value.to_string())
+}
+
+/// v1's `logger.warning` / `logger.exception` on the paths where a leg was tried and
+/// did not answer. The port has no logger of its own — no `log::` or `tracing::` call
+/// exists anywhere under `mail/`, a finding `carddav.rs:284` records for the same
+/// reason — so `laravel::report` is the one channel that reaches an operator, and it
+/// takes an error. v1's `logger.info("… probe: OK")` / `"… connected."` lines have no
+/// counterpart here: they say nothing a flag does not already say, and inventing an
+/// error object to carry a success would be worse than dropping the line. Divergence,
+/// recorded rather than hidden.
+fn report<S: Into<String>>(message: S) {
+    laravel::report(laravel::Error::msg(message));
 }
 
 // ---------------------------------------------------------------------------
@@ -284,6 +315,561 @@ impl MailCapability {
             }),
         }
     }
+
+    /// v1 `self.delete_credentials()` (`base.py:181-198` through `capability.py:231`,
+    /// `:243`, `:337`): every row under the `mail` id, keeping nothing, and a row that
+    /// will not go is logged and swallowed (`agent/capability.rs:324-334`) rather than
+    /// turning a refused setup into a second error.
+    fn wipe_credentials(&self) {
+        self.delete_credentials(self.inner.vault.as_ref(), &[]);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle — v1's credential ladder (`capability.py:111-249`)
+// ---------------------------------------------------------------------------
+
+/// v1's IMAP wire name (`capability.py:172`, read back at `:274`).
+const PROTO_IMAP: &str = "imap";
+/// v1's CalDAV wire name (`:190`, `:289`).
+const PROTO_CALDAV: &str = "caldav";
+/// v1's CardDAV wire name (`:203`, `:304`).
+const PROTO_CARDDAV: &str = "carddav";
+
+/// v1's `int(credentials.get("imap_port", 993))` (`capability.py:148`).
+const DEFAULT_IMAP_PORT: u16 = 993;
+/// v1's `int(credentials.get("smtp_port", 587))` (`:151`), the same default
+/// `_load_smtp_creds` uses on the stored path (`:458`, `capability.rs::smtp_creds`).
+const DEFAULT_SMTP_PORT: u16 = 587;
+/// v1's `("0", "false", "no")`, the spellings that turn a TLS flag off (`:149`, `:152`).
+const OFF_FLAGS: [&str; 3] = ["0", "false", "no"];
+
+impl ToolGroup {
+    /// The order v1 probes the protocols in (`capability.py:162`, `:182`, `:196`),
+    /// which is the order `json.dumps` writes them to `mail:protocols` (`:241`) and
+    /// therefore the order a stored list reads back in.
+    const PROBED: [ToolGroup; 3] = [ToolGroup::Imap, ToolGroup::CalDav, ToolGroup::CardDav];
+
+    /// The name this group's protocol carries inside `mail:protocols`.
+    fn wire(self) -> &'static str {
+        match self {
+            ToolGroup::Imap => PROTO_IMAP,
+            ToolGroup::CalDav => PROTO_CALDAV,
+            ToolGroup::CardDav => PROTO_CARDDAV,
+        }
+    }
+
+    /// The vault key this group's endpoint is stored under, for the two legs whose
+    /// offer is a URL rather than a host (`capability.py:53`, `:54`).
+    fn url_key(self) -> Option<&'static str> {
+        match self {
+            ToolGroup::CalDav => Some(KEY_CALDAV_URL),
+            ToolGroup::CardDav => Some(KEY_CARDDAV_URL),
+            ToolGroup::Imap => None,
+        }
+    }
+}
+
+/// v1's `str(value)` (`capability.py:139`, `:142`, `:148`), because the two places
+/// the submit dict is coerced go through `str()` and `int()` and not through JSON.
+/// `None`, `True` and `False` are Python's spellings, not JSON's; a number prints as
+/// it came in; a list or dict falls back to its JSON text, where v1 would write
+/// Python's repr with single quotes — unreachable here, since no caller submits a
+/// collection for a host, a port or a TLS flag.
+fn py_text(value: &Value) -> String {
+    match value {
+        Value::Null => "None".to_string(),
+        Value::Bool(flag) => if *flag { "True" } else { "False" }.to_string(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// v1's `type(x).__name__`, for the two exception texts `int()` raises (P2).
+fn py_type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "NoneType",
+        Value::Bool(_) => "bool",
+        Value::Number(row) if row.is_i64() || row.is_u64() => "int",
+        Value::Number(_) => "float",
+        Value::String(_) => "str",
+        Value::Array(_) => "list",
+        Value::Object(_) => "dict",
+    }
+}
+
+/// v1's truthiness, which is what `or` and `if x:` test (`capability.py:118`, `:141`,
+/// `:220`): an empty string, a null, a zero, a `false`, an empty list and an empty
+/// dict are all false, so a present-but-empty key falls through to the next one.
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(row) => row.as_f64().is_none_or(|number| number != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(rows) => !rows.is_empty(),
+        Value::Object(rows) => !rows.is_empty(),
+    }
+}
+
+/// v1's `a or b or …` chain over submit keys (`:220` picks `email` then `username`),
+/// returning the first **truthy** value rather than the first present one.
+fn first_truthy<'a>(source: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a Value> {
+    keys.iter()
+        .filter_map(|key| source.get(*key))
+        .find(|value| truthy(value))
+}
+
+/// The same chain as [`first_truthy`], read as text and `strip()`ped, which is how v1
+/// takes an address, a host or a URL out of the submit dict (`:118`, `:141`, `:143`).
+fn submit_text(source: &Map<String, Value>, keys: &[&str]) -> String {
+    first_truthy(source, keys)
+        .map(|value| py_text(value).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// v1's `(cast(str, credentials.get(key)) or "").strip() or None` (`:143`, `:155`,
+/// `:157`): blank, absent and null all mean "not offered".
+fn submit_url(source: &Map<String, Value>, key: &str) -> Option<String> {
+    let text = submit_text(source, &[key]);
+    (!text.is_empty()).then_some(text)
+}
+
+/// v1's `str(credentials.get(key, default)).lower() not in ("0", "false", "no")`
+/// (`capability.py:139`, `:142`, `:149`, `:152`). A present `null` is `"None"`, which
+/// is **not** one of the three off-words, so it means TLS on — probed at P2.
+fn submit_flag(source: &Map<String, Value>, key: &str, default: &str) -> bool {
+    let text = match source.get(key) {
+        Some(value) => py_text(value).to_lowercase(),
+        None => default.to_string(),
+    };
+    !OFF_FLAGS.contains(&text.as_str())
+}
+
+/// v1's `int(credentials.get(key, default))` (`capability.py:148`, `:151`), with
+/// Python's two ways of dying kept as the message rather than as a panic: a present
+/// `null` raises `TypeError` and a non-numeric string raises `ValueError` (P2).
+///
+/// Two places the two languages part company, both noted rather than hidden: Python
+/// accepts an underscore between digits (`"9_9_3"`) where this parses the usual
+/// decimal form, and Python hands any `int` to imapclient, so a port outside
+/// `0..=65535` reaches the socket and fails there; here it is clamped to the range
+/// and reported, which fails the same probe for the same reason.
+fn submit_port(
+    source: &Map<String, Value>,
+    key: &str,
+    fallback: u16,
+) -> Result<u16, CapabilityConfigError> {
+    let Some(raw) = source.get(key) else {
+        return Ok(fallback);
+    };
+    let whole = match raw {
+        Value::Null => {
+            return Err(CapabilityConfigError(
+                "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"
+                    .to_string(),
+            ));
+        }
+        Value::Bool(flag) => {
+            if *flag {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Value::Number(row) => row.as_f64().unwrap_or_default().trunc(),
+        Value::String(text) => match text.trim().parse::<i64>() {
+            Ok(parsed) => parsed as f64,
+            Err(why) => {
+                return Err(CapabilityConfigError(format!(
+                    "invalid literal for int() with base 10: {why:?}"
+                )));
+            }
+        },
+        other => {
+            return Err(CapabilityConfigError(format!(
+                "int() argument must be a string, a bytes-like object or a real number, not '{}'",
+                py_type_name(other)
+            )));
+        }
+    };
+    if whole < 0.0 {
+        laravel::report(laravel::Error::msg(format!(
+            "[mail] configure(): {key} {whole} is not a port; using 0"
+        )));
+        return Ok(0);
+    }
+    if whole > f64::from(u16::MAX) {
+        laravel::report(laravel::Error::msg(format!(
+            "[mail] configure(): {key} {whole} is not a port; using {}",
+            u16::MAX
+        )));
+        return Ok(u16::MAX);
+    }
+    // Both bounds are tested before the narrowing, so `try_from` is the only way out
+    // and a float port is `int()`-truncated exactly as Python truncates it.
+    let whole = whole.clamp(0.0, f64::from(u16::MAX));
+    // The clamp above is the check: `whole` is now `0.0..=65535.0` with any fraction
+    // already truncated, so this is a narrowing of an in-range value and not a cast
+    // that can wrap.
+    Ok(whole as u16)
+}
+
+/// v1 `_resolve_or_build_provider` (`capability.py:111-136`): the table first, then a
+/// custom provider built from what the caller submitted — never from the vault, which
+/// is `_resolve_provider`'s job (`:87-110`, ported at `connect.rs:134`).
+///
+/// The table row is returned **as stored**, placeholder and all (`:112-114`): v1
+/// substitutes `{username}` later, at persist time (`:152`, `:157`) and at every use
+/// site (`:185`, `:199`, `:296`, `:309`, `:381`, `:393`, `:423`, `:489`), so the
+/// template is what the credential rows are built from.
+fn provider_from_submit(
+    email: &str,
+    credentials: &Map<String, Value>,
+) -> Result<UnifiedProvider, CapabilityConfigError> {
+    if let Some(found) = discover_provider(email) {
+        return Ok(found.clone());
+    }
+    let imap_host = submit_text(credentials, &["imap_host"]);
+    if imap_host.is_empty() {
+        return Err(unsupported_provider(email));
+    }
+    Ok(CustomMail {
+        imap_host: Some(imap_host),
+        imap_port: submit_port(credentials, "imap_port", DEFAULT_IMAP_PORT)?,
+        imap_tls: submit_flag(credentials, "imap_tls", "1"),
+        smtp_host: submit_url(credentials, "smtp_host"),
+        smtp_port: submit_port(credentials, "smtp_port", DEFAULT_SMTP_PORT)?,
+        smtp_tls: submit_flag(credentials, "smtp_tls", "0"),
+        caldav_url: submit_url(credentials, "caldav_url"),
+        carddav_url: submit_url(credentials, "carddav_url"),
+    }
+    .build())
+}
+
+/// v1 `json.dumps(active_protocols)` (`capability.py:241`), by hand because the two
+/// spellings differ in one byte: `json.dumps` writes `["imap", "caldav"]` with a space
+/// after every comma, `serde_json::to_string` does not. The stored value is a
+/// user-visible row, so it is written the way v1 writes it (P2). A hand-built blob is
+/// also why no new dependency is needed for a list of three known strings.
+fn protocols_blob(names: &[&'static str]) -> String {
+    let rows = names
+        .iter()
+        .map(|name| format!("\"{name}\""))
+        .collect::<Vec<String>>()
+        .join(", ");
+    format!("[{rows}]")
+}
+
+/// v1 `parse_json_column(protocols_raw, default=[])` (`capability.py:260`,
+/// `utils/data_utils.py:14-24`, P2): absent, empty, unparseable and the wrong shape
+/// all answer the default, which is the empty list — and an empty list is the
+/// `if not protocols:` gate at `:262` that refuses the connect.
+fn stored_protocols(raw: Option<String>) -> Vec<String> {
+    let Some(raw) = raw.filter(|text| !text.is_empty()) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Value>(&raw)
+        .ok()
+        .and_then(|doc| {
+            doc.as_array().map(|rows| {
+                rows.iter()
+                    .filter_map(|row| row.as_str().map(str::to_string))
+                    .collect::<Vec<String>>()
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// v1 `configure`'s third `ValueError` (`capability.py:118-121`), the one text in the
+/// ladder that names the providers it knows about.
+fn unsupported_provider(email: &str) -> CapabilityConfigError {
+    CapabilityConfigError(format!(
+        "[mail] Unsupported provider for '{email}'. Supported: Google, Apple, Yahoo, Outlook. For custom servers, pass imap_host."
+    ))
+}
+
+/// v1 `configure`'s fourth `ValueError` (`capability.py:232-235`).
+fn all_probes_failed(email: &str) -> CapabilityConfigError {
+    CapabilityConfigError(format!(
+        "[mail] All protocol probes failed for '{email}'. Check credentials and ensure app passwords are enabled."
+    ))
+}
+
+/// v1 `configure`'s fifth `ValueError` (`capability.py:243-245`).
+fn post_connect_failed(email: &str) -> CapabilityConfigError {
+    CapabilityConfigError(format!(
+        "[mail] Post-configure connect() failed for '{email}'."
+    ))
+}
+
+impl MailInner {
+    /// v1 `self.store_credential(k, v)` (`base.py:110-144`), which lets a vault
+    /// failure escape: `configure` propagates it, and v2 answers it as the config
+    /// error the caller already knows how to print (`agent/capability.rs:277-288`).
+    fn put(&self, key: &str, value: &str) -> Result<(), CapabilityConfigError> {
+        crate::agent::capability::store_credential("mail", self.vault.as_ref(), key, value)
+            .map_err(CapabilityConfigError::from)
+    }
+
+    /// v1 `_persist_provider_credentials` (`capability.py:137-159`), in v1's write
+    /// order — address, password, provider name, then the IMAP triple, the SMTP
+    /// triple, and the two URLs with `{username}` already replaced (`:152`, `:157`).
+    /// A provider with no SMTP endpoint writes no SMTP row at all, which is what
+    /// later makes `smtp_creds` answer v1's `SMTP not configured…` (`:455`).
+    fn persist_provider(
+        &self,
+        email: &str,
+        password: &str,
+        provider: &UnifiedProvider,
+    ) -> Result<(), CapabilityConfigError> {
+        self.put(KEY_EMAIL, email)?;
+        self.put(KEY_PASSWORD, password)?;
+        self.put(KEY_PROVIDER, &provider.name)?;
+        if let Some(imap) = provider.imap.as_ref() {
+            self.put(KEY_IMAP_HOST, &imap.host)?;
+            self.put(KEY_IMAP_PORT, &imap.port.to_string())?;
+            self.put(KEY_IMAP_TLS, if imap.tls { "1" } else { "0" })?;
+        }
+        if let Some(smtp) = provider.smtp.as_ref() {
+            self.put(KEY_SMTP_HOST, &smtp.host)?;
+            self.put(KEY_SMTP_PORT, &smtp.port.to_string())?;
+            self.put(KEY_SMTP_TLS, if smtp.tls { "1" } else { "0" })?;
+        }
+        if let Some(url) = provider.caldav_url.as_ref() {
+            self.put(KEY_CALDAV_URL, &url.replace(PLACEHOLDER_USERNAME, email))?;
+        }
+        if let Some(url) = provider.carddav_url.as_ref() {
+            self.put(KEY_CARDDAV_URL, &url.replace(PLACEHOLDER_USERNAME, email))?;
+        }
+        Ok(())
+    }
+
+    /// v1's `_resolve_provider(email) is None` test (`capability.py:266-269`,
+    /// `:349-351`, `:438-440`) without re-porting the ladder it comes out of.
+    ///
+    /// Divergence of door, not of meaning, and deliberate: `connect.rs:134` already
+    /// ports `_resolve_provider` as `VaultImap::resolve_with`, but that is an inherent
+    /// method on a concrete type and [`MailSeams`] hands this layer an
+    /// `Arc<dyn ImapMail>` (`ports.rs:378-380`), which exposes `open` and nothing
+    /// else. Reaching the object would mean downcasting a trait object or adding a
+    /// field to a frozen struct, so the lifecycle takes the one thing v1 uses the
+    /// object for — the presence test, which is `discover_provider` missing the
+    /// domain and no stored host (`:88-96`) — and reads the rest from the rows
+    /// `_persist_provider_credentials` wrote from that same object.
+    fn provider_resolves(&self, email: &str) -> bool {
+        discover_provider(email).is_some()
+            || self
+                .credential(KEY_IMAP_HOST)
+                .is_some_and(|host| !host.is_empty())
+    }
+
+    /// The CalDAV or CardDAV root v1 resolves for an address (`capability.py:88-110`
+    /// then `:296`, `:309`, `:381`, `:393`, `:423`, `:489`): the table row when the
+    /// domain is known, the stored row otherwise, and `{username}` replaced in both
+    /// cases. An empty stored row is v1's falsy string, so it offers nothing.
+    fn dav_url(&self, group: ToolGroup, email: &str) -> Option<String> {
+        let key = group.url_key()?;
+        let table = match group {
+            ToolGroup::CalDav => discover_provider(email).and_then(|row| row.caldav_url.clone()),
+            ToolGroup::CardDav => discover_provider(email).and_then(|row| row.carddav_url.clone()),
+            ToolGroup::Imap => None,
+        };
+        table
+            .or_else(|| self.credential(key))
+            .filter(|url| !url.is_empty())
+            .map(|url| url.replace(PLACEHOLDER_USERNAME, email))
+    }
+
+    /// The one probe ladder behind both v1 copies of it — `_probe_protocols`
+    /// (`capability.py:160-217`) during configure and the three legs of `connect`
+    /// (`:274-325`) on every later start, which in Python are the same three blocks
+    /// written out twice and differ in exactly two ways: `connect` also gates each
+    /// leg on the stored list, and writes flags instead of returning names. Both
+    /// differences are arguments here, so the legs are written once.
+    ///
+    /// `only` is that stored list, `None` for the configure pass, which probes
+    /// everything the provider offers and stores what answers.
+    ///
+    /// The IMAP leg is the real one: `ImapMail::open` (`ports.rs:379`,
+    /// `connect.rs:239-260`) resolves the provider, connects and logs in, which is v1's
+    /// `open_client(host, port, tls, email, password)` (`:165-171`) — the vault rows it
+    /// reads are the ones `_persist_provider_credentials` wrote moments earlier, so the
+    /// leg reaches the same endpoint by the only door this layer is given. The v1 probe
+    /// then calls `client.logout()` (`:169-172`); `ImapSession` has no logout method
+    /// (`ports.rs:364-374`), so the session box is dropped instead and the socket
+    /// closes without the IMAP `LOGOUT` line. Noted at the call site and here.
+    fn probe(&self, email: &str, only: Option<&[String]>) -> Vec<&'static str> {
+        let mut live: Vec<&'static str> = Vec::new();
+        for group in ToolGroup::PROBED {
+            let name = group.wire();
+            if only.is_some_and(|stored| !stored.iter().any(|row| row == name)) {
+                continue;
+            }
+            if self.leg_live(group, email) {
+                live.push(name);
+            }
+        }
+        live
+    }
+
+    /// One leg of [`MailInner::probe`], as the seams can answer it.
+    ///
+    /// DIVERGENCE, flagged rather than worked around: v1's CalDAV leg is no probe at
+    /// all — `caldav_handler.open_client` (`caldav_handler.py:151-157`) constructs
+    /// `caldav.DAVClient(url=…, username=…, password=…, timeout=10)`, and that
+    /// constructor opens no socket and authenticates nobody (P1: `DAVClient OK, no
+    /// network`, and `principal()` is what raises). v1's leg is therefore true
+    /// whenever the provider offers a URL, and the flag is set on a wrong password.
+    /// The CardDAV leg *is* a real probe in v1 (`carddav_handler.py:53-66` calls
+    /// `principal()`), but neither seam reports a verdict: `CalendarStore` has no open
+    /// method at all (`ports.rs:435-452`) and `MailMonitor::sync` opens, discards the
+    /// result and answers `Value::Null` (`carddav.rs:628-637`). So both DAV legs here
+    /// are presence tests — v1's outcome for CalDAV, and v1's *weaker* outcome for
+    /// CardDAV — and the first `list_events` or `list_contacts` call is where a bad
+    /// password surfaces. Tightening either one is a seam change, not a capability
+    /// change: give `CalendarStore` an `open`/`probe` and make `MailMonitor::sync`
+    /// answer the cards or an error, and this function asks them.
+    fn leg_live(&self, group: ToolGroup, email: &str) -> bool {
+        match group {
+            ToolGroup::Imap => {
+                let reached = self.seams.imap.open().is_some();
+                if !reached {
+                    laravel::report(laravel::Error::msg(
+                        "[mail] IMAP probe: failed (open_client returned None)",
+                    ));
+                }
+                reached
+            }
+            ToolGroup::CalDav | ToolGroup::CardDav => self.dav_url(group, email).is_some(),
+        }
+    }
+}
+
+impl MailInner {
+    /// v1's `provider.imap` test (`capability.py:163`, `:274`, `:361`) — the one
+    /// leg whose offer is a host and not a URL. The table row answers first, then
+    /// the stored host `_resolve_provider` falls back to (`:91-96`).
+    fn has_imap(&self, email: &str) -> bool {
+        discover_provider(email).is_some_and(|row| row.imap.is_some())
+            || self
+                .credential(KEY_IMAP_HOST)
+                .is_some_and(|host| !host.is_empty())
+    }
+
+    /// v1's per-leg offer test, which every one of the three ladders writes as
+    /// `if self._x_ok and provider.x:` (`:361`, `:384`, `:396`).
+    fn offered(&self, group: ToolGroup, email: &str) -> bool {
+        match group {
+            ToolGroup::Imap => self.has_imap(email),
+            ToolGroup::CalDav | ToolGroup::CardDav => self.dav_url(group, email).is_some(),
+        }
+    }
+
+    /// v1's IMAP ingest leg (`capability.py:361-380`): read the watermark, ask the
+    /// handler for whatever arrived above it, extend the items, and move the
+    /// watermark only when the handler actually moved it (`:375`).
+    ///
+    /// Divergence of door, recorded: v1 opens the client here (`:365-370`) and logs
+    /// out in a `finally` (`:376-380`); [`MailIngest`] owns both ends of that session
+    /// (`imap_session.rs:1326`), so this leg cannot leak a socket but also cannot
+    /// send the `LOGOUT` line v1 sends. See the module header.
+    fn ingest_imap(&self, items: &mut Vec<Value>) {
+        let Some(watermark) = self.stored_watermark() else {
+            return;
+        };
+        let batch = self.seams.ingest.ingest_mail(watermark);
+        if batch.get("error").is_some() {
+            // v1 lets an exception out of `ingest` into this leg's `except`
+            // (`:379-380`), which leaves both the items and the watermark untouched.
+            report(format!("[mail] ingest() IMAP: {}", reason_of(&batch)));
+            return;
+        }
+        let rows = batch
+            .get("emails")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        items.extend(rows);
+        let moved = batch.get("watermark").and_then(Value::as_i64);
+        // v1's `if new_wm and new_wm != watermark` (`:375`): zero is falsy, so a
+        // handler that answers 0 moves nothing, and `None` from the seam reads as
+        // "no watermark yet", which no stored integer equals.
+        if let Some(next) = moved.filter(|value| *value != 0)
+            && Some(next) != watermark
+        {
+            let _ = self.put(KEY_WATERMARK, &next.to_string());
+        }
+    }
+
+    /// v1's CalDAV ingest leg (`capability.py:384-395`) → `caldav_handler.ingest`
+    /// (`:162-215`), whose window is `_DEFAULT_PAST_DAYS` / `_DEFAULT_FUTURE_DAYS`
+    /// (`:24`, `:25` — both 30, and neither the 7-day default of the list tool).
+    ///
+    /// DIVERGENCE, seam, not semantics: v1's leg is two steps — `open_client`, which
+    /// builds a `DAVClient` without touching the network (P1), then `ingest(client)`,
+    /// which walks every calendar the principal reports and expands recurrences. The
+    /// frozen [`CalendarStore`] (`ports.rs:435-452`) has no open step and no ingest
+    /// step: one windowed call is the closest it gets, so v1's handler-level default
+    /// window is passed here as the window argument, and the calendar walk, the
+    /// recurrence expansion and the attendee indexing (`caldav_handler.py:205-212`)
+    /// belong to the implementor that answers it. A `{"error": …}` answer is v1's
+    /// `except` arm (`:394-395`): logged, no items, next leg still runs.
+    fn ingest_caldav(&self, items: &mut Vec<Value>) {
+        let now = utc_now().as_second();
+        let start = moment(now - INGEST_PAST_DAYS * SECONDS_PER_DAY);
+        let end = moment(now + INGEST_FUTURE_DAYS * SECONDS_PER_DAY);
+        let found = self.seams.calendar.list(&start, &end);
+        if found.get("error").is_some() {
+            report(format!("[mail] ingest() CalDAV: {}", reason_of(&found)));
+            return;
+        }
+        let rows = found
+            .get("events")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        items.extend(rows);
+    }
+
+    /// v1's CardDAV ingest leg (`capability.py:396-407`) → `open_client` then
+    /// `sync_contacts`, whose parsed cards are the items (`carddav_handler.py:70-117`).
+    ///
+    /// DIVERGENCE, seam: `ContactSource::profiles()` is the port of exactly that
+    /// output (`carddav.rs:617-624` — "exactly what v1's `monitor` would have handed
+    /// to `index_contacts`"), but it reads through the session the implementor
+    /// already holds, and the only seam that opens one is [`MailMonitor::sync`], which
+    /// also indexes. v1's ingest leg indexes nothing (`capability.py:404` calls
+    /// `sync_contacts` and not `monitor`), so this leg reads rather than opens: a
+    /// first-run capability with no open session contributes no contacts until the
+    /// monitor leg at `:443-451` has run once. Stated here and in the module header.
+    fn ingest_carddav(&self, items: &mut Vec<Value>) {
+        items.extend(
+            self.seams
+                .contacts
+                .profiles()
+                .into_iter()
+                .map(Value::Object),
+        );
+    }
+
+    /// v1 `int(watermark_raw) if watermark_raw else None` (`capability.py:359-360`).
+    /// `Some(None)` is v1's `None` — no row, or an empty one; `None` here is the
+    /// `ValueError` a non-numeric row raises, which v1's leg `except` swallows
+    /// (`:379-380`) and which therefore skips the leg entirely.
+    fn stored_watermark(&self) -> Option<Option<i64>> {
+        let raw = self.credential(KEY_WATERMARK).unwrap_or_default();
+        if raw.is_empty() {
+            return Some(None);
+        }
+        match raw.trim().parse::<i64>() {
+            Ok(value) => Some(Some(value)),
+            Err(why) => {
+                report(format!("[mail] ingest() IMAP: {why} in {KEY_WATERMARK}"));
+                None
+            }
+        }
+    }
 }
 
 impl AbstractCapability for MailCapability {
@@ -303,23 +889,133 @@ impl AbstractCapability for MailCapability {
         "mail".to_string()
     }
 
-    fn configure(&self, _credentials: &Map<String, Value>) -> Result<(), CapabilityConfigError> {
-        Err(CapabilityConfigError(
-            "[mail] configure() is not ported yet.".to_string(),
-        ))
+    /// v1 `configure` (`capability.py:218-249`): read the submit dict, resolve or
+    /// build a provider, store what it resolves to, probe, store the verdict, and
+    /// connect — deleting every credential on the two ways a mail account can be
+    /// refused, so a failed setup leaves no half-written account behind (`:231`, `:243`).
+    fn configure(&self, credentials: &Map<String, Value>) -> Result<(), CapabilityConfigError> {
+        let email = submit_text(credentials, &["email", "username"]);
+        let password = first_truthy(credentials, &["password"])
+            .map(py_text)
+            .unwrap_or_default();
+        if email.is_empty() {
+            return Err(CapabilityConfigError(ERR_EMAIL_REQUIRED.to_string()));
+        }
+        if password.is_empty() {
+            return Err(CapabilityConfigError(ERR_PASSWORD_REQUIRED.to_string()));
+        }
+        let provider = provider_from_submit(&email, credentials)?;
+        self.inner.persist_provider(&email, &password, &provider)?;
+        let active = self.inner.probe(&email, None);
+        if active.is_empty() {
+            self.wipe_credentials();
+            return Err(all_probes_failed(&email));
+        }
+        self.inner.put(KEY_PROTOCOLS, &protocols_blob(&active))?;
+        if !self.connect() {
+            self.wipe_credentials();
+            return Err(post_connect_failed(&email));
+        }
+        Ok(())
     }
 
+    /// v1 `connect` (`capability.py:250-328`): three vault reads, three refusals that
+    /// each answer `false` with their own log line, the shared probe ladder, and the
+    /// `_connected` flag written from "did any leg answer" (`:325-327`).
+    ///
+    /// The three legs are not written out a second time here. v1 duplicates
+    /// `_probe_protocols` inside `connect` (`:274-325` against `:160-217`) with two
+    /// differences — it also gates each leg on the stored list, and it writes the
+    /// three flags instead of returning the names — and both are arguments to
+    /// [`MailInner::probe`], so the ladder and its wording exist once.
+    ///
+    /// v1 clears the three flags before probing (`:274-276`) so a leg that fails on a
+    /// reconnect cannot keep the flag it earned on the last one; [`ProtocolFlags::clear`]
+    /// is that step, and it is why a `false` here means "nothing is offered", not
+    /// "nothing changed".
     fn connect(&self) -> bool {
-        false
+        let inner = self.inner.as_ref();
+        let email = inner.credential(KEY_EMAIL).unwrap_or_default();
+        let password = inner.credential(KEY_PASSWORD).unwrap_or_default();
+        if email.is_empty() || password.is_empty() {
+            report("[mail] connect(): credentials missing.");
+            return false;
+        }
+        let protocols = stored_protocols(inner.credential(KEY_PROTOCOLS));
+        if protocols.is_empty() {
+            report("[mail] connect(): no active protocols stored.");
+            return false;
+        }
+        if !inner.provider_resolves(&email) {
+            report(format!("[mail] connect(): no provider for '{email}'."));
+            return false;
+        }
+        inner.protocols.clear();
+        let live = inner.probe(&email, Some(&protocols));
+        inner.protocols.set(
+            live.contains(&PROTO_IMAP),
+            live.contains(&PROTO_CALDAV),
+            live.contains(&PROTO_CARDDAV),
+        );
+        let any_ok = !live.is_empty();
+        inner.common.set_connected(any_ok);
+        any_ok
     }
 
+    /// v1 `disconnect` (`capability.py:329-342`): the three flags down, `_connected`
+    /// down, the monitor counter back to zero, and every credential gone.
+    ///
+    /// The wipe is not decoration and it is not new behaviour being invented here — it
+    /// is line `:337`, and it is what makes a disconnect stick: `do_monitor` reconnects
+    /// from the vault (`:433-434`), so credentials that survive a disconnect bring the
+    /// capability back on the next cycle. v1's API action
+    /// `api/actions/capabilities/disconnect.py:43` is the caller that expects the rows
+    /// to be gone.
     fn disconnect(&self) {
         self.inner.protocols.clear();
         self.inner.common.set_connected(false);
+        self.inner.cycle.store(0, Ordering::Relaxed);
+        self.wipe_credentials();
     }
 
+    /// v1 `ingest` (`capability.py:343-408`): the one gate, the one provider test, and
+    /// the three legs in v1's order — IMAP, CalDAV, CardDAV — each of them
+    /// independently optional and independently fatal-to-nothing.
+    ///
+    /// The shape is the whole point of the package, so it is stated exactly: v1
+    /// returns a flat `list[object]`, and the objects are the IMAP headers, the parsed
+    /// events and the parsed cards in that order, concatenated. No envelope, no
+    /// `{"emails": …}` wrapper, no per-leg grouping. `understand` then picks the email
+    /// items out of it by key membership (`:412`), which is why an event or a card
+    /// travels through the pipeline unchanged.
+    ///
+    /// v1's per-leg `except Exception: logger.exception(...)` (`:379-380`, `:394-395`,
+    /// `:406-407`) is what makes one dead protocol harmless to the other two: a CalDAV
+    /// server that refuses the password costs the calendar items and nothing else. The
+    /// seams here answer values and not exceptions, so each leg tests its own answer
+    /// for the `error` key and reports it, and the loop always reaches the next leg.
     fn ingest(&self) -> Vec<Value> {
-        Vec::new()
+        if !self.is_connected() {
+            return Vec::new();
+        }
+        let inner = self.inner.as_ref();
+        let email = inner.credential(KEY_EMAIL).unwrap_or_default();
+        if !inner.provider_resolves(&email) {
+            return Vec::new();
+        }
+        let mut items: Vec<Value> = Vec::new();
+        for group in ToolGroup::PROBED {
+            // v1's `if self._x_ok and provider.x:` on all three legs.
+            if !inner.protocols.active(group) || !inner.offered(group, &email) {
+                continue;
+            }
+            match group {
+                ToolGroup::Imap => inner.ingest_imap(&mut items),
+                ToolGroup::CalDav => inner.ingest_caldav(&mut items),
+                ToolGroup::CardDav => inner.ingest_carddav(&mut items),
+            }
+        }
+        items
     }
 
     /// v1 `understand` (`capability.py:409-419`) plus the part of
@@ -360,10 +1056,22 @@ impl AbstractCapability for MailCapability {
             .collect()
     }
 
-    /// v1 `_do_monitor` (`capability.py:432-451`): reconnect if the vault says the
-    /// capability is down, bail if it is still down, and run the CardDAV leg only
-    /// on every twelfth cycle. The counter increments after the leg, so cycle 0 is
-    /// a monitor cycle (`:443-451`).
+    /// v1 `_do_monitor` (`capability.py:432-452`): reconnect if the capability is
+    /// down, bail if it is still down, resolve the provider, and run the CardDAV leg
+    /// only on every twelfth cycle — then move the counter.
+    ///
+    /// The counter's position is the whole throttle, so it is v1's: the value is read
+    /// before the leg and moved after it (`:443`, `:451`), which means cycle 0 is a
+    /// monitor cycle and that a cycle where the leg was skipped still spends a count.
+    /// A cycle where **no provider resolves at all** is the one case that does not
+    /// move it, because v1 returns at `:438-440` before reaching `:451`.
+    ///
+    /// `_monitor_carddav` (`:421-431`) is [`MailMonitor::sync`]: v1 opens a client,
+    /// runs `carddav_handler.monitor` (`carddav_handler.py:179-182`, a sync plus the
+    /// index write) and swallows whatever happens, so the returned value is discarded
+    /// here exactly as v1 discards it. The URL comes from
+    /// [`MailInner::dav_url`] — v1 resolves it off the provider (`:423`), which for a
+    /// stored account is the row `_persist_provider_credentials` wrote at `:157`.
     fn do_monitor(&self) {
         if !self.is_connected() {
             self.connect();
@@ -371,20 +1079,22 @@ impl AbstractCapability for MailCapability {
         if !self.is_connected() {
             return;
         }
-        let cycle = self.inner.cycle.fetch_add(1, Ordering::Relaxed);
-        let email = match self.inner.credential(KEY_EMAIL) {
-            Some(email) => email,
-            None => return,
-        };
-        let password = self.inner.credential(KEY_PASSWORD).unwrap_or_default();
-        let url = match self.inner.credential(KEY_CARDDAV_URL) {
-            Some(url) => url.replace(PLACEHOLDER_USERNAME, &email),
-            None => return,
-        };
-        if !cycle.is_multiple_of(MONITOR_EVERY_CYCLES) || !self.inner.protocols.carddav() {
+        let inner = self.inner.as_ref();
+        let email = inner.credential(KEY_EMAIL).unwrap_or_default();
+        if !inner.provider_resolves(&email) {
             return;
         }
-        self.inner.seams.monitor.sync(&url, &email, &password);
+        let cycle = inner.cycle.fetch_add(1, Ordering::Relaxed);
+        if !inner.protocols.active(ToolGroup::CardDav)
+            || !cycle.is_multiple_of(MONITOR_EVERY_CYCLES)
+        {
+            return;
+        }
+        let Some(url) = inner.dav_url(ToolGroup::CardDav, &email) else {
+            return;
+        };
+        let password = inner.credential(KEY_PASSWORD).unwrap_or_default();
+        inner.seams.monitor.sync(&url, &email, &password);
     }
 
     /// v1 `get_tools` (`capability.py:1033-1045`): the four builders, gated by the
@@ -2376,10 +3086,14 @@ impl MailTool for GetEvent {
     fn handle(&self, inner: &MailInner, params: &Map<String, Value>) -> Value {
         let uid = param_as_text(params, "uid");
         let title = param_as_text(params, "title");
-        // Both travel to the store. v1's branch is decided by which param was set
-        // (`caldav_handler.py:524-532`), so collapsing them here into whichever is
-        // non-empty would answer a title lookup as if it were a UID and return
-        // `Event not found (UID: Standup)` where v1 returns the event.
+        // Both travel as the caller wrote them: v1 hands the whole params dict to
+        // `caldav_handler.get_event` (`capability.py:669`) and the branch lives there
+        // (`:524-540`) - a non-empty `uid` searches by UID, else a non-empty `title`
+        // does the unique substring match, else the error at `:524`. Collapsing them
+        // here into whichever is non-empty would answer a title lookup as if it were a
+        // UID and return `Event not found (UID: Standup)` where v1 returns the event.
+        // `CalendarStore::get` was widened to carry both (`ports.rs:452-459`) while this
+        // lane was open, so the precedence stays the seam's, which is where v1 keeps it.
         with_calendar(inner, |calendar| calendar.get(&uid, &title))
     }
 }
