@@ -10,7 +10,7 @@ from models.transcript import Transcript
 from models.voice_signal import VoiceSignal
 from models.voice_transcript import VoiceTranscript
 from services.file_mapper_service import FileMapperService
-from services.markup import extract_plaintext, markdown_to_html
+from services.spoken_text_service import SpokenTextService
 from services.websocket import Websocket
 
 if TYPE_CHECKING:
@@ -39,17 +39,6 @@ class VoiceTranscriptService:
     MAX_TTS_CHUNK_CHARS = 320
     TTS_SILENCE_PAD_SECONDS = 0.15
 
-    _FENCE_RE = re.compile(r"^[ \t]*```[^\n]*$", re.MULTILINE)
-    _MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-    _MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-    _HEADING_RE = re.compile(r"^[ \t]*#{1,6}[ \t]+", re.MULTILINE)
-    _BLOCKQUOTE_RE = re.compile(r"^[ \t]*>[ \t]?", re.MULTILINE)
-    _LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+\.)[ \t]+(.*)$", re.MULTILINE)
-    _URL_RE = re.compile(r"https?://([^\s/?#]+)\S*")
-    _WS_RE = re.compile(r"\s+")
-    _LI_NEEDS_TERMINATOR_RE = re.compile(
-        r"([^\s.!?,;:])\s*</li\s*>", re.IGNORECASE,
-    )
     _TTS_SPLIT_RE = re.compile(r"(?<=[.!?,;:—])\s+")
 
     _kokoro: object = None
@@ -138,29 +127,6 @@ class VoiceTranscriptService:
     def is_loading(self) -> bool:
         return type(self)._models_loading
 
-    @staticmethod
-    def _spoken_url(match: "re.Match[str]") -> str:
-        host = match.group(1).lower()
-        if host.startswith("www."):
-            host = host[4:]
-        return host.replace(".", " dot ")
-
-    @classmethod
-    def clean_for_tts(cls, text: str) -> str:
-        if not text:
-            return ""
-        text = cls._FENCE_RE.sub("", text)
-        text = cls._MD_IMAGE_RE.sub("", text)
-        text = cls._MD_LINK_RE.sub(r"\1", text)
-        text = cls._HEADING_RE.sub("", text)
-        text = cls._BLOCKQUOTE_RE.sub("", text)
-        text = cls._LIST_ITEM_RE.sub(r"<li>\1</li>", text)
-        text = markdown_to_html(text)
-        text = cls._LI_NEEDS_TERMINATOR_RE.sub(r"\1.</li>", text)
-        plain = extract_plaintext(text)
-        plain = cls._URL_RE.sub(cls._spoken_url, plain)
-        return cls._WS_RE.sub(" ", plain).strip()
-
     @classmethod
     def segment_for_tts(cls, text: str) -> list[str]:
         if not text:
@@ -235,7 +201,7 @@ class VoiceTranscriptService:
 
     def synthesize(self, text: str) -> tuple[object, int, bytes]:
         cls = type(self)
-        cleaned = cls.clean_for_tts(text.strip())
+        cleaned = SpokenTextService.speakable(text.strip())
         if not cleaned:
             raise ValueError("Text is required")
 
@@ -299,7 +265,7 @@ class VoiceTranscriptService:
             row = Transcript.get(transcript_id)
             if row is None:
                 return
-            text = cls.clean_for_tts(row.content)
+            text = SpokenTextService.speakable(row.content)
             Websocket.broadcast(VoiceSignal.pending(transcript_id))
             if not text:
                 VoiceTranscript(
