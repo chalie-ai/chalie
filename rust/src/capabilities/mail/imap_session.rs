@@ -19,12 +19,21 @@
 //!
 //! Out of scope, and deliberately not here — the SMTP half of the v1 file is a
 //! sibling lane: `SmtpCreds` (`:38-45`), `build_outgoing_message` (`:234-262`,
-//! including the `mimetypes.guess_type` sniff at `:255`), `send_email`
-//! (`:474-528`) and `understand`'s contact indexing (`:309-322`, which reaches
-//! `capabilities/contact_resolver`). Because the draft path at `:465` cannot be
-//! reached without that builder, this file declares [`OutgoingMessage`] — one
-//! method, the bytes v1 would have appended — and takes it as a collaborator
-//! rather than rebuilding a MIME message writer here.
+//! including the `mimetypes.guess_type` sniff at `:255`) and `send_email`
+//! (`:474-528`). Because the draft path at `:465` cannot be reached without that
+//! builder, this file declares [`OutgoingMessage`] — one method, the bytes v1
+//! would have appended — and takes it as a collaborator rather than rebuilding a
+//! MIME message writer here.
+//!
+//! Deferred for a different reason, and not an SMTP gap: `understand`
+//! (`:309-322`). It belongs to the capability stage, which calls it at
+//! `capability.py:414` against the items this file's [`ImapHandler::ingest`
+//!`] returns; it mutates those items in place and its last statement reaches the
+//! contact index (`contact_resolver::index_person`, already ported). Two of its
+//! three parts are here — the triage label ([`ImapHandler::triage_of`]) and the
+//! thread fact (`is_thread`, in [`ImapHandler::listing`]) — and only the contact
+//! indexing (`:317-322`) is missing, because the contact index is not a field
+//! this layer is given.
 //!
 //! Shape of the type. v1's `ImapHandler` is stateless: it is handed a client per
 //! call (`capability.py:498` `_run_imap`). The seam's methods take `&self`, and
@@ -206,8 +215,8 @@
 //!     embedding model being unavailable (v1 has no such arm: the failure
 //!     escapes and the handler's `except` turns the whole listing into an
 //!     `error`); the port falls back to v1's initial `best_cat`
-//!     (`email_triage.py:66`, `informational`) and records it at
-//!     [`ImapHandler::classify`].
+//!     (`email_triage.py:66`, `informational`), and [`ImapHandler::triage_of`]
+//!     is where that fallback lives.
 //! 25. The watermark is a UID comparison, not a date and not a position in the
 //!     response: v1's criterion is `["UID", f"{wm + 1}:*"]` (`:292`), every
 //!     fetched uid `<= wm` is dropped (`:300`) and the value handed back is
