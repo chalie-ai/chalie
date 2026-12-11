@@ -2,19 +2,27 @@
 //! `multistatus` answer, all over the [`HttpFetch`] seam.
 //!
 //! v1 writes none of this XML itself — it drives the `caldav` python library. So every
-//! shape below is that library's own, read off its source at
-//! `backend/.venv/lib/python3.12/site-packages/caldav/`, not off the RFC:
+//! shape below is that library's own, read off its source, not off the RFC. The tree is the
+//! one the shipped product runs: `~/.chalie/venv/lib/python3.11/site-packages/caldav/`,
+//! python 3.11.14, **caldav 3.7.0**, icalendar 7.3.0, requests 2.34.2 (ledger row 99 — a
+//! scratch venv is not evidence of shipped behaviour). An earlier revision of this header
+//! pointed at a `backend/.venv` python 3.12 tree that no longer exists on disk, and four of
+//! the ranges below were off by 50 to 96 lines because of it; re-resolved 11 Dec against the
+//! installed copy. v1 only *floors* this dependency (`pyproject.toml`: `caldav>=1.3.0`), so
+//! the installed version, not the floor, is the parity contract:
 //!
 //! * `PROPFIND` carries a `Depth` header and a `<d:propfind>` body built from the property
 //!   list, and a `200` *or* a `207` with a body gets parsed (`davclient.py:649-685`).
 //! * The principal comes from a `Depth: 0` `PROPFIND` of `{DAV:}current-user-principal`
 //!   against the configured URL; a server that does not answer that property makes the
-//!   configured URL the principal itself (`collection.py:336-344`).
+//!   configured URL the principal itself (`collection.py:483-489`).
 //! * `{urn:ietf:params:xml:ns:caldav}calendar-home-set` is asked at `Depth: 0` off the
 //!   principal, and a server without one makes the principal URL the calendar home — the
-//!   library names GMX as the case that needs it (`davclient.py:479-491`).
+//!   library names GMX (Cosmo, which answers 400 to a Depth-1 PROPFIND of a non-collection)
+//!   as the case that needs it: `collection.py:695-701` for the fallback, and
+//!   `compatibility_hints.py:283` for the server that makes it hurt.
 //! * The collection list is a `Depth: 1` `PROPFIND` of that home for the five props in
-//!   `base_client.py:86-92`.
+//!   `base_client.py:182-187`, sent by `get_calendars()` at `collection.py:263-265`.
 //! * CardDAV asks for no address-book property at all. This build of the library has no
 //!   `addressbook_home_set` — a grep over the whole package returns no hit — so v1's
 //!   `_get_address_books` (`carddav_handler.py:299-318`) always comes back empty and
@@ -62,13 +70,16 @@ const NAMESPACES: [(&str, &str); 5] = [
     (CS_NS, "cs"),
 ];
 
-/// v1 `Principal.__init__` → `get_property(dav.CurrentUserPrincipal())`
-/// (`collection.py:336-338`).
+/// Principal → `get_property(dav.CurrentUserPrincipal())`, caldav 3.7.0
+/// `collection.py:484`. v1 only calls `principal()`; the library sends the probe.
 pub const PRINCIPAL_PROPS: [&str; 1] = ["{DAV:}current-user-principal"];
-/// v1 `CALENDAR_HOME_SET_PROPS` (`base_client.py:85`).
+/// caldav 3.7.0 `CALENDAR_HOME_SET_PROPS` (`base_client.py:181`) — a library constant,
+/// not one v1 defines; v1 never names a prop list for this leg.
 pub const CALENDAR_HOME_SET_PROPS: [&str; 1] = ["{urn:ietf:params:xml:ns:caldav}calendar-home-set"];
-/// v1 `CALENDAR_LIST_PROPS` (`base_client.py:86-92`) — colour and `getctag` included,
-/// because the library asks for them on every collection list.
+/// caldav 3.7.0 `CALENDAR_LIST_PROPS` (`base_client.py:182-187`), sent verbatim at Depth 1
+/// by `get_calendars()` (`collection.py:264`, `:271`). Colour and `getctag` are the library's,
+/// not decoration: trimmed to the three IANA-standard props on 22 Sep 2026, and a server
+/// that answers only what is asked stops reporting a calendar's ctag.
 pub const CALENDAR_LIST_PROPS: [&str; 5] = [
     "{DAV:}resourcetype",
     "{DAV:}displayname",
@@ -96,7 +107,7 @@ pub const CALENDAR_QUERY_PROPS: [&str; 3] = [
 
 /// The content type a DAV body has to be served as.
 pub const XML_TYPE: &str = "application/xml; charset=utf-8";
-/// v1 `ICALH` (`base_client.py:31`) — the type an ICS `PUT` is served as.
+/// caldav 3.7.0 `ICALH` (`base_client.py:33`) — the type an ICS `PUT` is served as.
 pub const ICS_TYPE: &str = "text/calendar; charset=\"utf-8\"";
 /// The type a vCard `PUT` is served as.
 pub const VCARD_TYPE: &str = "text/vcard; charset=utf-8";
