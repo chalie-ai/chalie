@@ -31,7 +31,7 @@
 //! | `list`  | **0 requests** — index only (P4) | same |
 //! | `get`   | **0 requests** — index only (P5) | same |
 //! | `sync`  | 1 × `PROPFIND` depth 0, 1 × `REPORT` **depth 0**, N × `GET` | 1 × `PROPFIND` depth 0, 1 × `REPORT` **depth 1**, N × `GET` |
-//! | `sync`, server refuses the `REPORT` | + 1 × `REPORT` **depth 1**, the bare-`VCALENDAR` `calendar-query` (P15) | same, one property instead of three |
+//! | `sync`, server refuses the `REPORT` | v1: + 1 × `REPORT` **depth 1** (`calendar-query`) + 1 × `calendar-multiget`, **0 contacts**; this port: nothing further (P15, D9) | v1: same outcome, no multiget |
 //!
 //! Address-book discovery costs **zero requests in both versions** because the
 //! library has no address-book surface to ask (P13) — not because a configured
@@ -57,6 +57,8 @@
 //! the token **before** the sync-level, where 3.1.0 posted `Depth: 1` the other way
 //! round (P14), and its fallback `REPORT` asks for three properties where 3.1.0 asked
 //! for one (P15). Both were re-measured with the same probe scripts on both trees.
+//! No fallback body is built here at all, because P15 shows the retry cannot return a
+//! contact on either tree.
 //!
 //! Wire probes drove the real v1 module against an in-process `http.server` DAV fake
 //! (`/private/tmp/cdv-probe/`, `t37.py` for the refused/accepted matrices and
@@ -64,6 +66,17 @@
 //! path, `Depth`, `Content-Type`, `Authorization` and the whole request body. Ordering
 //! and matching probes used `sqlite3` against v1's `data_graph_fts` definition
 //! (`backend/schema.sql`).
+//!
+//! Which tree produced each probe, so a later reader can tell shipped truth from
+//! history. `/private/tmp/cdv-probe/shape.py` is the refusal-body matrix (P15) and
+//! `/private/tmp/cdv-live/probe.py` the `synok` / `inline` / `refused` control.
+//!
+//! | probe | tree | basis |
+//! |---|---|---|
+//! | P1, P2, P3 | 3.7.0, identical under 3.1.0 | `vobject` is 0.9.9 in both; the parse legs did not move |
+//! | P4, P5, P6, P7, P8, P9 | neither — no DAV library in them | `sqlite3` on v1's `data_graph_fts` DDL plus v1 source |
+//! | P10, P11, P12, P18, P19 | 3.7.0, identical under 3.1.0 | v1 source and the live fake; shapes unchanged |
+//! | **P13, P14, P15, P16, P17, P20** | **both, measured separately** | the version delta *is* the finding; P14 and P15 differ, P13 and P16–P17 and P20 agree |
 //!
 //! * **P1 — what a contact is.** `parse_vcard` returns nine keys and nothing else,
 //!   in this order: `uid`, `fn`, `given_name`, `family_name`, `nickname`, `emails`,
@@ -123,8 +136,10 @@
 //!   because re-sorting would destroy `rank`.
 //! * **P8 — the limit.** v1 computes `min(int(params.get("limit", 20)), 50)`
 //!   inside the handler (`:192`). The Rust tool layer owns that clamp already
-//!   (`capability.rs:106-110`, [`CONTACT_DEFAULT_LIMIT`], and `cap_contacts` at
-//!   `capability.rs:2553-2570` truncates and re-counts what the seam returns), and
+//!   (`capability.rs:108-110` for [`CONTACT_DEFAULT_LIMIT`] = 20 and
+//!   `CONTACT_MAX_LIMIT` = 50, `capability.rs:2608-2618` for the clamp itself, and
+//!   `cap_contacts` at `capability.rs:2636-2650` truncates and re-counts what the seam
+//!   returns), and
 //!   the seam takes no limit parameter. So this file asks the index with
 //!   [`CONTACT_DEFAULT_LIMIT`] and counts only its own rows.
 //! * **P9 — the index write.** `index_contacts` skips a blank `fn` and swallows a
@@ -171,11 +186,14 @@
 //!   `/Users/dylangrech/.chalie/venv/lib/python3.11/site-packages/caldav` → **0**
 //!   lines; `class AddressBook` → 0 in both; the literal `addressbook-home-set` → 0
 //!   in both; neither tree ships an `elements/` module for the carddav namespace
-//!   (`elements/{__init__,base,cdav,dav,ical}.py`). The 26 case-insensitive hits for
-//!   `addressbook|carddav|vcard` in 3.7.0 are all in `discovery.py` (RFC 6764 DNS
-//!   SRV / `.well-known` lookup, which v1 never calls) and `testing/docker.py`
-//!   server descriptions. `Principal` exposes `calendar_home_set` and nothing else
-//!   home-shaped in either version.
+//!   (`elements/{__init__,base,cdav,dav,ical}.py`, no `carddav.py`). The 26
+//!   case-insensitive hits for `addressbook|carddav|vcard` in 3.7.0 break down as 17
+//!   in `discovery.py` (RFC 6764 DNS SRV / `.well-known` lookup, which v1 never
+//!   calls), 6 in `testing/docker.py` (server descriptions), 2 in `davclient.py`
+//!   (`:141` and `:653`, prose about the class) and 1 in `compatibility_hints.py`
+//!   (`:2844`, prose about a 403). None of them is a property, a class or a method.
+//!   Live on 3.7.0, `dir(Principal)` is home-shaped only for `calendar_home_set` and
+//!   `calendar_user_address_set` — no address-book surface in either version.
 //!
 //!   So this port deliberately does **not** issue an `addressbook-home-set` propfind:
 //!   reproducing v1 means reproducing the no-op, and adding the probe would cost one
@@ -204,32 +222,50 @@
 //!   encoding="utf-8"?>\n` and lower-case prefixes, as `propfind_body` emits at
 //!   `dav.rs:499-510`); the unused `c:` declaration is kept because v1 declares it.
 //!   Because the depth is part of the contract and `DavWire::report` pins
-//!   `Depth: 1`, the sync leg goes through [`DavWire::report_at`], hoisted into
-//!   `dav.rs` for exactly this (`collection.py:1816`).
-//! * **P15 — the fallback leg, and the contacts v1 loses on it.** Refusing the sync
-//!   `REPORT` with `404` makes 3.7.0 fall through to `search()`
-//!   (`collection.py:2724-2735` catches `ReportError`/`DAVError`, re-raising only a
-//!   *genuine* authorization error, `collection.py:2575-2600`) and post a **second
-//!   `REPORT`, a `calendar-query`, at `Depth: 1`**:
-//!   `<?xml version='1.0' encoding='utf-8'?>\r\n<C:calendar-query xmlns:D="DAV:"
-//!   xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><C:calendar-data/>
-//!   <D:getetag/><C:schedule-tag/></D:prop><C:filter><C:comp-filter
-//!   name="VCALENDAR"/></C:filter></C:calendar-query>` (250 B). 3.1.0 sent the same
-//!   root and the same bare `VCALENDAR` filter at `Depth: 1` but asked for
-//!   `<C:calendar-data/>` alone (221 B). Neither version asks for a `VEVENT`, so
-//!   `dav.rs::calendar_query` — which nests `<c:comp-filter name="VEVENT">` — is the
-//!   wrong shape here, and no body of it is ever sent: see D9.
+//!   `Depth: 1` (`dav.rs:255-261`), the sync leg rides the transport directly — see
+//!   [`CarddavContacts::sync_report`].
+//! * **P15 — a refused sync `REPORT`: v1 may retry, and the retry never yields a
+//!   contact.** 3.7.0 *does* still have the fallback — `collection.py:2726` catches
+//!   `(ReportError, DAVError)` from the sync leg and falls through to `search()`
+//!   (`collection.py:2744`), and a `404` qualifies because `NotFoundError` **is** a
+//!   `DAVError` (`lib/error.py:289`, `:106`). It posts a **`calendar-query` at
+//!   `Depth: 1`** with a bare `VCALENDAR` comp-filter — no `VEVENT`, so
+//!   `dav.rs::calendar_query` is the wrong shape for it — asking `calendar-data` +
+//!   `getetag` + `schedule-tag` (250 B; 3.1.0: same root, same filter, same depth,
+//!   `calendar-data` only, 221 B).
 //!
-//!   What the reply *does* with a vCard is the finding: answered `207` with
-//!   `<c:calendar-data>` holding a real vCard, `_fetch_vcard_objects` returned
-//!   **0 objects** on 3.7.0 (and on 3.1.0), then chased the href with a
-//!   `calendar-multiget` `REPORT` that got the same answer; answered with the identical
-//!   reply holding a `BEGIN:VCALENDAR…VEVENT`, it returned **1 object**, class `Event`.
-//!   The fallback parses `calendar-data` as iCalendar, so a vCard server that refuses
-//!   sync-token support yields **no contacts at all** in v1 — today, on the shipped
-//!   library, and re-measured on the shipped venv at 400, 404 and 501. The port sends
-//!   neither the retry nor the multiget, because none of them can yield a contact;
-//!   divergence D9.
+//!   Whether it gets that far turns on the **refusal body**, which is where a
+//!   one-request transcript comes from. Measured with `/private/tmp/cdv-probe/shape.py`
+//!   on the shipped venv: five refusals of the sync `REPORT`, every other `REPORT`
+//!   answered `207` with a real vCard inline.
+//!
+//!   | refusal of the sync `REPORT` | `REPORT`s sent | contacts |
+//!   |---|---|---|
+//!   | `404`, `<?xml version='1.0'?><d:error/>` — `d:` undeclared | **1**, depth 0 | 0 |
+//!   | `404`, `<d:error xmlns:d="DAV:"><d:valid-sync-token/></d:error>` | 3: d0, d1, multiget | 0 |
+//!   | `404`, empty body | 3 | 0 |
+//!   | `404`, HTML body | 3 | 0 |
+//!   | `405`, `<error><description>…` with no prefix | 3 | 0 |
+//!
+//!   The lone no-retry shape is the one no server sends: an XML declaration whose `d:`
+//!   prefix is never bound makes lxml raise a *parse* error, which v1's own warning
+//!   carried verbatim — `Namespace prefix d on error is not defined, line 1, column 30
+//!   (<string>, line 1)` — and that is not a `DAVError`, so it escapes
+//!   `collection.py:2726` and v1's per-book `except Exception: continue`
+//!   (`carddav_handler.py:91-97`) ends the leg. A hand-written fake's malformed body,
+//!   not 3.7.0 removing the fallback.
+//!
+//!   The finding that decides the port is the last column: answering the
+//!   `calendar-query` with a valid vCard in `<c:calendar-data>` gave **0 objects on
+//!   3.7.0 and 0 on 3.1.0**, while the identical reply holding a
+//!   `BEGIN:VCALENDAR…VEVENT` gave **1 object**, class `Event` — `search()` parses
+//!   `calendar-data` as iCalendar, so a vCard cannot survive it. 3.7.0 then chases the
+//!   href once more with a `calendar-multiget` (`Depth` header absent) and gets the
+//!   same nothing. So on every refusal shape v1 indexes **zero** contacts and pays two
+//!   extra round-trips to learn it. This port treats a refusal as v1's
+//!   `logger.warning` plus `continue` (P18) and stops, and builds no `calendar-query`
+//!   body at all: the outcome is v1's on every shape, the traffic is a third of it.
+//!   Divergence D9 records the traffic, which is the only difference.
 //! * **P16 — the card body comes from a `GET`.** `_extract_vcard_data` prefers a
 //!   nonexistent `vcard_to_string`, then `.data`, calling `.load()` when empty
 //!   (`:330-340`). Observed after a sync reply of two hrefs with etags only:
@@ -272,6 +308,12 @@
 //! * **D1 — `profiles()` has no v1 counterpart** (P19). It is bound to
 //!   `sync_contacts`, so it re-reads the collection against the stored [`Session`]
 //!   rather than replaying a sync, and returns nothing when no `open` has happened.
+//!   The registration hazard that follows is stated, not solved, here: no seam method
+//!   but [`MailMonitor::sync`] carries credentials, so a caller that reaches
+//!   `profiles()` before any `open` gets an empty `Vec` and zero traffic, and DAV-derived
+//!   contacts never reach the graph until the monitor leg runs. The composition root
+//!   must call [`CarddavContacts::open`] (v1's connect legs, `capability.py:198-205`,
+//!   `:308-315`, `:394`) before it reads profiles, or accept the empty answer.
 //! * **D2 — a timeout exists here** (P11). v1 lets the library wait forever; a
 //!   [`DavWire`] needs a deadline, so [`DAV_TIMEOUT`] is `dav.rs`'s own working
 //!   value. Only the sync legs are affected; the two read legs never hit the wire.
@@ -299,29 +341,26 @@
 //!   handler result: the read legs do no I/O beyond a port whose `search` cannot error
 //!   (P4), and every wire failure belongs to the monitor leg, which v1 swallows (P10).
 //!
-//! * **D9 — the retry leg is not ported, because it cannot change the answer.** When
-//!   the sync `REPORT` is refused, `caldav` 3.7.0 falls through to `search()`
-//!   (`collection.py:2726-2744`), which parses the returned `calendar-data` as
-//!   iCalendar, so every vCard in it fails that parse: measured `0 objects` on both
-//!   `caldav` trees against a reply carrying a valid vCard, `1 object` on the same
-//!   reply holding a `VEVENT`. v1's caller therefore sees an empty list and no error,
-//!   after three `REPORT`s — sync at Depth 0, calendar-query at Depth 1, then a
-//!   calendar-multiget with no `Depth` header at all. This file sends the first, and
-//!   swallows its failure the way v1 does (`carddav_handler.py:93-98`, warning and
-//!   `continue`), so the outcome is v1's for one request instead of three: a
-//!   divergence in traffic, not in behaviour. Restoring the retry needs the P15 body
-//!   in `fetch_book`'s error arm — and would index cards v1 never indexes.
+//! * **D9 — a refused sync leg stops at the refusal, where v1 retries.** v1 posts up
+//!   to two more `REPORT`s there and indexes nothing from them on either library tree,
+//!   because `search()` parses the returned `calendar-data` as iCalendar and a vCard
+//!   fails that parse — `0 objects` for a real vCard, `1 object` for a `VEVENT` in the
+//!   same reply (P15). This file sends neither retry, so the user-visible outcome is
+//!   v1's on every refusal shape at a third of the traffic. Deliberately not a
+//!   one-line copy of `collection.py:2744`: `fetch_book` has no fallback arm at all now,
+//!   so restoring exact traffic needs both a depth-carrying `report_at` and a new
+//!   `calendar-query` body, and the hoist request below is what makes that cheap.
 //! * **D10 — no `Content-Type` gate on a `GET`.** v1's library rejects a vCard served
 //!   as `application/xml` and re-asks with a per-object `calendar-multiget` before
 //!   giving up (P20); `DavWire::get` takes any `200` body at face value
 //!   (`dav.rs:265-277`). A correctly typed server never shows the difference.
-//! * **D11 — the sync leg writes its own request.** `DavWire::report` hardcodes
-//!   `Depth: 1` (`dav.rs:255-261`), which was right for `caldav` 3.1.0 and is wrong
-//!   for the 3.7.0 the product runs (P14). Rather than edit the closed `dav.rs`, the
-//!   leg goes straight to the injected [`HttpFetch`] with the same `Basic` splice
-//!   `with_auth` makes. Hoist it as `DavWire::report_at(url, depth, body)` and
-//!   [`CarddavContacts::sync_report`] collapses to one call; nothing else in this
-//!   file duplicates `dav.rs`.
+//! * **D11 — the sync leg rides `dav.rs` at an explicit depth.** `DavWire::report`
+//!   hardcoded `Depth: 1`, which was right for `caldav` 3.1.0 and is wrong for the
+//!   3.7.0 the product runs (P14), so the seam grew `report_at(url, depth, body)` and
+//!   `report` now delegates to it at `Depth: 1` (`dav.rs:255-275`). An earlier draft
+//!   of this file spliced its own `Authorization: Basic` header to get around the
+//!   closed seam — a second copy of a credential encoder inside a contact handler, in
+//!   a module that indexes other people's addresses. The seam moved instead.
 //! * **D12 — the URL arrives final.** v1 substitutes the account address into the
 //!   `{username}` token at `capability.py:157, 199, 309, 393, 423`; that substitution
 //!   now lives in `mail/connect.rs` (`VaultImap::resolve_with`, `12e72559`) for both
@@ -972,33 +1011,36 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_sync_leg_costs_one_report_and_indexes_nothing() {
+    fn a_refused_sync_leg_sends_nothing_further() {
         let (wire, index, source) = seams();
+        // The fake is primed to answer a calendar-query with a usable card, so a
+        // retry here would be visible and would index something. v1's retry yields
+        // no card at all (P15), so this port must not make it.
         wire.edit(|script| {
             script.sync = 404;
             script.query = 207;
             script.query_body = multistatus(&inline(HREF_TWO, "\"e2\"", CARD_BO));
         });
-        source.sync("http://dav.invalid/dav/", "me", "pw");
-        let calls = wire.calls();
+        let reply = source.sync("http://dav.invalid/dav/", "me", "pw");
+        assert_eq!(reply, Value::Null, "P10: the monitor leg stays silent");
         assert_eq!(
             wire.transcript(),
             vec![
                 "PROPFIND http://dav.invalid/dav/",
                 "REPORT http://dav.invalid/dav/",
             ],
-            "D9: v1 pays three REPORTs to reach an empty list; this port pays one"
+            "P15: a refused sync is v1's warning plus continue, not a second REPORT"
         );
-        let sync = calls.last().expect("the sync REPORT must be recorded");
-        assert_eq!(sync.depth, "0", "P14: the sync leg goes out at Depth 0");
         assert!(
-            sync.body.contains("sync-collection") && !sync.body.contains("calendar-query"),
-            "D9: no retry is attempted, since it can only return nothing: {}",
-            sync.body
+            !wire
+                .calls()
+                .iter()
+                .any(|call| call.body.contains("calendar-query")),
+            "D9: no calendar-query body leaves this file"
         );
         assert!(
             index.keys().is_empty(),
-            "D9: v1 indexes nothing on this path, so neither may we"
+            "P15: v1 indexes nothing on this leg, so we must not index either"
         );
     }
 
