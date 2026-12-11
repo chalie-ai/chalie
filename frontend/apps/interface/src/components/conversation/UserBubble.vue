@@ -6,6 +6,8 @@ import ImagePreviewModal from '../overlays/ImagePreviewModal.vue';
 import { imageBasename, visionImageSrc, type VisionCall } from '../../utils/visionCalls';
 import { subagentKind } from '../../utils/delegateChannel';
 import { parseQuoteBlocks } from '../../utils/quoteBlocks';
+import { splitSkillTokens } from '../../utils/skillTokens';
+import { useSkillsStore } from '../../stores/skills';
 import QuoteBlocks from './QuoteBlocks.vue';
 
 const props = withDefaults(
@@ -19,6 +21,11 @@ const props = withDefaults(
 );
 
 const parsed = computed(() => parseQuoteBlocks(props.message.content));
+
+const skills = useSkillsStore();
+void skills.load();
+
+const skillTokens = computed(() => splitSkillTokens(parsed.value.text, skills.names));
 
 const showText = computed(() => {
   const { blocks, text } = parsed.value;
@@ -159,7 +166,10 @@ function openAttachment(att: ConversationAttachment): void {
         class="user-text"
         :class="{ 'user-text--clamped': overflowing && collapsed }"
       >
-        {{ parsed.text }}
+        <template v-for="(part, index) in skillTokens" :key="index">
+          <span v-if="part.skill" class="skill-token">{{ part.text }}</span>
+          <template v-else>{{ part.text }}</template>
+        </template>
       </div>
 
       <button

@@ -267,16 +267,30 @@ body {
   padding: 4px 2px;
 }
 
+.input-dock__field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.input-dock__textarea,
+.input-dock__backdrop {
+  line-height: 1.4;
+  padding: 8px 6px;
+  scrollbar-gutter: stable;
+}
+
 .input-dock__textarea {
+  position: relative;
+  z-index: 1;
   flex: 1;
   background: transparent;
   border: none;
   outline: none;
   color: var(--text);
-  line-height: 1.4;
   resize: none;
   field-sizing: content;
-  padding: 8px 6px;
   min-height: 20px;
   max-height: 140px;
   overflow-y: auto;
@@ -284,6 +298,19 @@ body {
 
 .input-dock__textarea::placeholder {
   color: var(--muted);
+}
+
+.input-dock__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  color: transparent;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 .loading-overlay {
@@ -695,7 +722,8 @@ body {
 
   input,
   textarea,
-  select {
+  select,
+  .input-dock__backdrop {
     font-size: 16px !important;
   }
 }

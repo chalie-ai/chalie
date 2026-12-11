@@ -57,6 +57,7 @@ from .endpoints.policies import PoliciesEndpoint
 from .endpoints.projects import Projects
 from .endpoints.providers import Providers
 from .endpoints.scheduler import Scheduler
+from .endpoints.skills import SkillsEndpoint
 from .endpoints.threads import ThreadsEndpoint
 from .endpoints.thinking import ThinkingEndpoint
 from .endpoints.tool_calls import ToolCallsEndpoint
@@ -111,6 +112,8 @@ ROUTES: tuple[Endpoint, ...] = (
 
     Scheduler("scheduler"),
     SchedulerTurns("scheduler", "turns"),
+
+    SkillsEndpoint("skills"),
 
     AutoArchiveAction("settings", "auto-archive"),
     PersonalityAction("settings", "personality"),
