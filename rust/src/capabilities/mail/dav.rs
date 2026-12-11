@@ -76,16 +76,22 @@ pub const PRINCIPAL_PROPS: [&str; 1] = ["{DAV:}current-user-principal"];
 /// caldav 3.7.0 `CALENDAR_HOME_SET_PROPS` (`base_client.py:181`) — a library constant,
 /// not one v1 defines; v1 never names a prop list for this leg.
 pub const CALENDAR_HOME_SET_PROPS: [&str; 1] = ["{urn:ietf:params:xml:ns:caldav}calendar-home-set"];
-/// caldav 3.7.0 `CALENDAR_LIST_PROPS` (`base_client.py:182-187`), sent verbatim at Depth 1
-/// by `get_calendars()` (`collection.py:264`, `:271`). Colour and `getctag` are the library's,
-/// not decoration: trimmed to the three IANA-standard props on 22 Sep 2026, and a server
-/// that answers only what is asked stops reporting a calendar's ctag.
-pub const CALENDAR_LIST_PROPS: [&str; 5] = [
+/// The home-collection `PROPFIND` at Depth 1, as `get_calendars()` sends it
+/// (`collection.py:264`, `:271`), reached from v1 by `principal().calendars()`
+/// (`collection.py:275-281`).
+///
+/// Three properties, though the library declares five. `CALENDAR_LIST_PROPS`
+/// (`base_client.py:182-187`) lists `calendar-color` and `getctag` after these three; the
+/// body builder maps every name through `_prop_name_to_element` (`base_client.py:36-67`),
+/// which knows two tables of elements — DAV: and CALDAV: — and returns `None` for a name in
+/// neither. Apple's colour and CalendarServer's ctag are in neither, so the builder drops
+/// them and five declared names become three on the wire, confirmed against a live
+/// transcript of v1's own handler on the shipped venv. Asking for five, as an earlier
+/// revision of this constant did, sends a request v1 never makes.
+pub const CALENDAR_LIST_PROPS: [&str; 3] = [
     "{DAV:}resourcetype",
     "{DAV:}displayname",
     "{urn:ietf:params:xml:ns:caldav}supported-calendar-component-set",
-    "{http://apple.com/ns/ical/}calendar-color",
-    "{http://calendarserver.org/ns/}getctag",
 ];
 /// A collection's objects are listed by href and etag; their bodies come from a `GET`,
 /// which is v1 `_extract_vcard_data` reaching for `.data` and then `load()`
@@ -741,8 +747,17 @@ mod tests {
         assert!(body.contains("<d:propfind xmlns:d=\"DAV:\" "));
         assert!(body.contains("<d:resourcetype/>"));
         assert!(body.contains("<c:supported-calendar-component-set/>"));
-        assert!(body.contains("<apple:calendar-color/>"));
-        assert!(body.contains("<cs:getctag/>"));
+        // Both of these are declared in the library's list and dropped when it builds the
+        // body (`base_client.py:36-67`), so v1 never asks for either. Sending them anyway
+        // is a request the shipped product does not make.
+        assert!(
+            !body.contains("calendar-color"),
+            "no apple colour on the wire"
+        );
+        assert!(
+            !body.contains("getctag"),
+            "no calendarserver ctag on the wire"
+        );
         assert!(!body.contains("xmlns:cr"), "carddav is not asked for here");
         assert_eq!(
             body.matches("xmlns:d=").count(),
