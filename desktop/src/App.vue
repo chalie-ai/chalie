@@ -142,8 +142,8 @@ async function search(): Promise<void> {
   }
 }
 
-function connectTo(server: DiscoveredServer): void {
-  useServer(server.address, server.has_master_account);
+async function connectTo(server: DiscoveredServer): Promise<void> {
+  await useServer(server.address, server.has_master_account);
 }
 
 function chooseInstall(): void {

@@ -83,15 +83,15 @@
   min-width: 0;
 }
 
-.wizard .server__name,
+.wizard .server__name {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .wizard .server__host {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.wizard .server__name {
-  color: var(--text);
 }
 
 .wizard .server__host {
