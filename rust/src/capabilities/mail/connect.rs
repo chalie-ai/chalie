@@ -58,7 +58,7 @@ use crate::capabilities::ports::{EmailTriage, ImapMail, ImapSession};
 
 use super::capability::{
     KEY_CALDAV_URL, KEY_CARDDAV_URL, KEY_EMAIL, KEY_IMAP_HOST, KEY_IMAP_PORT, KEY_IMAP_TLS,
-    KEY_PASSWORD, KEY_SMTP_HOST, KEY_SMTP_PORT, KEY_SMTP_TLS,
+    KEY_PASSWORD, KEY_SMTP_HOST, KEY_SMTP_PORT, KEY_SMTP_TLS, PLACEHOLDER_USERNAME,
 };
 use super::imap_session::{ImapHandler, OutgoingMessage};
 use super::imap_wire::{ImapClient, ImapConnection};
@@ -82,6 +82,20 @@ pub struct VaultImap {
     vault: Arc<dyn CredentialStore>,
     triage: Arc<dyn EmailTriage>,
     outgoing: Arc<dyn OutgoingMessage>,
+}
+
+/// v1 substitutes the account address into `{username}` at **ten** use sites
+/// (`capability.py:152`, `:157`, `:185`, `:199`, `:296`, `:309`, `:381`, `:393`, `:423`,
+/// `:489`), all doing the identical thing to either a CalDAV or a CardDAV URL. Done once
+/// here instead, so an implementor of `CalendarStore` or `ContactSource` is handed a final
+/// URL and cannot forget the step.
+///
+/// Note what is deliberately *not* substituted: `caldav_principal_template` carries the
+/// same token for Google (`providers.py:50`) and iCloud (`:61`), but v1 **never reads that
+/// field anywhere in the backend** — it is dead config that survived into v2's port, and
+/// wiring it up would invent behaviour v1 does not have. Left as stored, for the record.
+fn with_account(url: Option<String>, account: &str) -> Option<String> {
+    url.map(|u| u.replace(PLACEHOLDER_USERNAME, account))
 }
 
 impl VaultImap {
@@ -118,8 +132,15 @@ impl VaultImap {
     /// the caller's argument (`capability.py:440`).
     #[must_use]
     pub fn resolve_with(&self, email: &str) -> Option<UnifiedProvider> {
-        if let Some(provider) = discover_provider(email) {
-            return Some(provider.clone());
+        if let Some(found) = discover_provider(email) {
+            let mut provider = found.clone();
+            // The built-in rows ship the placeholder in their URLs (`providers.py:49`,
+            // `:51` — Google, and iCloud's `:61`), so it must be substituted here too.
+            // Without this every Google calendar request goes out with a literal
+            // `{username}` in the path and the server answers 404.
+            provider.caldav_url = with_account(provider.caldav_url.clone(), email);
+            provider.carddav_url = with_account(provider.carddav_url.clone(), email);
+            return Some(provider);
         }
         // v1 `if not imap_host: return None` — the empty string is falsy, spaces are not.
         let imap_host = self
@@ -148,12 +169,16 @@ impl VaultImap {
                 smtp_port,
                 // `== "1"` at :459, so an absent flag is TLS off.
                 smtp_tls: self.credential(KEY_SMTP_TLS).as_deref() == Some("1"),
-                caldav_url: self
-                    .credential(KEY_CALDAV_URL)
-                    .filter(|url| !url.is_empty()),
-                carddav_url: self
-                    .credential(KEY_CARDDAV_URL)
-                    .filter(|url| !url.is_empty()),
+                caldav_url: with_account(
+                    self.credential(KEY_CALDAV_URL)
+                        .filter(|url| !url.is_empty()),
+                    email,
+                ),
+                carddav_url: with_account(
+                    self.credential(KEY_CARDDAV_URL)
+                        .filter(|url| !url.is_empty()),
+                    email,
+                ),
             }
             .build(),
         )
@@ -450,6 +475,56 @@ mod tests {
         }
         .build();
         assert_eq!(provider.imap, None);
+    }
+
+    /// v1 substitutes the account address into `{username}` at ten sites
+    /// (`capability.py:152`-`:489`). The built-in Google row ships the token in *both* DAV
+    /// URLs (`providers.py:49`, `:51`), so without this every Google calendar and contact
+    /// request would go out with a literal `{username}` in the path and 404.
+    #[test]
+    fn the_placeholder_is_substituted_in_both_dav_urls() {
+        let found = adapter(&[])
+            .resolve_with("dylan@gmail.com")
+            .expect("gmail is a mapped provider");
+        assert_eq!(
+            found.caldav_url.as_deref(),
+            Some("https://www.google.com/calendar/dav/dylan@gmail.com/user")
+        );
+        assert_eq!(
+            found.carddav_url.as_deref(),
+            Some("https://www.googleapis.com/carddav/v1/principals/dylan@gmail.com/lists/default/")
+        );
+        // The dead field stays dead: v1 declares the token in
+        // `caldav_principal_template` and never reads that field anywhere, so substituting
+        // it (or worse, wiring the template into a request) would invent behaviour.
+        assert_eq!(
+            found.caldav_principal_template.as_deref(),
+            Some("/calendar/dav/{username}/user")
+        );
+    }
+
+    /// A stored custom URL can carry the token too — v1 substitutes it in the same way
+    /// (`capability.py:489` is exactly that line for the caldav half).
+    #[test]
+    fn a_custom_url_is_substituted_like_a_built_in_one() {
+        let rows = [
+            (KEY_EMAIL, "dylan@example.org"),
+            (KEY_IMAP_HOST, "mx.example"),
+            (KEY_CALDAV_URL, "https://dav.example/{username}/"),
+            (
+                KEY_CARDDAV_URL,
+                "https://dav.example/addressbooks/{username}/",
+            ),
+        ];
+        let found = adapter(&rows).provider().expect("custom resolves");
+        assert_eq!(
+            found.caldav_url.as_deref(),
+            Some("https://dav.example/dylan@example.org/")
+        );
+        assert_eq!(
+            found.carddav_url.as_deref(),
+            Some("https://dav.example/addressbooks/dylan@example.org/")
+        );
     }
 
     #[test]

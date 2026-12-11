@@ -390,13 +390,50 @@ pub trait MailTransport: Send + Sync {
     fn forward(&self, to: &[String], subject: &str, body: &str) -> Value;
 }
 
+/// A new calendar event, as v1's `create_event` receives it (`caldav_handler.py:304-383`,
+/// over the params assembled at `capability.py:656-657`).
+///
+/// A struct rather than six positional `&str`s because v1 reads every value out of one
+/// params dict, and `summary`-then-`start`-then-`end`-then-`note` in a signature is an
+/// invitation to transpose two of them silently. `Option` is load-bearing, not tidying:
+/// `location`, `description` and `RRULE` are written **only when truthy** (`:349-359`),
+/// so `None` and `Some("")` both mean "omit" here, and only `recurrence` distinguishes
+/// further — a *present but invalid* rule is its own error (`:356-358`), never a drop.
+/// `calendar` is a **preference**: v1 picks the case-sensitive name match and otherwise
+/// takes `calendars[0]` (`:331-334`), so an unknown calendar is not an error.
+///
+/// Why `create` takes this while `update` still takes a map: the two v1 paths really do
+/// differ. Creation has a fixed field set; `_apply_event_updates` (`:407-437`) keys on
+/// *presence*, and the guards are asymmetric — `summary`/`dtstart`/`dtend` test
+/// `in params and params[...] is not None` (so `""` **blanks** the property), while
+/// `location`/`description`/`recurrence` test `in params` and then truthiness (so `""`
+/// **removes** it). A map states that directly; a struct would hide the difference.
+#[derive(Clone, Debug, Default)]
+pub struct EventDraft {
+    /// v1 `summary`, stripped at `:312`; empty is the error at `:316-317`.
+    pub summary: String,
+    /// v1 `dtstart`, stripped at `:313`, `parse_utc` at `:324`.
+    pub start: String,
+    /// v1 `dtend`, stripped at `:314`, `parse_utc` at `:325`; empty is `:320-321`.
+    pub end: String,
+    /// v1 `description` (`:338`), written only when truthy.
+    pub note: Option<String>,
+    /// v1 `location` (`:337`), written only when truthy.
+    pub location: Option<String>,
+    /// v1 `calendar_name` (`:339`) — matched at `:331-334`, falling back to the first
+    /// calendar the server lists.
+    pub calendar: Option<String>,
+    /// v1 `recurrence` (`:340`), an RRULE string handed to `vRecur.from_ical`.
+    pub recurrence: Option<String>,
+}
+
 /// The CalDAV half: v1 opens a client per call (`capability.py:483`
 /// `_open_caldav_client`), runs one closure (`capability.py:643` `_run_caldav`);
 /// the handlers are `_th_create_event` (`:656`), `_th_update_event` (`:659`),
 /// `_th_delete_event` (`:662`), `_th_list_events` (`:665`), `_th_get_event`
 /// (`:668`), `_th_find_free_slots` (`:671`), `_th_get_attendees` (`:676`).
 pub trait CalendarStore: Send + Sync {
-    fn create(&self, summary: &str, start: &str, end: &str, note: &str) -> Value;
+    fn create(&self, event: &EventDraft) -> Value;
 
     fn update(&self, uid: &str, updates: &Map<String, Value>) -> Value;
 

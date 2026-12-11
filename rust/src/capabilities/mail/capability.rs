@@ -17,7 +17,7 @@ use crate::agent::capability::{
 use crate::capabilities::base::CapabilityCommon;
 use crate::capabilities::contact_resolver::{ContactIndex, index_person};
 use crate::capabilities::ports::{
-    CalendarStore, ContactSource, EmailTriage, ImapMail, ImapSession, MailTransport,
+    CalendarStore, ContactSource, EmailTriage, EventDraft, ImapMail, ImapSession, MailTransport,
     SearchCriterion,
 };
 
@@ -586,13 +586,18 @@ mod tests {
     }
 
     impl CalendarStore for FakeCalendar {
-        fn create(&self, summary: &str, start: &str, end: &str, note: &str) -> Value {
+        fn create(&self, event: &EventDraft) -> Value {
             let log = self.log.clone();
+            // Every field is recorded, in v1's param order, so a test can see a dropped
+            // location or recurrence rather than only the fact that create was called.
             let row = vec![
-                summary.to_string(),
-                start.to_string(),
-                end.to_string(),
-                note.to_string(),
+                event.summary.clone(),
+                event.start.clone(),
+                event.end.clone(),
+                event.note.clone().unwrap_or_default(),
+                event.location.clone().unwrap_or_default(),
+                event.calendar.clone().unwrap_or_default(),
+                event.recurrence.clone().unwrap_or_default(),
             ];
             log.with(move |calls| calls.calendar.push(("create", row)));
             self.script.calendar.clone()
@@ -1035,6 +1040,70 @@ mod tests {
     /// handed. What the capability owes is that the caller's own string reaches the
     /// seam un-rendered: `_imap_date` (`:83-88`) belongs to the layer that puts the
     /// token on the wire, and the echo beside it is the param as typed (`:346`).
+    /// The card advertises seven properties (`:2300-2308`) and v1's `create_event` reads
+    /// seven (`caldav_handler.py:312-317`, `:337-340`). Before the seam carried them, three
+    /// were dropped here and nothing in this file noticed, because no test looked. So this
+    /// one asserts the whole row, in v1's order, rather than just that create ran.
+    #[test]
+    fn a_created_event_carries_every_param_the_card_advertises() {
+        let h = harness(Script::default(), &[], (false, true, false));
+        run(
+            &h.cap,
+            "create_event",
+            &params(&[
+                ("summary", json(r#""Standup""#)),
+                ("dtstart", json(r#""2026-12-14T09:00:00+00:00""#)),
+                ("dtend", json(r#""2026-12-14T09:15:00+00:00""#)),
+                ("description", json(r#""Daily sync""#)),
+                ("location", json(r#""Studio""#)),
+                ("calendar_name", json(r#""Work""#)),
+                ("recurrence", json(r#""FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR""#)),
+            ]),
+        );
+        let seen = h.log.peek(|calls| calls.calendar.clone());
+        assert_eq!(
+            seen,
+            vec![(
+                "create",
+                vec![
+                    "Standup".to_string(),
+                    "2026-12-14T09:00:00+00:00".to_string(),
+                    "2026-12-14T09:15:00+00:00".to_string(),
+                    "Daily sync".to_string(),
+                    "Studio".to_string(),
+                    "Work".to_string(),
+                    "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".to_string(),
+                ],
+            )],
+        );
+    }
+
+    /// Absent is not blank. v1 writes location/description only when truthy
+    /// (`:349-359`), so an omitted param must reach the implementor as `None` and land in
+    /// the row as the empty string the seam treats as absent — never as the literal text
+    /// of another param, and never as a property on the VEVENT.
+    #[test]
+    fn an_omitted_optional_reaches_the_store_as_absent() {
+        let h = harness(Script::default(), &[], (false, true, false));
+        run(
+            &h.cap,
+            "create_event",
+            &params(&[
+                ("summary", json(r#""One-off""#)),
+                ("dtstart", json(r#""2026-12-14T09:00:00+00:00""#)),
+                ("dtend", json(r#""2026-12-14T09:15:00+00:00""#)),
+            ]),
+        );
+        let seen = h.log.peek(|calls| calls.calendar.clone());
+        assert_eq!(seen.len(), 1);
+        let row = &seen[0].1;
+        assert_eq!(row.len(), 7);
+        assert_eq!(row[3], "");
+        assert_eq!(row[4], "");
+        assert_eq!(row[5], "");
+        assert_eq!(row[6], "");
+    }
+
     #[test]
     fn the_date_echo_belongs_to_the_caller_not_the_server() {
         let window = json(r#"{"emails":[],"count":0,"query":{"date_from":"2026-11-04"}}"#);
@@ -1693,6 +1762,19 @@ fn param_as_text(params: &Map<String, Value>, key: &str) -> String {
     }
 }
 
+/// The same coercion as [`param_as_text`], but reporting an empty result as `None`.
+///
+/// v1 writes `(cast(str, params.get(k)) or "")` and then tests truthiness before adding
+/// the property (`caldav_handler.py:337-340`, `:349-359`), so an absent key, a null and an
+/// empty string all mean the same thing to the ICS writer. Returning `Option` keeps that
+/// merged at the seam instead of re-testing it in the implementor — but note this is
+/// create-side only. On the *update* path v1 distinguishes absent from empty for
+/// location/description/recurrence (`:422-436`), so those go through the map untouched.
+fn text_or_none(params: &Map<String, Value>, key: &str) -> Option<String> {
+    let text = param_as_text(params, key);
+    if text.is_empty() { None } else { Some(text) }
+}
+
 // --- manage_email -----------------------------------------------------------
 
 /// v1 `_th_manage_email` (`capability.py:531-532`) → `imap_handler.manage_email`
@@ -2295,13 +2377,21 @@ impl MailTool for CreateEvent {
     }
 
     fn handle(&self, inner: &MailInner, params: &Map<String, Value>) -> Value {
-        let summary = param_as_text(params, "summary");
-        let start = param_as_text(params, "dtstart");
-        let end = param_as_text(params, "dtend");
-        let note = param_as_text(params, "description");
-        with_calendar(inner, |calendar| {
-            calendar.create(&summary, &start, &end, &note)
-        })
+        // v1 `create_event` reads seven params (`caldav_handler.py:312-317`, `:337-340`)
+        // and the tool card advertises all of them (`:2286-2289` above), so all seven are
+        // handed on. Dropping `location`, `calendar` and `recurrence` here was a silent
+        // betrayal of the schema: the model was told it could repeat an event in a named
+        // calendar and got a one-off in whatever the server listed first.
+        let event = EventDraft {
+            summary: param_as_text(params, "summary"),
+            start: param_as_text(params, "dtstart"),
+            end: param_as_text(params, "dtend"),
+            note: text_or_none(params, "description"),
+            location: text_or_none(params, "location"),
+            calendar: text_or_none(params, "calendar_name"),
+            recurrence: text_or_none(params, "recurrence"),
+        };
+        with_calendar(inner, move |calendar| calendar.create(&event))
     }
 }
 
