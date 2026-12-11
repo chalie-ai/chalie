@@ -6,6 +6,15 @@
     calc(var(--space-lg) + env(safe-area-inset-left, 0px));
 }
 
+#app::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg);
+  z-index: 1;
+}
+
 .wizard .back {
   display: inline-flex;
   align-items: center;
