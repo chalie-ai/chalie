@@ -13,6 +13,7 @@ use crate::error::{AppError, AppResult};
 pub(crate) const SESSION_COOKIE_NAME: &str = "chalie_session";
 
 const HEALTH_PATH: &str = "health";
+#[cfg(desktop)]
 const READY_PATH: &str = "ready";
 const STATUS_PATH: &str = "api/auth/status";
 const LOGIN_PATH: &str = "api/auth/login";
@@ -66,6 +67,7 @@ async fn health(client: &reqwest::Client, address: &ServerAddress) -> AppResult<
     Err(not_chalie(&url, response.status()))
 }
 
+#[cfg(desktop)]
 pub(crate) async fn is_ready(address: &ServerAddress) -> bool {
     let url = match endpoint(address, READY_PATH) {
         Ok(url) => url,

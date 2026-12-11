@@ -1,18 +1,20 @@
-use std::process::Command;
-use std::thread;
-
-use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::utils::config::{FrontendDist, WebviewUrl, WindowConfig};
 use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{AppHandle, Manager, Url, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri_plugin_opener::OpenerExt;
+
+#[cfg(desktop)]
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
 use crate::config::{self, ServerAddress};
 use crate::watcher::{self, MAIN_WINDOW};
 
+#[cfg(desktop)]
 const RELOAD: &str = "reload";
 
 const CHANGE_SERVER: &str = "change-server";
 
+#[cfg(desktop)]
 const CHANGE_SERVER_MENU: &str = "change-server-menu";
 
 const APP_PAGE: &str = "tauri://localhost";
@@ -142,15 +144,10 @@ fn download_allowed(url: &Url, server: Option<&ServerAddress>) -> bool {
     watcher::is_served_by(url, address)
 }
 
-fn open_externally(url: &Url) {
-    let url = url.to_string();
-    thread::spawn(
-        move || match Command::new("/usr/bin/open").arg(&url).status() {
-            Ok(status) if status.success() => {}
-            Ok(status) => log::warn!("the Mac could not open {url}: open exited with {status}"),
-            Err(problem) => log::warn!("the Mac could not be asked to open {url}: {problem}"),
-        },
-    );
+fn open_externally(app: &AppHandle, url: &Url) {
+    if let Err(problem) = app.opener().open_url(url.as_str(), None::<&str>) {
+        log::warn!("the browser was not asked to open {url}: {problem}");
+    }
 }
 
 fn guarded<'a>(
@@ -163,7 +160,7 @@ fn guarded<'a>(
         .on_navigation(move |url| match verdict(&navigating, url) {
             Verdict::Server | Verdict::App => true,
             Verdict::External => {
-                open_externally(url);
+                open_externally(&navigating, url);
                 false
             }
             Verdict::Refused => {
@@ -198,7 +195,7 @@ fn new_window(app: &AppHandle, url: &Url) -> NewWindowResponse<Wry> {
             }
             None => log::warn!("there is no {MAIN_WINDOW} window to show {url} in"),
         },
-        Verdict::External => open_externally(url),
+        Verdict::External => open_externally(app, url),
         Verdict::App | Verdict::Refused => {
             log::warn!("a page asked for a window on {url}, which the app does not open");
         }
@@ -215,6 +212,7 @@ fn main_config(app: &AppHandle) -> tauri::Result<&WindowConfig> {
         .ok_or(tauri::Error::WindowNotFound)
 }
 
+#[cfg(desktop)]
 fn change_server_target(app: &AppHandle) -> tauri::Result<Url> {
     let config = main_config(app)?;
     Ok(change_server_page(&app_page(app, &config.url)?))
@@ -222,14 +220,18 @@ fn change_server_target(app: &AppHandle) -> tauri::Result<Url> {
 
 pub(crate) fn open_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let config = main_config(app)?;
-    guarded(
+    let window = guarded(
         app,
         WebviewWindowBuilder::from_config(app, config)?
             .initialization_script(app_flag(&app_page(app, &config.url)?)),
     )
-    .build()
+    .build()?;
+    #[cfg(target_os = "ios")]
+    crate::keyboard::follow(&window);
+    Ok(window)
 }
 
+#[cfg(desktop)]
 pub(crate) fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let menu = Menu::default(app)?;
     add_change_server(app, &menu)?;
@@ -237,6 +239,7 @@ pub(crate) fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     Ok(menu)
 }
 
+#[cfg(desktop)]
 fn add_reload(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     let reload = MenuItem::with_id(app, RELOAD, "Reload", true, Some("CmdOrCtrl+R"))?;
     for item in menu.items()? {
@@ -251,6 +254,7 @@ fn add_reload(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(desktop)]
 fn add_change_server(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     let Some(host) = app_menu(app, menu)? else {
         log::warn!("the app has no menu at all, so it has no Change Server item");
@@ -269,6 +273,7 @@ fn add_change_server(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     host.insert(&change_server, below_about + 1)
 }
 
+#[cfg(desktop)]
 fn app_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<Option<Submenu<Wry>>> {
     let name = &app.package_info().name;
     let mut first = None;
@@ -286,6 +291,7 @@ fn app_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<Option<Submenu<W
     Ok(first)
 }
 
+#[cfg(desktop)]
 fn below_about(host: &Submenu<Wry>) -> tauri::Result<usize> {
     let items = host.items()?;
     for (index, item) in items.iter().enumerate() {
@@ -299,6 +305,7 @@ fn below_about(host: &Submenu<Wry>) -> tauri::Result<usize> {
     Ok(items.len())
 }
 
+#[cfg(desktop)]
 pub(crate) fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     if event.id() == CHANGE_SERVER_MENU {
         show_change_server(app);
@@ -320,6 +327,7 @@ pub(crate) fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
+#[cfg(desktop)]
 fn show_change_server(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         log::warn!("there is no {MAIN_WINDOW} window to open the change-server wizard in");

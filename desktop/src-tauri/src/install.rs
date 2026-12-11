@@ -207,6 +207,7 @@ pub(crate) async fn install_and_register(
         Some(credentials),
         &session,
     )
+    .await
 }
 
 pub(crate) async fn start_installed_chalie(

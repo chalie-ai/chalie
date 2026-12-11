@@ -7,7 +7,7 @@ rust-version = "1.77.2"
 
 [lib]
 name = "chalie_desktop_lib"
-crate-type = ["lib"]
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2.6.3", features = [] }
@@ -18,6 +18,7 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.11.3", features = [] }
 tauri-plugin-log = "2"
+tauri-plugin-opener = "2"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls"] }
 tokio = { version = "1", default-features = false, features = [
   "sync",
@@ -26,5 +27,47 @@ tokio = { version = "1", default-features = false, features = [
   "io-util",
 ] }
 libc = "0.2"
-mdns-sd = "0.22.1"
 if-addrs = "0.15"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+astro-dnssd = "0.3.11"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.4"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "objc2",
+  "CFCGTypes",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "objc2-core-foundation",
+  "block2",
+  "NSObject",
+  "NSString",
+  "NSDictionary",
+  "NSArray",
+  "NSHTTPCookie",
+  "NSNotification",
+  "NSOperation",
+  "NSValue",
+  "NSGeometry",
+] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "objc2-core-foundation",
+  "block2",
+  "UIView",
+  "UIResponder",
+  "UIScrollView",
+  "UIWindow",
+] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "objc2-core-foundation",
+  "block2",
+  "WKWebViewConfiguration",
+  "WKWebsiteDataStore",
+  "WKHTTPCookieStore",
+] }

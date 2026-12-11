@@ -640,7 +640,7 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 .thread-panel {
   position: fixed;
-  inset: 56px 0 0;
+  inset: var(--presence-bar-h) 0 0;
   z-index: 120;
   display: flex;
   flex-direction: column;
@@ -653,7 +653,7 @@ onBeforeUnmount(() => {
 }
 
 .thread-panel--delegate {
-  inset: 56px 0 0 auto;
+  inset: var(--presence-bar-h) 0 0 auto;
   width: min(760px, 95%);
   border-left: 1px solid var(--line);
   z-index: 140;

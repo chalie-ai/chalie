@@ -2,6 +2,11 @@
   --sidebar-w: 248px;
   --sidebar-w-collapsed: 64px;
   --topbar-h: 56px;
+
+  --safe-top: env(safe-area-inset-top);
+  --safe-right: env(safe-area-inset-right);
+  --safe-bottom: env(safe-area-inset-bottom);
+  --safe-left: env(safe-area-inset-left);
 }
 
 *,
@@ -24,7 +29,7 @@ body {
 .app-shell {
   display: grid;
   grid-template-columns: var(--sidebar-w) 1fr;
-  grid-template-rows: var(--topbar-h) 1fr auto;
+  grid-template-rows: calc(var(--topbar-h) + var(--safe-top)) 1fr auto;
   grid-template-areas: 'sidebar topbar' 'sidebar main' 'sidebar asks';
   min-height: 100vh;
   position: relative;
@@ -42,7 +47,7 @@ body {
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  padding: 0 var(--space-lg);
+  padding: var(--safe-top) max(var(--space-lg), var(--safe-right)) 0 max(var(--space-lg), var(--safe-left));
   background: var(--surface);
   position: sticky;
   top: 0;
@@ -201,6 +206,7 @@ tr:hover > .row-actions .icon-btn,
   height: 100vh;
   overflow: hidden;
   z-index: 60;
+  padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left);
 }
 
 .sidebar-brand {
@@ -417,7 +423,7 @@ tr:hover > .row-actions .icon-btn,
 }
 
 .ask-dock:not(:empty) {
-  padding: var(--space-sm) var(--space-lg);
+  padding: var(--space-sm) max(var(--space-lg), var(--safe-right)) max(var(--space-sm), var(--safe-bottom)) max(var(--space-lg), var(--safe-left));
   background: var(--surface);
   box-shadow: 0 -1px 0 var(--line), 0 -8px 24px rgb(0 0 0 / 0.16);
 }
@@ -1508,7 +1514,9 @@ input[type='checkbox'] {
 
 @media (max-width: 900px) {
   .main { overflow-x: hidden; }
-  .ask-dock:not(:empty) { padding: var(--space-sm) var(--space-md); }
+  .ask-dock:not(:empty) {
+    padding: var(--space-sm) max(var(--space-md), var(--safe-right)) max(var(--space-sm), var(--safe-bottom)) max(var(--space-md), var(--safe-left));
+  }
   .main-inner { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .panel-header { flex-direction: column; align-items: flex-start; gap: 10px; }
   .panel-header-actions { width: 100%; flex-wrap: wrap; }
@@ -1535,7 +1543,10 @@ input[type='checkbox'] {
   .list-card-header { flex-wrap: wrap; gap: var(--space-sm); }
   .list-card-actions { width: 100%; justify-content: flex-end; }
 
-  .topbar { padding: 0 12px; gap: 8px; }
+  .topbar {
+    padding: var(--safe-top) max(12px, var(--safe-right)) 0 max(12px, var(--safe-left));
+    gap: 8px;
+  }
   .topbar-center { display: none; }
   .crumb span:first-child + .sep,
   .crumb span:first-child { display: none; }

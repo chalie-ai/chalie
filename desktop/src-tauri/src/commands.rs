@@ -1,18 +1,23 @@
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
-use crate::config::{self, Credentials, ServerAddress, ServerConfig};
+use crate::config::{self, Credentials, Mode, ServerAddress, ServerConfig};
 use crate::discovery::{self, DiscoveredServer};
 use crate::error::{AppError, AppResult};
-use crate::install::{self, InstallState, Plan};
 use crate::server::{self, ServerStatus};
 use crate::session;
 use crate::watcher;
+
+#[cfg(desktop)]
+use crate::install::{self, InstallState, Plan};
+#[cfg(desktop)]
+use tauri::State;
 
 #[derive(Debug, Serialize)]
 pub(crate) struct SetupState {
     server: Option<String>,
     local: Option<String>,
+    can_install: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -34,8 +39,31 @@ pub(crate) async fn get_setup_state(app: AppHandle) -> AppResult<SetupState> {
         Some(address) => log::info!("setup state: configured for {address}"),
         None => log::info!("setup state: not configured"),
     }
-    let local = Plan::for_this_mac().map(|plan| plan.address.to_string());
-    Ok(SetupState { server, local })
+    Ok(SetupState {
+        server,
+        local: install_address(),
+        can_install: cfg!(desktop),
+    })
+}
+
+#[cfg(desktop)]
+fn install_address() -> Option<String> {
+    Plan::for_this_mac().map(|plan| plan.address.to_string())
+}
+
+#[cfg(mobile)]
+fn install_address() -> Option<String> {
+    None
+}
+
+#[cfg(desktop)]
+async fn mode_when_saving(address: &ServerAddress) -> Mode {
+    install::mode_when_saving(address).await
+}
+
+#[cfg(mobile)]
+async fn mode_when_saving(_address: &ServerAddress) -> Mode {
+    Mode::Remote
 }
 
 #[tauri::command]
@@ -74,7 +102,7 @@ pub(crate) async fn connect(
     password: String,
 ) -> AppResult<()> {
     let address = ServerAddress::parse(&address)?;
-    let mode = install::mode_when_saving(&address).await;
+    let mode = mode_when_saving(&address).await;
     let credentials = Credentials { username, password };
     session::connect_and_show(&window, &address, mode, &credentials).await
 }
@@ -85,10 +113,11 @@ pub(crate) async fn enter_without_credentials(
     address: String,
 ) -> AppResult<bool> {
     let address = ServerAddress::parse(&address)?;
-    let mode = install::mode_when_saving(&address).await;
+    let mode = mode_when_saving(&address).await;
     session::enter_without_credentials(&window, &address, mode).await
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub(crate) async fn install_local(
     window: WebviewWindow,
@@ -110,17 +139,14 @@ pub(crate) async fn create_account(
     password: String,
 ) -> AppResult<()> {
     let address = ServerAddress::parse(&address)?;
-    let mode = install::mode_when_saving(&address).await;
+    let mode = mode_when_saving(&address).await;
     let credentials = Credentials { username, password };
     let cookie = server::register(&address, &credentials).await?;
-    session::show(&window, &address, mode, Some(&credentials), &cookie)
+    session::show(&window, &address, mode, Some(&credentials), &cookie).await
 }
 
 #[tauri::command]
-pub(crate) async fn auto_connect(
-    window: WebviewWindow,
-    state: State<'_, InstallState>,
-) -> AppResult<AutoConnectResult> {
+pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnectResult> {
     let app = window.app_handle();
     let Some(config) = config::read(app)? else {
         return Err(AppError::Config {
@@ -128,20 +154,25 @@ pub(crate) async fn auto_connect(
         });
     };
     log::info!("relaunch: signing in again to {}", config.address);
+    #[cfg_attr(mobile, allow(unused_mut))]
     let mut outcome = sign_in_again(&window, &config).await;
-    let plan = Plan::for_this_mac();
-    let stopped_local = matches!((&outcome, &plan), (Err(problem), Some(plan))
-        if plan.is_stopped_local(&config, problem));
-    if let (true, Some(plan)) = (stopped_local, &plan) {
-        watcher::disarm(app);
-        log::info!(
-            "{} is not answering, and this Mac's own Chalie is installed; starting it",
-            config.address
-        );
-        outcome = match install::start_or_wait(app, plan, &state, &config.address).await {
-            Ok(()) => sign_in_again(&window, &config).await,
-            Err(problem) => Err(problem),
-        };
+    #[cfg(desktop)]
+    {
+        let plan = Plan::for_this_mac();
+        let stopped_local = matches!((&outcome, &plan), (Err(problem), Some(plan))
+            if plan.is_stopped_local(&config, problem));
+        if let (true, Some(plan)) = (stopped_local, &plan) {
+            let state = app.state::<InstallState>();
+            watcher::disarm(app);
+            log::info!(
+                "{} is not answering, and this Mac's own Chalie is installed; starting it",
+                config.address
+            );
+            outcome = match install::start_or_wait(app, plan, &state, &config.address).await {
+                Ok(()) => sign_in_again(&window, &config).await,
+                Err(problem) => Err(problem),
+            };
+        }
     }
     match outcome {
         Ok(()) => Ok(AutoConnectResult {

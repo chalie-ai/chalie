@@ -7,6 +7,7 @@ use tokio::time::sleep;
 
 use crate::config::{self, ServerAddress, ServerConfig};
 use crate::error::AppError;
+#[cfg(desktop)]
 use crate::install::{self, InstallState, Plan};
 use crate::server::{self, SessionCookie, SESSION_COOKIE_NAME};
 use crate::session;
@@ -42,6 +43,7 @@ pub(crate) fn install(app: &AppHandle) {
             answering: true,
             failing_login: false,
             hold_off_until: None,
+            #[cfg(desktop)]
             plan: Plan::for_this_mac(),
         }
         .run(),
@@ -72,6 +74,7 @@ struct Watch {
     answering: bool,
     failing_login: bool,
     hold_off_until: Option<Instant>,
+    #[cfg(desktop)]
     plan: Option<Plan>,
 }
 
@@ -98,7 +101,7 @@ impl Watch {
             log::warn!("the session watcher has no {MAIN_WINDOW} window to keep signed in");
             return;
         };
-        let held = held_session(&window, &config.address);
+        let held = held_session(&window, &config.address).await;
         match server::status_with_session(&config.address, held.as_ref()).await {
             Err(problem) => {
                 if self.answering {
@@ -108,6 +111,7 @@ impl Watch {
                         config.address
                     );
                 }
+                #[cfg(desktop)]
                 self.maybe_start_native(&window, &config, &problem).await;
             }
             Ok(status) => {
@@ -122,6 +126,7 @@ impl Watch {
         }
     }
 
+    #[cfg(desktop)]
     async fn maybe_start_native(
         &mut self,
         window: &WebviewWindow,
@@ -164,7 +169,7 @@ impl Watch {
             Ok(Some(credentials)) => credentials,
             Ok(None) => {
                 match server::already_let_in(address).await {
-                    Ok(Some(session)) => self.restore(window, address, &session),
+                    Ok(Some(session)) => self.restore(window, address, &session).await,
                     Ok(None) => self.hand_back_to_the_wizard(
                         window,
                         &format!("there is no stored login for {address} any more"),
@@ -187,7 +192,7 @@ impl Watch {
         let was_failing = self.failing_login;
         self.failing_login = false;
         match outcome {
-            Ok(session) => self.restore(window, address, &session),
+            Ok(session) => self.restore(window, address, &session).await,
             Err(AppError::InvalidCredentials) => self.hand_back_to_the_wizard(
                 window,
                 &format!("the stored login for {address} was rejected"),
@@ -214,7 +219,7 @@ impl Watch {
     fn hand_back_to_the_wizard(&self, window: &WebviewWindow, why: &str) {
         disarm(&self.app);
         let showing = window.url().ok();
-        if self.showing_change_server(showing.as_ref()) {
+        if showing_change_server(self.watcher.wizard_page.as_ref(), showing.as_ref()) {
             log::info!("{why}, but the change-server wizard is open, so it is left alone");
             return;
         }
@@ -228,43 +233,57 @@ impl Watch {
         }
     }
 
-    fn showing_change_server(&self, page: Option<&Url>) -> bool {
-        let Some(wizard) = &self.watcher.wizard_page else {
-            return false;
-        };
-        page.is_some_and(|page| windows::shows_change_server(page, wizard))
-    }
-
-    fn restore(&self, window: &WebviewWindow, address: &ServerAddress, session: &SessionCookie) {
-        if let Err(problem) = session::hand_over_session(window, address, session) {
+    async fn restore(
+        &self,
+        window: &WebviewWindow,
+        address: &ServerAddress,
+        session: &SessionCookie,
+    ) {
+        let wizard = self.watcher.wizard_page.clone();
+        let saved = address.clone();
+        let handed = session::hand_over_session(window, address, session, move |window| {
+            back_on_the_server(window, &saved, wizard.as_ref());
+            Ok(())
+        })
+        .await;
+        if let Err(problem) = handed {
             log::warn!(
                 "the new session for {address} could not be handed to the window: {problem}"
             );
-            return;
-        }
-        let showing = window.url().ok();
-        if self.showing_change_server(showing.as_ref()) {
-            log::info!("{address} was signed in again, but the change-server wizard stays open");
-            return;
-        }
-        let back = match showing {
-            Some(url) if is_served_by(&url, address) && !is_login_page(&url) => window.reload(),
-            _ => match address.base_url() {
-                Ok(root) => window.navigate(root),
-                Err(problem) => {
-                    log::warn!("the window could not be put back on {address}: {problem}");
-                    return;
-                }
-            },
-        };
-        match back {
-            Ok(()) => log::info!("session restored for {address}"),
-            Err(problem) => log::warn!("the window could not be put back on {address}: {problem}"),
         }
     }
 }
 
-fn held_session(window: &WebviewWindow, address: &ServerAddress) -> Option<SessionCookie> {
+fn showing_change_server(wizard: Option<&Url>, page: Option<&Url>) -> bool {
+    let Some(wizard) = wizard else {
+        return false;
+    };
+    page.is_some_and(|page| windows::shows_change_server(page, wizard))
+}
+
+fn back_on_the_server(window: &WebviewWindow, address: &ServerAddress, wizard: Option<&Url>) {
+    let showing = window.url().ok();
+    if showing_change_server(wizard, showing.as_ref()) {
+        log::info!("{address} was signed in again, but the change-server wizard stays open");
+        return;
+    }
+    let back = match showing {
+        Some(url) if is_served_by(&url, address) && !is_login_page(&url) => window.reload(),
+        _ => match address.base_url() {
+            Ok(root) => window.navigate(root),
+            Err(problem) => {
+                log::warn!("the window could not be put back on {address}: {problem}");
+                return;
+            }
+        },
+    };
+    match back {
+        Ok(()) => log::info!("session restored for {address}"),
+        Err(problem) => log::warn!("the window could not be put back on {address}: {problem}"),
+    }
+}
+
+async fn held_session(window: &WebviewWindow, address: &ServerAddress) -> Option<SessionCookie> {
     let url = match address.base_url() {
         Ok(url) => url,
         Err(problem) => {
@@ -272,7 +291,11 @@ fn held_session(window: &WebviewWindow, address: &ServerAddress) -> Option<Sessi
             return None;
         }
     };
-    let cookies = match window.cookies_for_url(url) {
+    #[cfg(not(target_os = "ios"))]
+    let cookies = window.cookies_for_url(url);
+    #[cfg(target_os = "ios")]
+    let cookies = crate::cookies::cookies_for(window, &url).await;
+    let cookies = match cookies {
         Ok(cookies) => cookies,
         Err(problem) => {
             log::warn!("the window's cookies for {address} could not be read: {problem}");

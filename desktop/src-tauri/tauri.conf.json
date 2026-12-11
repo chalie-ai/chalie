@@ -36,7 +36,12 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "infoPlist": "Info.macos.plist"
+    },
+    "iOS": {
+      "developmentTeam": "XRLZMC462N",
+      "minimumSystemVersion": "15.0"
     }
   }
 }

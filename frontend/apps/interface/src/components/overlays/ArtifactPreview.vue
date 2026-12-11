@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 .artifact-preview {
   position: fixed;
-  inset: 56px 0 0;
+  inset: var(--presence-bar-h) 0 0;
   z-index: 150;
   display: flex;
   flex-direction: column;

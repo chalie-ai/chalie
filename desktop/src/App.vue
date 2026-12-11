@@ -52,6 +52,7 @@ const step = ref<Step>('loading');
 const savedServer = ref('');
 const address = ref('');
 const localAddress = ref('');
+const canInstall = ref(false);
 const servers = ref<DiscoveredServer[]>([]);
 const username = ref('');
 const notice = ref('');
@@ -86,6 +87,7 @@ async function start(): Promise<void> {
     const setup = await getSetupState();
     if (token !== current) return;
     localAddress.value = setup.local ?? '';
+    canInstall.value = setup.can_install;
     savedServer.value = setup.server ?? '';
     if (setup.server == null || changingServer) {
       await search();
@@ -266,6 +268,7 @@ function backToSaved(): void {
 
     <NoServers
       v-else-if="step === 'none'"
+      :can-install="canInstall"
       @install="chooseInstall"
       @manual="askForAddress"
       @search="search"
@@ -291,7 +294,7 @@ function backToSaved(): void {
     />
 
     <InstallLocal
-      v-else-if="step === 'install'"
+      v-else-if="step === 'install' && canInstall"
       :address="address"
       @sign-in="signInInstead"
       @back="backToStart"

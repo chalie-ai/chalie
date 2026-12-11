@@ -1,4 +1,6 @@
 <script setup lang="ts">
+defineProps<{ canInstall: boolean }>();
+
 const emit = defineEmits<{
   (e: 'install'): void;
   (e: 'manual'): void;
@@ -14,11 +16,15 @@ const emit = defineEmits<{
   </p>
 
   <div class="choices">
-    <button type="button" class="btn btn-primary" @click="emit('install')">
+    <button v-if="canInstall" type="button" class="btn btn-primary" @click="emit('install')">
       Install Chalie on this computer
       <small>Set it up here. It runs in the background and starts when your computer does.</small>
     </button>
-    <button type="button" class="btn" @click="emit('manual')">
+    <button
+      type="button"
+      :class="canInstall ? 'btn' : 'btn btn-primary'"
+      @click="emit('manual')"
+    >
       Connect to my Chalie
       <small>Chalie already runs on another computer or server you own.</small>
     </button>

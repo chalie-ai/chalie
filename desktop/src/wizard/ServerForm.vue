@@ -40,7 +40,8 @@ async function connect(): Promise<void> {
     <fieldset :disabled="busy">
       <label for="address">Address</label>
       <input id="address" v-model="input" required autocapitalize="off" autocorrect="off"
-             spellcheck="false" placeholder="192.168.1.20 or chalie.example.com" />
+             spellcheck="false" inputmode="url" enterkeyhint="go"
+             placeholder="192.168.1.20 or chalie.example.com" />
 
       <Message v-if="failure" tone="error" :text="failure.text" :detail="failure.detail" />
 

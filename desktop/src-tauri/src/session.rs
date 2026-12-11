@@ -1,6 +1,9 @@
+use tauri::webview::Cookie;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::config::{self, Credentials, Mode, Scheme, ServerAddress, ServerConfig};
+#[cfg(target_os = "ios")]
+use crate::cookies;
 use crate::error::{AppError, AppResult};
 use crate::server::{self, SessionCookie, SESSION_COOKIE_NAME};
 use crate::watcher;
@@ -12,7 +15,7 @@ pub(crate) async fn connect_and_show(
     credentials: &Credentials,
 ) -> AppResult<()> {
     let session = server::login(address, credentials).await?;
-    show(window, address, mode, Some(credentials), &session)
+    show(window, address, mode, Some(credentials), &session).await
 }
 
 pub(crate) async fn enter_without_credentials(
@@ -23,27 +26,27 @@ pub(crate) async fn enter_without_credentials(
     let Some(session) = server::already_let_in(address).await? else {
         return Ok(false);
     };
-    show(window, address, mode, None, &session)?;
+    show(window, address, mode, None, &session).await?;
     Ok(true)
 }
 
-pub(crate) fn show(
+pub(crate) async fn show(
     window: &WebviewWindow,
     address: &ServerAddress,
     mode: Mode,
     credentials: Option<&Credentials>,
     session: &SessionCookie,
 ) -> AppResult<()> {
-    hand_over_session(window, address, session)?;
-    config::write(
-        window.app_handle(),
-        &ServerConfig {
-            address: address.clone(),
-            mode,
-            credentials: credentials.cloned(),
-        },
-    )?;
-    navigate_to_server(window, address)?;
+    let saved = ServerConfig {
+        address: address.clone(),
+        mode,
+        credentials: credentials.cloned(),
+    };
+    hand_over_session(window, address, session, move |window| {
+        config::write(window.app_handle(), &saved)?;
+        navigate_to_server(window, &saved.address)
+    })
+    .await?;
     watcher::arm(window.app_handle(), address);
     Ok(())
 }
@@ -52,10 +55,11 @@ pub(crate) fn stored_login(app: &AppHandle) -> AppResult<Option<Credentials>> {
     Ok(config::read(app)?.and_then(|config| config.credentials))
 }
 
-pub(crate) fn hand_over_session(
+pub(crate) async fn hand_over_session(
     window: &WebviewWindow,
     address: &ServerAddress,
     session: &SessionCookie,
+    then: impl FnOnce(&WebviewWindow) -> AppResult<()> + Send + 'static,
 ) -> AppResult<()> {
     if address.scheme() == Scheme::Http && session.cookie().secure() == Some(true) {
         return Err(AppError::Webview {
@@ -70,12 +74,35 @@ pub(crate) fn hand_over_session(
     cookie.set_domain(address.host().to_string());
     cookie.unset_expires();
     cookie.set_max_age(None);
+    store_session_cookie(window, address, cookie, then).await
+}
+
+#[cfg(not(target_os = "ios"))]
+async fn store_session_cookie(
+    window: &WebviewWindow,
+    address: &ServerAddress,
+    cookie: Cookie<'static>,
+    then: impl FnOnce(&WebviewWindow) -> AppResult<()>,
+) -> AppResult<()> {
     window.set_cookie(cookie).map_err(|e| AppError::Webview {
         message: format!("the cookie was refused: {e}"),
     })?;
     confirm_cookie_stored(window, address.host())?;
     log::info!("cookie {SESSION_COOKIE_NAME} set for {}", address.host());
-    Ok(())
+    then(window)
+}
+
+#[cfg(target_os = "ios")]
+async fn store_session_cookie(
+    window: &WebviewWindow,
+    address: &ServerAddress,
+    cookie: Cookie<'static>,
+    then: impl FnOnce(&WebviewWindow) -> AppResult<()> + Send + 'static,
+) -> AppResult<()> {
+    let host = address.host().to_string();
+    cookies::store(window, &cookie).await?;
+    log::info!("cookie {SESSION_COOKIE_NAME} set for {host}");
+    then(window)
 }
 
 fn navigate_to_server(window: &WebviewWindow, address: &ServerAddress) -> AppResult<()> {
@@ -86,6 +113,7 @@ fn navigate_to_server(window: &WebviewWindow, address: &ServerAddress) -> AppRes
     })
 }
 
+#[cfg(not(target_os = "ios"))]
 fn confirm_cookie_stored(window: &WebviewWindow, host: &str) -> AppResult<()> {
     let stored = window.cookies().map_err(|e| AppError::Webview {
         message: format!("the cookie store could not be read back: {e}"),

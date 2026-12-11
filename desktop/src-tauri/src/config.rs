@@ -11,11 +11,14 @@ use tauri::{AppHandle, Manager, Url};
 use crate::error::{AppError, AppResult, INVALID_ADDRESS_PREFIX};
 
 pub(crate) const DEFAULT_PORT: u16 = 31025;
+#[cfg(desktop)]
 pub(crate) const LOCAL_HOST: &str = "localhost";
 
 const CONFIG_FILE_NAME: &str = "config.json";
 const CONFIG_TEMP_FILE_NAME: &str = "config.json.tmp";
+#[cfg(desktop)]
 const LOOPBACK_IPV4: &str = "127.0.0.1";
+#[cfg(desktop)]
 const LOOPBACK_IPV6: &str = "[::1]";
 const HTTP_PORT: u16 = 80;
 const HTTPS_PORT: u16 = 443;
@@ -28,6 +31,7 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
+    #[cfg(desktop)]
     pub(crate) fn for_host(host: &str) -> Self {
         if [LOCAL_HOST, LOOPBACK_IPV4, LOOPBACK_IPV6]
             .iter()
@@ -77,6 +81,7 @@ pub(crate) struct ServerAddress {
 }
 
 impl ServerAddress {
+    #[cfg(desktop)]
     pub(crate) fn local() -> AppResult<Self> {
         Self::checked(Scheme::Http, LOCAL_HOST, DEFAULT_PORT)
     }
