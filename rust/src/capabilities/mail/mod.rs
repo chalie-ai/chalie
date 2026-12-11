@@ -10,6 +10,7 @@
 
 pub mod dav;
 mod email;
+mod imap_wire;
 mod lines;
 mod mime_body;
 mod mime_names;
@@ -20,6 +21,10 @@ mod vevent;
 mod xml;
 
 pub use email::Email;
+pub use imap_wire::{
+    FETCH_BODYSTRUCTURE, FETCH_HEADER, FETCH_RFC822, FetchResult, FetchValue, Folder, ImapClient,
+    ImapConnection, Mailbox, Search,
+};
 pub use lines::{Component, LineError, Property, Stream, read_calendar_stream, read_stream};
 pub use mime_body::{
     Header, MailError, Part, attachment_meta, extract_attachments, extract_body, parse_headers,

@@ -80,4 +80,25 @@ ring = "0.17"
 base64 = "0.22"
 zeroize = "1"
 
+# IMAP wire client (src/capabilities/mail/imap_wire.rs): TLS for `imap://`
+# hosts. v1 gets TLS from imaplib's `ssl.create_default_context()` inside
+# `imapclient.IMAPClient(host, port=port, ssl=tls, timeout=timeout)`
+# (imap_handler.py:274); we need a TLS stack we can drive with std::net's
+# blocking `set_read_timeout`/`set_write_timeout`, so rustls. Cargo.lock grows
+# by ZERO packages — measured at this HEAD: `grep -c '^name =' Cargo.lock`
+# 400 -> 400 with a two-line diff (the two edges in chalie's own list), and
+# `cargo tree -e no-dev | wc -l` 1063 -> 1067 — four lines, not two: rustls
+# prints `(*)` at its new edge because its subtree is already printed under
+# hyper-rustls, while rustls-native-certs' own two children (rustls-pki-types,
+# security-framework) are re-printed under it as `(*)`. Both are because
+# rustls 0.23.48 is already compiled with exactly the feature set
+# ring,std,tls12 through sqlx 0.8.6 (runtime-tokio-rustls), and rustls-native-
+# certs 0.8.5 is already in the lock as a transitive dependency.
+# `rustls-native-certs`, not `webpki-roots`, because v1 trusts the OS store and
+# verifies the hostname: `load_native_certs` into a `RootCertStore` plus
+# `ServerName::try_from` is exactly that. webpki-roots 1.0.12 sits in the lock
+# as the fallback for a host with no system store; not wired.
+rustls = { version = "=0.23.48", default-features = false, features = ["std", "ring", "tls12"] }
+rustls-native-certs = "=0.8.5"
+
 [dev-dependencies]

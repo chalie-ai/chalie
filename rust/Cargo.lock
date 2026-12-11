@@ -418,6 +418,8 @@ dependencies = [
  "laravel-rust",
  "libsqlite3-sys",
  "ring",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2",
