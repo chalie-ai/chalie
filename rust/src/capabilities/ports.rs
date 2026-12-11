@@ -449,7 +449,14 @@ pub trait CalendarStore: Send + Sync {
 
     fn list(&self, start: &str, end: &str) -> Value;
 
-    fn get(&self, uid: &str) -> Value;
+    /// v1 `get_event` (`caldav_handler.py:514-546`) branches on *which param the
+    /// caller set*, never on the shape of the string: a non-empty `uid` searches by
+    /// UID (`:526-530`), otherwise a non-empty `title` does a unique substring match
+    /// (`:532-540`); both empty is the error at `:524-525`. Carrying one identifier
+    /// here destroys that distinction and makes the tool card's promise of title
+    /// matching (`capability.rs:2328`) unsatisfiable, so the seam carries both and
+    /// the precedence stays v1's.
+    fn get(&self, uid: &str, title: &str) -> Value;
 
     fn free_slots(&self, start: &str, end: &str) -> Value;
 

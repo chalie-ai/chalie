@@ -628,10 +628,15 @@ mod tests {
             self.script.calendar.clone()
         }
 
-        fn get(&self, uid: &str) -> Value {
+        fn get(&self, uid: &str, title: &str) -> Value {
             let log = self.log.clone();
-            let uid = uid.to_string();
-            log.with(move |calls| calls.calendar.push(("get", vec![uid])));
+            // Both identifiers are recorded, so a test can see a title collapsed into
+            // the UID slot rather than only the fact that get was called.
+            log.with(move |calls| {
+                calls
+                    .calendar
+                    .push(("get", vec![uid.to_string(), title.to_string()]))
+            });
             self.script.calendar.clone()
         }
 
@@ -1035,11 +1040,6 @@ mod tests {
         assert_eq!(body["query"]["keyword"], Value::String("word".to_string()));
     }
 
-    /// The `query` dict is v1's handler's (`:329-359`), so it comes back over the seam
-    /// and the capability writes no keys into it — not even for the filter it was
-    /// handed. What the capability owes is that the caller's own string reaches the
-    /// seam un-rendered: `_imap_date` (`:83-88`) belongs to the layer that puts the
-    /// token on the wire, and the echo beside it is the param as typed (`:346`).
     /// The card advertises seven properties (`:2300-2308`) and v1's `create_event` reads
     /// seven (`caldav_handler.py:312-317`, `:337-340`). Before the seam carried them, three
     /// were dropped here and nothing in this file noticed, because no test looked. So this
@@ -1104,6 +1104,50 @@ mod tests {
         assert_eq!(row[6], "");
     }
 
+    /// v1's `get_event` picks its branch from *which* param the caller set
+    /// (`caldav_handler.py:524-532`), and the card advertises `title` (`:2328`). So a
+    /// title-only lookup must arrive as a title: while the seam took one identifier
+    /// this searched the UID slot for the word "Standup" and answered
+    /// `Event not found (UID: Standup)` where v1 returns the event.
+    #[test]
+    fn a_title_lookup_arrives_as_a_title_not_a_uid() {
+        let h = harness(Script::default(), &[], (false, true, false));
+        run(
+            &h.cap,
+            "get_event",
+            &params(&[("title", json(r#""Standup""#))]),
+        );
+        assert_eq!(
+            h.log.peek(|calls| calls.calendar.clone()),
+            vec![("get", vec!["".to_string(), "Standup".to_string()])],
+        );
+    }
+
+    /// Both identifiers travel even when the caller sets both, so v1's precedence
+    /// (uid wins, `:526`) is applied by the store that owns the lookup rather than by
+    /// this layer, and neither empty value silently becomes the other's fallback.
+    #[test]
+    fn both_identifiers_reach_the_store_and_uid_keeps_priority() {
+        let h = harness(Script::default(), &[], (false, true, false));
+        run(
+            &h.cap,
+            "get_event",
+            &params(&[
+                ("uid", json(r#""a1b2c3""#)),
+                ("title", json(r#""Standup""#)),
+            ]),
+        );
+        assert_eq!(
+            h.log.peek(|calls| calls.calendar.clone()),
+            vec![("get", vec!["a1b2c3".to_string(), "Standup".to_string()])],
+        );
+    }
+
+    /// The `query` dict is v1's handler's (`:329-359`), so it comes back over the seam
+    /// and the capability writes no keys into it — not even for the filter it was
+    /// handed. What the capability owes is that the caller's own string reaches the
+    /// seam un-rendered: `_imap_date` (`:83-88`) belongs to the layer that puts the
+    /// token on the wire, and the echo beside it is the param as typed (`:346`).
     #[test]
     fn the_date_echo_belongs_to_the_caller_not_the_server() {
         let window = json(r#"{"emails":[],"count":0,"query":{"date_from":"2026-11-04"}}"#);
@@ -2302,7 +2346,7 @@ const DESC_CALDAV_UID: &str = "CalDAV event UID";
 const DESC_CALDAV_RRULE: &str = "Optional RFC-5545 recurrence rule (RRULE) for a repeating event, e.g. 'FREQ=DAILY', 'FREQ=WEEKLY;BYDAY=MO,WE,FR', 'FREQ=MONTHLY'. Omit for a one-off event.";
 
 /// v1 `get_event` (`capability.py:668-669`) → `caldav_handler.get_event`
-/// (`:531-578`): UID first, then a unique title substring.
+/// (`:514-546`): UID first, then a unique title substring.
 pub struct GetEvent;
 
 impl MailTool for GetEvent {
@@ -2332,11 +2376,11 @@ impl MailTool for GetEvent {
     fn handle(&self, inner: &MailInner, params: &Map<String, Value>) -> Value {
         let uid = param_as_text(params, "uid");
         let title = param_as_text(params, "title");
-        // The seam takes one identifier, so the caller's two become the one v1
-        // would have tried first; the title fallback inside a failed UID lookup is
-        // the seam's, or a widening — see the report.
-        let which = if uid.is_empty() { title } else { uid };
-        with_calendar(inner, |calendar| calendar.get(&which))
+        // Both travel to the store. v1's branch is decided by which param was set
+        // (`caldav_handler.py:524-532`), so collapsing them here into whichever is
+        // non-empty would answer a title lookup as if it were a UID and return
+        // `Event not found (UID: Standup)` where v1 returns the event.
+        with_calendar(inner, |calendar| calendar.get(&uid, &title))
     }
 }
 
