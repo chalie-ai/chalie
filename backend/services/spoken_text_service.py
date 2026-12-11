@@ -73,7 +73,7 @@ class SpokenTextService:
         SpokenRule("url", _URL_RE, _spoken_url),
         SpokenRule("emoji", _EMOJI_RE, ""),
         SpokenRule("number range", _NUMBER_RANGE_RE, r"\1 to \2"),
-        SpokenRule("hash", _HASH_RE, ""),
+        SpokenRule("hash", _HASH_RE, "a commit"),
     )
 
     @classmethod
