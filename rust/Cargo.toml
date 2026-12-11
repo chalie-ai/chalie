@@ -100,6 +100,15 @@ zeroize = "1"
 # as the fallback for a host with no system store; not wired.
 rustls = { version = "=0.23.48", default-features = false, features = ["std", "ring", "tls12"] }
 rustls-native-certs = "=0.8.5"
+# Chalie owns no SMTP grammar. laravel-rust 0.2.0 has a mail pipeline -- core
+# `src/lib.rs:37` declares `pub mod mail` ungated, over the implementation in
+# laravel-rust-notifications/src/mail/ -- but its MailerConfig ships Resend, SES,
+# Log, Failover and Custom only: no SMTP transport and nothing inbound (plan
+# ledger row 95). lettre supplies the submit client under the framework's
+# `Transport` seam, registered through `Drivers::extend` rather than a bespoke
+# creds type. Cost measured before the commit: Cargo.lock 400 -> 404 names,
+# rustls held at =0.23.48, no tokio. Rejected: `imap` 2.4.1, +18 names and
+# chrono into a graph D17 unified on jiff.
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "rustls", "ring", "rustls-native-certs"] }
 
 [dev-dependencies]
