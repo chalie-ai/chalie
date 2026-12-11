@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Sequence
 from typing import ClassVar, NamedTuple
 
 from models.model import Model
 from services.database import Database
+from services.word_match import haystack, mentions
 
 
 class MemoryPointer(NamedTuple):
@@ -404,8 +404,8 @@ class MemoryRow(Model):
     def matches(
         cls, text: str, per_keyword: int = 3, total: int = 24
     ) -> list[MemoryMatch]:
-        haystack = " ".join(text.split()).lower()
-        if not haystack or per_keyword <= 0 or total <= 0:
+        text = haystack(text)
+        if not text or per_keyword <= 0 or total <= 0:
             return []
         conn = cls._bound_connection()
 
@@ -418,8 +418,7 @@ class MemoryRow(Model):
         matched = [
             keyword
             for keyword in vocabulary
-            if keyword in haystack
-            and re.search(r"(?<!\w)" + re.escape(keyword) + r"(?!\w)", haystack)
+            if mentions(keyword, text)
         ]
         if not matched:
             return []
