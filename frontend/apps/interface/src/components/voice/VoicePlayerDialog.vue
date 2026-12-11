@@ -120,8 +120,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   _unsubSpeak?.();
   _close();
-  _ctxStateUnbind?.();
-  _ctxStateUnbind = null;
   _unbindKeyboard();
 });
 
@@ -133,6 +131,13 @@ function _ensureContext(): AudioContext {
   ctx.addEventListener('statechange', listener);
   _ctxStateUnbind = () => ctx.removeEventListener('statechange', listener);
   return ctx;
+}
+
+function _dropContext(): void {
+  _ctxStateUnbind?.();
+  _ctxStateUnbind = null;
+  void _audioCtx?.close().catch(() => {});
+  _audioCtx = null;
 }
 
 async function _resumeContext(ctx: AudioContext): Promise<boolean> {
@@ -148,10 +153,7 @@ async function _resumeContext(ctx: AudioContext): Promise<boolean> {
 async function _revivedContext(): Promise<AudioContext | null> {
   const ctx = _ensureContext();
   if (await _resumeContext(ctx)) return ctx;
-  _ctxStateUnbind?.();
-  _ctxStateUnbind = null;
-  void ctx.close().catch(() => {});
-  _audioCtx = null;
+  _dropContext();
   const fresh = _ensureContext();
   return (await _resumeContext(fresh)) ? fresh : null;
 }
@@ -175,6 +177,7 @@ async function _open(transcriptId: number): Promise<void> {
 
   _resetPlayback();
 
+  _dropContext();
   _ensureContext();
   void _revivedContext();
 
@@ -222,6 +225,7 @@ function _close(): void {
   _openGeneration += 1;
   _fetchAbort?.abort();
   _resetPlayback();
+  _dropContext();
   const d = dialogEl.value;
   if (d?.open) d.close();
   _unbindKeyboard();
