@@ -10,6 +10,7 @@
 
 pub mod dav;
 mod email;
+mod imap_session;
 mod imap_wire;
 mod lines;
 mod mime_body;
@@ -21,6 +22,10 @@ mod vevent;
 mod xml;
 
 pub use email::Email;
+pub use imap_session::{
+    ActionFailure, DeleteMail, ImapHandler, MailAction, MarkImportant, MarkRead, MoveToSpam,
+    OutgoingMessage, default_actions,
+};
 pub use imap_wire::{
     FETCH_BODYSTRUCTURE, FETCH_HEADER, FETCH_RFC822, FetchResult, FetchValue, Folder, ImapClient,
     ImapConnection, Mailbox, SEARCH_LIMIT, Search,
