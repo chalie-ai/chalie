@@ -2216,7 +2216,7 @@ fn window_of(params: &Map<String, Value>) -> (String, String) {
     )
 }
 
-/// v1's `_LIST_DEFAULT_LIMIT` / `_LIST_MAX_LIMIT` (`caldav_handler.py:34-35`), which
+/// v1's `_LIST_DEFAULT_LIMIT` / `_LIST_MAX_LIMIT` (`caldav_handler.py:110-111`), which
 /// is what the card's "1-200, default 50" describes.
 fn event_limit(params: &Map<String, Value>) -> usize {
     match params.get("limit").and_then(Value::as_u64) {

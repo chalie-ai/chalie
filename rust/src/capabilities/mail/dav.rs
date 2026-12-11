@@ -21,9 +21,12 @@
 //!   `sync_contacts` falls back to the configured URL as one collection
 //!   (`carddav_handler.py:82-92`). That dead end *is* the behaviour being ported; the fix,
 //!   if there is one, belongs to a v1 bug report rather than to a silent rewrite here.
-//! * A `PUT` carries neither `If-Match` nor `If-None-Match` — neither string appears
-//!   anywhere in the library — so saving an object overwrites whatever the URL holds
-//!   (`davclient.py:758`). There is no optimistic-locking step in v1 to lose.
+//! * A `PUT` of something *new* carries no precondition: v1's only `save()` call passes
+//!   neither `no_overwrite` nor `no_create`, so `_save_plan` returns no wildcard and the
+//!   write overwrites whatever the URL holds. An update over a fetched object is the other
+//!   case, and it is guarded — see [`DavWire::put_if_unchanged`]. (An earlier note here
+//!   claimed `If-Match` "never appears anywhere in the library". It does:
+//!   `calendarobjectresource.py:1305-1325`. That was checked against `davclient.py` only.)
 //!
 //! What v1 got free from `requests` and this port has to ask the seam for is HTTP auth:
 //! the wire writes its own `Authorization: Basic …` because `HttpRequest` carries headers
@@ -78,9 +81,17 @@ pub const CALENDAR_LIST_PROPS: [&str; 5] = [
 /// (`carddav_handler.py:330-340`).
 pub const OBJECT_PROPS: [&str; 1] = ["{DAV:}getetag"];
 /// A `REPORT` asks for the data inline, so one round trip carries the ICS.
-pub const CALENDAR_QUERY_PROPS: [&str; 2] = [
-    "{DAV:}getetag",
+///
+/// `schedule-tag` is not decoration, and dropping it is not a byte-level nicety: caldav
+/// appends `{C}getetag` then `{C}schedule-tag` to every search REPORT of its own accord
+/// (`collection.py:1767-1769`), and the tag it caches from that reply is what decides
+/// **which** precondition header a later `save()` sends. Ask without it and an update
+/// goes out unguarded where v1's went out guarded by `If-Schedule-Tag-Match`.
+/// The order is the measured request transcript, not an alphabet.
+pub const CALENDAR_QUERY_PROPS: [&str; 3] = [
     "{urn:ietf:params:xml:ns:caldav}calendar-data",
+    "{DAV:}getetag",
+    "{urn:ietf:params:xml:ns:caldav}schedule-tag",
 ];
 
 /// The content type a DAV body has to be served as.
@@ -285,17 +296,57 @@ impl DavWire {
         })
     }
 
-    /// Write an object. No conditional header, because v1's library sends none: a save
-    /// replaces whatever the URL holds, and the `412` that would otherwise mean a lost
-    /// update never happens.
+    /// Write an object with no precondition at all — v1's `save_event()` case
+    /// (`caldav_handler.py:365`), where nothing was ever fetched from that URL so the
+    /// library had no cached tag to guard with. Kept apart from
+    /// [`DavWire::put_if_unchanged`] on purpose: a reader must not "tidy" a guarded
+    /// update into an unguarded create.
     pub fn put(
         &self,
         url: &str,
         content_type: &str,
         text: &str,
     ) -> Result<Option<String>, DavError> {
-        let request = HttpRequest::new(Method::Put, url.to_string(), self.timeout)
+        self.put_if_unchanged(url, content_type, text, None, None)
+    }
+
+    /// Write an object, guarded by whatever the earlier reply handed back.
+    ///
+    /// The header choice belongs to caldav 3.7.0, not to taste. v1 calls
+    /// `found_event.save()` with no arguments (`caldav_handler.py:458`), which means
+    /// `precondition="auto"`, and under that setting a cached Schedule-Tag **wins over**
+    /// a cached ETag (`calendarobjectresource.py:1317-1325`):
+    ///
+    /// * a Schedule-Tag goes out as `If-Schedule-Tag-Match`. This is the common case on
+    ///   any server that answers one, and it is why [`CALENDAR_QUERY_PROPS`] asks for it;
+    /// * otherwise a **strong** ETag goes out as `If-Match`. A `W/`-prefixed one never
+    ///   does — `If-Match` compares strongly (RFC 9110 §13.1.1) so a weak tag could never
+    ///   match. GMX hands out weak ETags on a PUT, and an update after one therefore
+    ///   travels unguarded, deliberately, exactly as v1's does;
+    /// * with neither cached, the write is unconditional.
+    ///
+    /// Empty strings count as absent, because that is Python truthiness at `:1322` and an
+    /// empty `If-Match` is a header no server can satisfy.
+    ///
+    /// `If-None-Match` is never sent: the wildcard branch needs `no_overwrite` or
+    /// `no_create`, and v1 passes neither (`_save_plan`, `:1298-1300`).
+    pub fn put_if_unchanged(
+        &self,
+        url: &str,
+        content_type: &str,
+        text: &str,
+        schedule_tag: Option<&str>,
+        etag: Option<&str>,
+    ) -> Result<Option<String>, DavError> {
+        let schedule_tag = schedule_tag.filter(|value| !value.is_empty());
+        let strong_etag = etag.filter(|value| !value.is_empty() && !value.starts_with("W/"));
+        let mut request = HttpRequest::new(Method::Put, url.to_string(), self.timeout)
             .with_raw(content_type, text);
+        if let Some(tag) = schedule_tag {
+            request = request.with_header("If-Schedule-Tag-Match", tag);
+        } else if let Some(tag) = strong_etag {
+            request = request.with_header("If-Match", tag);
+        }
         let reply = self.send(request)?;
         if !matches!(reply.status, 200..=299) {
             return Err(DavError::Status {
@@ -534,8 +585,13 @@ pub fn calendar_query(
         filter.push_str(&format!("<c:time-range start=\"{start}\" end=\"{end}\"/>"));
     }
     if let Some(uid) = uid {
+        // `i;octet`, not `i;unicode-casemap`: caldav's `_collation_str` falls through to
+        // `i;octet` for a UID filter because a UID match is case-sensitive
+        // (`search.py:52-60`, `:145-150`), and a live 3.7.0 transcript confirms it. The
+        // lenient collation would match a UID v1's server refused to match, so it is a
+        // behaviour difference dressed up as an attribute value.
         filter.push_str(&format!(
-            "<c:prop-filter name=\"UID\"><c:text-match collation=\"i;unicode-casemap\" test=\"{t}\">{t}</c:text-match></c:prop-filter>",
+            "<c:prop-filter name=\"UID\"><c:text-match collation=\"i;octet\" test=\"{t}\">{t}</c:text-match></c:prop-filter>",
             t = escape(uid)
         ));
     }
@@ -886,6 +942,88 @@ mod tests {
         assert!(
             call.headers.get("If-Match").is_none() && call.headers.get("If-None-Match").is_none(),
             "v1's library sends no conditional header, so neither does this"
+        );
+    }
+
+    #[test]
+    fn a_cached_schedule_tag_guards_the_write_and_beats_the_etag() {
+        let queue = Queue::new(vec![header_reply(204, "", &[])]);
+        let wire = DavWire::new(queue.clone(), Duration::from_secs(10));
+        wire.put_if_unchanged(
+            "https://cal.example/cal/1.ics",
+            ICS_TYPE,
+            "BEGIN:VCALENDAR",
+            Some("st-9"),
+            Some("\"v1\""),
+        )
+        .expect("written");
+        let call = &queue.calls()[0];
+        // save()'s default is precondition="auto", under which the tag wins (:1322).
+        assert_eq!(
+            call.headers
+                .get("If-Schedule-Tag-Match")
+                .and_then(Value::as_str),
+            Some("st-9")
+        );
+        assert!(
+            call.headers.get("If-Match").is_none(),
+            "two preconditions cannot travel on one PUT, so the tag that loses is dropped"
+        );
+    }
+
+    #[test]
+    fn a_weak_etag_is_never_sent_as_if_match() {
+        let queue = Queue::new(vec![header_reply(204, "", &[])]);
+        let wire = DavWire::new(queue.clone(), Duration::from_secs(10));
+        wire.put_if_unchanged(
+            "https://cal.example/cal/1.ics",
+            ICS_TYPE,
+            "BEGIN:VCALENDAR",
+            None,
+            Some("W/\"v1\""),
+        )
+        .expect("written");
+        let call = &queue.calls()[0];
+        assert!(
+            call.headers.get("If-Match").is_none(),
+            "If-Match compares strongly, so a weak tag could never match and v1 omits it"
+        );
+    }
+
+    #[test]
+    fn a_strong_etag_guards_the_write_when_no_tag_was_cached() {
+        let queue = Queue::new(vec![header_reply(204, "", &[])]);
+        let wire = DavWire::new(queue.clone(), Duration::from_secs(10));
+        wire.put_if_unchanged(
+            "https://cal.example/cal/1.ics",
+            ICS_TYPE,
+            "BEGIN:VCALENDAR",
+            Some(""),
+            Some("\"v1\""),
+        )
+        .expect("written");
+        let call = &queue.calls()[0];
+        assert_eq!(
+            call.headers.get("If-Match").and_then(Value::as_str),
+            Some("\"v1\"")
+        );
+        assert!(call.headers.get("If-Schedule-Tag-Match").is_none());
+    }
+
+    #[test]
+    fn a_report_asks_for_the_tag_that_decides_the_update_precondition() {
+        let body = calendar_query(None, Some("uid-1"), &CALENDAR_QUERY_PROPS).expect("built");
+        assert!(body.contains("<c:calendar-data/>"), "{body}");
+        assert!(body.contains("<d:getetag/>"), "{body}");
+        assert!(body.contains("<c:schedule-tag/>"), "{body}");
+        assert!(
+            body.find("<c:calendar-data/>") < body.find("<d:getetag/>")
+                && body.find("<d:getetag/>") < body.find("<c:schedule-tag/>"),
+            "the props travel in the order the library appends them, not sorted"
+        );
+        assert!(
+            body.contains("collation=\"i;octet\""),
+            "a UID match is case-sensitive in caldav, so octet is what goes on the wire"
         );
     }
 
