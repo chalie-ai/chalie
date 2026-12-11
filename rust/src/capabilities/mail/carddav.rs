@@ -638,6 +638,14 @@ impl MailMonitor for CarddavContacts {
         }
         Value::Null
     }
+
+    /// v1 `open_client` (`carddav_handler.py:53-66`): the principal PROPFIND *is* the
+    /// credential check, and its failure is the verdict `capability.py:204` consumes.
+    /// The sync leg above throws the same verdict away because v1's monitor leg throws
+    /// it away; this one returns it, because v1's probe leg keeps it.
+    fn probe(&self, url: &str, username: &str, password: &str) -> Option<bool> {
+        Some(self.open(url, username, password))
+    }
 }
 
 #[cfg(test)]
@@ -1211,6 +1219,39 @@ mod tests {
             index.looked_up(),
             vec![("ann".to_string(), 1), ("nobody".to_string(), 1)],
             "P5: limit 1, and a blank identifier never reaches the index"
+        );
+    }
+
+    #[test]
+    fn the_probe_leg_answers_through_the_trait_and_costs_one_request() {
+        // The capability layer holds the value as `Arc<dyn MailMonitor>`, so the verdict
+        // has to arrive through the trait and not only through the inherent `open` above.
+        // `None` here would be read by `leg_live` as "keep the flag" (divergence 1), which
+        // is the whole reason this impl exists.
+        let (wire, _index, source) = seams();
+        let monitor: Arc<dyn MailMonitor> = Arc::new(source);
+        assert_eq!(
+            monitor.probe("http://dav.invalid/dav/", "me", "pw"),
+            Some(true),
+            "carddav_handler.py:53-66, capability.py:204: a principal PROPFIND that answers is v1's `client is not None`"
+        );
+        assert_eq!(
+            wire.transcript(),
+            vec!["PROPFIND http://dav.invalid/dav/"],
+            "P11: the probe is one request — no REPORT, no indexing, no side effect"
+        );
+
+        let (wire, index, source) = seams();
+        wire.edit(|script| script.principal = 401);
+        let monitor: Arc<dyn MailMonitor> = Arc::new(source);
+        assert_eq!(
+            monitor.probe("http://dav.invalid/dav/", "me", "pw"),
+            Some(false),
+            "a refused credential answers false, never the `None` of a door that cannot answer"
+        );
+        assert!(
+            index.keys().is_empty(),
+            "and it indexes nothing while doing so"
         );
     }
 
