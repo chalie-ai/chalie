@@ -16,6 +16,9 @@
 //! what makes a capability callable as an `Ability` from the step loop.
 
 mod base;
+// The container is crate-internal: `app.rs` boots it, and a route reaches it through
+// `boot::registry()`, never as part of this module's public surface.
+pub(crate) mod boot;
 mod contact_resolver;
 mod home;
 mod imessage;
@@ -83,104 +86,131 @@ pub type WiredBuilder = Arc<dyn Fn() -> Arc<dyn AbstractCapability> + Send + Syn
 /// The seams the wired packages are built against. Each package takes only the
 /// fields it uses; mail's IMAP, SMTP, CalDAV and CardDAV seams join this once the
 /// mail stages land.
+/// Every field is optional, and that is the whole design.
+///
+/// v1 does not ask whether a package's dependencies exist: it imports the module, and an
+/// `ImportError` (or anything else the constructor raises) is caught per package and the
+/// package is simply not in the registry (`__init__.py:57-64`). An absent seam here is the
+/// compile-time equivalent — the I/O behind it has no production implementor yet — so the
+/// package is left out rather than built against a fake that would answer successfully with
+/// nothing behind it. Registering a capability whose every call silently returns an empty
+/// list is the one failure mode worse than not registering it: v1's UI shows
+/// `is_connected()` false, and a stub would show it true.
 pub struct Seams {
-    pub http: Arc<dyn HttpFetch>,
-    pub credentials: Arc<dyn CredentialStore>,
-    pub manifests: Arc<dyn ManifestSource>,
-    pub home_events: Arc<dyn HomeEvents>,
-    pub home_bridge: Arc<dyn HomeStateBridge>,
-    pub apple_script: Arc<dyn AppleScript>,
-    pub telegram_api: Arc<dyn TelegramApi>,
+    pub http: Option<Arc<dyn HttpFetch>>,
+    pub credentials: Option<Arc<dyn CredentialStore>>,
+    pub manifests: Option<Arc<dyn ManifestSource>>,
+    pub home_events: Option<Arc<dyn HomeEvents>>,
+    pub home_bridge: Option<Arc<dyn HomeStateBridge>>,
+    pub apple_script: Option<Arc<dyn AppleScript>>,
+    pub telegram_api: Option<Arc<dyn TelegramApi>>,
     /// The 2FA ask a UniFi sign-in blocks on; `NoCode` until the messaging layer is
     /// reachable from the capability registry.
-    pub code: Arc<dyn PromptedCode>,
+    pub code: Option<Arc<dyn PromptedCode>>,
 }
+
+/// The package directories discovery knows about — the five `*_capability` directories
+/// committed at `<repo>/backend/capabilities`, which is what v1's
+/// `sorted(capabilities_dir.iterdir())` yields on a stock install (`__init__.py:27`).
+///
+/// Spelled out instead of read from disk, because v2's binary cannot import what it was not
+/// compiled with (`agent-style-forks.md`), so the walk is a compile-time list. Its only job
+/// is to make the gap between "on disk" and "wired" reportable: see [`boot`].
+pub const PACKAGES: [&str; 5] = [
+    "home_capability",
+    "imessage_capability",
+    "mail_capability",
+    "telegram_capability",
+    "ubiquiti_capability",
+];
 
 /// The wired packages, in the order v1's `sorted(capabilities_dir.iterdir())`
 /// yields them (`__init__.py:27`). `mail` joins as its stages land.
 pub fn wired_packages(seams: &Seams) -> Vec<Wired> {
-    vec![
-        Wired {
+    let mut wired = Vec::new();
+
+    // Each block is v1's per-package `try:` in miniature: without its seams the package is
+    // not constructed, and nothing here can panic on the way.
+    if let (Some(http), Some(events), Some(bridge), Some(credentials), Some(manifests)) = (
+        seams.http.clone(),
+        seams.home_events.clone(),
+        seams.home_bridge.clone(),
+        seams.credentials.clone(),
+        seams.manifests.clone(),
+    ) {
+        wired.push(Wired {
             package: "home_capability",
             id: "home",
-            build: {
-                let (http, events, bridge, credentials, manifests) = (
-                    Arc::clone(&seams.http),
-                    Arc::clone(&seams.home_events),
-                    Arc::clone(&seams.home_bridge),
-                    Arc::clone(&seams.credentials),
-                    Arc::clone(&seams.manifests),
-                );
-                Arc::new(move || {
-                    Arc::new(HomeCapability::new(
-                        Arc::clone(&http),
-                        Arc::clone(&events),
-                        Arc::clone(&bridge),
-                        Arc::clone(&credentials),
-                        Arc::clone(&manifests),
-                    ))
-                })
-            },
-        },
-        Wired {
+            build: Arc::new(move || {
+                Arc::new(HomeCapability::new(
+                    Arc::clone(&http),
+                    Arc::clone(&events),
+                    Arc::clone(&bridge),
+                    Arc::clone(&credentials),
+                    Arc::clone(&manifests),
+                ))
+            }),
+        });
+    }
+
+    if let (Some(script), Some(credentials), Some(manifests)) = (
+        seams.apple_script.clone(),
+        seams.credentials.clone(),
+        seams.manifests.clone(),
+    ) {
+        wired.push(Wired {
             package: "imessage_capability",
             id: "imessage",
-            build: {
-                let (script, credentials, manifests) = (
-                    Arc::clone(&seams.apple_script),
-                    Arc::clone(&seams.credentials),
-                    Arc::clone(&seams.manifests),
-                );
-                Arc::new(move || {
-                    Arc::new(ImessageCapability::new(
-                        Arc::clone(&script),
-                        Arc::clone(&credentials),
-                        Arc::clone(&manifests),
-                    ))
-                })
-            },
-        },
-        Wired {
+            build: Arc::new(move || {
+                Arc::new(ImessageCapability::new(
+                    Arc::clone(&script),
+                    Arc::clone(&credentials),
+                    Arc::clone(&manifests),
+                ))
+            }),
+        });
+    }
+
+    if let (Some(api), Some(credentials), Some(manifests)) = (
+        seams.telegram_api.clone(),
+        seams.credentials.clone(),
+        seams.manifests.clone(),
+    ) {
+        wired.push(Wired {
             package: "telegram_capability",
             id: "telegram",
-            build: {
-                let (api, credentials, manifests) = (
-                    Arc::clone(&seams.telegram_api),
-                    Arc::clone(&seams.credentials),
-                    Arc::clone(&seams.manifests),
-                );
-                Arc::new(move || {
-                    Arc::new(TelegramCapability::new(
-                        Arc::clone(&api),
-                        Arc::clone(&credentials),
-                        Arc::clone(&manifests),
-                    ))
-                })
-            },
-        },
-        Wired {
+            build: Arc::new(move || {
+                Arc::new(TelegramCapability::new(
+                    Arc::clone(&api),
+                    Arc::clone(&credentials),
+                    Arc::clone(&manifests),
+                ))
+            }),
+        });
+    }
+
+    if let (Some(http), Some(code), Some(credentials), Some(manifests)) = (
+        seams.http.clone(),
+        seams.code.clone(),
+        seams.credentials.clone(),
+        seams.manifests.clone(),
+    ) {
+        wired.push(Wired {
             package: "ubiquiti_capability",
             id: "ubiquiti",
-            build: {
-                let (http, code, credentials, manifests) = (
-                    Arc::clone(&seams.http),
-                    Arc::clone(&seams.code),
-                    Arc::clone(&seams.credentials),
-                    Arc::clone(&seams.manifests),
-                );
-                Arc::new(move || {
-                    Arc::new(UbiquitiCapability::new(
-                        Arc::clone(&http),
-                        Arc::clone(&code),
-                        Arc::clone(&credentials),
-                        Arc::clone(&manifests),
-                    ))
-                })
-            },
-        },
-    ]
-}
+            build: Arc::new(move || {
+                Arc::new(UbiquitiCapability::new(
+                    Arc::clone(&http),
+                    Arc::clone(&code),
+                    Arc::clone(&credentials),
+                    Arc::clone(&manifests),
+                ))
+            }),
+        });
+    }
 
+    wired
+}
 /// v1 `_capabilities_cache` + `load_capabilities()` (`__init__.py:14-72`): the
 /// instances live for the process lifetime so in-memory state such as
 /// `_connected` survives across API calls (`__init__.py:14-15`).
@@ -188,7 +218,15 @@ pub fn wired_packages(seams: &Seams) -> Vec<Wired> {
 /// v1 keys by the manifest id; so does this. The one behavioural difference is
 /// recorded in `rust/plan/agent-style-forks.md`: discovery cannot import an
 /// arbitrary class from a directory, so a package that is on disk but not wired
-/// here is reported as skipped rather than loaded.
+/// here is absent from the registry rather than loaded.
+///
+/// Precisely absent, not skipped: [`CapabilityRegistry::skipped`] is only ever
+/// populated by the missing-manifest rule (`__init__.py:32-33`), because v1's own
+/// skipped list comes from walking the directory, which this port never does. A
+/// package dropped for want of a seam therefore vanishes silently at this layer, and
+/// the caller that knows why has to report it — which is what `services`' boot
+/// container does, mirroring v1's `logger.error("Failed to load capability '%s' ...")`
+/// (`__init__.py:58-64`).
 #[derive(Default)]
 pub struct CapabilityRegistry {
     entries: Vec<(String, Arc<dyn AbstractCapability>)>,

@@ -25,6 +25,14 @@ pub fn configure() -> ApplicationBuilder {
                 crate::seeders::database().await?;
             }
 
+            // Capability discovery, v1's `load_capabilities()` singleton
+            // (capabilities/__init__.py:14-18). Unconditional and synchronous: it reads five
+            // small YAML files and constructs nothing whose seams are missing, so unlike the
+            // seeders above it has no schema to wait for. Deliberately NOT spawned onto a task
+            // and NOT connected — `connect_all()` is a separate call, because a capability that
+            // cannot reach its service must not be able to slow a boot.
+            let _registry = crate::capabilities::boot::boot();
+
             Ok(())
         })
         .with_auth(|auth, _| {
