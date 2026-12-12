@@ -90,14 +90,23 @@ pub fn boot() -> Arc<CapabilityRegistry> {
 /// happens — v1's discovery is triggered by the first caller of `load_capabilities()`,
 /// which in a Rust server would be a request thread doing file I/O for four packages.
 ///
-/// Still unread, and that is a real gap rather than tidiness: the five
-/// `/api/capabilities` routes go on answering `501` until the shared adapter layer that
-/// v1's bodies are built from lands on [`AbstractCapability`] — `is_connected()`,
-/// `unavailable_reason()`, `setup_code()`, `status_note()` are concrete methods on v1's
-/// `AbstractCapability` (`capabilities/base.py`) and today exist only per package, so no
-/// route can name them through the trait object. `get_manifest` covers the manifest-derived
-/// half (`name`, `version`, `description`, `providers`, `fields`); the status half does not.
-/// Remove this attribute in the wave that adds them.
+/// Still unread, because no package can reach it yet — but the reason is not the one this
+/// comment used to give. It claimed the status methods (`is_connected()`,
+/// `unavailable_reason()`, `setup_code()`, `status_note()`) existed only per package, so a
+/// route could not name them through the trait object. That was wrong: all four are default
+/// methods on [`AbstractCapability`] itself (`agent/capability.rs:393-411`), which is exactly
+/// v1's shape — `api/endpoints/capabilities.py:35-46` declares a `_Capability` Protocol whose
+/// entire surface is eleven such methods, and v1's route bodies never call anything else.
+///
+/// What actually keeps these five routes at `501` is upstream of the routes:
+/// [`super::wired_packages`] can only emit a package whose seams are all present, and
+/// `CredentialStore`, `HomeEvents`, `HomeStateBridge`, `AppleScript` and `TelegramApi` have
+/// no production implementor (`HttpFetch`, `ManifestSource` and `PromptedCode` do). So the
+/// registry is empty at boot and there is nothing to enumerate — not an adapter gap. Two
+/// smaller ones remain for the wave that lights them: this function's caller must retain the
+/// [`Manifests`] it builds, because v1's bodies read `name`/`version`/`providers`/`fields`
+/// through `get_manifest(source)`; and `_get_last_sync_at` needs `ToolConfig::get_value`,
+/// ported in `models/tool_configs.rs`.
 #[allow(dead_code)]
 #[must_use]
 pub fn registry() -> Option<Arc<CapabilityRegistry>> {
