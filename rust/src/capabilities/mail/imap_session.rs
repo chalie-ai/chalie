@@ -643,7 +643,7 @@ fn attachment_dir(uid: i64) -> PathBuf {
 
 /// The message a draft appends. `build_outgoing_message` (`:234-262`) — the
 /// builder, its attachment reads and its `guess_type` sniff at `:255` — belongs
-/// to the MailTransport lane, so the draft path asks for the bytes rather than
+/// to the `smtp` lane, so the draft path asks for the bytes rather than
 /// rebuilding a MIME writer here.
 pub trait OutgoingMessage: Send + Sync {
     /// v1 `build_outgoing_message(from_addr, params)` (`:234`) restricted to the
@@ -832,7 +832,7 @@ pub struct ImapHandler {
 impl ImapHandler {
     /// The four collaborators v1 reaches by import or by argument:
     /// `capability.py:469` opens the client, `email_triage.py:58` classifies, the
-    /// `MailTransport` lane composes a draft (`:234`) and `:536` names the four
+    /// `smtp` lane composes a draft (`:234`) and `:536` names the four
     /// manage operations.
     #[must_use]
     pub fn new(
@@ -923,7 +923,7 @@ impl ImapHandler {
     /// v1 `draft_email` (`:457-472`): the three fields are each stripped and all
     /// three are required, the drafts mailbox is resolved by name, and the
     /// composed message is APPENDed with v1's two flags. Composing the message is
-    /// the `MailTransport` lane's [`OutgoingMessage`]; everything else here is
+    /// the `smtp` lane's [`OutgoingMessage`]; everything else here is
     /// the v1 handler's own choreography.
     fn draft_email(&self, to: &str, subject: &str, body: &str) -> Result<Value, MailError> {
         let (to, subject, body) = (to.trim(), subject.trim(), body.trim());
@@ -1561,7 +1561,7 @@ mod tests {
         }
     }
 
-    /// The builder the `MailTransport` lane owns (`:234-262`), standing in for it
+    /// The builder the `smtp` lane owns (`:234-262`), standing in for it
     /// here because composing a message is not this lane to write.
     struct ScriptedMessage;
 

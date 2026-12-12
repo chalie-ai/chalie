@@ -387,17 +387,6 @@ pub trait ImapMail: Send + Sync {
     fn open(&self) -> Option<Box<dyn ImapSession>>;
 }
 
-/// The SMTP half: v1 builds `SmtpCreds` from the stored keys (`capability.py:453`
-/// `_load_smtp_creds`) and sends through the `SmtpCreds` helper in
-/// `mail_capability/imap_handler.py`.
-pub trait MailTransport: Send + Sync {
-    fn send(&self, to: &[String], subject: &str, body: &str, cc: &[String]) -> Value;
-
-    fn reply(&self, to: &str, subject: &str, body: &str) -> Value;
-
-    fn forward(&self, to: &[String], subject: &str, body: &str) -> Value;
-}
-
 /// A new calendar event, as v1's `create_event` receives it (`caldav_handler.py:304-383`,
 /// over the params assembled at `capability.py:656-657`).
 ///

@@ -202,8 +202,7 @@ use crate::agent::capability::{
 use crate::capabilities::base::CapabilityCommon;
 use crate::capabilities::contact_resolver::{ContactIndex, index_person};
 use crate::capabilities::ports::{
-    CalendarStore, ContactSource, EmailTriage, EventDraft, ImapMail, ImapSession, MailTransport,
-    SearchCriterion,
+    CalendarStore, ContactSource, EmailTriage, EventDraft, ImapMail, ImapSession, SearchCriterion,
 };
 
 use super::imap_session::ImapHandler;
@@ -437,18 +436,19 @@ impl MailIngest for ImapHandler {
 // The capability
 // ---------------------------------------------------------------------------
 
-/// The collaborators `MailCapability` is wired against — the five mail seams of
-/// [`crate::capabilities::ports`] plus the contact index v1 feeds from two of
-/// them, and the [`MailIngest`] handover above.
+/// The collaborators `MailCapability` is wired against — the four mail seams of
+/// [`crate::capabilities::ports`] (`ImapMail`, `CalendarStore`, `ContactSource`,
+/// `EmailTriage`), the [`MailIngest`] handover above, [`MailSender`] for the send
+/// leg, [`MailMonitor`] for the CardDAV refresh behind the throttle, and the
+/// contact index v1 feeds from two of them.
 pub struct MailSeams {
     pub imap: Arc<dyn ImapMail>,
     pub ingest: Arc<dyn MailIngest>,
-    /// The half of v1's `_th_send_email` ladder that `MailTransport` cannot
-    /// express yet — see [`MailSender`].
+    /// The whole v1 send leg — `imap_handler.send_email(creds=, params=)`, which
+    /// `_th_send_email` reaches through `capability.py:538-545`.
     pub sender: Arc<dyn MailSender>,
     /// The leg behind v1's 12-cycle throttle (`capability.py:444`).
     pub monitor: Arc<dyn MailMonitor>,
-    pub transport: Arc<dyn MailTransport>,
     pub calendar: Arc<dyn CalendarStore>,
     pub contacts: Arc<dyn ContactSource>,
     pub triage: Arc<dyn EmailTriage>,
@@ -1606,23 +1606,6 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct FakeTransport;
-
-    impl MailTransport for FakeTransport {
-        fn send(&self, _to: &[String], _subject: &str, _body: &str, _cc: &[String]) -> Value {
-            error("MailTransport should not be reached from the capability layer.")
-        }
-
-        fn reply(&self, _to: &str, _subject: &str, _body: &str) -> Value {
-            error("MailTransport should not be reached from the capability layer.")
-        }
-
-        fn forward(&self, _to: &[String], _subject: &str, _body: &str) -> Value {
-            error("MailTransport should not be reached from the capability layer.")
-        }
-    }
-
-    #[derive(Default)]
     struct FakeCalendar {
         log: Recorder,
         script: Script,
@@ -1873,7 +1856,6 @@ mod tests {
                 log: log.clone(),
                 script: script.clone(),
             }),
-            transport: Arc::new(FakeTransport),
             calendar: Arc::new(FakeCalendar {
                 log: log.clone(),
                 script: script.clone(),
@@ -4003,10 +3985,11 @@ pub struct SmtpCredentials {
 
 /// v1 `imap_handler.send_email(creds=, params=)` (`imap_handler.py:474-528`).
 ///
-/// Not [`MailTransport`]: the seam takes `(to, subject, body, cc)` and cannot carry
-/// `in_reply_to`, `attachments` or the `SmtpCreds` v1 passes
-/// (`capability.py:538-545`), and it has no impl yet. This is the call
-/// `imap_handler.py` actually makes; the widened seam should bind to it at pass 10.
+/// This is the call `imap_handler.py` actually makes. It supersedes the narrow
+/// `(to, subject, body, cc)` seam that used to sit in the ports module and was
+/// retired on 12 Dec: that shape cannot carry `in_reply_to`, `attachments` or the
+/// `SmtpCreds` v1 passes (`capability.py:538-545`), which is why the four args were
+/// never enough. Production impl: `LettreMail` in `smtp.rs`.
 pub trait MailSender: Send + Sync {
     fn send(&self, creds: &SmtpCredentials, params: &Map<String, Value>) -> Value;
 }

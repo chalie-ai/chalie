@@ -5,7 +5,7 @@
 //!
 //! This stage is the part with no I/O in it: the address helpers, the provider table,
 //! and triage. The IMAP, CalDAV and CardDAV handlers sit behind the seams in
-//! [`super::ports`] (`ImapMail`, `MailTransport`, `CalendarStore`, `ContactSource`,
+//! [`super::ports`] (`ImapMail`, `CalendarStore`, `ContactSource`,
 //! `EmailTriage`) and arrive with the packages that implement them.
 
 mod caldav;

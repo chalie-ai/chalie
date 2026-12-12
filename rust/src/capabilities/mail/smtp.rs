@@ -8,7 +8,7 @@
 //!
 //! # One implementation, two surfaces
 //!
-//! The capability layer is synchronous: [`super::ports::MailTransport`] is a trait of plain
+//! The capability layer is synchronous: [`super::capability::MailSender`] is a trait of plain
 //! `fn`s returning `serde_json::Value`, [`super::imap_session::OutgoingMessage::compose`] is a
 //! plain `fn`, and all of v1's send path is blocking `smtplib` code. Laravel's framework mail
 //! pipeline is the opposite shape — `Transport::send` is
