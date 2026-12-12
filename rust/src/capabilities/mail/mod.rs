@@ -8,6 +8,7 @@
 //! [`super::ports`] (`ImapMail`, `MailTransport`, `CalendarStore`, `ContactSource`,
 //! `EmailTriage`) and arrive with the packages that implement them.
 
+mod caldav;
 pub mod capability;
 mod carddav;
 mod connect;
@@ -25,6 +26,7 @@ mod vcard;
 mod vevent;
 mod xml;
 
+pub use caldav::Caldav;
 pub use capability::{MailCapability, MailIngest, MailSeams, MailSender, SmtpCredentials, tools};
 pub use carddav::CarddavContacts;
 pub use connect::{CONNECT_TIMEOUT, VaultImap};

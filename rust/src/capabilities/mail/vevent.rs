@@ -76,7 +76,7 @@ const INTEGER_RULE_PARTS: [&str; 9] = [
 const UPPERCASE_RULE_PARTS: [&str; 4] = ["FREQ", "WKST", "BYDAY", "BYWEEKDAY"];
 
 /// The `FREQ` values `vFrequency` accepts (`recur.py:106-113`). Anything else breaks the rule.
-const FREQUENCIES: [&str; 7] = [
+pub(crate) const FREQUENCIES: [&str; 7] = [
     "SECONDLY", "MINUTELY", "HOURLY", "DAILY", "WEEKLY", "MONTHLY", "YEARLY",
 ];
 
