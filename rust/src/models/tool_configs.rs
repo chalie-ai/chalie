@@ -40,7 +40,7 @@
 //!
 //! # Stamps
 //!
-//! `updated_at = datetime('now')` is kept verbatim from v1's statement (`:86`), and
+//! `updated_at = datetime('now')` is kept verbatim from v1's statement (`:83`), and
 //! `created_at`/`updated_at` fall back to the DDL's own `datetime('now')` default
 //! (`:12-13` of the migration, matching v1). That is the space-separated form
 //! `2026-12-12 08:41:02`, unlike the isoformat-with-offset stamps `data_graph` writes.
@@ -193,7 +193,7 @@ impl ToolConfig {
         Ok(())
     }
 
-    /// v1 `delete_all` (`:141-151`): the uninstall wipe.
+    /// v1 `delete_all` (`:142-151`): the uninstall wipe.
     ///
     /// `keep` names **config keys**, not row ids. v1 chains one
     /// `filter("config_key", key, "!=")` per kept key (`:148-149`) over a `tool_name` set
@@ -204,10 +204,18 @@ impl ToolConfig {
     /// placeholder per element. The detour cost two round trips *and* matched on `id`, which
     /// is not what v1 filters on.
     ///
-    /// With nothing kept no predicate is added, so every row for the tool goes, reserved keys
-    /// included — v1 says so in words at `:145-146`. Its `Database.transaction()` at `:150`
-    /// wraps a single statement, which SQLite already executes atomically, so there is nothing
-    /// to gain by mirroring the wrapper.
+    /// With nothing kept, v1 adds no predicate (`:145-146` says so in words) while this side renders
+    /// the empty negated list as `1 = 1` (`builder/compile.rs:503`): both wipe every row for the
+    /// tool, reserved keys included. The equivalence is measured on a real database, not argued.
+    ///
+    /// v1's `Database.transaction()` at `:150` wraps a single statement, which SQLite already
+    /// executes atomically, so there is nothing to gain by mirroring the wrapper. An earlier
+    /// revision of this verb did wrap one, and walked the ids it had just selected — that was not
+    /// only slower, it was broken: `AnyQuery::bind` binds to the *next* placeholder rather than
+    /// appending one (`neutral/query.rs:178`), so with no `?` in the string it shipped `DELETE
+    /// FROM tool_configs WHERE id = ` and SQLite answered `incomplete input`. Only `db::query!`
+    /// interpolation writes the `?` into the text. Uninstall would have thrown and kept every
+    /// credential row — hence the rule: never hand `bind` a string it has no placeholder in.
     pub async fn delete_all(tool_name: &str, keep: &[String]) -> laravel::Result<u64> {
         db::table("tool_configs")
             .filter(col("tool_name").eq(tool_name))
