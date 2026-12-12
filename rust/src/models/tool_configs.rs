@@ -1,7 +1,7 @@
 //! `tool_configs` — v1 `backend/models/tool_config.py` (151 ln, 1.4.5).
 //!
 //! One row per ``(tool_name, config_key)`` pair. v1 calls this "the SOLE DB read
-//! path for ``tool_configs``" (`:58-63`) and "the SOLE DB write path" (`:75-77`), so
+//! path for ``tool_configs``" (`:62-63`) and "the SOLE DB write path" (`:74-75`), so
 //! everything in the port below lives here and nowhere else: the capability routes
 //! (`api/endpoints/capabilities.py:67-74`), the credential seam that capabilities
 //! store their tokens behind, and `last_sync_at` all reach the table through these
@@ -67,7 +67,7 @@ pub struct ToolConfig {
 }
 
 /// 16 lowercase hex characters, the shape of v1's `secrets.token_hex(8)`
-/// (`tool_config.py:79`). Eight bytes straight from `ring`, not a clock: two `set`
+/// (`tool_config.py:76`). Eight bytes straight from `ring`, not a clock: two `set`
 /// calls in the same tick must not collide on a PRIMARY KEY. `None` only if the
 /// platform CSPRNG fails, which the caller turns into an error rather than an insert
 /// with a predictable id.
@@ -103,8 +103,14 @@ impl ToolConfig {
         .await
     }
 
-    /// v1 `set` (`:68-88`): the only writer. The generated id is deliberately thrown
+    /// v1 `set` (`:68-85`): the only writer. The generated id is deliberately thrown
     /// away on conflict — see the module header.
+    ///
+    /// The `ON CONFLICT` clause is the contract: it is what makes a re-`set` update
+    /// rather than grow a second row, and it only works because the DDL declares the
+    /// UNIQUE index. It has no test yet — asserting the string without a database
+    /// merely repeats it — so it waits on the DB-backed model pass alongside
+    /// `data_graph`.
     ///
     /// # Errors
     ///
@@ -225,24 +231,8 @@ mod tests {
         ] {
             assert!(
                 vault_failed_but_locked(&other),
-                "v1 tool_config.py:108 swallows {other} and returns None"
+                "v1 tool_config.py:111-116 swallows {other} and returns None"
             );
         }
-    }
-
-    #[test]
-    fn the_upsert_clause_matches_v1_verbatim() {
-        // The clause is the contract: it is what makes a re-`set` update rather than
-        // grow a second row, and it only works because the DDL declares the UNIQUE index.
-        // Pinned so a future "harmonisation" with models/data_graph.rs (which must NOT
-        // upsert) has to break this first.
-        let sql = "ON CONFLICT(tool_name, config_key) DO UPDATE SET \
-                   config_value = excluded.config_value, \
-                   updated_at = datetime('now')";
-        assert!(sql.contains("excluded.config_value"));
-        assert!(
-            sql.contains("datetime('now')"),
-            "v1 :86 keeps SQL's clock here"
-        );
     }
 }
