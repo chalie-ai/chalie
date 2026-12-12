@@ -215,7 +215,12 @@ impl ToolConfig {
     /// appending one (`neutral/query.rs:178`), so with no `?` in the string it shipped `DELETE
     /// FROM tool_configs WHERE id = ` and SQLite answered `incomplete input`. Only `db::query!`
     /// interpolation writes the `?` into the text. Uninstall would have thrown and kept every
-    /// credential row — hence the rule: never hand `bind` a string it has no placeholder in.
+    /// credential row.
+    ///
+    /// The class is closed, not merely this instance: that revision was the crate's only non-macro
+    /// raw-SQL call site, and there are now no `.bind` calls anywhere in `src`, `examples` or
+    /// `tests`. All 103 raw-SQL sites go through `query!`, which writes its own placeholders, so no
+    /// other verb can be missing one.
     pub async fn delete_all(tool_name: &str, keep: &[String]) -> laravel::Result<u64> {
         db::table("tool_configs")
             .filter(col("tool_name").eq(tool_name))
