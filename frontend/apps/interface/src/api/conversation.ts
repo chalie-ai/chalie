@@ -110,6 +110,7 @@ export interface ThreadBlock {
   type: string;
   channel?: null;
   context_size: number | null;
+  model?: string | null;
   questions?: Ask[];
 }
 

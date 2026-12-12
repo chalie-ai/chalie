@@ -71,6 +71,7 @@ const project = computed(() => projects.byId(newThread.value ? session.newThread
 const hydrated = ref(false);
 const expired = ref(false);
 const blockWorking = ref(false);
+const blockModel = ref<string | null>(null);
 const lastTurnId = ref<number | null>(null);
 const renaming = ref(false);
 const draftName = ref('');
@@ -113,6 +114,8 @@ const agent = computed(() =>
     ? (agents.active.find((row) => row.channel === session.panelDelegate?.channel) ?? null)
     : null,
 );
+
+const subagentModel = computed(() => agent.value?.model ?? blockModel.value);
 
 const parent = computed<{ thread_id: number; type: string } | null>(() => {
   if (!delegateMode) return null;
@@ -204,6 +207,7 @@ async function stopSubagent(): Promise<void> {
 function trackBlock(block: ThreadBlock | DelegateThreadBlock): void {
   blockWorking.value = block.working;
   lastTurnId.value = block.turns.at(-1) ?? null;
+  if (delegateMode) blockModel.value = block.model ?? null;
 }
 
 function applyBlock(block: ThreadBlock): void {
@@ -634,6 +638,7 @@ onBeforeUnmount(() => {
       :type="session.panelType"
     />
     <p v-else-if="archived" class="thread-panel__archived">Archived. Restore it to reply.</p>
+    <p v-if="delegateMode && subagentModel" class="thread-panel__model">{{ subagentModel }}</p>
   </section>
 </template>
 
@@ -829,6 +834,15 @@ onBeforeUnmount(() => {
   color: var(--muted);
   font:
     400 var(--fs-body) var(--font-ui);
+}
+
+.thread-panel__model {
+  margin: 0;
+  padding: 6px 26px 10px;
+  flex-shrink: 0;
+  color: var(--muted);
+  font:
+    400 var(--fs-mono) var(--font-ui);
 }
 
 .thread-panel__loader {

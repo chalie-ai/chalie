@@ -14,6 +14,7 @@ from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.browser_agent import BrowserAgentAbility
 from abilities.subtask_agent import reply_from, speaker
+from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
 from services.database import Database
 from services.dispatch_service import DispatchService
@@ -304,6 +305,7 @@ class TurnSerializerService:
         span = None if turns and not kept else Transcript.thread_span(channel, turn_id, dropped)
 
         state = Thread.feed_states(channel, [turn_id]).get(turn_id)
+        agent = AgentService.of_channel(channel)
         return {
             "thread_id": turn_id,
             "gist": _bulk_gists(channel, [turn_id]).get(turn_id),
@@ -320,6 +322,7 @@ class TurnSerializerService:
             "project_id": state.project_id if state else None,
             "unread": state.unread if state else False,
             "context_size": state.context_size if state else None,
+            "model": agent.model if agent else None,
             "questions": [] if config_type is None else [
                 ask.to_dict() for ask in AskUser.questions_on(Origin(type=config_type, thread_id=turn_id))
             ],

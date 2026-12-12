@@ -19,6 +19,7 @@ export interface Agent {
   channel: string;
   summary: string;
   plan?: AgentPlan | null;
+  model: string | null;
 }
 
 export const agents = {

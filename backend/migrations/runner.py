@@ -28,6 +28,7 @@ _STEPS: tuple[tuple[str, str], ...] = (
     ("agents-table-v1", "migrations.migration_024_agents"),
     ("message-queue-table-v1", "migrations.migration_025_message_queue"),
     ("threads-archived-column-v1", "migrations.migration_026_threads_archived"),
+    ("agents-model-column-v1", "migrations.migration_027_agents_model"),
 )
 
 _LEGACY_STEMS: dict[str, tuple[str, ...]] = {

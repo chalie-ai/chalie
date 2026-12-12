@@ -576,6 +576,9 @@ class MessageProcessor:
 
     def _step(self) -> "ProviderResponse":
         response = self._send_fitting()
+        if self.agent is not None and response.model and response.model != self.agent.model:
+            self.agent.record_model(response.model)
+            self.announce(AgentService.frame(self.agent))
         self.last_response = response
         self._record_context_size(response)
         tool_calls = response.tool_calls

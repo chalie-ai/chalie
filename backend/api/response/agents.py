@@ -24,3 +24,4 @@ class AgentResponse(Response):
     channel: str
     summary: str
     plan: AgentPlanResponse | None = None
+    model: str | None = None

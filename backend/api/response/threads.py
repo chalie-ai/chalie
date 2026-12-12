@@ -43,6 +43,7 @@ class ThreadBlock(Response):
     project_id: int | None = None
     unread: bool = False
     context_size: float | None = None
+    model: str | None = None
     questions: list[OpenAskResponse] = []
 
 

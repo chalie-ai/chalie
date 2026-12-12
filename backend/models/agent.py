@@ -20,7 +20,7 @@ class Agent(Model):
 
     __columns__: ClassVar[tuple[str, ...]] = (
         "agent_id", "spawned_by_channel", "spawned_in_turn", "type", "prompt",
-        "status", "response_id", "turn_id", "context_id",
+        "status", "response_id", "turn_id", "context_id", "model",
     )
 
     @classmethod
@@ -41,6 +41,7 @@ class Agent(Model):
     response_id: int | None
     turn_id: int
     context_id: int | None
+    model: str | None
 
     @property
     def channel(self) -> str:
@@ -49,15 +50,16 @@ class Agent(Model):
     def insert(self) -> Self:
         self.status = self.RUNNING
         cursor = self._bound_connection().execute(
-            "INSERT INTO agents (spawned_by_channel, spawned_in_turn, type, prompt, status, turn_id, context_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO agents (spawned_by_channel, spawned_in_turn, type, prompt, status, turn_id, context_id, model) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 self.spawned_by_channel, self.spawned_in_turn, self.type, self.prompt, self.status,
-                self.turn_id, self.context_id,
+                self.turn_id, self.context_id, None,
             ),
         )
         self.agent_id = cast("int", cursor.lastrowid)
         self.response_id = None
+        self.model = None
         return self
 
     @classmethod
@@ -88,6 +90,10 @@ class Agent(Model):
             *spawned.filter("status", cls.RUNNING).get(),
             *cls.filter_in("agent_id", messaged).filter("status", cls.RUNNING).get(),
         ]
+
+    def record_model(self, model: str) -> None:
+        self.filter("agent_id", self.agent_id).update(model=model)
+        self.model = model
 
     @classmethod
     def resume(cls, agent_id: int) -> bool:
