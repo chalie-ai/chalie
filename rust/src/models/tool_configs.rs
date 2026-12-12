@@ -19,17 +19,17 @@
 //!    *not* upsert, because v1 has no unique index over `(key, kind)` on that table
 //!    (`schema.sql:388-393` is all plain `CREATE INDEX`), so the same clause would be
 //!    an SQL error there. Here the DDL genuinely declares
-//!    `UNIQUE(tool_name, config_key)`, and v1's `set` (`:78-88`) relies on it. Do not
+//!    `UNIQUE(tool_name, config_key)`, and v1's `set` (`:76-85`) relies on it. Do not
 //!    "harmonise" the two files: the difference is the schema's, not an oversight.
 //! 2. **The row id is opaque text, not the PK the model thinks it is.** v1 generates
 //!    `secrets.token_hex(8)` — 16 lowercase hex characters from `os.urandom` — and
-//!    *ignores it on conflict* (`:79`, ":86 the generated id is not part of the natural
+//!    *ignores it on conflict* (docstring `:71-72`, statement `:79-84`), so the
 //!    key"). So a re-`set` of an existing pair leaves the original id in place, and a
 //!    caller must never treat the id as stable across a re-write.
 //!
 //! # Logging
 //!
-//! v1 calls `logger.warning` at `:108` and `logger.error` at `:129`. This crate has no
+//! v1 calls `logger.warning` at `:112-115` and `logger.error` at `:134-138`. This crate has no
 //! logger — laravel-rust 0.2.0 exposes only `laravel::report` (and `boot.rs:128` is the
 //! precedent) — so both land as reported errors, which is one level louder than v1 on the
 //! read path. Recorded here rather than buried: the *return values* are identical, and a
@@ -51,7 +51,7 @@
 
 use crate::vault;
 use base64::Engine as _;
-use laravel::db;
+use laravel::db::{self, col};
 use laravel::model::model;
 use laravel::time::Timestamp;
 use ring::rand::{SecureRandom, SystemRandom};
@@ -81,7 +81,7 @@ fn new_id() -> Option<String> {
 
 /// v1 `exceptions.VaultLockedError` must propagate out of `get_encrypted` untouched
 /// while every other failure degrades to `None` with a warning
-/// (`tool_config.py:103-113`). The distinction is load-bearing: a locked vault means
+/// (`tool_config.py:103-116`). The distinction is load-bearing: a locked vault means
 /// "unlock it", an absent row means "not configured", and answering the second for the
 /// first would silently wipe a capability's setup prompt. Split out so the branch is
 /// testable without a database or an unlocked vault.
@@ -126,13 +126,13 @@ impl ToolConfig {
         Ok(())
     }
 
-    /// v1 `get_encrypted` (`:90-114`): read the base64 blob, AES-256-GCM decrypt through
+    /// v1 `get_encrypted` (`:88-116`): read the base64 blob, AES-256-GCM decrypt through
     /// the vault. `None` for an absent key or a failed decrypt; `Err` only for a locked
-    /// vault, which v1 re-raises at `:106-107` before the blanket handler.
+    /// vault, which v1 re-raises at `:109-110` before the blanket handler.
     ///
     /// A row whose value is not valid base64, or whose plaintext is not UTF-8, is a
     /// `None` here — the same shape as a missing key — because v1's `except Exception`
-    /// at `:108` cannot tell them apart either.
+    /// at `:111-116` cannot tell them apart either.
     pub async fn get_encrypted(tool_name: &str, key: &str) -> laravel::Result<Option<String>> {
         let Some(stored) = Self::get_value(tool_name, key).await? else {
             return Ok(None);
@@ -155,9 +155,9 @@ impl ToolConfig {
         }
     }
 
-    /// v1 `set_encrypted` (`:116-135`): encrypt, base64, store through `set`. Every
+    /// v1 `set_encrypted` (`:119-139`): encrypt, base64, store through `set`. Every
     /// failure propagates — unlike the read side, v1 logs at `error` level and re-raises
-    /// (`:128-134`), because a silently unwritten credential leaves a capability looking
+    /// (`:133-139`), because a silently unwritten credential leaves a capability looking
     /// configured when it is not.
     pub async fn set_encrypted(tool_name: &str, key: &str, value: &str) -> laravel::Result<()> {
         let blob = vault::encrypt_str(value).map_err(laravel::Error::from)?;
@@ -165,42 +165,27 @@ impl ToolConfig {
         Self::set(tool_name, key, &encoded).await
     }
 
-    /// v1 `delete_all` (`:137-151`): the uninstall wipe. `keep` names the reserved
-    /// system keys; with nothing kept every row for the tool goes, *including* those
-    /// keys — v1's docstring says so explicitly at `:142-143`.
+    /// v1 `delete_all` (`:141-151`): the uninstall wipe.
     ///
-    /// Two round trips minimum, and one more per row deleted, inside a single
-    /// transaction. v1 does the same thing (`:149-151` builds a row set then deletes it
-    /// under `Database.transaction()`); the framework gives no way to bind a
-    /// runtime-length `NOT IN` list, and building the clause as text would splice SQL.
-    /// The row count is small by construction — a capability's key set — so this is the
-    /// shape worth keeping rather than optimising away.
+    /// `keep` names **config keys**, not row ids. v1 chains one
+    /// `filter("config_key", key, "!=")` per kept key (`:148-149`) over a `tool_name` set
+    /// (`:147`), so the predicate is on the key column and the whole thing is one DELETE. An
+    /// earlier note here claimed the framework cannot bind a runtime-length `NOT IN` and
+    /// walked the rows instead — wrong: `is_not_in` takes `impl IntoList` and builds
+    /// `List::Items(Vec<..>)` at runtime, so a `Vec<String>` of any length renders one
+    /// placeholder per element. The detour cost two round trips *and* matched on `id`, which
+    /// is not what v1 filters on.
+    ///
+    /// With nothing kept no predicate is added, so every row for the tool goes, reserved keys
+    /// included — v1 says so in words at `:145-146`. Its `Database.transaction()` at `:150`
+    /// wraps a single statement, which SQLite already executes atomically, so there is nothing
+    /// to gain by mirroring the wrapper.
     pub async fn delete_all(tool_name: &str, keep: &[String]) -> laravel::Result<u64> {
-        let rows =
-            db::query!("SELECT id, config_key FROM tool_configs WHERE tool_name = {tool_name}")
-                .select()
-                .await?;
-        let mut doomed = Vec::new();
-        for row in &rows {
-            let key: String = row.try_get("config_key")?;
-            if !keep.contains(&key) {
-                let id: String = row.try_get("id")?;
-                doomed.push(id);
-            }
-        }
-        let mut deleted = 0_u64;
-        db::transaction(async |tx| {
-            for id in &doomed {
-                deleted += tx
-                    .query("DELETE FROM tool_configs WHERE id = ")
-                    .bind(id.clone())
-                    .update()
-                    .await?;
-            }
-            Ok(())
-        })
-        .await?;
-        Ok(deleted)
+        db::table("tool_configs")
+            .filter(col("tool_name").eq(tool_name))
+            .filter(col("config_key").is_not_in(keep))
+            .delete()
+            .await
     }
 }
 
