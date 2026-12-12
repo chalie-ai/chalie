@@ -32,6 +32,7 @@
 pub mod bridge;
 pub mod client_context;
 pub mod contact_index;
+pub mod credentials;
 pub mod http;
 pub mod locale;
 pub mod manifests;
@@ -39,4 +40,5 @@ pub mod manifests;
 pub use bridge::{BridgeError, calls_in_flight};
 pub use client_context::{ClientContext, ClientContextService, Heartbeat, Snapshot, Telemetry};
 pub use contact_index::ContactService;
+pub use credentials::SqlCredentialStore;
 pub use locale::{AppLocale, Locale, LocaleFields};
