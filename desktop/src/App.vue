@@ -9,8 +9,16 @@ import {
   enterWithoutCredentials,
   getSetupState,
   onInstallPhase,
+  openServer,
+  updateServer,
+  versionStatus,
 } from './wizard/api';
-import type { DiscoveredServer, InstallPhase, UnlistenFn } from './wizard/api';
+import type {
+  DiscoveredServer,
+  InstallPhase,
+  UnlistenFn,
+  VersionStatus,
+} from './wizard/api';
 import { describeError } from './wizard/errors';
 import CreateAccount from './wizard/CreateAccount.vue';
 import CredentialsForm from './wizard/CredentialsForm.vue';
@@ -29,7 +37,8 @@ type Step =
   | 'server'
   | 'credentials'
   | 'account'
-  | 'install';
+  | 'install'
+  | 'version';
 
 const ALREADY_INSTALLED =
   'Chalie is already installed and running on this Mac, so there is nothing to install. ' +
@@ -44,11 +53,18 @@ const NATIVE_START_TEXT: Partial<Record<InstallPhase, string>> = {
 
 const CHANGE_SERVER = 'change-server';
 
+const VERSION_MISMATCH = 'version-mismatch';
+
+const CANNOT_SELF_UPDATE =
+  "This server can't update itself. On the computer running Chalie, run:";
+
 const CONNECTING_CARD_DELAY = 1500;
 
 const FIRST_SCREENS: Step[] = ['found', 'none', 'server', 'install'];
 
 const changingServer = new URLSearchParams(window.location.search).has(CHANGE_SERVER);
+
+const showingVersions = new URLSearchParams(window.location.search).has(VERSION_MISMATCH);
 
 const step = ref<Step>('loading');
 const savedServer = ref('');
@@ -62,6 +78,9 @@ const failure = ref<{ text: string; detail: string } | null>(null);
 const nativeStartPhase = ref<InstallPhase | null>(null);
 const retry = ref<() => void>(() => {});
 const connectingCardShown = ref(true);
+const versions = ref<VersionStatus | null>(null);
+const updating = ref(false);
+const cannotSelfUpdate = ref(false);
 
 let connectingCardTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -101,7 +120,7 @@ function holdConnectingCard(): void {
   }, CONNECTING_CARD_DELAY);
 }
 
-onMounted(start);
+onMounted(showingVersions ? showVersions : start);
 
 async function start(): Promise<void> {
   const token = begin('loading');
@@ -122,6 +141,58 @@ async function start(): Promise<void> {
     failure.value = describeError(error);
     step.value = 'none';
   }
+}
+
+async function showVersions(): Promise<void> {
+  const token = begin('version');
+  retry.value = () => void showVersions();
+  updating.value = false;
+  cannotSelfUpdate.value = false;
+  try {
+    const status = await versionStatus();
+    if (token !== current) return;
+    versions.value = status;
+  } catch (error) {
+    if (token !== current) return;
+    failure.value = describeError(error);
+  }
+}
+
+async function update(): Promise<void> {
+  if (updating.value) return;
+  const token = current;
+  updating.value = true;
+  cannotSelfUpdate.value = false;
+  failure.value = null;
+  retry.value = () => void update();
+  try {
+    const started = await updateServer();
+    if (token !== current) return;
+    if (!started.started) {
+      cannotSelfUpdate.value = true;
+      return;
+    }
+    const status = await versionStatus();
+    if (token !== current) return;
+    versions.value = status;
+    if (sameVersions(status)) {
+      await openServer();
+      return;
+    }
+  } catch (error) {
+    if (token !== current) return;
+    failure.value = describeError(error);
+  } finally {
+    if (token === current) updating.value = false;
+  }
+}
+
+function sameVersions(status: VersionStatus): boolean {
+  return core(status.app) === core(status.server);
+}
+
+function core(version: string): string {
+  return version.split('-')[0];
 }
 
 async function resume(): Promise<void> {
@@ -229,7 +300,11 @@ function backToSaved(): void {
 </script>
 
 <template>
-  <main v-if="step !== 'connecting' || connectingCardShown" class="login-card wizard">
+  <main
+    v-if="step !== 'connecting' || connectingCardShown"
+    class="login-card wizard"
+    :class="{ notice: step === 'version' }"
+  >
     <button
       v-if="canReturnToSaved"
       type="button"
@@ -324,6 +399,42 @@ function backToSaved(): void {
       @sign-in="signInInstead"
       @back="backToStart"
     />
+
+    <template v-else-if="step === 'version'">
+      <template v-if="versions">
+        <h1>Update needed</h1>
+        <p>
+          This app is version {{ versions.app }}. The Chalie server at {{ versions.address }} is
+          version {{ versions.server }}.
+        </p>
+        <template v-if="versions.server_is_older">
+          <p>Update the server so they match.</p>
+          <template v-if="cannotSelfUpdate">
+            <p>{{ CANNOT_SELF_UPDATE }}</p>
+            <code class="command">chalie update</code>
+          </template>
+          <div class="actions">
+            <button type="button" class="btn btn-primary" :disabled="updating" @click="update">
+              {{
+                updating
+                  ? 'Updating… the server restarts, this can take a few minutes'
+                  : 'Update'
+              }}
+            </button>
+          </div>
+        </template>
+        <p v-else>Update this app so they match.</p>
+      </template>
+      <Message
+        v-if="failure"
+        tone="error"
+        :text="failure.text"
+        :detail="failure.detail"
+      />
+      <div v-if="failure" class="actions">
+        <button type="button" class="btn btn-primary" @click="retry()">Try again</button>
+      </div>
+    </template>
 
     <Message
       v-if="failure && step === 'none'"

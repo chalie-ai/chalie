@@ -1,18 +1,23 @@
 use tauri::utils::config::{FrontendDist, WebviewUrl, WindowConfig};
 use tauri::webview::{DownloadEvent, NewWindowResponse};
-use tauri::{AppHandle, Manager, Url, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Manager, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 #[cfg(desktop)]
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
 use crate::config::{self, ServerAddress};
+use crate::error::{AppError, AppResult};
 use crate::watcher::{self, MAIN_WINDOW};
 
 #[cfg(desktop)]
 const RELOAD: &str = "reload";
 
 const CHANGE_SERVER: &str = "change-server";
+
+const VERSION_MISMATCH: &str = "version-mismatch";
+
+const WIZARD_FLAGS: [&str; 2] = [CHANGE_SERVER, VERSION_MISMATCH];
 
 #[cfg(desktop)]
 const CHANGE_SERVER_MENU: &str = "change-server-menu";
@@ -55,11 +60,18 @@ fn classify(
 }
 
 fn is_wizard_page(url: &Url, wizard: &Url) -> bool {
-    url == wizard || shows_change_server(url, wizard)
+    url == wizard || shows_wizard_page(url, wizard)
 }
 
-pub(crate) fn shows_change_server(url: &Url, wizard: &Url) -> bool {
-    same_page(url, wizard) && url.query() == Some(CHANGE_SERVER)
+pub(crate) fn shows_wizard_page(url: &Url, wizard: &Url) -> bool {
+    same_page(url, wizard)
+        && url
+            .query()
+            .is_some_and(|query| WIZARD_FLAGS.iter().any(|flag| has_flag(query, flag)))
+}
+
+fn has_flag(query: &str, flag: &str) -> bool {
+    query.split('&').any(|part| part == flag)
 }
 
 fn same_page(url: &Url, wizard: &Url) -> bool {
@@ -69,10 +81,11 @@ fn same_page(url: &Url, wizard: &Url) -> bool {
         && url.path().trim_end_matches('/') == wizard.path().trim_end_matches('/')
 }
 
-fn change_server_page(wizard: &Url) -> Url {
+fn flag_page(wizard: &Url, flag: &str) -> Url {
     let query = match wizard.query() {
-        Some(current) => format!("{current}&{CHANGE_SERVER}"),
-        None => CHANGE_SERVER.to_string(),
+        Some(current) if has_flag(current, flag) => current.to_string(),
+        Some(current) => format!("{current}&{flag}"),
+        None => flag.to_string(),
     };
     let mut page = wizard.clone();
     page.set_query(Some(&query));
@@ -82,7 +95,7 @@ fn change_server_page(wizard: &Url) -> Url {
 fn app_flag(wizard: &Url) -> String {
     let flag = serde_json::json!({
         "platform": PLATFORM,
-        "changeServerUrl": change_server_page(wizard).to_string(),
+        "changeServerUrl": flag_page(wizard, CHANGE_SERVER).to_string(),
     });
     format!(
         "if (!window.chalieApp) {{ Object.defineProperty(window, 'chalieApp', \
@@ -212,10 +225,9 @@ fn main_config(app: &AppHandle) -> tauri::Result<&WindowConfig> {
         .ok_or(tauri::Error::WindowNotFound)
 }
 
-#[cfg(desktop)]
-fn change_server_target(app: &AppHandle) -> tauri::Result<Url> {
+fn flag_target(app: &AppHandle, flag: &str) -> tauri::Result<Url> {
     let config = main_config(app)?;
-    Ok(change_server_page(&app_page(app, &config.url)?))
+    Ok(flag_page(&app_page(app, &config.url)?, flag))
 }
 
 pub(crate) fn open_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -226,9 +238,36 @@ pub(crate) fn open_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             .initialization_script(app_flag(&app_page(app, &config.url)?)),
     )
     .build()?;
+    watch_returns(app, &window);
     #[cfg(target_os = "ios")]
     crate::keyboard::follow(&window);
     Ok(window)
+}
+
+fn watch_returns(app: &AppHandle, window: &WebviewWindow) {
+    let watching = app.clone();
+    window.on_window_event(move |event| match event {
+        #[cfg(mobile)]
+        WindowEvent::Resumed => watcher::came_back(&watching),
+        #[cfg(desktop)]
+        WindowEvent::Focused(true) => watcher::came_back(&watching),
+        _ => {}
+    });
+}
+
+pub(crate) fn show_version_mismatch(window: &WebviewWindow) -> AppResult<()> {
+    let page = flag_target(window.app_handle(), VERSION_MISMATCH).map_err(|problem| {
+        AppError::Webview {
+            message: format!("the app's own page is not known: {problem}"),
+        }
+    })?;
+    if window.url().ok().as_ref() == Some(&page) {
+        return Ok(());
+    }
+    log::info!("showing the version notice at {page}");
+    window.navigate(page).map_err(|problem| AppError::Webview {
+        message: format!("the version notice was not shown: {problem}"),
+    })
 }
 
 #[cfg(desktop)]
@@ -333,7 +372,7 @@ fn show_change_server(app: &AppHandle) {
         log::warn!("there is no {MAIN_WINDOW} window to open the change-server wizard in");
         return;
     };
-    let Ok(page) = change_server_target(app) else {
+    let Ok(page) = flag_target(app, CHANGE_SERVER) else {
         log::warn!("the app's own page is not known, so the change-server wizard cannot be opened");
         return;
     };

@@ -19,6 +19,7 @@ const STATUS_PATH: &str = "api/auth/status";
 const LOGIN_PATH: &str = "api/auth/login";
 const REGISTER_PATH: &str = "api/auth/register";
 const LET_IN_PATH: &str = "api/threads/all?limit=1";
+const UPDATE_PATH: &str = "api/system/update";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -58,13 +59,54 @@ impl fmt::Debug for SessionCookie {
     }
 }
 
-async fn health(client: &reqwest::Client, address: &ServerAddress) -> AppResult<()> {
+#[derive(Debug, Deserialize)]
+struct Health {
+    version: String,
+}
+
+async fn health(client: &reqwest::Client, address: &ServerAddress) -> AppResult<Health> {
     let url = endpoint(address, HEALTH_PATH)?;
     let response = get(client, &url).await?;
-    if response.status().is_success() {
-        return Ok(());
+    if !response.status().is_success() {
+        return Err(not_chalie(&url, response.status()));
     }
-    Err(not_chalie(&url, response.status()))
+    response
+        .json::<Health>()
+        .await
+        .map_err(|e| AppError::NotChalie {
+            message: format!("{url} did not return Chalie's version: {e}"),
+        })
+}
+
+pub(crate) async fn version(address: &ServerAddress) -> AppResult<String> {
+    Ok(health(&client(None)?, address).await?.version)
+}
+
+pub(crate) fn versions_differ(app: &str, server: &str) -> bool {
+    core(app) != core(server)
+}
+
+pub(crate) fn server_is_older(app: &str, server: &str) -> bool {
+    let (app, server) = (numbers(app), numbers(server));
+    let places = app.len().max(server.len());
+    padded(&server, places) < padded(&app, places)
+}
+
+fn core(version: &str) -> &str {
+    version.split('-').next().unwrap_or(version)
+}
+
+fn numbers(version: &str) -> Vec<u64> {
+    core(version)
+        .split('.')
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
+fn padded(parts: &[u64], places: usize) -> Vec<u64> {
+    let mut padded = parts.to_vec();
+    padded.resize(places, 0);
+    padded
 }
 
 #[cfg(desktop)]
@@ -116,8 +158,7 @@ async fn asking(
     let url = endpoint(address, STATUS_PATH)?;
     let mut request = client.get(url.clone());
     if let Some(session) = session {
-        let cookie = session.cookie();
-        request = request.header(COOKIE, format!("{}={}", cookie.name(), cookie.value()));
+        request = request.header(COOKIE, session_header(session));
     }
     let response = request.send().await.map_err(|e| send_failed(&url, &e))?;
     if !response.status().is_success() {
@@ -201,6 +242,27 @@ pub(crate) async fn register(
     }
 }
 
+pub(crate) async fn update(
+    address: &ServerAddress,
+    session: Option<&SessionCookie>,
+) -> AppResult<bool> {
+    let url = endpoint(address, UPDATE_PATH)?;
+    let mut request = client(None)?.post(url.clone());
+    if let Some(session) = session {
+        request = request.header(COOKIE, session_header(session));
+    }
+    let response = request.send().await.map_err(|e| send_failed(&url, &e))?;
+    let status = response.status();
+    log::info!("update {url} answered {}", status.as_u16());
+    match status {
+        StatusCode::ACCEPTED => Ok(true),
+        StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::CONFLICT => Ok(false),
+        other => Err(AppError::ServerFailed {
+            status: other.as_u16(),
+        }),
+    }
+}
+
 async fn refusal(response: reqwest::Response) -> String {
     #[derive(Deserialize)]
     struct Refused {
@@ -225,6 +287,11 @@ async fn refusal(response: reqwest::Response) -> String {
         .map(|reason| reason.msg)
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+fn session_header(session: &SessionCookie) -> String {
+    let cookie = session.cookie();
+    format!("{}={}", cookie.name(), cookie.value())
 }
 
 fn endpoint(address: &ServerAddress, path: &str) -> AppResult<Url> {

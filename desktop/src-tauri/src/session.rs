@@ -9,6 +9,7 @@ use crate::cookies;
 use crate::error::{AppError, AppResult};
 use crate::server::{self, SessionCookie, SESSION_COOKIE_NAME};
 use crate::watcher;
+use crate::windows;
 
 pub(crate) async fn connect_and_show(
     window: &WebviewWindow,
@@ -44,13 +45,42 @@ pub(crate) async fn show(
         mode,
         credentials: credentials.cloned(),
     };
+    let mismatch = versions_mismatch(window.app_handle(), address).await;
     hand_over_session(window, address, session, move |window| {
         config::write(window.app_handle(), &saved)?;
-        navigate_to_server(window, &saved.address)
+        go_to_server(window, &saved.address, mismatch)
     })
     .await?;
     watcher::arm(window.app_handle(), address);
     Ok(())
+}
+
+pub(crate) async fn enter(window: &WebviewWindow, address: &ServerAddress) -> AppResult<()> {
+    let mismatch = versions_mismatch(window.app_handle(), address).await;
+    go_to_server(window, address, mismatch)
+}
+
+fn go_to_server(window: &WebviewWindow, address: &ServerAddress, mismatch: bool) -> AppResult<()> {
+    if mismatch {
+        return windows::show_version_mismatch(window);
+    }
+    navigate_to_server(window, address)
+}
+
+pub(crate) async fn versions_mismatch(app: &AppHandle, address: &ServerAddress) -> bool {
+    let installed = app.package_info().version.to_string();
+    let server = match server::version(address).await {
+        Ok(version) => version,
+        Err(problem) => {
+            log::info!("{address} did not say its version, so nothing is assumed: {problem}");
+            return false;
+        }
+    };
+    if !server::versions_differ(&installed, &server) {
+        return false;
+    }
+    log::info!("this app is {installed} and {address} is {server}");
+    true
 }
 
 pub(crate) fn stored_login(app: &AppHandle) -> AppResult<Option<Credentials>> {

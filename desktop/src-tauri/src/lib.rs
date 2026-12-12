@@ -44,6 +44,9 @@ pub fn run() {
             #[cfg(desktop)]
             commands::install_local,
             commands::create_account,
+            commands::version_status,
+            commands::update_server,
+            commands::open_server,
         ])
         .setup(|app| {
             log::info!(

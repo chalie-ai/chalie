@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
@@ -15,6 +15,12 @@ use crate::windows;
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(15);
 
+const RETURN_CHECK_WAIT: Duration = if cfg!(mobile) {
+    Duration::ZERO
+} else {
+    Duration::from_secs(60)
+};
+
 const RATE_LIMIT_BACKOFF: Duration = Duration::from_secs(60);
 
 pub(crate) const MAIN_WINDOW: &str = "main";
@@ -25,6 +31,22 @@ const LOGIN_PATH: &str = "/login";
 struct SessionWatcher {
     armed: AtomicBool,
     wizard_page: Option<Url>,
+    checked_when: Mutex<Option<Instant>>,
+}
+
+impl SessionWatcher {
+    fn due_to_check(&self) -> bool {
+        let now = Instant::now();
+        let mut checked = self
+            .checked_when
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if checked.is_some_and(|then| now < then + RETURN_CHECK_WAIT) {
+            return false;
+        }
+        *checked = Some(now);
+        true
+    }
 }
 
 pub(crate) fn install(app: &AppHandle) {
@@ -66,6 +88,25 @@ pub(crate) fn disarm(app: &AppHandle) {
     if watcher.armed.swap(false, Ordering::SeqCst) {
         log::info!("no longer watching the session");
     }
+}
+
+pub(crate) fn came_back(app: &AppHandle) {
+    let Some(watcher) = watcher_of(app) else {
+        return;
+    };
+    if !watcher.due_to_check() {
+        return;
+    }
+    let checking = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(config) = saved_config(&checking) else {
+            return;
+        };
+        let Some(window) = checking.get_webview_window(MAIN_WINDOW) else {
+            return;
+        };
+        show_version_notice(&checking, &window, &config.address).await;
+    });
 }
 
 struct Watch {
@@ -118,6 +159,9 @@ impl Watch {
                 if !self.answering {
                     self.answering = true;
                     log::info!("{} is answering again", config.address);
+                }
+                if show_version_notice(&self.app, &window, &config.address).await {
+                    return;
                 }
                 if !status.has_session {
                     self.recover(&window, &config).await;
@@ -219,8 +263,8 @@ impl Watch {
     fn hand_back_to_the_wizard(&self, window: &WebviewWindow, why: &str) {
         disarm(&self.app);
         let showing = window.url().ok();
-        if showing_change_server(self.watcher.wizard_page.as_ref(), showing.as_ref()) {
-            log::info!("{why}, but the change-server wizard is open, so it is left alone");
+        if showing_wizard_page(self.watcher.wizard_page.as_ref(), showing.as_ref()) {
+            log::info!("{why}, but the wizard is open, so it is left alone");
             return;
         }
         log::info!("{why}, so the wizard will ask for it again");
@@ -254,17 +298,34 @@ impl Watch {
     }
 }
 
-fn showing_change_server(wizard: Option<&Url>, page: Option<&Url>) -> bool {
+fn showing_wizard_page(wizard: Option<&Url>, page: Option<&Url>) -> bool {
     let Some(wizard) = wizard else {
         return false;
     };
-    page.is_some_and(|page| windows::shows_change_server(page, wizard))
+    page.is_some_and(|page| windows::shows_wizard_page(page, wizard))
+}
+
+async fn show_version_notice(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    address: &ServerAddress,
+) -> bool {
+    if !window.url().is_ok_and(|url| is_served_by(&url, address)) {
+        return false;
+    }
+    if !session::versions_mismatch(app, address).await {
+        return false;
+    }
+    if let Err(problem) = windows::show_version_mismatch(window) {
+        log::warn!("the version notice could not be shown: {problem}");
+    }
+    true
 }
 
 fn back_on_the_server(window: &WebviewWindow, address: &ServerAddress, wizard: Option<&Url>) {
     let showing = window.url().ok();
-    if showing_change_server(wizard, showing.as_ref()) {
-        log::info!("{address} was signed in again, but the change-server wizard stays open");
+    if showing_wizard_page(wizard, showing.as_ref()) {
+        log::info!("{address} was signed in again, but the wizard stays open");
         return;
     }
     let back = match showing {

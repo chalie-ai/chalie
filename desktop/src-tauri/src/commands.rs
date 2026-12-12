@@ -1,5 +1,8 @@
+use std::time::Duration;
+
 use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewWindow};
+use tokio::time::sleep;
 
 use crate::config::{self, Credentials, Mode, ServerAddress, ServerConfig};
 use crate::discovery::{self, DiscoveredServer};
@@ -7,6 +10,10 @@ use crate::error::{AppError, AppResult};
 use crate::server::{self, ServerStatus};
 use crate::session;
 use crate::watcher;
+
+const UPDATE_POLL_INTERVAL: Duration = Duration::from_secs(3);
+
+const UPDATE_ATTEMPTS: u32 = 200;
 
 #[cfg(desktop)]
 use crate::install::{self, InstallState, Plan};
@@ -30,6 +37,19 @@ pub(crate) struct ResolvedServer {
 pub(crate) struct AutoConnectResult {
     needs_credentials: bool,
     username: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct VersionStatus {
+    app: String,
+    server: String,
+    server_is_older: bool,
+    address: String,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct UpdateStarted {
+    started: bool,
 }
 
 #[tauri::command]
@@ -148,11 +168,7 @@ pub(crate) async fn create_account(
 #[tauri::command]
 pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnectResult> {
     let app = window.app_handle();
-    let Some(config) = config::read(app)? else {
-        return Err(AppError::Config {
-            message: "no server has been configured yet".to_string(),
-        });
-    };
+    let config = saved_server(app)?;
     if enter_held_session(&window, &config).await {
         return Ok(AutoConnectResult {
             needs_credentials: false,
@@ -203,6 +219,74 @@ pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnect
     }
 }
 
+#[tauri::command]
+pub(crate) async fn version_status(app: AppHandle) -> AppResult<VersionStatus> {
+    let config = saved_server(&app)?;
+    let server = server::version(&config.address).await?;
+    let installed = app.package_info().version.to_string();
+    let older = server::server_is_older(&installed, &server);
+    log::info!(
+        "version status: this app is {installed} and {} is {server}",
+        config.address
+    );
+    Ok(VersionStatus {
+        app: installed,
+        server,
+        server_is_older: older,
+        address: config.address.to_string(),
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn update_server(window: WebviewWindow) -> AppResult<UpdateStarted> {
+    let config = saved_server(window.app_handle())?;
+    let address = &config.address;
+    let session = watcher::held_session(&window, address).await;
+    let before = server::version(address).await?;
+    if !server::update(address, session.as_ref()).await? {
+        log::info!("{address} cannot update itself");
+        return Ok(UpdateStarted { started: false });
+    }
+    log::info!("{address} started updating from {before}");
+    wait_for_update(address, &before).await;
+    Ok(UpdateStarted { started: true })
+}
+
+#[tauri::command]
+pub(crate) async fn open_server(window: WebviewWindow) -> AppResult<()> {
+    let app = window.app_handle();
+    let config = saved_server(app)?;
+    watcher::arm(app, &config.address);
+    session::navigate_to_server(&window, &config.address)
+}
+
+fn saved_server(app: &AppHandle) -> AppResult<ServerConfig> {
+    config::read(app)?.ok_or_else(|| AppError::Config {
+        message: "no server has been configured yet".to_string(),
+    })
+}
+
+async fn wait_for_update(address: &ServerAddress, before: &str) {
+    let mut silent = false;
+    for _ in 0..UPDATE_ATTEMPTS {
+        sleep(UPDATE_POLL_INTERVAL).await;
+        match server::version(address).await {
+            Ok(version) if server::versions_differ(before, &version) => {
+                log::info!("{address} came back as version {version}");
+                return;
+            }
+            Ok(_) => silent = false,
+            Err(problem) => {
+                if !silent {
+                    log::info!("{address} is not answering while it updates: {problem}");
+                }
+                silent = true;
+            }
+        }
+    }
+    log::warn!("{address} never came back on a different version");
+}
+
 async fn enter_held_session(window: &WebviewWindow, config: &ServerConfig) -> bool {
     let address = &config.address;
     let Some(session) = watcher::held_session(window, address).await else {
@@ -218,7 +302,7 @@ async fn enter_held_session(window: &WebviewWindow, config: &ServerConfig) -> bo
     if !status.has_session {
         return false;
     }
-    if let Err(problem) = session::navigate_to_server(window, address) {
+    if let Err(problem) = session::enter(window, address).await {
         log::warn!("relaunch: the window could not be shown {address}: {problem}");
         return false;
     }

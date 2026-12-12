@@ -22,10 +22,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Read the version from the branch
+      - name: Read the version the server reports
         run: |
-          version="${GITHUB_REF_NAME#rc-}"
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "branch $GITHUB_REF_NAME does not carry a major.minor.patch version"; exit 1; }
+          version="$(tr -d '[:space:]' < VERSION)"
+          version="${version%%-*}"
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION does not hold a major.minor.patch version"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Set up Node.js

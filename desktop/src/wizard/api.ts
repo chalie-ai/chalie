@@ -37,6 +37,17 @@ export interface AutoConnectResult {
   username: string | null;
 }
 
+export interface VersionStatus {
+  app: string;
+  server: string;
+  server_is_older: boolean;
+  address: string;
+}
+
+export interface UpdateStarted {
+  started: boolean;
+}
+
 export function getSetupState(): Promise<SetupState> {
   return invoke<SetupState>('get_setup_state');
 }
@@ -75,6 +86,18 @@ export function createAccount(
   password: string,
 ): Promise<void> {
   return invoke<void>('create_account', { address, username, password });
+}
+
+export function versionStatus(): Promise<VersionStatus> {
+  return invoke<VersionStatus>('version_status');
+}
+
+export function updateServer(): Promise<UpdateStarted> {
+  return invoke<UpdateStarted>('update_server');
+}
+
+export function openServer(): Promise<void> {
+  return invoke<void>('open_server');
 }
 
 export function onInstallOutput(show: (line: string) => void): Promise<UnlistenFn> {

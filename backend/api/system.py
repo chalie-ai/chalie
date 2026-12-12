@@ -14,6 +14,7 @@ from services.turn_compaction_service import COMPACTIONS
 from services.file_mapper_service import FileMapperService
 from services.llm_log_service import LlmLogService, VALID_WINDOWS
 from services.time_utils import utc_now
+from services.update_service import UpdateService
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH
 from .auth import require_auth, require_session
 from .dto import Error, expects, register_dto, responds
@@ -26,6 +27,7 @@ from .dto.observability_tools import ToolUsage, ToolUsageList
 from .dto.readiness import Readiness
 from .dto.setting import Setting, SettingWrite
 from .dto.system_status import SystemStatus
+from .dto.update import UpdateResult
 from .dto.write_queue import WriteQueueStats
 
 if TYPE_CHECKING:
@@ -62,6 +64,7 @@ _SYSTEM_DTOS = (
     NetworkState,
     NetworkUpdate,
     NetworkUpdateResult,
+    UpdateResult,
     Error,
 )
 register_dto(health_ns, *_HEALTH_DTOS)
@@ -505,3 +508,23 @@ class NetworkResource(Resource):
         except Exception:
             logger.exception("[REST API] network update error")
             return error("Failed to save network settings", 500)
+
+
+@system_ns.route("/update")
+class UpdateResource(Resource):
+    @require_session
+    @system_ns.response(202, "Update started — the server restarts itself", model=_S["UpdateResult"])
+    @system_ns.response(409, "No chalie command installed", model=_S["UpdateResult"])
+    @system_ns.response(500, "Failed to start the update", model=_S["Error"])
+    @responds(UpdateResult, code=202)
+    @system_ns.doc(description="Run the installer's `chalie update` CLI detached so the server pulls and restarts itself.")
+    def post(self) -> ResponseReturnValue:
+        try:
+            if UpdateService.cli_path() is None:
+                return {"updating": False, "reason": "The chalie command is not installed on this server"}, 409
+            if not UpdateService.start():
+                return error("Failed to start the update", 500)
+            return {"updating": True}, 202
+        except Exception:
+            logger.exception("[REST API] server update error")
+            return error("Failed to start the update", 500)
