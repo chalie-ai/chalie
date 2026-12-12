@@ -576,7 +576,7 @@ async function saveProvider(): Promise<void> {
       <h4 class="section-head">
         Delegate
         <InfoTip
-          text="Subagent work (web_agent, browser_agent, …) runs on this provider. Defaults to your main provider."
+          text="Every subagent runs on this provider. Defaults to your main provider."
         />
       </h4>
       <div class="form-group">

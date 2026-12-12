@@ -53,6 +53,7 @@ class CodeAgentConfig(ProcessorConfig):
     invoked the tool) rather than hardcoded."""
 
     RENDERS_HTML: ClassVar[bool] = True
+    uses_delegate_provider: ClassVar[bool] = True
 
     def __init__(
         self,

@@ -32,6 +32,7 @@ class UserSubtaskAgentConfig(UserConfig):
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
     spawns_subagents = False
+    uses_delegate_provider = True
 
     def __init__(self) -> None:
         super().__init__()
@@ -47,6 +48,7 @@ class ScheduledSubtaskAgentConfig(ScheduledConfig):
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
     spawns_subagents = False
+    uses_delegate_provider = True
 
     def __init__(self) -> None:
         super().__init__()
@@ -62,6 +64,7 @@ class ExternalAgentSubtaskAgentConfig(EAMPConfig):
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
     spawns_subagents = False
+    uses_delegate_provider = True
 
     def __init__(self, agent_name: str, project: str) -> None:
         super().__init__(agent_name, project)
