@@ -34,16 +34,15 @@ constant these tests exercise:
 
 * ``_DATA_DIR`` — so every database, the ``.pending-restore`` marker and the
   ``.pre-restore-*`` / ``.restore-failed-*`` asides land under ``tmp_path``.
-* ``_SECURE_DIR`` / ``_DOCUMENTS_DIR`` / ``_USER_SKILLS_DIR`` — none of the
-  three is derived from ``_DATA_DIR`` at call time (each is a separate
-  class-load-time constant), so each needs its own redirect. Left alone,
-  ``_SECURE_DIR`` would keep pointing at this checkout's real vault
+* ``_SECURE_DIR`` / ``_DOCUMENTS_DIR`` — neither is derived from
+  ``_DATA_DIR`` at call time (each is a separate class-load-time constant),
+  so each needs its own redirect. Left alone, ``_SECURE_DIR`` would keep
+  pointing at this checkout's real vault
   directory — harmless here only because that directory happens not to
   exist yet; redirecting it removes that dependency on ambient state.
-* ``get_version_path`` / ``get_skills_db_path`` / ``get_mcp_tools_db_path`` —
-  VERSION lives at the repo root, ``skills.sqlite`` is a real checked-in
-  asset, and ``mcp_tools.sqlite`` is this checkout's real gitignored runtime
-  index; all three are pointed at paths that do not exist so that export's
+* ``get_version_path`` / ``get_mcp_tools_db_path`` — VERSION lives at the
+  repo root and ``mcp_tools.sqlite`` is this checkout's real gitignored
+  runtime index; both are pointed at paths that do not exist so that export's
   own ``if not src.exists(): continue`` skips them cleanly, and restore never
   reaches for a real, checked-in, or otherwise-owned file.
 
@@ -82,9 +81,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(FileMapperService, "_DATA_DIR", data)
     monkeypatch.setattr(FileMapperService, "_SECURE_DIR", data / "secure")
     monkeypatch.setattr(FileMapperService, "_DOCUMENTS_DIR", data / "docs")
-    monkeypatch.setattr(FileMapperService, "_USER_SKILLS_DIR", data / "skills" / "user")
     monkeypatch.setattr(FileMapperService, "get_version_path", lambda *_: data / "VERSION")
-    monkeypatch.setattr(FileMapperService, "get_skills_db_path", lambda *_: data / "unused-skills.sqlite")
     monkeypatch.setattr(
         FileMapperService, "get_mcp_tools_db_path", lambda *_: data / "unused-mcp-tools.sqlite"
     )

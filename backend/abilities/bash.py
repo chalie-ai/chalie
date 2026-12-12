@@ -1,29 +1,16 @@
-"""BashAbility — safe shell command execution with command-derived risk classification."""
-
 import logging
 import os
 import re
 import shlex
+import signal
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
-
-if TYPE_CHECKING:
-    from typing import TypedDict
-
-    class _TruncMeta(TypedDict, total=False):
-        truncated: bool
+from typing import ClassVar
 
 from abilities._ability import Ability
-from abilities._result import ToolResult, truncate
-from abilities.delete import DeleteAbility
-from abilities.edit_file import EditFileAbility
-from abilities.make_dir import MakeDirAbility
-from abilities.read import ReadAbility
-from abilities.search_files import SearchFilesAbility
-from abilities.set_permissions import SetPermissionsAbility
+from abilities._result import ToolResult
 from abilities.web_fetch import WebFetchAbility
-from abilities.write_file import WriteFileAbility
 from configs.enums.param_key import Keys
 from contracts.params.bash_params_bag import BashParamsBag
 from contracts.params.param_bag import ParamBag
@@ -31,18 +18,10 @@ from configs.enums.ability_category import AbilityCategory
 
 logger = logging.getLogger(__name__)
 
-_MAX_OUTPUT_CHARS = 100 * 1024
-_TRUNCATION_NOTICE = "... (output truncated at 100KB)"
 _NONPRINTABLE_THRESHOLD = 0.10
 _EMPTY_SUCCESS_MSG = "(no output — command succeeded silently)"
-# Single source of truth for where bash runs — the same value the model is told
-# in get_summary() and the cwd _run_command actually uses, so the two can never
-# drift.
 _WORKING_DIR = Path.home()
 
-# The risk class the policy gate keys on. Derived from the COMMAND (classify_action)
-# — never self-declared by the model. ``read`` is the benign inspection floor a
-# command falls back to when no heavier pattern matches.
 _DEFAULT_ACTION = "read"
 
 _REMOTE_WORDS: frozenset[str] = frozenset({
@@ -63,6 +42,45 @@ _FILE_MOD_WORDS: frozenset[str] = frozenset({
 
 _COMPOUND_OPERATORS: tuple[str, ...] = ("&&", "||", ";", "|", "$(", "`")
 _COMPOUND_KEYWORDS: frozenset[str] = frozenset({"eval", "exec", "source", "."})
+
+_READ_ONLY_WORDS: frozenset[str] = frozenset({
+    "basename", "cat", "cd", "cut", "df", "diff", "dirname", "du", "echo",
+    "egrep", "fgrep", "file", "find", "grep", "head", "ls", "nl", "printf",
+    "pwd", "readlink", "realpath", "rg", "sort", "stat", "tail", "tr", "uniq",
+    "wc", "which", "xargs",
+})
+_FIND_WRITE_FLAGS: frozenset[str] = frozenset({
+    "-delete", "-exec", "-execdir", "-ok", "-okdir",
+    "-fls", "-fprint", "-fprint0", "-fprintf",
+})
+_XARGS_VALUE_FLAGS: frozenset[str] = frozenset({"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"})
+
+
+def _long_flag(arg: str, *names: str) -> bool:
+    name = arg.split("=", 1)[0]
+    return name.startswith("--") and len(name) > 2 and any(full.startswith(name) for full in names)
+
+
+_WRITES_OR_RUNS: dict[str, Callable[[list[str]], bool]] = {
+    "find": lambda args: not _FIND_WRITE_FLAGS.isdisjoint(args),
+    "sort": lambda args: any(
+        _long_flag(arg, "--output", "--compress-program")
+        or (arg.startswith("-") and not arg.startswith("--") and "o" in arg)
+        for arg in args
+    ),
+    "rg": lambda args: any(_long_flag(arg, "--pre") for arg in args),
+    "file": lambda args: any(arg == "-C" or _long_flag(arg, "--compile") for arg in args),
+    "uniq": lambda args: sum(arg == "-" or not arg.startswith("-") for arg in args) > 1,
+}
+
+_SHELL_PUNCTUATION: frozenset[str] = frozenset("();<>|&")
+_SEPARATORS: frozenset[str] = frozenset({"|", "|&", "||", "&&", ";"})
+_REDIRECTS: frozenset[str] = frozenset({"<", ">", ">>", ">|", "&>", "&>>", ">&"})
+_NULL_REDIRECTS: frozenset[str] = frozenset({">", ">>", ">|", "&>", "&>>"})
+_NULL_DEVICE = "/dev/null"
+_LITERAL_WHEN_QUOTED: frozenset[str] = _SHELL_PUNCTUATION | {"$", "`", "\n"}
+_MASK_BASE = 0xE000
+_HIDDEN_COMMAND = re.compile(r"[`\n]|\$[^A-Za-z0-9_\s]")
 
 _DESTRUCTIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"rm\s+(-\w*r\w*\s+.*)?(-\w*f\w*\s+.*)?/(\s|$)"),
@@ -118,7 +136,6 @@ _SECRET_PREFIXES: tuple[str, ...] = ("ANTHROPIC_", "OPENAI_")
 
 
 class BashAbility(Ability[BashParamsBag]):
-    """Execute shell commands via ``bash -c`` with policy-gated classification."""
 
     PARAMS: ClassVar[type[ParamBag] | None] = BashParamsBag
     NAME: ClassVar[str] = "bash"
@@ -129,10 +146,7 @@ class BashAbility(Ability[BashParamsBag]):
         "Run a shell command via bash. "
         f"DO USE {NAME} when you need to perform CLI actions which are NOT "
         "possible via any other available tool. "
-        f"DO NOT USE {NAME} for: downloading files (use {WebFetchAbility.NAME}), "
-        f"file operations (use {ReadAbility.NAME}, {WriteFileAbility.NAME}, "
-        f"{EditFileAbility.NAME}, {MakeDirAbility.NAME}, {DeleteAbility.NAME}, "
-        f"{SetPermissionsAbility.NAME}, {SearchFilesAbility.NAME})."
+        f"DO NOT USE {NAME} for downloading files (use {WebFetchAbility.NAME})."
     )
 
 
@@ -140,9 +154,6 @@ class BashAbility(Ability[BashParamsBag]):
         return "Shell command execution"
 
     def get_summary(self) -> str:
-        # At build/introspection time (mp is None) return the bare base text so
-        # the search index + SHA map stay machine-independent. On a live request
-        # append the working directory so the model knows where commands run.
         if self.mp is None:
             return self._SUMMARY
         return (
@@ -167,19 +178,7 @@ class BashAbility(Ability[BashParamsBag]):
         "properties": {
             Keys.command: {
                 "type": "string",
-                "description": (
-                    "Shell command to run via bash -c. "
-                    "MUST NOT be used when other tools apply: "
-                    f"use {ReadAbility.NAME} for file reading, "
-                    f"{WebFetchAbility.NAME} for URLs, "
-                    f"{SearchFilesAbility.NAME} for finding files, "
-                    f"{WriteFileAbility.NAME} for writing files, "
-                    f"{MakeDirAbility.NAME} for directories, "
-                    f"{DeleteAbility.NAME} for removals, "
-                    f"{SetPermissionsAbility.NAME} for chmod, "
-                    f"{WebFetchAbility.NAME} for downloads, "
-                    f"{WriteFileAbility.NAME} for saving notes."
-                ),
+                "description": "Shell command to run via bash -c.",
             },
             Keys.timeout_s: {
                 "type": "integer",
@@ -196,14 +195,6 @@ class BashAbility(Ability[BashParamsBag]):
         return self._PARAMETERS
 
     def classify_action(self, params: dict[str, object]) -> str:
-        """Derive the policy risk class from the COMMAND itself.
-
-        The dispatcher calls this before the policy gate and keys the
-        ``bash.<action>`` permission on the result, so the model can NEVER demote
-        a destructive command to a benign class by self-declaring one — there is
-        no model-supplied action to trust. Returns ``read`` (the benign
-        inspection floor) when no heavier pattern matches.
-        """
         command = str(params.get(Keys.command) or "").strip()
         if not command:
             return _DEFAULT_ACTION
@@ -223,13 +214,10 @@ class BashAbility(Ability[BashParamsBag]):
         return _run_command(command, params.timeout_s, safe_env)
 
 
-# ── Classification ─────────────────────────────────────────────────────────
-
-
 def _classify_heuristic(command: str) -> str | None:
     for op in _COMPOUND_OPERATORS:
         if _has_unquoted(command, op):
-            return "compound"
+            return None if _is_read_only_compound(command) else "compound"
 
     try:
         tokens = shlex.split(command)
@@ -280,10 +268,108 @@ def _has_unquoted(command: str, needle: str) -> bool:
 
 
 def _has_redirect(command: str) -> bool:
-    return _has_unquoted(command, ">")
+    tokens = _tokens(_mask_quoted(command))
+    return tokens is None or _writes_file(tokens)
 
 
-# ── Destructive detection ──────────────────────────────────────────────────
+def _is_read_only_compound(command: str) -> bool:
+    masked = _mask_quoted(command)
+    if _HIDDEN_COMMAND.search(masked):
+        return False
+    tokens = _tokens(masked)
+    if tokens is None or _writes_file(tokens):
+        return False
+    segments: list[list[str]] = [[]]
+    for token in tokens:
+        if token in _SEPARATORS:
+            segments.append([])
+        else:
+            segments[-1].append(token)
+    return all(_is_read_only(_command_words(segment)) for segment in segments)
+
+
+def _is_read_only(words: list[str] | None) -> bool:
+    if not words or words[0] not in _READ_ONLY_WORDS:
+        return False
+    name, args = words[0], words[1:]
+    if name == "xargs":
+        command = _xargs_command(args)
+        return not command or _is_read_only(command)
+    writes_or_runs = _WRITES_OR_RUNS.get(name)
+    return writes_or_runs is None or not writes_or_runs(args)
+
+
+def _xargs_command(args: list[str]) -> list[str]:
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in _XARGS_VALUE_FLAGS else 1
+    return args[i:]
+
+
+def _command_words(segment: list[str]) -> list[str] | None:
+    words: list[str] = []
+    tokens = iter(segment)
+    for token in tokens:
+        if token in ("(", ")"):
+            continue
+        if token in _REDIRECTS:
+            next(tokens, None)
+        elif token[:1] in _SHELL_PUNCTUATION:
+            return None
+        else:
+            words.append(token)
+    return words
+
+
+def _writes_file(tokens: list[str]) -> bool:
+    for token, target in zip(tokens, [*tokens[1:], ""]):
+        if ">" not in token:
+            continue
+        if token in _NULL_REDIRECTS and target == _NULL_DEVICE:
+            continue
+        if token == ">&" and target.isdigit():
+            continue
+        return True
+    return False
+
+
+def _tokens(masked: str) -> list[str] | None:
+    lexer = shlex.shlex(masked, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return list(lexer)
+    except ValueError:
+        return None
+
+
+def _mask_quoted(command: str) -> str:
+    out: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(command):
+        ch = command[i]
+        if ch == "\\" and quote != "'" and i + 1 < len(command):
+            out += [ch, _mask(command[i + 1])]
+            i += 2
+            continue
+        if ch in "'\"" and quote in ("", ch):
+            quote = "" if quote else ch
+            out.append(ch)
+        elif quote == "'":
+            out.append(_mask(ch))
+        elif quote:
+            out.append(_mask(ch, ("$", "`")))
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _mask(ch: str, keep: tuple[str, ...] = ()) -> str:
+    if ch in _LITERAL_WHEN_QUOTED and ch not in keep:
+        return chr(_MASK_BASE + ord(ch))
+    return ch
 
 
 def _check_destructive(command: str) -> str | None:
@@ -301,32 +387,33 @@ def _check_destructive(command: str) -> str | None:
     return None
 
 
-# ── Subprocess execution ──────────────────────────────────────────────────
-
-
 def _run_command(command: str, timeout_s: int, env: dict[str, str]) -> ToolResult:
     try:
-        proc = subprocess.run(
+        with subprocess.Popen(
             ["bash", "-c", command],
-            capture_output=True,
-            timeout=timeout_s,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             cwd=str(_WORKING_DIR),
             env=env,
-        )
-    except subprocess.TimeoutExpired:
-        return ToolResult.err(
-            f"Command timed out after {timeout_s}s and was killed.",
-            code="command-timeout",
-            hint="raise timeout_s (max 300) or run a shorter command.",
-        )
+            start_new_session=True,
+        ) as proc:
+            try:
+                stdout_raw, stderr_raw = proc.communicate(timeout=timeout_s)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                return ToolResult.err(
+                    f"Command timed out after {timeout_s}s and was killed.",
+                    code="command-timeout",
+                    hint="raise timeout_s (max 300) or run a shorter command.",
+                )
     except OSError as exc:
         return ToolResult.err(
             f"Failed to execute command: {exc}",
             code="exec-failed",
         )
-
-    stdout_raw = proc.stdout or b""
-    stderr_raw = proc.stderr or b""
 
     if _is_binary(stdout_raw) or _is_binary(stderr_raw):
         return ToolResult.ok(
@@ -342,35 +429,16 @@ def _run_command(command: str, timeout_s: int, env: dict[str, str]) -> ToolResul
     stdout_str = stdout_raw.decode("utf-8", errors="replace")
     stderr_str = stderr_raw.decode("utf-8", errors="replace")
 
-    # Clip combined output to the budget via the shared truncate primitive, giving
-    # stdout priority and reporting clipping uniformly through meta truncated=true.
-    truncated = False
-    stdout_str, clipped_out = truncate(stdout_str, _MAX_OUTPUT_CHARS)
-    if clipped_out:
-        truncated = True
-        stdout_str += _TRUNCATION_NOTICE
-        stderr_str = ""
-    else:
-        stderr_str, clipped_err = truncate(stderr_str, _MAX_OUTPUT_CHARS - len(stdout_str))
-        if clipped_err:
-            truncated = True
-            stderr_str += _TRUNCATION_NOTICE
-
     if not stdout_str and not stderr_str and proc.returncode == 0:
         stdout_str = _EMPTY_SUCCESS_MSG
 
-    meta: "_TruncMeta" = {"truncated": True} if truncated else {}
     return ToolResult.ok(
         {
             "exit_code": proc.returncode,
             "stdout": stdout_str,
             "stderr": stderr_str,
         },
-        **meta,
     )
-
-
-# ── Helpers ────────────────────────────────────────────────────────────────
 
 
 def _is_binary(data: bytes) -> bool:

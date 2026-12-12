@@ -1,26 +1,3 @@
-/**
- * Providers API — thin wrapper over the Endpoint-contract routes in
- * backend/api/endpoints/providers.py + backend/api/actions/providers/*.
- * Envelope: every JSON response is { success, result, pagination?, error? }.
- *
- *   GET    /api/providers/all           paginated listing (fetchAllPages).
- *   POST   /api/providers/-1            create provider → 201, result DTO.
- *   POST   /api/providers/<id>          update provider → result DTO.
- *   DELETE /api/providers/<id>          → 204 empty body.
- *   GET    /api/providers/api-key/<id>  stored API key, decrypted → result DTO.
- *   GET    /api/providers/catalog       curated presets (fetchAllPages).
- *   POST   /api/providers/list-models   list models for credentials → result DTO.
- *   POST   /api/providers/test          test connection → result DTO.
- *   GET    /api/providers/selected      selected (main) provider role → result DTO.
- *   POST   /api/providers/selected      pin the main provider → result DTO.
- *   GET    /api/providers/vision        vision provider role → result DTO.
- *   POST   /api/providers/vision        pin/clear the vision provider → result DTO.
- *   GET    /api/providers/delegate      delegate provider role → result DTO.
- *   POST   /api/providers/delegate      pin/clear the delegate provider → result DTO.
- *
- * ``selected`` is reshaped to the { provider, source } role envelope shared
- * with vision/delegate (the legacy route returned a bare Provider|null).
- */
 import { api } from '@chalie/shared';
 import { fetchAllPages } from './paginate';
 
@@ -31,6 +8,8 @@ export interface Provider {
   model: string | null;
   host: string | null;
   supports_vision: boolean;
+  image_limit: number;
+  attach_limit: number;
   decrypt_failed?: boolean;
   role?: string | null;
   context_window: number | null;
@@ -61,8 +40,6 @@ export interface ProviderInput {
   model: string;
   host?: string;
   api_key?: string;
-  // null means "ask the client" — Gemini/Ollama query their API for the real
-  // window; the backend clamps whatever is sent to its own ceiling.
   context_window?: number | null;
 }
 
@@ -103,8 +80,6 @@ export const providers = {
     return res.result;
   },
 
-  // provider_id null clears the explicit pin → vision falls back to the main
-  // provider when it can see. Backend returns the resolved status.
   async setVision(providerId: number | null): Promise<ProviderRole> {
     const res = await api.post<SingleEnvelope<ProviderRole>>('/api/providers/vision', {
       provider_id: providerId,
@@ -117,8 +92,6 @@ export const providers = {
     return res.result;
   },
 
-  // provider_id null clears the explicit pin → subagent work falls back to the
-  // main provider (no "disabled" state). Backend returns the resolved status.
   async setDelegate(providerId: number | null): Promise<ProviderRole> {
     const res = await api.post<SingleEnvelope<ProviderRole>>('/api/providers/delegate', {
       provider_id: providerId,
@@ -140,8 +113,6 @@ export const providers = {
     return api.del(`/api/providers/${id}`);
   },
 
-  // Only ever called from the edit form's "Change API key" button — the key is
-  // pulled on demand so the browser never holds it just for having the page open.
   async getApiKey(id: number): Promise<string> {
     const res = await api.get<SingleEnvelope<{ id: number; api_key: string | null }>>(
       `/api/providers/api-key/${id}`,
@@ -149,8 +120,6 @@ export const providers = {
     return res.result.api_key ?? '';
   },
 
-  // provider_id lets the backend fill host/api_key from the stored row, so the
-  // model list refreshes on an edit whose key was never revealed.
   async listModels(body: {
     platform: string;
     host?: string;

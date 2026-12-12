@@ -1,17 +1,27 @@
-"""DTO for a tool-call chip rendered under an assistant message."""
-
 from __future__ import annotations
 
 from .base import DTO
 
 
-class Chip(DTO):
-    """Per-row tool chip: the ability name, its persisted act-summary, and the
-    persisted lifecycle ``state`` (started/done/error) + ``ended_at`` so a
-    refetched turn re-renders the true pill state — an error stays red on reload
-    rather than downgrading to a neutral chip."""
+class DelegateRef(DTO):
+    """The delegate thread a tool call spawned, addressed the way the threads read
+    takes it: its full ``channel`` plus its ``thread_id``, with how it ended."""
 
+    channel: str
+    thread_id: int
+    working: bool
+    crashed: bool
+    cancelled: bool
+
+
+class Chip(DTO):
+    """Per-row tool chip: the ability, its parsed ``params``, act-summary and
+    lifecycle state, plus the ``delegate`` thread its call spawned."""
+
+    id: int
     tool_name: str
+    params: dict[str, object]
     summary: str
     state: str
     ended_at: str | None = None
+    delegate: DelegateRef | None = None

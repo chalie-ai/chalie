@@ -5,10 +5,11 @@ import { expect, test } from '@playwright/test';
 // laptop). Both load the real interface; each opens its OWN /ws connection to the
 // single broadcast channel. Driving a real turn from surface A must keep surface
 // B in sync, per the broadcast model:
-//   1. A user message sent on A renders exactly once on A (it rendered
-//      optimistically and de-dupes the server's echo of its own message — never
-//      a second copy) AND appears as a fresh bubble on B (the same broadcast echo).
-//   2. Chalie's reply fans out and renders as a Chalie bubble on BOTH surfaces.
+//   1. A message sent on A's thread list starts one thread, whose row shows
+//      exactly once on A AND on B (B never typed anything — the broadcast
+//      delivers it).
+//   2. With the thread open on both, the message shows once on each, and
+//      Chalie's reply fans out and renders as a Chalie bubble on BOTH surfaces.
 // No mocks; two real browser contexts, two real sockets, and the configured LLM
 // provider answers for real on the instance under test.
 //
@@ -38,26 +39,32 @@ test('a message sent on one surface renders on every open surface, and so does C
   // exactly this turn's message and reply, never anything already in history.
   const token = `sync${Date.now().toString(36)}`;
   const prompt = `Reply with exactly this word and nothing else: ${token}`;
-  const userWithToken = (p = surfaceA) => p.locator('.user-message').filter({ hasText: token });
+  const rowWithToken = (p = surfaceA) => p.locator('.thread-row').filter({ hasText: token });
+  const userWithToken = (p = surfaceA) =>
+    p.locator('.thread-panel .user-message').filter({ hasText: token });
   const chalieWithToken = (p = surfaceA) =>
-    p.locator('.speech-form--chalie').filter({ hasText: token });
+    p.locator('.thread-panel .speech-form--chalie').filter({ hasText: token });
 
   await surfaceA.locator('#chatInput').fill(prompt);
   await surfaceA.locator('button.btn-action--send').click();
 
-  // Surface A renders its own bubble optimistically the instant it sends.
-  await expect(userWithToken(surfaceA)).toHaveCount(1);
+  // The new thread's row lands on A, and on B — which never typed anything —
+  // delivered purely by the broadcast on the shared channel.
+  await expect(rowWithToken(surfaceA)).toHaveCount(1, { timeout: 15_000 });
+  await expect(rowWithToken(surfaceB)).toHaveCount(1, { timeout: 15_000 });
 
-  // Surface B never typed anything, yet THIS message lands as a fresh user bubble
-  // — delivered purely by the broadcast echo on the shared channel.
-  await expect(userWithToken(surfaceB)).toHaveCount(1, { timeout: 15_000 });
-
-  // B has rendered the echo, so the identical broadcast frame has already reached
-  // A's socket (dispatch runs synchronously on receipt). Let A's render flush,
-  // then assert A still shows EXACTLY one bubble for this message: it de-duped its
-  // own echo. A de-dup failure would surface here as a count of 2.
+  // Both rows have rendered, so every frame for the thread's start has reached
+  // both sockets. Let the renders flush, then assert each list still shows
+  // EXACTLY one row for it: a duplicate render would surface here as a 2.
   await surfaceA.waitForTimeout(1_000);
+  await expect(rowWithToken(surfaceA)).toHaveCount(1);
+  await expect(rowWithToken(surfaceB)).toHaveCount(1);
+
+  // Open the thread on both surfaces: each shows the message once.
+  await rowWithToken(surfaceA).click();
+  await rowWithToken(surfaceB).click();
   await expect(userWithToken(surfaceA)).toHaveCount(1);
+  await expect(userWithToken(surfaceB)).toHaveCount(1);
 
   // Chalie's reply (echoing the token) fans out over the one channel: it lands as
   // a Chalie bubble on BOTH surfaces, not just whichever one initiated the turn.

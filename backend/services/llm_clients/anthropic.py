@@ -1,23 +1,3 @@
-"""
-Anthropic thin client — transforms ProviderApiRequest → Anthropic Messages API
-and parses back to ProviderApiResponse.
-
-Native size-rejection signal: HTTP 413 → ContextLimit.
-VERIFIED: anthropic._exceptions.RequestTooLargeError has class-level
-status_code == 413 and is a subclass of anthropic.APIError.  The catch
-``except (anthropic.BadRequestError, anthropic.APIError)`` with
-``getattr(exc, 'status_code', None) == 413`` therefore correctly intercepts
-it.  Confirmed via:
-  python3 -c "import anthropic._exceptions as e, anthropic;
-              print(e.RequestTooLargeError.status_code,
-                    issubclass(e.RequestTooLargeError, anthropic.APIError))"
-  → 413 True
-
-Depends on: services.provider_api (contract), services.llm_service
-(_app_user_agent, _resolve_api_key — utilities kept in llm_service during migration).
-Consumed by: services.llm_clients.factory (platform dispatch).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -43,14 +23,17 @@ from contracts.provider_client import ProviderClient
 from exceptions import (
     ContextLimit,
     ProviderResponseError,
-    ProviderTimeoutError,
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import ANTHROPIC_NONE_THINKING, ANTHROPIC_THINKING_BUDGETS
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
+    is_token_limit_message,
+    native_message,
+    without_native,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,32 +55,30 @@ def _assistant_tool_block(msg: "_Msg") -> "_Msg":
 
 
 def _image_block(msg: "_Msg") -> "_Msg":
-    img = cast("_Msg", msg.get('image'))
     blocks: "list[_Msg]" = []
     if msg.get('content'):
         blocks.append({"type": "text", "text": msg['content']})
-    blocks.append({
-        "type": "image",
-        "source": {
-            "type": "base64",
-            "media_type": img['mime_type'],
-            "data": img['data'],
-        },
-    })
+    for img in cast("list[_Msg]", msg.get('images') or []):
+        blocks.append({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": img['mime_type'],
+                "data": img['data'],
+            },
+        })
     return {"role": msg['role'], "content": blocks}
 
 
 def _anthropic_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
-    """Convert normalised messages to Anthropic's content-block format.
-
-    Handles regular messages, assistant+tool_calls, tool results, and
-    inline images (base64).
-    """
     result: "list[_Msg]" = []
     i = 0
     while i < len(messages):
         msg = messages[i]
-        if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        native = native_message(msg, 'anthropic')
+        if native is not None:
+            result.append(native)
+        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append(_assistant_tool_block(msg))
         elif msg['role'] == 'tool':
             tool_results: "list[_Msg]" = []
@@ -111,16 +92,31 @@ def _anthropic_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
                 i += 1
             result.append({"role": "user", "content": tool_results})
             continue
-        elif msg.get('image'):
+        elif msg.get('images'):
             result.append(_image_block(msg))
         else:
-            result.append(msg)
+            result.append(without_native(msg))
         i += 1
     return result
 
 
+def _cache_last_block(messages: "list[_Msg]") -> "list[_Msg]":
+    if not messages:
+        return messages
+    last = messages[-1]
+    content = last['content']
+    blocks: "list[_Msg]" = (
+        [{"type": "text", "text": content}] if isinstance(content, str) else list(cast("list[_Msg]", content))
+    )
+    blocks[-1] = {**blocks[-1], "cache_control": {"type": "ephemeral"}}
+    return [*messages[:-1], {**last, "content": blocks}]
+
+
+def _native_message(response: "_anthropic_mod.types.Message") -> "_Msg":
+    return {"role": "assistant", "content": [block.to_dict() for block in response.content]}
+
+
 def _parse_content_blocks(content: Sequence[object]) -> tuple[str, Optional[list[dict[str, object]]], Optional[str]]:
-    """Extract (text, tool_calls, thinking_block) from an Anthropic response content list."""
     text_parts: list[str] = []
     tool_calls: list[dict[str, object]] = []
     thinking_block: Optional[str] = None
@@ -143,7 +139,7 @@ class AnthropicClient(ProviderClient):
 
     PLATFORM: ClassVar[str] = 'anthropic'
     LABEL: ClassVar[str] = 'Anthropic'
-    DEFAULT_BASE_URL: ClassVar[str] = ''   # the SDK already points at Anthropic
+    DEFAULT_BASE_URL: ClassVar[str] = ''
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
@@ -151,33 +147,29 @@ class AnthropicClient(ProviderClient):
     def fetch_models(
         cls, host: str, api_key: str,
     ) -> tuple[list[dict[str, str | None]] | None, str | None]:
-        """Anthropic publishes the list against the key; there is no host to give."""
         from services.provider_probe import fetch_anthropic_models  # noqa: PLC0415
         return fetch_anthropic_models(api_key)
 
     def __init__(self, config: dict[str, object]) -> None:
-        """Initialise from provider config dict (platform, model, api_key)."""
         self._config = config
         self.model: str = cast(str, config.get('model', 'claude-haiku-4-5-20251001'))
+        self._abort = SocketAbort()
+
+    def abort(self) -> None:
+        self._abort.abort()
 
     def _get_client(self) -> "_anthropic_mod.Anthropic":
         import anthropic
         from services.llm_service import _resolve_api_key, _app_user_agent  # noqa: PLC0415
-        from services.provider_api import PROVIDER_CALL_TIMEOUT_S  # noqa: PLC0415
         return anthropic.Anthropic(
             api_key=_resolve_api_key(self._config),
-            timeout=PROVIDER_CALL_TIMEOUT_S,
+            timeout=None,
+            max_retries=0,
+            http_client=anthropic.DefaultHttpxClient(timeout=None, event_hooks=self._abort.hooks()),
             default_headers={"User-Agent": _app_user_agent()},
         )
 
     def _thinking_native(self, level: ThinkingLevel, max_tokens: int) -> dict[str, object]:
-        """Return extra kwargs for the Anthropic thinking flag, or empty dict.
-
-        NONE → {'type':'disabled'} (explicit off).
-        MEDIUM/HIGH → enabled with budget from ANTHROPIC_THINKING_BUDGETS.
-        MAX → enabled with budget = request max_tokens (special case).
-        LOW → absent (no flag).
-        """
         if level == ThinkingLevel.NONE:
             logger.info(
                 "[THINKING] native flag passed: provider=anthropic mode=none model=%s",
@@ -201,22 +193,21 @@ class AnthropicClient(ProviderClient):
         return {}
 
     def _invoke_create(self, client: "_anthropic_mod.Anthropic", create_kwargs: dict[str, object]) -> "_anthropic_mod.types.Message":
-        """Call messages.create, mapping SDK errors to provider errors with a thinking-retry fallback."""
         import anthropic  # noqa: PLC0415
         try:
             return cast("Callable[..., _anthropic_mod.types.Message]", client.messages.create)(**create_kwargs)
         except anthropic.RateLimitError as exc:
             raise RateLimitError(str(exc), provider='anthropic') from exc
-        except anthropic.APITimeoutError as exc:
-            raise ProviderTimeoutError(str(exc), provider='anthropic') from exc
         except (anthropic.BadRequestError, anthropic.APIError) as exc:
-            # VERIFIED: anthropic._exceptions.RequestTooLargeError subclasses
-            # anthropic.APIError with class-level status_code == 413.
-            # getattr(exc, 'status_code', None) returns 413 for that class.
             status = getattr(exc, 'status_code', None)
             if status == 413:
                 raise ContextLimit(
                     f"Anthropic rejected payload (HTTP 413): {exc}",
+                    provider='anthropic',
+                ) from exc
+            if status == 400 and is_token_limit_message(str(exc)):
+                raise ContextLimit(
+                    f"Anthropic rejected prompt size (HTTP 400): {exc}",
                     provider='anthropic',
                 ) from exc
             if 'thinking' in str(exc).lower() and 'thinking' in create_kwargs:
@@ -230,13 +221,8 @@ class AnthropicClient(ProviderClient):
             raise ProviderResponseError(str(exc), response_code=status or 0, provider='anthropic') from exc
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        """Transform DTO → Anthropic Messages API → ProviderApiResponse."""
-        # The window is stamped on the DTO by ProviderService.send() straight from
-        # providers.context_window, so max_tokens is sized against the same number
-        # the cap check and the context meter used — never a client-local opinion.
         max_out = dto.resolve_max_tokens()
 
-        client = self._get_client()
         start = time.time()
 
         system = (
@@ -245,16 +231,18 @@ class AnthropicClient(ProviderClient):
             else dto.system
         )
 
+        messages = _anthropic_convert_messages(dto.messages)
         create_kwargs: dict[str, object] = {
             'model': self.model,
             'max_tokens': max_out,
             'system': system,
-            'messages': _anthropic_convert_messages(dto.messages),
+            'messages': _cache_last_block(messages) if dto.cache_prefix else messages,
             **({'tools': dto.tools} if dto.tools else {}),
             **self._thinking_native(dto.thinking_mode, max_out),
         }
 
-        response = self._invoke_create(client, create_kwargs)
+        with self._get_client() as client:
+            response = self._invoke_create(client, create_kwargs)
         latency_ms = int((time.time() - start) * 1000)
         text, tool_calls, thinking_block = _parse_content_blocks(response.content)
         stop_reason = response.stop_reason
@@ -282,27 +270,17 @@ class AnthropicClient(ProviderClient):
             stop_reason=stop_reason,
             thinking_block=thinking_block,
             response_code=200,
+            native=_native_message(response),
         )
 
     def get_context_limit(self) -> int | None:
-        """The window Anthropic publishes for this model, measured once.
-
-        ``GET /v1/models/{model_id}`` returns ``max_input_tokens`` — the model's
-        own maximum input context window. Read defensively: the field is newer
-        than some pinned SDK versions, which surface it as an untyped extra
-        rather than a declared attribute.
-
-        A refusal (unknown model, bad key, revoked access) still proves the API
-        answered, so it sizes at the default rather than blocking the provider.
-        Only an unreachable API yields None, leaving the column unset so the
-        next send re-probes.
-        """
         if hasattr(self, '_cached_context_limit'):
             return self._cached_context_limit
 
         import anthropic  # noqa: PLC0415
         try:
-            info = self._get_client().models.retrieve(self.model)
+            with self._get_client() as client:
+                info = client.models.retrieve(self.model)
             window = getattr(info, 'max_input_tokens', None)
             if not isinstance(window, int) or isinstance(window, bool) or window <= 0:
                 logger.warning(

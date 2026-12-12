@@ -1,9 +1,11 @@
 <template>
-  <!-- Non-modal dialog: uses show(), not showModal(). -->
-  <dialog ref="dialogEl" class="voice-player-overlay" @click.self="_close">
-    <div v-if="uiState === 'loading'" class="voice-player__loading">
-      <span class="voice-player__spinner" aria-label="Loading audio…" />
-    </div>
+  <dialog ref="dialogEl" class="voice-player">
+    <LoadingSkeleton
+      v-if="uiState === 'loading'"
+      class="voice-player__loading"
+      :rows="1"
+      label="Loading audio"
+    />
 
     <div
       v-if="errorMsg"
@@ -20,7 +22,7 @@
         aria-label="Close player"
         @click.stop="_close"
       >
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
 
@@ -31,8 +33,8 @@
         :aria-label="isPlaying ? 'Pause' : 'Play'"
         @click="_togglePlayPause"
       >
-        <Pause v-if="isPlaying" :size="20" />
-        <Play v-else :size="20" />
+        <Icon v-if="isPlaying" name="pause" :size="16" />
+        <Icon v-else name="play" :size="16" />
       </button>
 
       <input
@@ -55,33 +57,29 @@
         aria-label="Close player"
         @click="_close"
       >
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
   </dialog>
 </template>
 
 <script setup lang="ts">
-/**
- * VoicePlayerDialog — singleton non-modal TTS player.
- *
- * Player state is kept in local refs (not the Pinia voice store) because this
- * self-contained singleton never needs to expose playback state to other
- * components — it only talks to itself and the event bus.
- */
+import { Icon } from '@chalie/shared';
 
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { Pause, Play, X } from '@lucide/vue';
 import type { WakeLockHandle } from '@chalie/shared';
-import { webPlatformAdapter } from '@chalie/shared';
+import { webPlatformAdapter, LoadingSkeleton } from '@chalie/shared';
 import { on } from '../../composables/useEventBus';
 import { voice } from '../../api/voice';
+
+const props = withDefaults(defineProps<{ dockScope?: number | null }>(), {
+  dockScope: null,
+});
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const playBtnEl = ref<HTMLButtonElement | null>(null);
 const progressEl = ref<HTMLInputElement | null>(null);
 
-/** 'idle' = controls visible, 'loading' = spinner visible */
 const uiState = ref<'idle' | 'loading'>('idle');
 const errorMsg = ref<string | null>(null);
 const isPlaying = ref(false);
@@ -89,15 +87,11 @@ const duration = ref(0);
 const progressValue = ref(0);
 const timeLabel = ref('0:00 / 0:00');
 
-// Generation counter: bumped on every open()/close() so stale fetches from
-// superseded sessions are discarded.
 let _openGeneration = 0;
 let _fetchAbort: AbortController | null = null;
 
-// AudioContext — created lazily on first open, reused thereafter.
 let _audioCtx: AudioContext | null = null;
 
-// Removal closure for the statechange listener on _audioCtx.
 let _ctxStateUnbind: (() => void) | null = null;
 
 let _buffer: AudioBuffer | null = null;
@@ -109,13 +103,16 @@ let _pausedOffset = 0;
 let _progressTimer: ReturnType<typeof setInterval> | null = null;
 let _wakeLock: WakeLockHandle | null = null;
 
-// Held for add/removeEventListener symmetry.
 let _boundKeydown: ((e: KeyboardEvent) => void) | null = null;
 
 let _unsubSpeak: (() => void) | null = null;
 
 onMounted(() => {
-  _unsubSpeak = on('chalie:speak-message', ({ transcriptId }) => {
+  _unsubSpeak = on('chalie:speak-message', ({ transcriptId, dockScope }) => {
+    if (dockScope !== props.dockScope) {
+      _close();
+      return;
+    }
     void _open(transcriptId);
   });
 });
@@ -123,17 +120,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   _unsubSpeak?.();
   _close();
-  _ctxStateUnbind?.();
-  _ctxStateUnbind = null;
   _unbindKeyboard();
 });
 
-/**
- * Returns the shared AudioContext, creating it when missing. On creation a
- * 'statechange' listener is attached (removal closure stored in
- * _ctxStateUnbind) so an OS audio-session loss mid-playback — e.g. the screen
- * locking — is noticed and can be recovered from.
- */
 function _ensureContext(): AudioContext {
   if (_audioCtx) return _audioCtx;
   const ctx = webPlatformAdapter.createAudioContext();
@@ -144,7 +133,13 @@ function _ensureContext(): AudioContext {
   return ctx;
 }
 
-/** Resume a context in any non-running state ('suspended', 'interrupted', …). */
+function _dropContext(): void {
+  _ctxStateUnbind?.();
+  _ctxStateUnbind = null;
+  void _audioCtx?.close().catch(() => {});
+  _audioCtx = null;
+}
+
 async function _resumeContext(ctx: AudioContext): Promise<boolean> {
   if ((ctx.state as string) === 'running') return true;
   try {
@@ -155,27 +150,16 @@ async function _resumeContext(ctx: AudioContext): Promise<boolean> {
   return (ctx.state as string) === 'running';
 }
 
-/**
- * Return a playable (running) context. When the current session is
- * unrecoverable (e.g. the OS took it while the screen was locked), tear it
- * down and build a fresh one; otherwise return null.
- */
 async function _revivedContext(): Promise<AudioContext | null> {
   const ctx = _ensureContext();
   if (await _resumeContext(ctx)) return ctx;
-  // Session is unrecoverable — tear it down and build a fresh one.
-  _ctxStateUnbind?.();
-  _ctxStateUnbind = null;
-  void ctx.close().catch(() => {});
-  _audioCtx = null;
+  _dropContext();
   const fresh = _ensureContext();
   return (await _resumeContext(fresh)) ? fresh : null;
 }
 
-/** The OS took the audio session mid-playback (e.g. the screen locked). */
 function _onCtxStateChange(): void {
   if (_audioCtx && (_audioCtx.state as string) !== 'running' && isPlaying.value) {
-    // Park playback honestly so the next tap resumes from where it stopped.
     _pausedOffset = _currentPosition();
     _stopCurrentSource();
     _paused = true;
@@ -188,14 +172,12 @@ async function _open(transcriptId: number): Promise<void> {
   _openGeneration += 1;
   const gen = _openGeneration;
 
-  // Abort any in-flight fetch from a previous session.
   _fetchAbort?.abort();
   _fetchAbort = new AbortController();
 
   _resetPlayback();
 
-  // The resume call must be reached synchronously from the click so the
-  // user gesture is preserved (mobile browsers gate audio on gestures).
+  _dropContext();
   _ensureContext();
   void _revivedContext();
 
@@ -229,21 +211,21 @@ async function _open(transcriptId: number): Promise<void> {
   }
 }
 
-/** Promise wrapper around AudioContext.decodeAudioData (callback form for iOS compat). */
 function _decodeAudio(arrayBuffer: ArrayBuffer): Promise<AudioBuffer> {
   return new Promise<AudioBuffer>((resolve, reject) => {
     if (!_audioCtx) {
       reject(new Error('AudioContext gone'));
       return;
     }
-    _audioCtx.decodeAudioData(arrayBuffer, resolve, reject);
+    Promise.resolve(_audioCtx.decodeAudioData(arrayBuffer, resolve, reject)).catch(reject);
   });
 }
 
 function _close(): void {
-  _openGeneration += 1; // discard any in-flight fetch
+  _openGeneration += 1;
   _fetchAbort?.abort();
   _resetPlayback();
+  _dropContext();
   const d = dialogEl.value;
   if (d?.open) d.close();
   _unbindKeyboard();
@@ -270,8 +252,6 @@ async function _playBufferFrom(buffer: AudioBuffer, offset: number): Promise<voi
   if (!ctx) {
     isPlaying.value = false;
     _stopProgressTimer();
-    // Showing an error hides the controls, so point at the speaker button on
-    // the message rather than the play button the user can no longer see.
     errorMsg.value = 'Audio is blocked — tap the speaker again';
     return;
   }
@@ -284,8 +264,6 @@ async function _playBufferFrom(buffer: AudioBuffer, offset: number): Promise<voi
     if (source !== _currentSource) return;
     _currentSource = null;
     if (_paused) return;
-    // Natural end-of-playback: stop the timer, leave the buffer so the user
-    // can press play to restart from the beginning.
     isPlaying.value = false;
     _stopProgressTimer();
     progressValue.value = buffer.duration || 0;
@@ -316,14 +294,10 @@ function _stopCurrentSource(): void {
   _currentSource.onended = null;
   try {
     _currentSource.stop();
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   try {
     _currentSource.disconnect();
-  } catch {
-    /* ignore */
-  }
+  } catch {}
   _currentSource = null;
 }
 
@@ -340,7 +314,6 @@ function _togglePlayPause(): void {
     return;
   }
   if (!_currentSource) {
-    // Finished — clicking play restarts from the beginning.
     void _playBufferFrom(_buffer, 0);
     return;
   }
@@ -391,7 +364,7 @@ function _fmt(s: number): string {
 
 function _showDialog(): void {
   const d = dialogEl.value;
-  if (d && !d.open) d.show(); // non-modal
+  if (d && !d.open) d.show();
 }
 
 function _bindKeyboard(): void {
@@ -424,64 +397,40 @@ function _unbindKeyboard(): void {
 </script>
 
 <style scoped lang="scss">
-.voice-player-overlay {
-  position: fixed;
-  top: 1.5rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 900;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  padding: 0.75rem 1rem;
+.voice-player {
+  position: static;
+  inset: auto;
+  width: calc(var(--dock-width) - 4px);
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0 auto var(--space-sm);
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18);
-  color: var(--text);
-  min-width: 280px;
-
-  margin: 0;
-  max-width: none;
-  max-height: none;
-  outline: none;
-
-  &::backdrop {
-    background: transparent;
-  }
 }
 
-/* Our `display: flex` above overrides the UA `dialog:not([open]){display:none}`
-   rule, so a closed dialog would render permanently over the input dock. Re-gate
-   visibility on the native `open` attribute. */
-.voice-player-overlay:not([open]) {
+.voice-player:not([open]) {
   display: none;
 }
 
 .voice-player__loading {
-  display: flex;
-  align-items: center;
   justify-content: center;
   min-height: 2rem;
-  width: 100%;
-}
-
-.voice-player__spinner {
-  display: inline-block;
-  width: 1.25rem;
-  height: 1.25rem;
-  border: 2px solid var(--border);
-  border-top-color: var(--violet);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
 }
 
 .voice-player__error {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--error);
-  font-size: 0.8125rem;
+  color: var(--deny-text);
+  font-size: var(--fs-body);
   margin: 0;
   width: 100%;
   max-width: 22rem;
@@ -505,33 +454,33 @@ function _unbindKeyboard(): void {
   align-items: center;
   justify-content: center;
   background: transparent;
-  border: none;
   cursor: pointer;
   color: var(--text);
-  border-radius: 50%;
   padding: 0.25rem;
   flex-shrink: 0;
-  transition: color 0.15s;
 
   &:hover {
-    color: var(--violet);
+    color: var(--text);
+  }
+
+  &:active {
+    translate: 0 1px;
   }
 
   &--play {
     width: 2.25rem;
     height: 2.25rem;
-    background: var(--violet);
-    color: #fff;
-    border-radius: 50%;
+    background: var(--pink);
+    color: var(--on-pink);
 
     &:hover {
-      color: #fff;
-      opacity: 0.9;
+      background: var(--text);
+      color: var(--bg);
     }
   }
 
   &--close {
-    color: var(--text-tertiary);
+    color: var(--muted);
     margin-left: 0.25rem;
   }
 }
@@ -539,14 +488,15 @@ function _unbindKeyboard(): void {
 .voice-player__progress {
   flex: 1;
   min-width: 0;
-  accent-color: var(--violet);
+  accent-color: var(--pink);
   height: 4px;
   cursor: pointer;
 }
 
 .voice-player__time {
-  font-size: 0.75rem;
-  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-mono);
+  color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;

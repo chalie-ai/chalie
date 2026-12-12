@@ -1,7 +1,6 @@
 import type { GetHost } from './types';
 import { ConfigType } from '../config/configType';
 
-// Server → client inbound events, discriminated on `type`.
 export interface WsMessageEvent {
   type: 'message';
   [k: string]: unknown;
@@ -10,69 +9,47 @@ export interface WsPingEvent {
   type: 'ping';
 }
 
-/** Mid-turn progress signals — the sole WS turn chokepoint (MessageProcessor.broadcast).
- *  Discriminated on `status`; `type` carries the ProcessorConfig identity (`user` →
- *  main spine, `scheduled` → dock + that schedule's thread) the surface routes by.
- *  For `updated` the surface reacts by refetching the turn block over REST, so that
- *  frame carries only ids — never prose. `provider_retry` is the one status shown
- *  directly (a transient toast): a provider call failed mid-turn and the backend is
- *  resending, so the turn stays in flight (no error bubble). `context_usage` is the
- *  one status carrying a *reading* rather than a poke — the token count of the CHAT
- *  request just sent and the window it was measured against (see
- *  services/provider_service.py, which owns both halves) — pushed once per provider
- *  call, which is exactly when the fraction moves. It triggers no refetch. Turn
- *  *lifecycle* (working/done) is a separate frame (`WsTurnExecutionEvent`); a live
- *  tool call is another (`WsToolCallEvent`) — both below. */
-export type WsTurnStatus = 'updated' | 'provider_retry' | 'context_usage';
+export type WsTurnStatus = 'updated' | 'deleted' | 'provider_retry' | 'context_size';
 export interface WsTurnSignal {
   status: WsTurnStatus;
-  /** ConfigType — the ProcessorConfig identity the FE routes by. */
-  type: string;
-  turn_id?: number | null;
-  /** `context_usage` only — tokens the sent request measured, and the window it
-   *  was measured against. Absent on every other status. */
-  tokens_input?: number;
-  context_window?: number;
+  type?: string | null;
+  channel?: string;
+  thread_id?: number | null;
+  context_size?: number;
   [k: string]: unknown;
 }
 
-/** One `tool_calls` row's live projection, pushed on every state flip (see
- *  services/act_trail.py). It carries no frame-kind tag of its own — `type` is the
- *  SAME ConfigType-identity field the turn frames carry, so a surface recognises this
- *  frame by the presence of `tool_name` (checked BEFORE `state` and `status`). One
- *  emit function fires all three phases: `started` the instant the call begins,
- *  `done` on success/placeholder return, `error` on a failure/denial/pre-validation
- *  bounce. `params`/`result` never cross the wire — the surface refetches the turn
- *  block over REST for the persisted trail; this frame drives the live pill timer
- *  only. */
 export type WsToolCallState = 'started' | 'done' | 'error';
 export interface WsToolCallEvent {
   id: number;
   tool_name: string;
+  params: Record<string, unknown> | null;
   summary: string;
   created_at: string;
   ended_at: string | null;
   state: WsToolCallState;
-  /** ConfigType — the ProcessorConfig identity the FE routes by. */
-  type: string | null;
-  turn_id: number | null;
+  type?: string | null;
+  channel?: string;
+  thread_id: number | null;
+  transcript_row_id?: number | null;
+  delegate?: DelegateRef | null;
 }
 
-/** One `turn_executions` row, pushed whole on every state flip (see
- *  services/execution_tracker.py). It carries no frame-kind tag of its own —
- *  `type` here is the SAME ConfigType-identity field `WsTurnSignal.type` carries,
- *  so a surface recognises this frame by the presence of `state` instead, exactly
- *  as it recognises a `WsTurnSignal` by the presence of `status`. `working` is the
- *  sole non-terminal state; `completed` / `cancelled` / `crashed` all settle the
- *  turn the same way — a crash now reaches the surface too, so a turn that dies
- *  before producing a reply never leaves a spinner hanging. */
+export interface DelegateRef {
+  channel: string;
+  thread_id: number;
+  working?: boolean;
+  crashed?: boolean;
+  cancelled?: boolean;
+}
+
 export type TurnExecutionState = 'working' | 'completed' | 'cancelled' | 'crashed';
 export interface WsTurnExecutionEvent {
   id: number;
   channel: string;
-  /** ConfigType — the ProcessorConfig identity the FE routes by. */
-  type: string | null;
-  turn_id: number;
+  type?: string | null;
+  thread_id: number;
+  turn_id: number | null;
   started_at: string;
   ended_at: string | null;
   cancel_requested: boolean;
@@ -80,19 +57,22 @@ export interface WsTurnExecutionEvent {
   stop_reason: string | null;
 }
 
-/** Push family — content/side-channel frames routed through the drift handler,
- *  discriminated on `type` (distinct from the turn signals above, keyed on `status`).
- *  The scheduler runs prompts only now, so a fire is an ordinary turn lifecycle
- *  frame on the `scheduled` type — there is no separate `notification`/`reminder`
- *  push. */
 export type WsPushType =
   | 'task'
-  | 'permission_request'
+  | 'ask_opened'
+  | 'ask_closed'
   | 'intent'
-  | 'capability_alert';
+  | 'capability_alert'
+  | 'browser_tabs_changed';
 export interface WsPushEvent {
   type: WsPushType;
   [k: string]: unknown;
+}
+
+export interface TurnSendResult {
+  queued: boolean;
+  thread_id: number;
+  execution: (WsTurnExecutionEvent & { input_id: number | null }) | null;
 }
 
 export type WsInboundEvent =
@@ -106,52 +86,52 @@ export type WsInboundEvent =
 type Timer = ReturnType<typeof setTimeout>;
 type Interval = ReturnType<typeof setInterval>;
 
-/**
- * WebSocket client — receive-only server→client push channel. Client→server
- * requests go over HTTP (POST /api/threads/<turn_id>, DELETE /api/threads/<turn_id>);
- * the only client→server WS frame is `pong`.
- */
 export class WebSocketService {
   private ws: WebSocket | null = null;
   private reconnectDelay = 1000;
   private readonly maxReconnectDelay = 30000;
   private reconnectTimer: Timer | null = null;
   private driftHandler: ((data: WsPushEvent) => void) | null = null;
-  private anyHandler: ((data: WsInboundEvent) => void) | null = null;
   private disconnectHandler: (() => void) | null = null;
   private connectHandler: (() => void) | null = null;
   private connected = false;
   private intentionallyClosed = false;
 
-  // Half-open detection: backend pings every 60s of client silence; fire only on
-  // full silence past 90s.
   private readonly staleThresholdMs = 90000;
   private readonly livenessCheckMs = 30000;
+  private readonly connectTimeoutMs = 10000;
   private lastInboundAt = 0;
   private livenessTimer: Interval | null = null;
+  private connectTimer: Timer | null = null;
+  private connectStartedAt = 0;
+  private hiddenAt = 0;
+  private resumeListenersRegistered = false;
+  private readonly onResume = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      this.hiddenAt = Date.now();
+      return;
+    }
+    this.reconnectDelay = 1000;
+    const hiddenFor = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
+    this.hiddenAt = 0;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+      this.connect();
+    } else if (hiddenFor >= this.livenessCheckMs) {
+      this.forceReconnect();
+    } else {
+      this.ensureAlive();
+    }
+  };
 
-  constructor(
-    private readonly getHost: GetHost,
-    private readonly getToken: GetHost,
-  ) {}
-
-  /**
-   * Bearer header when a token is configured, else `{}`. Spreading the empty
-   * object is a no-op, so the web (cookie) path is unchanged.
-   */
-  private authHeaders(): Record<string, string> {
-    const token = this.getToken();
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }
+  constructor(private readonly getHost: GetHost) {}
 
   private baseUrl(): string {
     const host = this.getHost();
     return host ? host.replace(/\/$/, '') : globalThis.location.origin;
   }
   private buildWsUrl(): string {
-    // The bearer token is NOT carried in the URL — a query-string credential
-    // leaks into reverse-proxy/access logs, Referer, and history. The native
-    // client sends it as the first WS frame instead (see ``connect``).
     return this.baseUrl().replace(/^http/, 'ws') + '/ws';
   }
   private buildHttpUrl(path: string): string {
@@ -161,14 +141,32 @@ export class WebSocketService {
   onDrift(handler: (data: WsPushEvent) => void): void {
     this.driftHandler = handler;
   }
-  onAny(handler: (data: WsInboundEvent) => void): void {
-    this.anyHandler = handler;
-  }
   onDisconnect(handler: () => void): void {
     this.disconnectHandler = handler;
   }
   onConnect(handler: () => void): void {
     this.connectHandler = handler;
+  }
+
+  private registerResumeListeners(): void {
+    if (this.resumeListenersRegistered) return;
+    this.resumeListenersRegistered = true;
+    globalThis.addEventListener('focus', this.onResume);
+    globalThis.addEventListener('pageshow', this.onResume);
+    globalThis.addEventListener('online', this.onResume);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onResume);
+    }
+  }
+  private removeResumeListeners(): void {
+    if (!this.resumeListenersRegistered) return;
+    this.resumeListenersRegistered = false;
+    globalThis.removeEventListener('focus', this.onResume);
+    globalThis.removeEventListener('pageshow', this.onResume);
+    globalThis.removeEventListener('online', this.onResume);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onResume);
+    }
   }
 
   connect(): void {
@@ -179,6 +177,7 @@ export class WebSocketService {
       return;
     }
     this.intentionallyClosed = false;
+    this.registerResumeListeners();
     let ws: WebSocket;
     try {
       ws = new WebSocket(this.buildWsUrl());
@@ -188,32 +187,30 @@ export class WebSocketService {
       return;
     }
     this.ws = ws;
+    this.connectStartedAt = Date.now();
 
-    // This connect() owns the socket, so a pending backoff reconnect is redundant.
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
 
+    this.clearConnectTimer();
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (this.ws !== ws || ws.readyState !== WebSocket.CONNECTING) return;
+      this.dropSocket(ws);
+      this.scheduleReconnect();
+    }, this.connectTimeoutMs);
+
     ws.onopen = () => {
+      this.clearConnectTimer();
       this.connected = true;
       this.reconnectDelay = 1000;
       this.lastInboundAt = Date.now();
       this.startLivenessWatch();
-      // Native clients have no cookie, so they present the bearer token as the
-      // first WS frame — never in the URL. The web (cookie) path sends none.
-      const token = this.getToken();
-      if (token) {
-        try {
-          ws.send(JSON.stringify({ type: 'auth', token }));
-        } catch {
-          /* frame send failure surfaces as onclose → reconnect */
-        }
-      }
       try {
         this.connectHandler?.();
       } catch {
-        /* never break onopen */
       }
     };
     ws.onmessage = (event: MessageEvent) => {
@@ -227,19 +224,21 @@ export class WebSocketService {
       this.dispatch(data);
     };
     ws.onclose = () => {
+      this.clearConnectTimer();
       this.connected = false;
       this.stopLivenessWatch();
       this.notifyDisconnect();
       if (!this.intentionallyClosed) this.scheduleReconnect();
     };
     ws.onerror = () => {
-      /* onclose fires after onerror — reconnect handled there */
     };
   }
 
   close(): void {
     this.intentionallyClosed = true;
+    this.removeResumeListeners();
     this.stopLivenessWatch();
+    this.clearConnectTimer();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -282,8 +281,27 @@ export class WebSocketService {
     if (this.intentionallyClosed) return;
     if (Date.now() - this.lastInboundAt > this.staleThresholdMs) this.forceReconnect();
   }
+  private clearConnectTimer(): void {
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+  private dropSocket(ws: WebSocket): void {
+    if (this.ws === ws) this.ws = null;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onclose = null;
+    ws.onerror = null;
+    try {
+      ws.close();
+    } catch {
+    }
+  }
+
   private forceReconnect(): void {
     this.stopLivenessWatch();
+    this.clearConnectTimer();
     const stale = this.ws;
     this.ws = null;
     this.connected = false;
@@ -295,16 +313,24 @@ export class WebSocketService {
       try {
         stale.close();
       } catch {
-        /* already dead */
       }
     }
     this.notifyDisconnect();
     this.connect();
   }
 
-  /** Heal the connection if it has silently died (tab refocus). */
-  ensureAlive(): void {
-    if (this.intentionallyClosed) return;
+  private ensureAlive(): void {
+    const ws = this.ws;
+    if (
+      ws &&
+      ws.readyState === WebSocket.CONNECTING &&
+      Date.now() - this.connectStartedAt > this.connectTimeoutMs
+    ) {
+      this.clearConnectTimer();
+      this.dropSocket(ws);
+      this.connect();
+      return;
+    }
     if (!this.isConnected) {
       this.connect();
       return;
@@ -312,29 +338,19 @@ export class WebSocketService {
     if (Date.now() - this.lastInboundAt > this.staleThresholdMs) this.forceReconnect();
   }
 
-  /** Fire a user turn. Signal-only: the turn's render flows entirely through the
-   *  `updated` broadcast signal plus the `turn_execution` lifecycle frame
-   *  (→ drift handler → REST refetch), so no callbacks are bound. `onSendFailure`
-   *  reports ONLY a local send failure (offline / POST rejected) — the case where
-   *  no signal will ever arrive — so the surface can release its send guard.
-   *
-   *  Resolves with the POST body `{turn_id, type}` so the caller can bind the
-   *  lane handle the moment the server allocates it (no WS round-trip needed). */
   send(
     text: string,
     onSendFailure: (message: string) => void = () => {
-      /* no-op */
     },
     files: File[] = [],
     threadId: number | null = null,
     type: string = ConfigType.USER,
-    thinkingLevel: string | null = null,
-  ): Promise<{ turn_id: number; type: string } | null> {
+  ): Promise<TurnSendResult | null> {
     if (!this.isConnected) {
       onSendFailure('Not connected. Please wait...');
       return Promise.resolve(null);
     }
-    return this.postChat(text, files, threadId, onSendFailure, type, thinkingLevel);
+    return this.postChat(text, files, threadId, onSendFailure, type);
   }
 
   private postChat(
@@ -343,23 +359,15 @@ export class WebSocketService {
     threadId: number | null,
     onSendFailure: (message: string) => void,
     type: string = ConfigType.USER,
-    thinkingLevel: string | null = null,
-  ): Promise<{ turn_id: number; type: string } | null> {
+  ): Promise<TurnSendResult | null> {
     const form = new FormData();
     form.append('text', text);
     form.append('type', type);
-    if (thinkingLevel) form.append('thinking_level', thinkingLevel);
     for (const file of files) form.append('files', file, file.name);
-    // POST /api/threads/<turn_id> — -1 creates a new thread, a real id replies
-    // into it. Both answer 200 with the turn_execution row under the standard
-    // {success, result} envelope — the caller binds the lane handle from that
-    // row the moment the server allocates it, with no WS round-trip. ``type``
-    // is the ProcessorConfig identity the server resolves to a transcript channel.
     const path = `/api/threads/${threadId ?? -1}`;
     return fetch(this.buildHttpUrl(path), {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { ...this.authHeaders() },
       body: form,
     })
       .then(async (resp) => {
@@ -367,7 +375,7 @@ export class WebSocketService {
           onSendFailure('Chat request failed.');
           return null;
         }
-        const body = (await resp.json()) as { result: { turn_id: number; type: string } };
+        const body = (await resp.json()) as { result: TurnSendResult };
         return body.result;
       })
       .catch(() => {
@@ -377,19 +385,10 @@ export class WebSocketService {
   }
 
   private dispatch(data: WsInboundEvent): void {
-    if (this.anyHandler) {
-      try {
-        this.anyHandler(data);
-      } catch {
-        /* never break the WS pipe */
-      }
-    }
     if (data.type === 'ping') {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'pong' }));
       return;
     }
-    // Receive-only signal bus: every server frame is a turn signal. It carries no
-    // content — the drift handler reacts by refetching the turn over REST.
     this.driftHandler?.(data as WsPushEvent);
   }
 }

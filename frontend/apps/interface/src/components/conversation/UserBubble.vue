@@ -1,18 +1,46 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { FileText, Image as ImageIcon } from '@lucide/vue';
 import type { ConversationAttachment, ConversationMessage } from '../../api/conversation';
 import ImagePreviewModal from '../overlays/ImagePreviewModal.vue';
+import { imageBasename, visionImageSrc, type VisionCall } from '../../utils/visionCalls';
+import { subagentKind } from '../../utils/delegateChannel';
+import { parseQuoteBlocks } from '../../utils/quoteBlocks';
+import QuoteBlocks from './QuoteBlocks.vue';
 
-const props = defineProps<{ message: ConversationMessage }>();
-
-// File-only messages carry the '[File attached]' placeholder text — drop the
-// empty bubble and let the attachment list stand on its own.
-const showText = computed(
-  () => !(props.message.content === '[File attached]' && props.message.attachments?.length),
+const props = withDefaults(
+  defineProps<{
+    message: ConversationMessage;
+    label?: string | null;
+    collapsible?: boolean;
+    visionCalls?: VisionCall[];
+  }>(),
+  { label: null, collapsible: false, visionCalls: () => [] },
 );
 
-// Long messages collapse to a clamped 5-line preview with a show more/less toggle.
+const parsed = computed(() => parseQuoteBlocks(props.message.content));
+
+const showText = computed(() => {
+  const { blocks, text } = parsed.value;
+  if (blocks.length && !text) return false;
+  return !(text === '[File attached]' && props.message.attachments?.length);
+});
+
+const fromThread = computed(() => props.message.reply_from?.kind === 'thread');
+const replyName = computed(() => {
+  const origin = props.message.reply_from;
+  if (!origin) return null;
+  const summary = origin.summary?.trim();
+  if (fromThread.value) return summary || null;
+  return summary || (origin.tool_name ? subagentKind(origin.tool_name).name : null);
+});
+const replyKind = computed(() =>
+  props.message.reply_from?.kind === 'message' ? 'Message' : 'Reply',
+);
+
+const open = ref(false);
+const showBody = computed(() => !props.collapsible || open.value);
+
 const textEl = ref<HTMLElement | null>(null);
 const overflowing = ref(false);
 const collapsed = ref(true);
@@ -39,15 +67,50 @@ watch(
   },
 );
 
-const previewSrc = ref<string | null>(null);
-const previewAlt = ref('');
+const preview = ref<{ images: { src: string; alt?: string }[]; index: number } | null>(null);
 
-// Image → lightbox; document → download.
-function open(att: ConversationAttachment): void {
+const PREVIEW_PREFIX = '/api/files/preview/';
+
+function relativePath(url: string): string {
+  const encoded = url.slice(PREVIEW_PREFIX.length);
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded;
+  }
+}
+
+function coveredByThumbnail(att: ConversationAttachment): boolean {
+  if (!att.url.startsWith(PREVIEW_PREFIX)) return false;
+  const relpath = relativePath(att.url);
+  return props.visionCalls.some((call) => call.image.endsWith(`/${relpath}`));
+}
+
+const attachmentChips = computed<ConversationAttachment[]>(() =>
+  (props.message.attachments ?? []).filter((att) => !coveredByThumbnail(att)),
+);
+
+const brokenThumbs = ref<Record<string, boolean>>({});
+
+function thumbFailed(call: VisionCall): boolean {
+  return call.failed || brokenThumbs.value[call.id] === true;
+}
+
+function openVision(call: VisionCall): void {
+  const shown = props.visionCalls.filter((one) => one.id === call.id || !thumbFailed(one));
+  preview.value = {
+    images: shown.map((one) => ({
+      src: visionImageSrc(one.id),
+      alt: imageBasename(one.image),
+    })),
+    index: shown.findIndex((one) => one.id === call.id),
+  };
+}
+
+function openAttachment(att: ConversationAttachment): void {
   if (!att.url) return;
   if (att.is_image) {
-    previewSrc.value = att.url;
-    previewAlt.value = att.filename;
+    preview.value = { images: [{ src: att.url, alt: att.filename }], index: 0 };
     return;
   }
   const a = document.createElement('a');
@@ -62,47 +125,98 @@ function open(att: ConversationAttachment): void {
 
 <template>
   <div
-    class="user-message"
+    class="user-turn"
     :data-transcript-row-id="message.id"
+    :data-speaker="message.speaker ?? undefined"
     :data-user-text="message.content"
   >
-    <div
-      v-if="showText"
-      ref="textEl"
-      class="user-text"
-      :class="{ 'user-text--clamped': overflowing && collapsed }"
-    >
-      {{ message.content }}
+    <div class="user-message" :class="{ 'user-message--collapsed': collapsible && !open }">
+      <button
+        v-if="collapsible"
+        type="button"
+        class="user-message__label user-message__label--toggle"
+        :aria-expanded="open"
+        @click="open = !open"
+      >
+        <Icon name="chevron-right" class="user-message__chevron" :size="14" />
+        <span v-if="fromThread && replyName"
+          >Received message from <b>{{ replyName }}</b></span
+        >
+        <span v-else-if="fromThread">Received message from another thread</span>
+        <span v-else-if="replyName"
+          >{{ replyKind }} from <b>{{ replyName }}</b> agent</span
+        >
+        <span v-else>{{ replyKind }} from a subagent</span>
+      </button>
+      <span v-else-if="label" class="user-message__label">{{ label }}</span>
+
+      <QuoteBlocks v-if="parsed.blocks.length" v-show="showBody" :blocks="parsed.blocks" />
+
+      <div
+        v-if="showText"
+        v-show="showBody"
+        ref="textEl"
+        class="user-text"
+        :class="{ 'user-text--clamped': overflowing && collapsed }"
+      >
+        {{ parsed.text }}
+      </div>
+
+      <button
+        v-if="showText && overflowing"
+        v-show="showBody"
+        type="button"
+        class="user-text__toggle"
+        @click="collapsed = !collapsed"
+      >
+        {{ collapsed ? 'show more' : 'show less' }}
+      </button>
+
+      <ul v-if="attachmentChips.length" v-show="showBody" class="user-attachments">
+        <li v-for="att in attachmentChips" :key="att.filename">
+          <button type="button" class="user-attachments__item" @click="openAttachment(att)">
+            <Icon
+              :name="att.is_image ? 'image' : 'file-text'"
+              class="user-attachments__icon"
+              :size="16"
+            />
+            <span class="user-attachments__name">{{ att.filename || 'attachment' }}</span>
+          </button>
+        </li>
+      </ul>
     </div>
-
-    <button
-      v-if="showText && overflowing"
-      type="button"
-      class="user-text__toggle"
-      @click="collapsed = !collapsed"
-    >
-      {{ collapsed ? 'show more' : 'show less' }}
-    </button>
-
-    <!-- Attachments rendered from the API model directly. -->
-    <ul v-if="message.attachments && message.attachments.length" class="user-attachments">
-      <li v-for="att in message.attachments" :key="att.filename">
-        <button type="button" class="user-attachments__item" @click="open(att)">
-          <component
-            :is="att.is_image ? ImageIcon : FileText"
-            class="user-attachments__icon"
-            :size="13"
+    <ul v-if="visionCalls.length" v-show="showBody" class="user-vision">
+      <li v-for="call in visionCalls" :key="call.id">
+        <button
+          type="button"
+          class="user-vision__thumb"
+          :class="{ 'user-vision__thumb--failed': thumbFailed(call) }"
+          :aria-label="
+            thumbFailed(call) ? `Vision failed on ${imageBasename(call.image)}` : undefined
+          "
+          @click="openVision(call)"
+        >
+          <img
+            loading="lazy"
+            :src="visionImageSrc(call.id)"
+            :alt="imageBasename(call.image)"
+            @error="brokenThumbs[call.id] = true"
           />
-          <span class="user-attachments__name">{{ att.filename || 'attachment' }}</span>
+          <Icon
+            v-if="thumbFailed(call)"
+            name="triangle-alert"
+            class="user-vision__mark"
+            :size="16"
+          />
         </button>
       </li>
     </ul>
 
     <ImagePreviewModal
-      v-if="previewSrc"
-      :src="previewSrc"
-      :alt="previewAlt"
-      @close="previewSrc = null"
+      v-if="preview"
+      :images="preview.images"
+      :index="preview.index"
+      @close="preview = null"
     />
   </div>
 </template>

@@ -9,7 +9,7 @@
 """ConfigTypeEnum — top-level API routing identifier for ProcessorConfig.
 
 Distinct from ``channel`` (the transcript channel string) and
-``PolicyChannel`` (policy gating). The three configs exposed via the thread
+``PolicyChannel`` (policy gating). The two configs exposed via the thread
 API carry a type; every other config has none.
 """
 
@@ -19,4 +19,3 @@ from enum import Enum
 class ConfigTypeEnum(str, Enum):
     USER      = "user"
     SCHEDULED = "scheduled"
-    DISCOVERY = "discovery"

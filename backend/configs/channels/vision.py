@@ -6,16 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""VisionConfig — delegate channel that runs on the brain's Vision Provider.
-
-``uses_vision_provider=True`` is what makes ``ProviderService._resolve`` read the
-Vision Provider from the DB instead of the global selected provider;
-``policy_channel`` is inherited from the caller. Paired with
-``VisionAbility`` in ``abilities/vision.py``: the ability's
-``ImageDescription`` class instantiates this config and calls
-``MessageProcessor.process()``.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
@@ -31,6 +21,7 @@ class VisionConfig(ProcessorConfig):
     """Single-shot, no-tools. policy_channel inherited from caller."""
 
     uses_vision_provider: ClassVar[bool] = True
+    caches_prefix: ClassVar[bool] = False
 
     def __init__(self, policy_channel: "PolicyChannel") -> None:
         super().__init__(

@@ -1,12 +1,3 @@
-"""Scheduler turns action — nested resource under /api/scheduler/turns.
-
-Covers:
-- GET /api/scheduler/turns  → get (prompt-schedule threads, one row per schedule)
-
-Only the sentinel/id-less form is meaningful — an id-addressed call 404s,
-matching the discoverable-tools precedent (api/actions/mcp_clients/discoverable.py).
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -15,10 +6,9 @@ from flask.typing import ResponseReturnValue
 
 from api.action import Action
 from api.endpoint import DocumentedResponse
-from exceptions import NotFoundError
 from api.response.scheduler_turn import SchedulerTurn
 from models.scheduled_item import ScheduledItem
-from models.thread_gist import ThreadGist
+from models.thread import Thread
 
 
 class SchedulerTurns(Action):
@@ -28,21 +18,12 @@ class SchedulerTurns(Action):
     response_dto = {"get": DocumentedResponse(SchedulerTurn, listing=True)}
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        """List prompt-schedule threads, one row per schedule (§13.5).
-
-        Every live schedule is its own thread — ``turn_id`` is simply the
-        schedule's own ``id`` (no series ``group_id`` to collapse occurrences
-        into). The gist is sourced from ``thread_gist`` (keyed by
-        channel=schedule, turn_id) — read separately and merged here, each
-        model owning its own table's SQL rather than a cross-table JOIN.
-        """
-        if not self.is_create(id):
-            raise NotFoundError("Not found")
+        self.require_create_sentinel(id)
         schedules = ScheduledItem.recent()
-        gists = ThreadGist.bulk_get(ScheduledItem.SCHEDULE_CHANNEL, [cast(int, s.id) for s in schedules])
+        gists = Thread.summaries(ScheduledItem.SCHEDULE_CHANNEL, [cast(int, s.id) for s in schedules])
         items = [
             SchedulerTurn(
-                turn_id=cast(int, s.id),
+                thread_id=cast(int, s.id),
                 gist=gists.get(cast(int, s.id)),
                 preview=s.message,
                 minute=s.cron_minute,

@@ -9,7 +9,7 @@ structurally by the element type.
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictInt
 
@@ -24,3 +24,16 @@ class PersonalityRequest(Request):
     tuple_: list[Annotated[StrictInt, Field(ge=-2, le=2)]] = Field(
         alias="tuple", min_length=5, max_length=5
     )
+
+
+class AutoArchiveChange(Request):
+    """Body for POST /api/settings/auto-archive — how long a thread stays idle
+    before Chalie archives it.
+
+    The window is one of the Brain's choices, so the field is a ``Literal`` and
+    anything else — 2 days, ``"7 days"``, ``0`` — is refused at the boundary
+    with a 422 rather than reaching the sweep. ``None`` switches the sweep off,
+    which removes the setting row entirely: there is no stored value meaning
+    off."""
+
+    days: Literal[1, 3, 5, 7, 14, 30, 90] | None

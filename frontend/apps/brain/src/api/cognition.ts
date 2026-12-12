@@ -1,32 +1,26 @@
-/**
- * Cognition API — endpoints derived from frontend/brain/cognition.js fetch calls.
- *
- * GET  /system/observability/records?source=&limit=&offset=&q=  → memory records
- * GET  /system/observability/tools                               → tool list
- * GET  /system/observability/world-state                         → world state
- * GET  /settings/personality                                     → personality tuple + voice (Action contract)
- * POST /settings/personality                                     → update personality (legacy PUT → POST)
- * GET  /system/observability/errors                              → recent errors
- * GET  /system/observability/token-usage?window=&type=           → token usage
- * GET  /system/observability/compaction                          → compaction summary
- */
 import { api } from '@chalie/shared';
 
+export interface MemoryPointer {
+  id: number;
+  happened_on: string;
+  line: string;
+}
+
 export interface MemoryRecord {
-  created: string | null;
-  last_accessed: string | null;
-  key?: string | null;
-  value: string | null;
+  id: number;
+  happened_on: string;
+  line: string;
+  body: string;
+  keywords: string[];
+  links_out: MemoryPointer[];
+  linked_from: MemoryPointer[];
 }
 
 export interface MemoryResponse {
   rows: MemoryRecord[];
   has_more: boolean;
-  generated_at: string | null;
+  generated_at: string;
 }
-
-// Fields are derived from what the legacy cognition.js render code reads off each
-// response (production-proven); an index signature keeps each shape forward-compatible.
 
 export interface Tool {
   tool_name: string;
@@ -84,11 +78,10 @@ export interface UsageSummary {
 
 export interface UsageEntry {
   bucket: string;
-  type?: string;
+  model?: string | null;
   tokens_input?: number;
-  tokens_cache_read?: number;
   tokens_output?: number;
-  tokens_thinking?: number;
+  tokens_cache?: number;
   [key: string]: unknown;
 }
 
@@ -98,23 +91,9 @@ export interface UsageResponse {
   [key: string]: unknown;
 }
 
-export interface CompactionEntry {
-  compacted_at?: string | null;
-  compacted_up_to_id?: number | null;
-  summary: string;
-  [key: string]: unknown;
-}
-
 export const cognition = {
-  memory(params: {
-    source?: string;
-    limit?: number;
-    offset?: number;
-    q?: string;
-  }): Promise<MemoryResponse> {
+  memory(params: { offset?: number; q?: string }): Promise<MemoryResponse> {
     const p = new URLSearchParams();
-    if (params.source) p.set('source', params.source);
-    if (params.limit != null) p.set('limit', String(params.limit));
     if (params.offset != null) p.set('offset', String(params.offset));
     if (params.q) p.set('q', params.q);
     return api.get(`/api/system/observability/records?${p.toString()}`);
@@ -142,13 +121,8 @@ export const cognition = {
     return api.get('/api/system/observability/errors');
   },
 
-  tokenUsage(window: string = 'day', type?: string): Promise<UsageResponse> {
+  tokenUsage(window: string = 'day'): Promise<UsageResponse> {
     const p = new URLSearchParams({ window });
-    if (type) p.set('type', type);
     return api.get(`/api/system/observability/token-usage?${p.toString()}`);
-  },
-
-  compaction(): Promise<{ compaction: CompactionEntry | null }> {
-    return api.get('/api/system/observability/compaction');
   },
 };

@@ -1,98 +1,113 @@
 <script setup lang="ts">
 import type { ConversationMessage } from '../../api/conversation';
 import { renderMarkup } from '../../composables/useMarkup';
+import { showsWork } from '../../utils/turnSteps';
 import SegmentRenderer from './SegmentRenderer.vue';
+import ThinkingAndCalls from './ThinkingAndCalls.vue';
 
-defineProps<{ message: ConversationMessage }>();
+defineProps<{
+  message: ConversationMessage | null;
+  repliesLate?: boolean;
+}>();
 </script>
 
 <template>
   <div
     class="speech-form speech-form--chalie"
-    :data-transcript-row-id="message.id"
+    :data-transcript-row-id="message?.id"
   >
-    <SegmentRenderer
-      v-if="message.segments && message.segments.length"
-      :segments="message.segments"
-    />
-    <div
-      v-else
-      class="speech-form__text chalie-markup"
-      v-html="renderMarkup(message.content ?? '')"
-    />
+    <template v-if="message?.content.trim()">
+      <SegmentRenderer
+        v-if="message.segments && message.segments.length"
+        :segments="message.segments"
+      />
+      <div
+        v-else
+        class="speech-form__text chalie-markup"
+        v-html="renderMarkup(message.content)"
+      />
+    </template>
+    <slot name="step">
+      <ThinkingAndCalls v-if="message && showsWork(message)" :work="message" :replies-late="repliesLate" />
+    </slot>
   </div>
 </template>
 
 <style lang="scss">
-/*
- * Styles targeting v-html'd inner content (chalie-markup, chalie-code,
- * auto-linkified <a>) MUST be global — Vue scoped CSS does not
- * reach nodes injected by v-html. Structural bubble layout lives in conversation.scss.
- */
 .chalie-markup {
-  word-break: break-word;
+  overflow-wrap: break-word;
   position: relative;
   z-index: 2;
+  font-size: var(--read-fs, var(--fs-body));
+  line-height: var(--read-lh, 1.55);
 }
 
 .chalie-markup p {
-  margin: 0 0 0.75em;
-  line-height: 1.35;
+  margin: 0 0 var(--read-gap, 0.75em);
 }
 
-.chalie-markup p:last-child {
+.chalie-markup > :last-child {
   margin-bottom: 0;
 }
 
+.chalie-markup h1 {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: var(--read-h1-fs, var(--fs-title));
+  letter-spacing: normal;
+  line-height: var(--read-h1-lh, 1.3);
+  margin: var(--read-gap-lg, var(--space-lg)) 0 var(--read-gap-sm, var(--space-sm));
+}
+
+.chalie-markup h1:first-child {
+  margin-top: 0;
+}
+
 .chalie-markup a {
-  color: var(--accent-primary);
+  color: var(--pink-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .chalie-markup a:hover {
-  color: var(--accent-secondary);
+  color: var(--text);
 }
 
 .chalie-code,
 .chalie-markup code {
   font-family: var(--font-mono);
-  font-size: 0.875em;
-  background: color-mix(in oklab, var(--text-primary) 8%, transparent);
+  font-size: var(--read-code-fs, var(--fs-mono));
+  background: var(--surface-2);
   padding: 0.1em 0.35em;
-  border-radius: 4px;
 }
 
 .chalie-markup pre {
-  background: color-mix(in oklab, var(--text-primary) 6%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: var(--surface-2);
   padding: var(--space-md);
   overflow-x: auto;
-  margin: 0.75em 0;
+  margin: var(--read-gap, 0.75em) 0;
 }
 
 .chalie-markup pre code {
   background: none;
   padding: 0;
-  border-radius: 0;
-  font-size: 0.85em;
+  font-size: var(--read-code-fs, var(--fs-mono));
 }
 
-.chalie-markup strong {
+.chalie-markup b {
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--text);
 }
 
-.chalie-markup em {
+.chalie-markup i {
   font-style: italic;
-  color: var(--text-secondary);
+  color: var(--muted);
 }
 
 .chalie-markup ul,
 .chalie-markup ol {
   padding-left: 1.5em;
-  margin: 0.5em 0;
+  margin: var(--read-gap, 0.5em) 0;
 }
 
 .chalie-markup ul {
@@ -104,41 +119,141 @@ defineProps<{ message: ConversationMessage }>();
 }
 
 .chalie-markup li {
-  margin: 0.2em 0;
-  line-height: 1.35;
+  margin: 0;
+}
+
+.chalie-markup li + li {
+  margin-top: var(--read-gap-xs, 0.4em);
 }
 
 .chalie-markup blockquote {
-  border-left: 2px solid var(--border);
-  margin: 0.75em 0;
+  margin: var(--read-gap, 0.75em) 0;
   padding: 0.25em 0 0.25em var(--space-md);
-  color: var(--text-secondary);
+  color: var(--muted);
 }
 
 .chalie-markup hr {
   border: none;
-  border-top: 1px solid var(--border);
-  margin: var(--space-md) 0;
+  border-top: 1px solid var(--line);
+  margin: var(--read-gap, var(--space-md)) 0;
+}
+
+.chalie-markup img {
+  max-width: 100%;
+  height: auto;
+}
+
+.chalie-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: var(--radius-card);
+  margin: var(--read-gap, 0) 0;
 }
 
 .chalie-markup table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.875em;
+  border: none;
 }
 
 .chalie-markup th,
 .chalie-markup td {
-  border: 1px solid var(--border);
-  padding: 6px 10px;
+  padding: var(--read-gap-sm, 10px) var(--read-cell-x, 16px);
   text-align: left;
 }
 
-.chalie-markup thead {
-  background: color-mix(in oklab, var(--text-primary) 5%, transparent);
+.chalie-markup th {
+  font-size: var(--fs-mono);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.chalie-markup th:first-child,
+.chalie-markup td:first-child {
+  white-space: nowrap;
+}
+
+.chalie-markup th.is-num,
+.chalie-markup td.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .chalie-markup tbody tr:nth-child(even) {
-  background: color-mix(in oklab, var(--text-primary) 3%, transparent);
+  background: var(--surface-2);
+}
+
+@media (max-width: 600px) {
+  .chalie-markup table,
+  .chalie-markup tbody,
+  .chalie-markup tr,
+  .chalie-markup th,
+  .chalie-markup td {
+    display: block;
+  }
+
+  .chalie-markup thead {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .chalie-markup tbody tr {
+    padding: var(--read-gap-sm, 10px) var(--read-cell-x, 16px);
+    border-radius: var(--radius-card);
+    background: var(--surface-2);
+  }
+
+  .chalie-markup tbody tr + tr {
+    margin-top: var(--read-gap-sm, 10px);
+  }
+
+  .chalie-markup tbody th,
+  .chalie-markup tbody td {
+    padding: 0;
+  }
+
+  .chalie-markup th:first-child,
+  .chalie-markup td:first-child {
+    white-space: normal;
+  }
+
+  .chalie-markup td:first-child {
+    font-size: var(--fs-body);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .chalie-markup td:not(:first-child) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-sm, 8px);
+    color: var(--muted);
+  }
+
+  .chalie-markup td:not(:first-child) > * {
+    min-width: 0;
+  }
+
+  .chalie-markup td:not(:first-child)::before {
+    content: attr(data-label);
+    font-size: var(--fs-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .chalie-markup td.is-num {
+    text-align: left;
+    color: var(--pink-text);
+  }
 }
 </style>

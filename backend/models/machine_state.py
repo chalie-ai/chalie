@@ -1,6 +1,6 @@
 """``MachineStateRow`` — the operational ``machine_state`` vertical of
 ``data_graph``: state read and written by exact key, never by semantic search.
-The stable background-thread turn ids (discovery, memory hygiene) and durable
+The stable background-thread turn id (memory hygiene) and durable
 clocks all live here. Because these
 rows are read only by exact key, the ``Searchable`` trait is declared off
 (``__search__ = None``), excluding the ``machine_state`` kind from FTS/vec

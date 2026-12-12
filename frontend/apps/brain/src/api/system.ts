@@ -7,7 +7,6 @@ export interface AuthStatus {
   has_session: boolean;
   vault_state: 'unlocked' | 'locked' | 'uninitialized';
   has_vision_provider: boolean;
-  internal_dev: boolean;
 }
 
 export interface NetworkConfig {
@@ -19,6 +18,17 @@ export interface NetworkConfig {
 export interface NetworkSaveResult {
   ssl_enabled: boolean;
   restarting: boolean;
+}
+
+/** The envelope an Action route answers with when it returns a single item. */
+interface SingleEnvelope<T> {
+  success: true;
+  result: T;
+}
+
+/** What /api/settings/auto-archive carries: the idle window in days, or null when off. */
+export interface AutoArchiveWindow {
+  days: number | null;
 }
 
 export interface NetworkSavePayload {
@@ -38,15 +48,6 @@ export const system = {
     return api.get('/api/auth/status', { redirectOnAuthError: false });
   },
 
-  /**
-   * GET /auth/username — the master LOGIN username, embedded in the pairing QR
-   * so the device's UnlockVault needs only a password. Cookie-session only
-   * (backend rejects bearer callers), which the Brain dashboard always is.
-   */
-  username(): Promise<{ username: string }> {
-    return api.get('/api/auth/username');
-  },
-
   getNetwork(): Promise<NetworkConfig> {
     return api.get('/api/system/network');
   },
@@ -58,5 +59,26 @@ export const system = {
     if (payload.ssl_cert) form.append('ssl_cert', payload.ssl_cert);
     if (payload.ssl_key) form.append('ssl_key', payload.ssl_key);
     return api.putForm<NetworkSaveResult>('/api/system/network', form);
+  },
+
+  /**
+   * GET /api/settings/auto-archive — how long a chat thread may sit with nothing
+   * happening before Chalie archives it, or null when the sweep is off. Off is
+   * the setting row's absence rather than a zero, so there is nothing to map.
+   */
+  async getAutoArchive(): Promise<number | null> {
+    const res = await api.get<SingleEnvelope<AutoArchiveWindow>>('/api/settings/auto-archive');
+    return res.result.days;
+  },
+
+  /**
+   * POST /api/settings/auto-archive — one of the seven windows, or null to stop
+   * sweeping and remove the row. Anything else is the backend's 422.
+   */
+  async setAutoArchive(days: number | null): Promise<number | null> {
+    const res = await api.post<SingleEnvelope<AutoArchiveWindow>>('/api/settings/auto-archive', {
+      days,
+    });
+    return res.result.days;
   },
 };

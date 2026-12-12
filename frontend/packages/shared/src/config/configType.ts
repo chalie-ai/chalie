@@ -8,7 +8,6 @@
 export const ConfigType = {
   USER: 'user',
   SCHEDULED: 'scheduled',
-  DISCOVERY: 'discovery',
 } as const;
 
 export type ConfigType = (typeof ConfigType)[keyof typeof ConfigType];

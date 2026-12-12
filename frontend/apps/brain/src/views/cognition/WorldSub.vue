@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import type { WorldState, WorldTelemetry } from '../../api/cognition';
 import { cognition } from '../../api/cognition';
 import { mdToHtml as renderMd } from '../../utils/format';
-import { useAsyncResource } from '@chalie/shared';
+import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 import SegmentedControl from '../../ui/SegmentedControl.vue';
 
@@ -53,7 +53,7 @@ function mdToHtml(md: string): string {
 </script>
 
 <template>
-  <template v-if="loading"><div class="loading">Loading…</div></template>
+  <template v-if="loading"><LoadingSkeleton class="loading" :rows="4" /></template>
   <template v-else-if="loadFailed"><EmptyState message="Failed to load data." /></template>
   <template v-else>
     <div class="world-state-grid">

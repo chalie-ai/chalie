@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
-import { Check } from '@lucide/vue';
 import { toggleItem } from '../../api/lists';
 
 export interface ListData {
@@ -11,7 +11,6 @@ export interface ListData {
 }
 
 export interface ListPayload extends ListData {
-  /** Some payloads nest the list under `list`; both shapes must render. */
   list?: ListData;
 }
 
@@ -19,7 +18,6 @@ interface ListItem {
   id: string | number;
   content: string;
   checked: boolean;
-  /** In-flight guard — blocks re-toggling a row while its action is pending. */
   busy?: boolean;
 }
 
@@ -27,7 +25,6 @@ const props = defineProps<{ payload: ListPayload; synthesis?: string }>();
 
 const listData = computed<ListData>(() => props.payload.list ?? props.payload);
 
-// Local reactive copy for optimistic UI; `?? []` guards a malformed payload.
 const items = ref<ListItem[]>((listData.value.items ?? []).map((i) => ({ ...i })));
 
 const doneCount = computed<number>(() => items.value.filter((i) => i.checked).length);
@@ -40,7 +37,6 @@ async function onToggle(item: ListItem): Promise<void> {
   if (item.busy) return;
   const newState = !item.checked;
 
-  // Optimistic flip — revert on backend error.
   item.checked = newState;
   item.busy = true;
 
@@ -64,22 +60,24 @@ async function onToggle(item: ListItem): Promise<void> {
     </div>
 
     <div class="list-card__bar">
-      <div class="list-card__bar-fill" :style="{ '--fill': progressPercent + '%' }" />
+      <div class="list-card__bar-fill" :style="{ width: progressPercent + '%' }" />
     </div>
 
     <div class="list-card__items">
-      <div
+      <button
         v-for="(item, index) in items"
         :key="index"
+        type="button"
         class="list-card__item"
         :class="{ 'list-card__item--done': item.checked }"
+        :aria-pressed="item.checked"
         @click="onToggle(item)"
       >
         <span class="list-card__check" aria-hidden="true">
-          <Check :stroke-width="3.5" />
+          <Icon name="check" />
         </span>
-        <div class="list-card__text">{{ item.content }}</div>
-      </div>
+        <span class="list-card__text">{{ item.content }}</span>
+      </button>
     </div>
   </div>
 </template>
@@ -93,40 +91,35 @@ async function onToggle(item: ListItem): Promise<void> {
 }
 
 .list-card__title {
-  font-size: 1.05rem;
+  font-size: var(--fs-title);
   font-weight: 500;
   letter-spacing: -0.005em;
   margin: 0;
-  color: var(--text-primary);
+  color: var(--text);
 }
 
 .list-card__progress {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-mono);
+  color: var(--muted);
   letter-spacing: 0.06em;
 }
 
 .list-card__progress b {
-  color: var(--success);
+  color: var(--allow-text);
   font-weight: 500;
 }
 
 .list-card__bar {
   height: 2px;
-  background: var(--border);
-  border-radius: 1px;
+  background: var(--cell);
   overflow: hidden;
   margin-bottom: 6px;
 }
 
 .list-card__bar-fill {
-  width: var(--fill, 0);
   height: 100%;
-  background: linear-gradient(90deg, var(--violet), var(--violet-hover));
-  box-shadow: 0 0 6px color-mix(in oklab, var(--violet) 50%, transparent);
-  border-radius: 1px;
-  transition: width 300ms ease;
+  background: var(--pink);
 }
 
 .list-card__items {
@@ -139,62 +132,55 @@ async function onToggle(item: ListItem): Promise<void> {
   grid-template-columns: 22px 1fr;
   gap: 12px;
   align-items: flex-start;
+  width: 100%;
+  margin: 0;
   padding: 10px 0;
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
-  cursor: pointer;
-  transition: background 160ms ease;
-
-  &:last-child {
-    border-bottom: none;
-  }
+  background: none;
+  text-align: left;
 
   &:hover {
-    background: color-mix(in oklab, var(--text) 1.5%, transparent);
+    background: var(--surface-2);
   }
 }
 
 .list-card__check {
   width: 18px;
   height: 18px;
-  border-radius: 6px;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--control);
   background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   margin-top: 1px;
   flex-shrink: 0;
-  transition: all 160ms ease;
 
-  svg {
-    width: 11px;
-    height: 11px;
+  .icon {
+    font-size: 11px;
+    -webkit-text-stroke: 0.06em currentColor;
     opacity: 0;
-    color: white;
+    color: var(--on-pink);
   }
 }
 
 .list-card__item--done {
   .list-card__check {
-    background: var(--violet);
-    border-color: var(--violet);
-    box-shadow: 0 0 8px color-mix(in oklab, var(--violet) 50%, transparent);
+    background: var(--pink);
+    border-color: var(--pink);
 
-    svg {
+    .icon {
       opacity: 1;
     }
   }
 
   .list-card__text {
-    color: var(--text-tertiary);
+    color: var(--muted);
     text-decoration: line-through;
-    text-decoration-color: color-mix(in oklab, var(--text-tertiary) 60%, transparent);
   }
 }
 
 .list-card__text {
-  font-size: 0.94rem;
-  color: var(--text-primary);
+  font-size: var(--fs-body);
+  color: var(--text);
   line-height: 1.4;
 }
 </style>

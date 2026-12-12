@@ -108,7 +108,9 @@ def create_session(response: Response) -> str:
 
 
 def validate_session(request: Request) -> bool:
-    """Checks MemoryStore first (fast path). If MemoryStore misses (e.g.
+    """A session only counts while the vault is unlocked — a sealed vault
+    fails the check even for a live token. Checks MemoryStore first (fast
+    path). If MemoryStore misses (e.g.
     after restart), falls back to SQLite and rehydrates MemoryStore on hit.
 
     A pre-flight auto-login (``AuthService.try_login``) authenticates the very
@@ -117,6 +119,10 @@ def validate_session(request: Request) -> bool:
     request that just logged in would still be answered 401."""
     from flask import g
     from services.memory_client import MemoryClientService
+    from services.vault_service import get_vault_service
+
+    if not get_vault_service().is_unlocked():
+        return False
 
     if getattr(g, "preflight_login", False):
         return True

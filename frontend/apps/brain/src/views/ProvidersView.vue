@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
 import type { CatalogEntry, Provider } from '../api/providers';
 import { providers } from '../api/providers';
 import { system } from '../api';
@@ -8,7 +10,7 @@ import { useToast } from '../composables/useToast';
 import { useBrainAction } from '../composables/useBrainAction';
 import { useConfirm } from '../composables/useConfirm';
 import { useShellStore } from '../stores/shell';
-import { ChevronLeft, LayoutGrid, Plus, RefreshCw } from '@lucide/vue';
+import InfoTip from '../ui/InfoTip.vue';
 
 const { show: showToast } = useToast();
 const { run } = useBrainAction();
@@ -19,7 +21,6 @@ const providerList = ref<Provider[]>([]);
 const selectedId = ref<number | null>(null);
 const loading = ref(true);
 
-// Role selectors. source: 'explicit' (user-pinned) | 'auto' (fell back to main) | 'none'.
 const visionId = ref<number | null>(null);
 const visionSource = ref('none');
 const delegateId = ref<number | null>(null);
@@ -40,10 +41,6 @@ const formKey = ref('');
 const formModel = ref('');
 const formContextWindow = ref<number | null>(null);
 
-// An edit opens with the stored key untouched and unread: the field is replaced
-// by a "Change API key" button, and saving without pressing it omits `api_key`
-// from the body entirely, which is what makes the backend keep what it has.
-// Pressing it fetches the real key and swaps the button for a filled-in field.
 const keyRevealed = ref(false);
 const revealingKey = ref(false);
 
@@ -53,13 +50,12 @@ const modelStatus = ref('');
 const modelStatusClass = ref('');
 let modelFetchTimer: ReturnType<typeof setTimeout> | null = null;
 
-// The one and only model-refresh implementation lives in this button's click
-// handler; every other trigger clicks the button rather than calling it.
 const reloadModelsBtn = ref<HTMLButtonElement | null>(null);
 
 const MODEL_FETCH_DEBOUNCE_MS = 600;
 
 const testing = ref(false);
+const saving = ref(false);
 
 const needsHost = computed(() => !!preset.value?.needs_host);
 
@@ -67,8 +63,6 @@ const needsKey = computed(() => !!preset.value?.needs_key);
 
 const hostReady = computed(() => !needsHost.value || formHost.value.trim() !== '');
 
-// An edit is key-ready without a typed key: the stored one is still there, and
-// the backend reads it from the row when the request carries `provider_id`.
 const keyReady = computed(
   () => !needsKey.value || formKey.value.trim() !== '' || editingId.value !== null,
 );
@@ -94,6 +88,10 @@ function platformLabel(platform: string): string {
   return catalog.value.find((c) => c.platform === platform)?.name || platform;
 }
 
+function imageLimitLabel(p: Provider): string {
+  return p.image_limit > 0 ? `Images per request: ${p.image_limit}` : "Can't see images";
+}
+
 onMounted(async () => {
   await load();
 });
@@ -105,8 +103,6 @@ onUnmounted(() => {
   }
 });
 
-// Never re-sets `loading` to true: reloads after CRUD must not re-flash the
-// initial-mount placeholder, only the first mount shows it.
 async function load(): Promise<void> {
   try {
     const [provRes, selRes, visRes, delRes] = await Promise.all([
@@ -129,12 +125,10 @@ async function load(): Promise<void> {
 
 const visionCapable = computed(() => providerList.value.filter((p) => p.supports_vision));
 
-// "Use main provider" is only offered when the main provider itself can see.
 const mainSupportsVision = computed(
   () => selectedId.value != null && visionCapable.value.some((p) => p.id === selectedId.value),
 );
 
-// Bound <select> value: explicit pin → its id, otherwise '' (use main / auto).
 const visionSelectValue = computed(() =>
   visionSource.value === 'explicit' && visionId.value != null ? String(visionId.value) : '',
 );
@@ -143,7 +137,6 @@ const delegateSelectValue = computed(() =>
   delegateSource.value === 'explicit' && delegateId.value != null ? String(delegateId.value) : '',
 );
 
-// value '' clears the explicit pin → fall back to the main provider.
 async function setVision(value: string): Promise<void> {
   const pid = value === '' ? null : Number(value);
   const { ok, data: res } = await run(() => providers.setVision(pid), {
@@ -181,8 +174,6 @@ async function selectProvider(id: number): Promise<void> {
   }
 }
 
-// Roles a provider currently holds (mirrors backend). A provider in any role
-// cannot be deleted until the role is cleared/reassigned.
 function providerRoles(id: number): string[] {
   const roles: string[] = [];
   if (id === selectedId.value) roles.push('main');
@@ -239,22 +230,19 @@ async function openWizard(id: number | null): Promise<void> {
     formModel.value = editModel.value;
     formContextWindow.value = p.context_window;
     mode.value = 'form';
-    // Opening the edit page refreshes the list on its own — the whole point is
-    // that nobody should have to retype a key to see current models.
     await clickReloadModels();
   } else {
     preset.value = null;
     formName.value = '';
     formHost.value = '';
     formKey.value = '';
-    keyRevealed.value = true; // nothing stored yet, so nothing to protect
+    keyRevealed.value = true;
     formModel.value = '';
     formContextWindow.value = null;
     mode.value = 'picker';
   }
 }
 
-// Pull the stored key on demand and swap the button for a filled-in field.
 async function revealApiKey(): Promise<void> {
   const id = editingId.value;
   if (id === null || revealingKey.value) return;
@@ -272,8 +260,6 @@ async function revealApiKey(): Promise<void> {
 function presetFor(provider: Provider): CatalogEntry {
   const match = catalog.value.find((c) => c.platform === provider.platform);
   if (match) return match;
-  // A row whose platform the running build no longer offers: keep it editable,
-  // and ask for whatever it already carries rather than guessing its rules.
   return {
     id: 'edit',
     name: provider.name,
@@ -289,7 +275,7 @@ async function ensureCatalog(): Promise<void> {
   try {
     const res = await providers.getCatalog();
     catalog.value = Array.isArray(res) ? res : [];
-    catalogLoaded.value = true; // only on success, so a failed load retries next open
+    catalogLoaded.value = true;
   } catch {
     catalog.value = [];
     showToast('Could not load provider catalog', 'error');
@@ -323,8 +309,6 @@ function cancelForm(): void {
   mode.value = 'list';
 }
 
-// Typing a key is the create-flow's "I'm ready" signal; debounced so a paste
-// does not fire mid-keystroke. Host has its own on-blur trigger in the template.
 watch(
   () => formKey.value,
   () => {
@@ -338,28 +322,17 @@ watch(
   },
 );
 
-/**
- * Fire the reload button. Every model-list refresh in this view goes through
- * here — opening the edit page, blurring the host field, typing a key — so the
- * fetch itself is written once, in that button's click handler, and no trigger
- * can drift from the others. `nextTick` covers the triggers that switch into
- * form mode: the button does not exist until that render lands.
- */
 async function clickReloadModels(): Promise<void> {
   await nextTick();
   reloadModelsBtn.value?.click();
 }
 
-// THE model-refresh function. Bound to the reload button's @click and reached
-// no other way — see clickReloadModels().
 async function fetchModels(): Promise<void> {
   if (modelsFetchInFlight.value || !preset.value || !canFetch.value) return;
 
   const creds: { host?: string; api_key?: string; provider_id?: number } = {};
   if (needsHost.value) creds.host = formHost.value.trim();
   if (needsKey.value && formKey.value.trim()) creds.api_key = formKey.value.trim();
-  // No typed key on an edit means "use the one you already have" — the backend
-  // reads it off the row rather than the browser holding it to list models.
   if (editingId.value !== null) creds.provider_id = editingId.value;
 
   modelsFetchInFlight.value = true;
@@ -373,7 +346,6 @@ async function fetchModels(): Promise<void> {
       .filter(Boolean);
     models.value = fetched;
 
-    // Keep the editModel selectable even if the provider no longer lists it.
     if (editModel.value && !models.value.includes(editModel.value)) {
       models.value = [...models.value, editModel.value];
     }
@@ -409,8 +381,6 @@ async function testConnection(): Promise<void> {
     model: formModel.value,
   };
   if (needsHost.value) body.host = formHost.value.trim();
-  // Omitted rather than blank on an unrevealed edit: the backend then falls
-  // back to the stored credential instead of testing with an empty one.
   if (needsKey.value && formKey.value.trim()) body.api_key = formKey.value.trim();
   if (editingId.value !== null) body.provider_id = editingId.value;
 
@@ -428,6 +398,7 @@ async function testConnection(): Promise<void> {
 }
 
 async function saveProvider(): Promise<void> {
+  if (saving.value) return;
   if (!preset.value || !formModel.value) {
     showToast('Select a model first', 'error');
     return;
@@ -444,39 +415,36 @@ async function saveProvider(): Promise<void> {
     platform: preset.value.platform,
     name: formName.value.trim(),
     model: formModel.value,
-    // An emptied number input reads back as '' — normalise it to null, the
-    // "ask the client" state. The backend owns the upper clamp.
     context_window: formContextWindow.value || null,
   };
   if (needsHost.value) body.host = formHost.value.trim();
-  // The retain path: an edit that never opened the key field sends no `api_key`
-  // key at all, so the backend's exclude_unset leaves the stored one alone. A
-  // masked placeholder is never sent — there is nothing that could be written
-  // over the real credential by mistake.
   if (needsKey.value && keyRevealed.value) {
     const k = formKey.value.trim();
     if (k) body.api_key = k;
   }
 
   const id = editingId.value;
-  const { ok } = await run(
-    () => (id !== null ? providers.update(id, body) : providers.create(body)),
-    {
-      success: id !== null ? 'Provider updated' : 'Provider added',
-      failMsg: 'Save failed',
-    },
-  );
-  if (ok) {
-    await load();
-    mode.value = 'list';
-    if (shell.providersOnly) {
-      try {
-        const sd = await system.authStatus();
-        if (sd.has_providers) shell.liftProvidersOnly();
-      } catch {
-        // keep locked
+  saving.value = true;
+  try {
+    const { ok } = await run(
+      () => (id !== null ? providers.update(id, body) : providers.create(body)),
+      {
+        success: id !== null ? 'Provider updated' : 'Provider added',
+        failMsg: 'Save failed',
+      },
+    );
+    if (ok) {
+      await load();
+      mode.value = 'list';
+      if (shell.providersOnly) {
+        try {
+          const sd = await system.authStatus();
+          if (sd.has_providers) shell.liftProvidersOnly();
+        } catch {}
       }
     }
+  } finally {
+    saving.value = false;
   }
 }
 </script>
@@ -484,22 +452,27 @@ async function saveProvider(): Promise<void> {
 <template>
   <template v-if="mode === 'list'">
     <div class="panel-header">
-      <h2>LLM Providers</h2>
-      <button class="btn btn-primary" @click="openWizard(null)">
-        <Plus :size="14" />
-        Add Provider
+      <h2>Providers</h2>
+      <button
+        type="button"
+        class="add-btn"
+        aria-label="Add provider"
+        title="Add provider"
+        @click="openWizard(null)"
+      >
+        <Icon name="plus" :size="16" />
       </button>
     </div>
 
     <div class="providers-list">
       <template v-if="loading">
-        <div class="loading">Loading providers…</div>
+        <LoadingSkeleton class="loading" :rows="4" label="Loading providers" />
       </template>
 
       <template v-else-if="providerList.length === 0">
         <div class="empty-state">
           <div class="empty-icon">
-            <LayoutGrid :size="40" />
+            <Icon name="layout-grid" :size="40" />
           </div>
           <h3>No providers</h3>
           <p>Add your first LLM provider to get started.</p>
@@ -533,31 +506,44 @@ async function saveProvider(): Promise<void> {
               >
             </div>
             <div class="provider-meta">
-              <span :class="`badge badge-${p.platform}`">{{ p.platform }}</span>
+              <span class="badge badge-muted">{{ p.platform }}</span>
               <span
                 v-if="p.supports_vision"
                 class="badge badge-success"
                 title="Verified image understanding"
                 >Vision</span
               >
+              <span title="Measured automatically when the provider is saved — not editable">{{
+                imageLimitLabel(p)
+              }}</span>
               <span>{{ p.model || 'no model' }}</span>
-              <span v-if="p.host">· {{ p.host }}</span>
             </div>
+            <div v-if="p.host" class="provider-host">{{ p.host }}</div>
           </div>
-          <div class="provider-actions">
-            <button class="btn btn-sm btn-secondary" @click="openWizard(p.id)">Edit</button>
+          <div class="provider-actions row-actions">
             <button
-              class="btn btn-sm btn-danger"
+              type="button"
+              class="icon-btn"
+              aria-label="Edit"
+              title="Edit"
+              @click="openWizard(p.id)"
+            >
+              <Icon name="pencil" :size="16" />
+            </button>
+            <button
+              type="button"
+              class="icon-btn icon-btn--danger"
+              aria-label="Delete"
               :disabled="providerRoles(p.id).length > 0"
               :title="
                 providerRoles(p.id).length > 0
                   ? `In use as the ${providerRoles(p.id).join(', ')} provider — clear or reassign this role before deleting`
-                  : ''
+                  : 'Delete'
               "
               :aria-disabled="providerRoles(p.id).length > 0"
               @click="confirmDelete(p.id)"
             >
-              Delete
+              <Icon name="trash-2" :size="16" />
             </button>
           </div>
         </div>
@@ -565,14 +551,16 @@ async function saveProvider(): Promise<void> {
     </div>
 
     <template v-if="!loading && providerList.length > 0">
-      <h4 class="section-head">Vision</h4>
-      <p class="panel-desc">
-        Choose which provider Chalie uses to understand images. Only providers that passed the
-        vision probe can be selected.
-      </p>
+      <h4 class="section-head">
+        Vision
+        <InfoTip
+          text="Choose which provider Chalie uses to understand images. Only providers that passed the vision probe can be selected."
+        />
+      </h4>
       <div class="form-group">
         <select
           v-if="visionCapable.length > 0"
+          class="role-select"
           aria-label="Vision"
           :value="visionSelectValue"
           @change="setVision(($event.target as HTMLSelectElement).value)"
@@ -580,18 +568,20 @@ async function saveProvider(): Promise<void> {
           <option v-if="mainSupportsVision" value="">Use main provider</option>
           <option v-for="p in visionCapable" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
-        <select v-else aria-label="Vision" disabled>
+        <select v-else class="role-select" aria-label="Vision" disabled>
           <option value="">Disabled — no vision-capable providers</option>
         </select>
       </div>
 
-      <h4 class="section-head">Delegate</h4>
-      <p class="panel-desc">
-        Subagent work (web_search, web_browse, …) runs on this provider. Defaults to your main
-        provider.
-      </p>
+      <h4 class="section-head">
+        Delegate
+        <InfoTip
+          text="Every subagent runs on this provider. Defaults to your main provider."
+        />
+      </h4>
       <div class="form-group">
         <select
+          class="role-select"
           aria-label="Delegate"
           :value="delegateSelectValue"
           @change="setDelegate(($event.target as HTMLSelectElement).value)"
@@ -606,8 +596,8 @@ async function saveProvider(): Promise<void> {
   <template v-else-if="mode === 'picker'">
     <div class="provider-wizard">
       <div class="form-page-header">
-        <button class="btn btn-secondary btn-sm back-btn" @click="backFromPicker">
-          <ChevronLeft :size="14" />
+        <button class="btn btn-sm back-btn" @click="backFromPicker">
+          <Icon name="chevron-left" :size="16" />
           Back
         </button>
         <h3>Choose a provider</h3>
@@ -634,8 +624,8 @@ async function saveProvider(): Promise<void> {
   <template v-else-if="mode === 'form'">
     <div class="provider-wizard">
       <div class="form-page-header">
-        <button class="btn btn-secondary btn-sm back-btn" @click="backFromForm">
-          <ChevronLeft :size="14" />
+        <button class="btn btn-sm back-btn" @click="backFromForm">
+          <Icon name="chevron-left" :size="16" />
           {{ isEditing ? 'Back' : 'Providers' }}
         </button>
         <h3>{{ isEditing ? 'Edit Provider' : `Set up ${preset?.name ?? ''}` }}</h3>
@@ -664,17 +654,12 @@ async function saveProvider(): Promise<void> {
             v-if="!keyRevealed"
             id="pKeyReveal"
             type="button"
-            class="btn btn-secondary"
+            class="btn"
             :disabled="revealingKey"
             @click="revealApiKey"
           >
             {{ revealingKey ? 'Loading…' : 'Change API key' }}
           </button>
-          <!--
-            Revealed on an edit means "show me what is stored", so the field is
-            plain text. Creating shows nothing worth hiding yet but the operator
-            is about to paste a live secret, so it stays masked as it always was.
-          -->
           <input
             v-else
             id="pKey"
@@ -699,7 +684,7 @@ async function saveProvider(): Promise<void> {
               :disabled="modelsFetchInFlight"
               @click="fetchModels"
             >
-              <RefreshCw :size="14" :class="{ spinning: modelsFetchInFlight }" />
+              <Icon name="refresh-cw" :size="16" :class="{ spinning: modelsFetchInFlight }" />
             </button>
           </div>
           <select id="pModel" v-model="formModel">
@@ -721,17 +706,24 @@ async function saveProvider(): Promise<void> {
         </div>
 
         <div class="form-actions">
-          <button type="button" class="btn btn-secondary" @click="cancelForm">Cancel</button>
+          <button type="button" class="btn" @click="cancelForm">Cancel</button>
           <button
             type="button"
-            class="btn btn-secondary"
+            class="btn"
             :disabled="testing"
             @click="testConnection"
           >
             {{ testing ? 'Testing…' : 'Test' }}
           </button>
-          <button type="submit" class="btn btn-primary" :disabled="saveDisabled">Save</button>
+          <button type="submit" class="btn btn-primary" :disabled="saveDisabled || saving">
+            <Icon v-if="saving" name="loader-circle" :size="16" class="spinning" />
+            {{ saving ? 'Checking…' : 'Save' }}
+          </button>
         </div>
+
+        <p v-if="saving" class="form-hint" aria-live="polite">
+          Checking the model: context window, vision and image limit. This can take a while.
+        </p>
       </form>
     </div>
   </template>

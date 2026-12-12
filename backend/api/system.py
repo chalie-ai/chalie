@@ -1,14 +1,3 @@
-"""System namespace — /health, /ready, /metrics (probes) and /api/system/status, /api/system/observability/* (admin).
-
-Read-only observability + diagnostics (not CRUD): 16 of 17 routes are GETs
-returning a status/diagnostic DTO or an opaque service-owned shape. The one
-mutating-ish route (``POST /health`` heartbeat ingest) is an action endpoint
-kept at 200 (it returns status/result, not a created resource). Datetimes serialize as ISO-8601 UTC via the foundation serializer — the
-local ``_now_iso()`` helper is deleted. Where a protected test pins an exact shape
-(records 400, degraded-200, non-ISO ``compacted_at``, raw metrics),
-current behavior is preserved.
-"""
-
 import json
 import logging
 import os
@@ -19,28 +8,26 @@ from flask import request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
-from configs.enums.channels import Channel
-from models.compaction import Compaction
-from models.memory_graph import MemoryGraphRow
-from models.memory_map import MemoryMapRow
+from models.memory import MemoryRow
 from models.tool_call import ToolCall
+from services.turn_compaction_service import COMPACTIONS
 from services.file_mapper_service import FileMapperService
 from services.llm_log_service import LlmLogService, VALID_WINDOWS
-from services.locale_service import format_date
 from services.time_utils import utc_now
-from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH  # Written exclusively by utils/logger.py in the same process
-from .auth import require_session
+from services.update_service import UpdateService
+from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH
+from .auth import require_auth, require_session
 from .dto import Error, expects, register_dto, responds
 from .dto.boundary import error
 from .dto.health import ClientTelemetry, Health
 from .dto.network import NetworkState, NetworkUpdate, NetworkUpdateResult
-from .dto.observability_compaction import CompactionRecord, CompactionView
 from .dto.observability_errors import ErrorsList, LogError
 from .dto.observability_records import RecordsPage
 from .dto.observability_tools import ToolUsage, ToolUsageList
 from .dto.readiness import Readiness
 from .dto.setting import Setting, SettingWrite
 from .dto.system_status import SystemStatus
+from .dto.update import UpdateResult
 from .dto.write_queue import WriteQueueStats
 
 if TYPE_CHECKING:
@@ -52,34 +39,23 @@ logger = logging.getLogger(__name__)
 health_ns = Namespace("health", description="Liveness, readiness, and metrics probes", path="/")
 system_ns = Namespace("system", description="System operations", path="/api/system")
 
-# Signal source for telemetry signals absorbed by WorldState from health pings.
 _SIGNAL_SOURCE_HEALTH = "/health"
 
-# Records browser bounds + valid sources (invalid source is a preserved 400, not 422).
 _RECORDS_LIMIT = 250
-_VALID_SOURCES = {"graph", "map"}
-# Infra tool names the usage view hides — compaction/thinking families are
-# housekeeping calls, not user-facing tool usage.
-_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", "chat_history_compactor", "thinking")
+_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", *COMPACTIONS, "thinking")
 
-_LOG_TAIL_BYTES = 256 * 1024   # 256 KB tail read — never loads the full file
+_LOG_TAIL_BYTES = 256 * 1024
 _ERROR_LEVELS = frozenset({"ERROR", "CRITICAL"})
 _ERROR_CAP = 200
 
-# Uploaded TLS material is owner-read/write only — never group/world readable.
 _SECURE_FILE_MODE = 0o600
 
-# Each namespace registers only the models its own routes reference — the probes
-# expose just their status shapes, the admin surface owns the diagnostics models.
-# No cross-pollination of the OpenAPI definitions.
 _HEALTH_DTOS = (Health, ClientTelemetry, Readiness, Error)
 _SYSTEM_DTOS = (
     SystemStatus,
     RecordsPage,
     ToolUsage,
     ToolUsageList,
-    CompactionRecord,
-    CompactionView,
     WriteQueueStats,
     LogError,
     ErrorsList,
@@ -88,6 +64,7 @@ _SYSTEM_DTOS = (
     NetworkState,
     NetworkUpdate,
     NetworkUpdateResult,
+    UpdateResult,
     Error,
 )
 register_dto(health_ns, *_HEALTH_DTOS)
@@ -97,30 +74,20 @@ _H = health_ns.models
 _S = system_ns.models
 
 
-
 def _health() -> Health:
-    """Build the standard health response — status + running app version."""
     from consumer import APP_VERSION
     return Health(status="ok", version=APP_VERSION)
 
 
 def _absorb_heartbeat_signals(data: dict[str, object]) -> None:
-    """Absorb the heartbeat into WorldState as Signals (heartbeat / device /
-    local_time). The old telemetry mirror is gone: nothing reads the
-    world-state ``"telemetry"`` key — WorldState renders telemetry straight
-    from ``TelemetryService``."""
     from services.world_state import world_state, Signal
     world_state.absorb(Signal(source=_SIGNAL_SOURCE_HEALTH, kind="heartbeat", payload=data))
     device_class = data.get("device_class") or cast(dict[str, object], data.get("device") or {}).get("class")
     if device_class:
         world_state.absorb(Signal(source=_SIGNAL_SOURCE_HEALTH, kind="device", payload={"device_class": device_class}))
-    local_time = data.get("local_time")
-    if local_time:
-        world_state.absorb(Signal(source=_SIGNAL_SOURCE_HEALTH, kind="local_time", payload={"local_time": local_time}))
 
 
 def _persist_heartbeat(data: dict[str, object]) -> None:
-    """Persist client context + absorb heartbeat signals into WorldState. Each step is independently logged on failure."""
     from services.client_context_service import ClientContextService
     ClientContextService().save(data)
     try:
@@ -129,23 +96,21 @@ def _persist_heartbeat(data: dict[str, object]) -> None:
         logger.warning(f"[HEALTH] Failed to absorb heartbeat signals into WorldState: {ws_err}")
 
 
-# ---------------------------------------------------------------------------
-# Liveness + readiness probes (public — no auth)
-# ---------------------------------------------------------------------------
-
 @health_ns.route("/health")
 class HealthResource(Resource):
+    @health_ns.doc(description="Liveness probe — no auth required.")
     @health_ns.response(200, "OK", model=_H["Health"])
     def get(self) -> ResponseReturnValue:
-        """Health check endpoint (no auth required)."""
         return _health().model_dump(mode="json"), 200
 
+    @require_auth
     @health_ns.expect(_H["ClientTelemetry"])
     @health_ns.response(200, "OK", model=_H["Health"])
+    @health_ns.response(401, "Authentication required", model=_H["Error"])
     @responds(Health, code=200)
     @expects(ClientTelemetry)
+    @health_ns.doc(description="Heartbeat ingest — requires a session, saves client context best-effort.")
     def post(self, dto: ClientTelemetry) -> Health:
-        """Health check endpoint (no auth required). POST saves client context (best-effort)."""
         data = dto.model_dump(mode="json")
         try:
             if data:
@@ -157,39 +122,26 @@ class HealthResource(Resource):
 
 @health_ns.route("/ready")
 class ReadinessResource(Resource):
+    @health_ns.doc(description="Readiness probe — 200 only when SQLite, MemoryStore, embeddings, and ONNX are ready.")
     @health_ns.response(200, "Ready", model=_H["Readiness"])
     @health_ns.response(503, "Not ready", model=_H["Readiness"])
     @responds(Readiness, code=200)
     def get(self) -> ResponseReturnValue:
-        """Readiness probe — 200 only when SQLite, MemoryStore, embeddings, and ONNX are ready.
-
-        Delegates to the read-only :func:`services.preflight_service.run_preflight`.
-        onnxruntime is a base install-time dependency (no boot-time self-heal); a
-        broken runtime surfaces as ``embeddings: {status: error}`` with a generic
-        reinstall hint (never raw exception text — this probe is unauthenticated)
-        rather than the eternal ``loading`` it reported before.
-        """
         from services.preflight_service import run_preflight
         components = run_preflight()
         ready = all(c.get("status") == "ok" for c in components.values())
         dto = Readiness(ready=ready, **components)
-        # Variable status (200/503): return the pre-serialized body + code so the
-        # foundation serializer emits the exact component shapes the tests pin.
         return dto.model_dump(mode="json"), (200 if ready else 503)
 
-
-# ---------------------------------------------------------------------------
-# Metrics + system status
-# ---------------------------------------------------------------------------
 
 @health_ns.route("/metrics")
 class MetricsResource(Resource):
     @require_session
+    @health_ns.doc(description="Metrics dashboard — raw passthrough of the service-owned shape.")
     @health_ns.response(200, "Metrics dashboard (opaque service-owned body)")
     @health_ns.response(500, "Failed to retrieve metrics", model=_H["Error"])
     @responds(code=200)
     def get(self) -> ResponseReturnValue:
-        """Metrics dashboard endpoint (raw passthrough — service-owned shape)."""
         try:
             from services.metrics_service import MetricsService
             return MetricsService().get_dashboard_data()
@@ -201,11 +153,11 @@ class MetricsResource(Resource):
 @system_ns.route("/status")
 class SystemStatusResource(Resource):
     @require_session
+    @system_ns.doc(description="Comprehensive system health and diagnostics.")
     @system_ns.response(200, "System health (ok or degraded — both 200)", model=_S["SystemStatus"])
     @system_ns.response(500, "Status check failed", model=_S["Error"])
     @responds(SystemStatus, code=200)
     def get(self) -> SystemStatus | ResponseReturnValue:
-        """Comprehensive system health and diagnostics."""
         try:
             from services.memory_client import MemoryClientService
 
@@ -216,7 +168,6 @@ class SystemStatusResource(Resource):
             memory_store_error: str | None = None
             database_error: str | None = None
 
-            # MemoryStore health
             try:
                 store.ping()
                 memory["working_memory_keys"] = len(store.keys("working_memory:*"))
@@ -224,20 +175,15 @@ class SystemStatusResource(Resource):
                 status = "degraded"
                 memory_store_error = str(e)
 
-            # SQLite counts
-            for model_cls, key in (
-                (MemoryGraphRow, "graph"),
-                (MemoryMapRow, "map"),
-            ):
-                try:
-                    storage[key] = model_cls.count()
-                except sqlite3.OperationalError as e:
-                    logger.warning(f"[SYSTEM] Count query failed for '{key}': {e}")
-                    storage[key] = -1
-                    status = "degraded"
-                except Exception as e:
-                    logger.warning(f"[SYSTEM] Count query failed for '{key}': {e}")
-                    storage[key] = -1
+            try:
+                storage["memories"] = MemoryRow.count()
+            except sqlite3.OperationalError as e:
+                logger.warning(f"[SYSTEM] Count query failed for 'memories': {e}")
+                storage["memories"] = -1
+                status = "degraded"
+            except Exception as e:
+                logger.warning(f"[SYSTEM] Count query failed for 'memories': {e}")
+                storage["memories"] = -1
 
             return SystemStatus(
                 status=status,
@@ -251,27 +197,18 @@ class SystemStatusResource(Resource):
             return error("System status check failed", 500)
 
 
-# ─────────────────────────────────────────────
-# Observability — cognitive legibility endpoints
-# ─────────────────────────────────────────────
-
 @system_ns.route("/observability/records")
 class ObservabilityRecordsResource(Resource):
     @require_session
-    @system_ns.param("source", "graph | map", _in="query", required=True)
+    @system_ns.doc(description="Paginated browser over the memory index, newest memory first.")
     @system_ns.param("offset", "Rows to skip (>=0)", _in="query")
-    @system_ns.param("q", "Substring filter", _in="query")
+    @system_ns.param("q", "Substring filter on line, body or keyword", _in="query")
     @system_ns.response(200, "Records page", model=_S["RecordsPage"])
-    @system_ns.response(400, "invalid source / invalid offset", model=_S["Error"])
+    @system_ns.response(400, "invalid offset", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve records", model=_S["Error"])
     @responds(RecordsPage, code=200)
     def get(self) -> RecordsPage | ResponseReturnValue:
-        """Paginated record browser for graph and map memory sources."""
         try:
-            source = request.args.get("source", "")
-            if source not in _VALID_SOURCES:
-                return error("invalid source", 400)
-
             raw_offset = request.args.get("offset", "0")
             try:
                 offset = int(raw_offset)
@@ -280,41 +217,34 @@ class ObservabilityRecordsResource(Resource):
             if offset < 0:
                 return error("invalid offset", 400)
 
-            q = (request.args.get("q", "") or "")[:200]
+            q = (request.args.get("q", "") or "").strip()[:200] or None
 
-            rows: list[dict[str, object]] = []
-            serialised: list[dict[str, object]] = []
-            if source == "graph":
-                rows = MemoryGraphRow.records_page(q, _RECORDS_LIMIT, offset)
-                serialised = [
-                    {
-                        "created": r["created_at"],
-                        "last_accessed": r["last_updated_at"],
-                        "key": r["subject"],
-                        "value": r["contents"],
-                    }
-                    for r in (rows or [])
-                ]
-            elif source == "map":
-                rows = MemoryMapRow.records_page(q, _RECORDS_LIMIT, offset)
-                serialised = [
-                    {
-                        "created": r["created_at"],
-                        "last_accessed": r["generated_at"],
-                        "key": r["source"],
-                        "value": r["contents"],
-                    }
-                    for r in (rows or [])
-                ]
-
+            records, has_more = MemoryRow.records_page(offset, _RECORDS_LIMIT, q)
+            rows: list[dict[str, object]] = [
+                {
+                    "id": record.id,
+                    "happened_on": record.happened_on,
+                    "line": record.line,
+                    "body": record.body,
+                    "keywords": record.keywords,
+                    "links_out": [
+                        {"id": pointer.id, "happened_on": pointer.happened_on, "line": pointer.line}
+                        for pointer in record.links_out
+                    ],
+                    "linked_from": [
+                        {"id": pointer.id, "happened_on": pointer.happened_on, "line": pointer.line}
+                        for pointer in record.linked_from
+                    ],
+                }
+                for record in records
+            ]
             return RecordsPage(
                 generated_at=utc_now(),
-                source=source,
-                rows=serialised,
+                rows=rows,
                 offset=offset,
                 limit=_RECORDS_LIMIT,
-                returned=len(rows),
-                has_more=len(rows) == _RECORDS_LIMIT,
+                returned=len(records),
+                has_more=has_more,
             )
         except Exception as e:
             logger.exception(f"[REST API] observability/records error: {e}")
@@ -326,9 +256,9 @@ class ObservabilityToolsResource(Resource):
     @require_session
     @system_ns.response(200, "Tool usage list", model=_S["ToolUsageList"])
     @system_ns.response(500, "Failed to retrieve tool data", model=_S["Error"])
+    @system_ns.doc(description="Tool usage counts from tool_calls — count + last_used per tool.")
     @responds(ToolUsageList, code=200)
     def get(self) -> ToolUsageList | ResponseReturnValue:
-        """Tool usage counts from tool_calls — count + last_used per tool."""
         try:
             rows = ToolCall.usage_counts(_USAGE_EXCLUDED_TOOLS)
             return ToolUsageList(
@@ -351,19 +281,17 @@ class ObservabilityToolsResource(Resource):
 class ObservabilityTokenUsageResource(Resource):
     @require_session
     @system_ns.param("window", "hour | day | week | month | lifetime (default day)", _in="query")
-    @system_ns.param("type", "foreground | background (optional filter)", _in="query")
     @system_ns.response(200, "Token usage (opaque service-owned body)")
     @system_ns.response(422, "Invalid window", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve token usage data", model=_S["Error"])
+    @system_ns.doc(description="Token usage by time window and model — raw passthrough.")
     @responds(code=200)
     def get(self) -> ResponseReturnValue:
-        """Token usage aggregated by time window, model, provider, and spend type (raw passthrough)."""
         window = request.args.get("window", "day")
         if window not in VALID_WINDOWS:
             return error(f"Invalid window '{window}'. Use: {', '.join(sorted(VALID_WINDOWS))}", 422)
-        usage_type = request.args.get("type") or None
         try:
-            return LlmLogService.token_usage(window=window, usage_type=usage_type)
+            return LlmLogService.token_usage(window=window)
         except Exception as e:
             logger.exception(f"[REST API] observability/token-usage error: {e}")
             return error("Failed to retrieve token usage data", 500)
@@ -374,48 +302,22 @@ class ObservabilityWorldStateResource(Resource):
     @require_session
     @system_ns.response(200, "World state (opaque service-owned body)")
     @system_ns.response(500, "Failed to retrieve world state", model=_S["Error"])
+    @system_ns.doc(description="World-state inputs — the raw telemetry snapshot — plus the rendered locale line.")
     @responds(code=200)
     def get(self) -> ResponseReturnValue:
-        """World state as seen by the ACT loop — rendered block + raw inputs (raw passthrough)."""
         try:
-            from services.world_state import world_state
+            from services.prompt_service import PromptService
             from services.telemetry_service import TelemetryService
 
             return {
-                "rendered": world_state.render(),
                 "inputs": {
                     "telemetry": TelemetryService.read().as_dict(),
                 },
+                "rendered": PromptService.locale_line(),
             }
         except Exception:
             logger.exception("[REST API] observability/world-state error")
             return error("Failed to retrieve world state", 500)
-
-
-@system_ns.route("/observability/compaction")
-class ObservabilityCompactionResource(Resource):
-    @require_session
-    @system_ns.response(200, "Compaction view", model=_S["CompactionView"])
-    @system_ns.response(500, "Failed to retrieve compaction summary", model=_S["Error"])
-    @responds(CompactionView, code=200)
-    def get(self) -> CompactionView | ResponseReturnValue:
-        """Continuity-compaction synthesis for the chat ('user') channel (read-only)."""
-        try:
-            # MAIN-spine checkpoint (for_turn_id NULL): the watermark is a turn_id.
-            # The DTO field keeps its name so the existing Brain view needs no change.
-            record = Compaction.latest_main(Channel.USER.value)
-            if record is None:
-                return CompactionView(compaction=None)
-            return CompactionView(
-                compaction=CompactionRecord(
-                    summary=record.content,
-                    compacted_up_to_id=record.compacted_up_to,
-                    compacted_at=format_date(record.created_at, for_ui=True) or "",
-                ),
-            )
-        except Exception:
-            logger.exception("[REST API] observability/compaction error")
-            return error("Failed to retrieve compaction summary", 500)
 
 
 @system_ns.route("/observability/write-queue")
@@ -423,9 +325,9 @@ class ObservabilityWriteQueueResource(Resource):
     @require_session
     @system_ns.response(200, "Write queue stats", model=_S["WriteQueueStats"])
     @system_ns.response(500, "Failed to retrieve write queue stats", model=_S["Error"])
+    @system_ns.doc(description="Write queue runtime statistics: backlog, completed writes, error count.")
     @responds(WriteQueueStats, code=200)
     def get(self) -> WriteQueueStats | ResponseReturnValue:
-        """Write queue runtime statistics (backlog, completed writes, error count)."""
         try:
             from services.write_queue_service import get_write_queue
             stats = get_write_queue().get_stats()
@@ -440,11 +342,6 @@ class ObservabilityWriteQueueResource(Resource):
 
 
 def _tail_error_lines() -> list[dict[str, object]]:
-    """Read the last ~256 KB of the JSON log file (_LOG_FILE_PATH) and return ERROR/CRITICAL entries newest-first.
-
-    Written by utils.logger.Logger.start() — see backend/utils/logger.py FileHandler.
-    Skips malformed JSON lines silently. Capped at _ERROR_CAP entries.
-    """
     try:
         size = os.path.getsize(_LOG_FILE_PATH)
     except OSError:
@@ -458,9 +355,8 @@ def _tail_error_lines() -> list[dict[str, object]]:
 
     with fh_cm as fh:
         if size > _LOG_TAIL_BYTES:
-            # Absolute seek — text-mode files only allow 0-byte end-relative seeks.
             fh.seek(size - _LOG_TAIL_BYTES)
-            fh.readline()   # discard partial first line
+            fh.readline()
         for raw in fh:
             try:
                 entry = json.loads(raw)
@@ -478,9 +374,9 @@ class ObservabilityErrorsResource(Resource):
     @require_session
     @system_ns.response(200, "Recent error log lines", model=_S["ErrorsList"])
     @system_ns.response(500, "Failed to retrieve error log", model=_S["Error"])
+    @system_ns.doc(description="Recent ERROR and CRITICAL log lines, newest first.")
     @responds(ErrorsList, code=200)
     def get(self) -> ErrorsList | ResponseReturnValue:
-        """Recent ERROR and CRITICAL log lines from /tmp/chalie.log, newest first."""
         try:
             return ErrorsList(
                 generated_at=utc_now(),
@@ -497,19 +393,15 @@ class ObservabilityErrorsResource(Resource):
             return error("Failed to retrieve error log", 500)
 
 
-# ──────────────────────────────────────────────
-# Settings endpoints
-# ──────────────────────────────────────────────
-
 @system_ns.route("/settings/<key>")
 @system_ns.param("key", "Setting key", _in="path")
 class SettingsResource(Resource):
     @require_session
     @system_ns.response(200, "Setting value", model=_S["Setting"])
     @system_ns.response(500, "Failed to get setting", model=_S["Error"])
+    @system_ns.doc(description="Read an opaque setting by key.")
     @responds(Setting, code=200)
     def get(self, key: str) -> Setting | ResponseReturnValue:
-        """Read an opaque setting by key."""
         from models.setting import Setting as SettingModel
         try:
             return Setting(key=key, value=SettingModel.get_value(key))
@@ -523,8 +415,8 @@ class SettingsResource(Resource):
     @system_ns.response(500, "Failed to save setting", model=_S["Error"])
     @responds(Setting, code=200)
     @expects(SettingWrite)
+    @system_ns.doc(description="Write an opaque setting; an empty value deletes it.")
     def put(self, key: str, dto: SettingWrite) -> Setting | ResponseReturnValue:
-        """Write (or, on empty/falsey value, delete) an opaque setting."""
         from models.setting import Setting as SettingModel
         try:
             value = dto.value
@@ -538,24 +430,13 @@ class SettingsResource(Resource):
             return error("Failed to save setting", 500)
 
 
-# ──────────────────────────────────────────────
-# Network / TLS endpoints
-# ──────────────────────────────────────────────
-
 def _save_secure(upload: "FileStorage", path: "Path") -> None:
-    """Persist an uploaded file owner-only (0600) from creation — never a world-readable window."""
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _SECURE_FILE_MODE)
     with os.fdopen(fd, "wb") as sink:
         upload.save(sink)
 
 
 def _store_tls_material(cert: "FileStorage", key: "FileStorage") -> bool:
-    """Validate an uploaded cert+key pair and, only if they form a TLS context, install them.
-
-    Writes to temp siblings (0600) first and atomically replaces the live files
-    only on success, so a bad upload never reaches the serving path, crash-loops
-    boot, or destroys a working certificate already on file.
-    """
     import ssl
     secure_dir = FileMapperService.get_secure_dir()
     secure_dir.mkdir(parents=True, exist_ok=True)
@@ -582,9 +463,9 @@ class NetworkResource(Resource):
     @require_session
     @system_ns.response(200, "Current deployment domain + TLS state", model=_S["NetworkState"])
     @system_ns.response(500, "Failed to read network settings", model=_S["Error"])
+    @system_ns.doc(description="Current deployment domain + TLS state for the System page.")
     @responds(NetworkState, code=200)
     def get(self) -> NetworkState | ResponseReturnValue:
-        """Current deployment domain + TLS state for the System page."""
         from models.setting import Setting as SettingModel
         try:
             return NetworkState(
@@ -603,13 +484,8 @@ class NetworkResource(Resource):
     @system_ns.response(500, "Failed to save network settings", model=_S["Error"])
     @responds(NetworkUpdateResult, code=200)
     @expects(NetworkUpdate, source="form")
+    @system_ns.doc(description="Persist deployment domain + TLS config, then restart to apply.")
     def put(self, dto: NetworkUpdate) -> NetworkUpdateResult | ResponseReturnValue:
-        """Persist deployment domain + TLS config, then restart to apply.
-
-        A supplied cert/key pair is written 0600 to the secure dir and validated
-        by loading it; ``ssl_enabled`` is honored only when a usable cert is on
-        file, so a bad upload can never crash-loop the server.
-        """
         from models.setting import Setting as SettingModel
         from services.restart_service import request_restart
         try:
@@ -632,3 +508,23 @@ class NetworkResource(Resource):
         except Exception:
             logger.exception("[REST API] network update error")
             return error("Failed to save network settings", 500)
+
+
+@system_ns.route("/update")
+class UpdateResource(Resource):
+    @require_session
+    @system_ns.response(202, "Update started — the server restarts itself", model=_S["UpdateResult"])
+    @system_ns.response(409, "No chalie command installed", model=_S["UpdateResult"])
+    @system_ns.response(500, "Failed to start the update", model=_S["Error"])
+    @responds(UpdateResult, code=202)
+    @system_ns.doc(description="Run the installer's `chalie update` CLI detached so the server pulls and restarts itself.")
+    def post(self) -> ResponseReturnValue:
+        try:
+            if UpdateService.cli_path() is None:
+                return {"updating": False, "reason": "The chalie command is not installed on this server"}, 409
+            if not UpdateService.start():
+                return error("Failed to start the update", 500)
+            return {"updating": True}, 202
+        except Exception:
+            logger.exception("[REST API] server update error")
+            return error("Failed to start the update", 500)

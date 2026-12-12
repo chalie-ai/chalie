@@ -2,13 +2,12 @@
 import { computed } from 'vue';
 import type { ConversationSegment } from '../../api/conversation';
 import { renderMarkup } from '../../composables/useMarkup';
+import RichCard from '../rich/RichCard.vue';
 import type { RichCardEntry } from '../rich/richRegistry';
 import { resolveRichCard } from '../rich/richRegistry';
 
 const props = defineProps<{ segments: ConversationSegment[] }>();
 
-// Precompute resolved entries ONCE per segment so the template never calls
-// resolveRichCard() twice and the non-null assertion is eliminated.
 const resolved = computed<{ seg: ConversationSegment; richEntry: RichCardEntry | null }[]>(() =>
   props.segments.map((seg) => ({
     seg,
@@ -25,18 +24,15 @@ const resolved = computed<{ seg: ConversationSegment; richEntry: RichCardEntry |
       v-html="renderMarkup(item.seg.content ?? '')"
     />
 
-    <!-- Guard on a wrapping <template v-if> so vue-tsc narrows richEntry to
-         non-null for the <component :is> inside — no non-null assertion. -->
     <template v-else-if="item.seg.type === 'rich'">
-      <template v-if="item.richEntry">
-        <component
-          :is="item.richEntry.component"
-          :payload="item.seg.payload"
+      <template v-if="item.richEntry && item.seg.tool_call_id != null">
+        <RichCard
+          :component="item.richEntry.component"
+          :tool-call-id="item.seg.tool_call_id"
           :synthesis="item.seg.synthesis"
           :created-at="item.seg.created_at"
         />
       </template>
-      <!-- Unknown-tag fallback: render synthesis or content as markup. -->
       <div
         v-else
         class="speech-form__text chalie-markup"

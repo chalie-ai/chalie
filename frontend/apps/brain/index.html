@@ -2,11 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
     <title>Chalie · Brain</title>
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <script>
-      // Theme bootstrap — runs before paint to avoid a dark→light flash on
-      // light-mode preference. Honours saved choice; falls back to system.
       (function () {
         function pickTheme(saved) {
           if (saved === 'light' || saved === 'dark') return saved;

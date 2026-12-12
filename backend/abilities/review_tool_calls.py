@@ -1,16 +1,3 @@
-"""
-ReviewToolCallsAbility — Drill back into raw tool call data from a previous turn.
-
-Lets the LLM re-read raw tool call records from earlier in the conversation when
-the compact synthesis in Previous Turns doesn't include a specific detail it needs.
-Returns all durable tool calls (excluding narration rows) within ±5 minutes of a
-given timestamp. Rows are retained for 90 days, swept by the hourly
-garbage-collection job.
-
-All retrieval/formatting/error logic lives in ``ReviewWindowAbility``; this class
-declares only the windowed ``tool_calls`` SELECT and the structured row shape.
-"""
-
 from typing import ClassVar
 
 from configs.enums.param_key import Keys
@@ -21,8 +8,6 @@ from contracts.params.review_window_params_bag import ReviewWindowParamsBag
 from models.tool_call import ToolCall
 from configs.enums.ability_category import AbilityCategory
 
-# Tool-call params summaries can be large; clip so one row stays a single readable
-# line of structured JSON.
 _PARAMS_SUMMARY_CHARS = 120
 
 
@@ -52,7 +37,6 @@ class ReviewToolCallsAbility(ReviewWindowAbility[ReviewWindowParamsBag]):
         return "inspect past tool calls"
 
     def get_follow_up(self, tr: ToolResult) -> str:
-        """Direct the model to the untruncated transcript for the same window."""
         from abilities.review_transcript import ReviewTranscriptAbility  # noqa: PLC0415
 
         anchor = tr.meta.get("anchor")
@@ -82,16 +66,7 @@ class ReviewToolCallsAbility(ReviewWindowAbility[ReviewWindowParamsBag]):
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
 
-    # ── ReviewWindowAbility hooks ──────────────────────────────────────────────
-
     def _fetch(self, lo: str, hi: str, params: ReviewWindowParamsBag) -> list[dict[str, object]]:
-        """Excludes legacy ``tool_name='narration'`` rows.
-
-        Narration as a separate tool_calls row was removed — mid-turn assistant
-        text now lands as ordinary transcript rows instead, so no new narration
-        rows are written. The literal filter stays only to hide any such rows
-        left in an existing DB from before that change; it is not a live tool
-        name."""
         return (
             ToolCall.filter("created_at", lo, ">=")
             .filter("created_at", hi, "<=")
@@ -120,8 +95,5 @@ class ReviewToolCallsAbility(ReviewWindowAbility[ReviewWindowParamsBag]):
 
 
 def _result_ok(result: object) -> bool:
-    """A recorded result is now a dispatcher envelope whose first line is
-    ``[<tool>(status=…)]``. The call failed iff that first line carries
-    ``status=error``."""
     first_line = str(result or "").splitlines()[0] if result else ""
     return "status=error" not in first_line

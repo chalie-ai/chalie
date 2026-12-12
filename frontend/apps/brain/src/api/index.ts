@@ -11,7 +11,6 @@ export { scheduler } from './scheduler';
 export { lists } from './lists';
 export { capabilities } from './capabilities';
 export { policies } from './policies';
-export { skills } from './skills';
 export { mcp } from './mcp';
 export { snapshot } from './snapshot';
 

@@ -1,26 +1,15 @@
-/**
- * liveActTrail — the live act-trail (transient pill) state.
- *
- * Per-feed-type (ConfigType-keyed) map of live tool pills, keyed by
- * transcript_row_id (the turn_id anchor). Visual-only; no turn data.
- * Reactive so Vue components re-render off it.
- */
 import { reactive } from 'vue';
-
-// ── Public surface types ─────────────────────────────────────────────────────
+import type { DelegateRef, TurnExecutionState } from '@chalie/shared';
+import { isDelegateChannel } from './delegateChannel';
 
 export interface LiveToolPill {
-  /** Unique id — the opened tool_calls row id (matches finishLiveTool callId). */
   id: string;
   name: string;
+  params: Record<string, unknown> | null;
   summary: string | undefined;
-  startedAt: number;
-  /** Frozen elapsed ms once resolved. */
-  ms?: number;
   ok?: boolean;
   resolved: boolean;
-  /** The transcript row this tool call anchors to (from WS frame transcript_row_id). */
-  transcriptRowId: number | null;
+  delegate: DelegateRef | null;
 }
 
 export interface LiveTrail {
@@ -28,19 +17,8 @@ export interface LiveTrail {
   pills: LiveToolPill[];
 }
 
-// ── Per-type state ──────────────────────────────────────────────────────────
-
 interface LiveToolState {
-  /**
-   * Live act-trail pills keyed by turn_id — the frame now carries transcript_row_id
-   * (the anchor row the tool call lives on), so the pill knows its transcript row.
-   * The turn REMAINS the visual anchor by design (consecutive tool-only steps
-   * collapse onto one binder anyway). Visual-only; no turn data. Resolved pills are
-   * dropped when the turn's persisted tool_calls arrive (upsertTurn §6.5 step 4).
-   */
   liveTools: Record<number, LiveToolPill[]>;
-  /** Single interval driving all live-pill elapsed timers for this type. */
-  timerInterval: ReturnType<typeof setInterval> | null;
 }
 
 const _feeds = new Map<string, LiveToolState>();
@@ -48,36 +26,11 @@ const _feeds = new Map<string, LiveToolState>();
 function feedState(type: string): LiveToolState {
   let s = _feeds.get(type);
   if (!s) {
-    s = reactive<LiveToolState>({
-      liveTools: {},
-      timerInterval: null,
-    });
+    s = reactive<LiveToolState>({ liveTools: {} });
     _feeds.set(type, s);
   }
   return s;
 }
-
-// ── Timer loop ───────────────────────────────────────────────────────────────
-
-function _ensureTimerRunning(s: LiveToolState): void {
-  if (s.timerInterval !== null) return;
-  s.timerInterval = setInterval(() => {
-    for (const turnId of Object.keys(s.liveTools)) {
-      const pills = s.liveTools[Number(turnId)];
-      if (pills?.some((p) => !p.resolved)) s.liveTools[Number(turnId)] = [...pills];
-    }
-  }, 500);
-}
-
-function _maybeStopTimer(s: LiveToolState): void {
-  const hasLive = Object.values(s.liveTools).some((pills) => pills.some((p) => !p.resolved));
-  if (!hasLive && s.timerInterval !== null) {
-    clearInterval(s.timerInterval);
-    s.timerInterval = null;
-  }
-}
-
-// ── Core pill operations ─────────────────────────────────────────────────────
 
 export function startLiveTool(
   type: string,
@@ -85,21 +38,35 @@ export function startLiveTool(
   callId: number | null,
   name: string,
   summary?: string,
-  transcriptRowId: number | null = null,
+  params: Record<string, unknown> | null = null,
 ): void {
   if (callId == null) return;
   const s = feedState(type);
+  const id = String(callId);
+  if (s.liveTools[turnId]?.some((p) => p.id === id)) return;
   const pill: LiveToolPill = {
-    id: String(callId),
+    id,
     name,
+    params,
     summary,
-    startedAt: Date.now(),
     ok: false,
     resolved: false,
-    transcriptRowId,
+    delegate: null,
   };
   s.liveTools[turnId] = [...(s.liveTools[turnId] ?? []), pill];
-  _ensureTimerRunning(s);
+}
+
+export function setLiveToolDelegate(type: string, turnId: number, callId: number | null, delegate: DelegateRef): void {
+  if (callId == null) return;
+  const s = feedState(type);
+  const key = String(callId);
+  const pills = s.liveTools[turnId];
+  const pill = pills?.find((p) => p.id === key);
+  if (!pills || !pill) return;
+  if (pill.delegate?.channel === delegate.channel && pill.delegate.thread_id === delegate.thread_id) return;
+  s.liveTools[turnId] = pills.map((p) =>
+    p.id === key ? { ...p, delegate: { channel: delegate.channel, thread_id: delegate.thread_id } } : p,
+  );
 }
 
 export function finishLiveTool(type: string, turnId: number, callId: number | null, ok: boolean): void {
@@ -109,9 +76,8 @@ export function finishLiveTool(type: string, turnId: number, callId: number | nu
   const pills = s.liveTools[turnId];
   if (!pills?.some((p) => p.id === key && !p.resolved)) return;
   s.liveTools[turnId] = pills.map((p) =>
-    p.id === key ? { ...p, resolved: true, ok, ms: Date.now() - p.startedAt } : p,
+    p.id === key ? { ...p, resolved: true, ok } : p,
   );
-  _maybeStopTimer(s);
 }
 
 export function liveTrailsFor(type: string, turnId: number): LiveTrail[] {
@@ -123,7 +89,6 @@ export function liveTrailsFor(type: string, turnId: number): LiveTrail[] {
 export function clearLiveTurn(type: string, turnId: number): void {
   const s = feedState(type);
   delete s.liveTools[turnId];
-  _maybeStopTimer(s);
 }
 
 export function clearLiveTurnsForToolCallsResolved(type: string, turnId: number, hasToolCalls: boolean): void {
@@ -132,15 +97,31 @@ export function clearLiveTurnsForToolCallsResolved(type: string, turnId: number,
   const live = s.liveTools[turnId]?.filter((p) => !p.resolved);
   if (live?.length) s.liveTools[turnId] = live;
   else delete s.liveTools[turnId];
-  _maybeStopTimer(s);
 }
 
-/** Tear down all live pills for a type — called when the feed is reset. */
 export function clearAll(type: string): void {
-  const s = feedState(type);
-  s.liveTools = {};
-  if (s.timerInterval !== null) {
-    clearInterval(s.timerInterval);
-    s.timerInterval = null;
+  feedState(type).liveTools = {};
+}
+
+const _delegateStates = reactive(new Map<string, TurnExecutionState>());
+
+export function setDelegateState(channel: string, turnId: number, state: TurnExecutionState): void {
+  _delegateStates.set(`${channel}#${turnId}`, state);
+}
+
+export function delegateState(delegate: DelegateRef): TurnExecutionState {
+  const seen = _delegateStates.get(`${delegate.channel}#${delegate.thread_id}`);
+  if (seen) return seen;
+  if (delegate.working ?? true) return 'working';
+  if (delegate.crashed) return 'crashed';
+  return delegate.cancelled ? 'cancelled' : 'completed';
+}
+
+export function clearDelegateFeeds(): void {
+  for (const feed of _feeds.keys()) {
+    if (isDelegateChannel(feed)) clearAll(feed);
+  }
+  for (const [key, state] of _delegateStates) {
+    if (state === 'working') _delegateStates.delete(key);
   }
 }

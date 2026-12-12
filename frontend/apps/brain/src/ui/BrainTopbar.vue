@@ -1,46 +1,17 @@
-<!-- Hamburger (mobile), collapse toggle (desktop), breadcrumb, search button. -->
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { useShellStore } from '../stores/shell';
-import { Menu, PanelLeft, Search } from '@lucide/vue';
+import { NAV } from './nav';
 
 const shell = useShellStore();
 const route = useRoute();
 
-const LABELS: Record<string, string> = {
-  providers: 'Providers',
-  cognition: 'Cognition',
-  scheduler: 'Scheduler',
-  lists: 'Lists',
-  capabilities: 'Capabilities',
-  policies: 'Policies',
-  skills: 'Skills',
-  mcp: 'MCP',
-  memory: 'Memory',
-  tools: 'Tools',
-  world: 'World state',
-  personality: 'Personality',
-  errors: 'Errors',
-  usage: 'Usage',
-  compaction: 'Compacted Summary',
-  all: 'All',
-  pending: 'Pending',
-  fired: 'Fired',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-  active: 'Active',
-  processing: 'Processing',
-  uploads: 'Uploads',
-  deleted: 'Deleted',
-  chat: 'Chat',
-  background: 'Background',
-  external: 'External agent',
-};
-
 const segments = computed(() => route.path.split('/').filter(Boolean));
-const topLabel = computed(() => LABELS[segments.value[0]] ?? segments.value[0] ?? '');
-const subLabel = computed(() => LABELS[segments.value[1]] ?? segments.value[1] ?? '');
+const item = computed(() => NAV.find((n) => n.id === segments.value[0]));
+const topLabel = computed(() => item.value?.label ?? '');
+const subLabel = computed(() => item.value?.sub?.find((s) => s.id === segments.value[1])?.label ?? '');
 
 function handleSearchKeydown(e: KeyboardEvent): void {
   if (e.key === 'Enter' || e.key === ' ') {
@@ -53,7 +24,7 @@ function handleSearchKeydown(e: KeyboardEvent): void {
 <template>
   <header class="topbar">
     <button class="icon-btn hamburger" aria-label="Open menu" @click="shell.openMobileSidebar()">
-      <Menu :size="18" />
+      <Icon name="menu" :size="16" />
     </button>
 
     <button
@@ -62,7 +33,7 @@ function handleSearchKeydown(e: KeyboardEvent): void {
       title="Toggle sidebar"
       @click="shell.toggleSidebar()"
     >
-      <PanelLeft :size="18" />
+      <Icon name="panel-left" :size="16" />
     </button>
 
     <div class="crumb">
@@ -82,7 +53,7 @@ function handleSearchKeydown(e: KeyboardEvent): void {
         @click="shell.openCommandPalette()"
         @keydown="handleSearchKeydown"
       >
-        <Search :size="14" />
+        <Icon name="search" :size="16" />
         <span class="topbar-search-text">Search…</span>
         <kbd>⌘K</kbd>
       </button>

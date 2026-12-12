@@ -34,7 +34,7 @@ class Action(Endpoint):
 
     _post_may_create: ClassVar[bool] = False
     """Most Action verbs act on existing resources and never 201; the few
-    that genuinely create (skill copy, list add-item) override to ``True``."""
+    that genuinely create (list add-item, browser tab) override to ``True``."""
 
     id_converter: ClassVar[str] = "string"
     """Flask URL converter for the ``<id>`` segment. Override to ``"path"``

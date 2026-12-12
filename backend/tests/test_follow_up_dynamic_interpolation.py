@@ -6,22 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""Feature test — result-aware ``get_follow_up`` interpolates LIVE data into the nudge.
-
-``get_follow_up(self, tr: ToolResult)`` lets a tool's success nudge carry the
-exact value the model already sees (the activated tool ``name``, the window
-``date_time``, the top result ``url``) — present-in-context data the model can
-act on directly. This pins the ONE behavioural guarantee a contract cannot:
-that the live value off ``tr`` actually reaches the rendered nudge. Regressing
-any override to ignore ``tr`` (revert to static text) turns the matching case
-RED.
-
-Everything else about the hook is carried by its signature — ``-> str``, checked
-statically — so there is no separate conformance sweep to drift.
-The drop/keep/reword verdicts are plain text with no dynamic behaviour to break,
-so they carry no test. Real hot path, zero mocks: a real ``ToolResult`` through
-the real registered ability.
-"""
 
 from __future__ import annotations
 
@@ -32,7 +16,6 @@ from abilities._result import ToolResult
 
 pytestmark = pytest.mark.unit
 
-# name → (representative success ToolResult, the live value the nudge must echo).
 _CASES: dict[str, tuple[ToolResult, str]] = {
     "find_tools": (
         ToolResult.ok({"injected": [{"name": "calendar"}], "not_found": []}),
@@ -45,10 +28,6 @@ _CASES: dict[str, tuple[ToolResult, str]] = {
     "review_tool_calls": (
         ToolResult.ok([{"iter": 1}], anchor="2026-04-07T14:30:00+00:00"),
         "`review_transcript(date_time=2026-04-07T14:30:00+00:00)`",
-    ),
-    "programming_docs_search": (
-        ToolResult.ok([{"source": "Py", "title": "t", "url": "https://docs.python.org/x", "excerpt": "e"}]),
-        "`web_fetch(https://docs.python.org/x)`",
     ),
 }
 

@@ -1,6 +1,8 @@
-import { api } from '@chalie/shared';
+import { api, useAsksStore } from '@chalie/shared';
+import type { Ask, DelegateRef } from '@chalie/shared';
+import { useContextSizeStore } from '../stores/contextSize';
+import { SUMMARY_FIELDS } from '../utils/toolCatalog';
 
-/** A single attachment served from /api/files/preview/<path> (URL is backend-provided). */
 export interface ConversationAttachment {
   filename: string;
   mime_type: string;
@@ -8,131 +10,115 @@ export interface ConversationAttachment {
   url: string;
 }
 
-/** A rich-media or plain-text content segment inside an assistant turn. */
 export interface ConversationSegment {
   type: 'text' | 'rich';
-  content?: string;
-  tag?: string;
-  payload?: Record<string, unknown>;
-  synthesis?: string;
-  /**
-   * Rich segments only: the tool call's wall-clock moment, ISO-8601 UTC (null
-   * when the row carried no usable timestamp). Generic card metadata — a card
-   * that needs a time anchor reads it from here rather than from `payload`,
-   * which is the tool body the model reads.
-   */
+  content?: string | null;
+  tag?: string | null;
+  tool_call_id?: number | null;
+  synthesis?: string | null;
   created_at?: string | null;
 }
 
-/** One row inside a turn block (see ConversationTurnBlock.messages). */
+export interface ToolCallChip {
+  id: number;
+  tool_name: string;
+  params: Record<string, unknown> | null;
+  summary: string;
+  state: 'started' | 'done' | 'error';
+  ended_at: string | null;
+  delegate: DelegateRef | null;
+}
+
+export interface ToolCallPage {
+  url: string;
+  title: string;
+}
+
+export interface ToolCallDetail extends ToolCallChip {
+  params: Record<string, unknown>;
+  result: string | null;
+  created_at: string;
+  pages: ToolCallPage[];
+  card?: Record<string, unknown> | null;
+}
+
 export interface ConversationMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
-  /** User-local calendar day `YYYY-MM-DD`, supplied by the backend for divider grouping. */
-  day: string;
-  /**
-   * The turn this row belongs to — a turn (thread) is many rows (input → steps →
-   * synthesis → replies) sharing one `turn_id`; the feed groups by this. Null for
-   * legacy rows written before turn tracking existed.
-   */
-  turn_id: number | null;
-  /** Present on user turns when attachments were uploaded. */
-  attachments?: ConversationAttachment[];
-  /** Present on assistant turns — one or more content segments. */
-  segments?: ConversationSegment[];
-  /**
-   * The chips THIS row anchors — present on WHATEVER row drove the tools,
-   * including the user input row (a step-1 tool-only call anchors there before
-   * any assistant text). Each chip carries the ability's persisted `act_summary`
-   * plus its persisted lifecycle `state` (started/done/error) + `ended_at`, so a
-   * refetched error stays a red pill instead of downgrading to a neutral chip.
-   * The refresh path renders them as a collapsed group beneath the row,
-   * mirroring how the live path collapses a superseded step.
-   */
-  tool_calls?: { tool_name: string; summary: string; state: string; ended_at: string | null }[];
-  /**
-   * Set (true) on every row PAST this turn's settle0 — the reply continuation.
-   * The main spine drops these (it renders only through settle0); a turn that
-   * has any of them is a thread, so the feed shows its opener.
-   */
-  thread_message?: boolean;
-  /**
-   * True on the ONE assistant row that closes a turn_execution — the final
-   * reply. Only that row is spoken, so it is the only one that carries a
-   * speaker button.
-   */
-  settled?: boolean;
-  /**
-   * Pre-synthesis outcome for a settled row, as of this fetch: 'ready' (audio
-   * stored), 'failed' (gave up after its attempts), or absent/null for a row
-   * with no attempt on record — history from before pre-synthesis, whose first
-   * press starts the pipeline. Live changes arrive as `voice_transcript` WS
-   * frames instead (see stores/voiceTranscripts.ts).
-   */
+  created_at: string;
+  attachments?: ConversationAttachment[] | null;
+  segments?: ConversationSegment[] | null;
+  tool_calls?: ToolCallChip[] | null;
+  settled?: boolean | null;
+  joined?: boolean | null;
+  speaker?: string | null;
+  reply_from?: { tool_name: string | null; summary: string | null; kind: 'message' | 'reply' | 'thread' } | null;
   voice_state?: 'pending' | 'ready' | 'failed' | null;
-  /**
-   * Chain-of-thought traces stored for this row, as of this fetch. Present
-   * only when one or more ``transcript_thinking`` rows anchor to this
-   * transcript — absent/null on rows with no thinking rows. Traces are in
-   * row order; ``duration_ms`` and ``tokens`` are the sums across all traces
-   * anchored to the row.
-   */
-  thinking?: { traces: string[]; duration_ms: number; tokens: number };
+  thinking?: { count: number; duration_ms: number; tokens: number } | null;
+  plan?: PlanTask[] | null;
 }
 
-/** Collapsed thread metadata returned by /api/threads/all. */
+export interface PlanTask {
+  number: number;
+  title: string;
+  task: string;
+  status: 'todo' | 'in_progress' | 'done' | 'cancelled';
+}
+
 export interface ConversationThread {
-  turn_id: number | null;
+  thread_id: number | null;
   last_activity_at: string | null;
   row_count: number;
   preview: string;
-  /** Per-thread one-sentence gist (from thread_gist), null when not yet generated. */
   gist?: string | null;
-  /**
-   * The ConfigType identity (`user`/`scheduled`/`discovery`) this summary was
-   * resolved under. turn_id is only unique PER TYPE, so a caller that opens a
-   * thread from this list must carry this forward rather than assume `user`.
-   */
   type: string;
+  context_size: number | null;
 }
 
-/**
- * One turn's full block. The single-turn read, every batch entry, and the
- * WS-refetch all return this exact shape (see backend `serialize_turn`): one
- * fetch fully determines a turn's render — its rows plus the collapsed-pill
- * metadata (gist/preview/last activity) and turn-level render state — with no
- * signal memory.
- */
-export interface ConversationTurnBlock {
+export interface ConversationQueuedMessage {
+  thread_id: number;
+  role: string;
+  message: string;
+  attachments: ConversationAttachment[];
+  time: string;
+  reply_from?: ConversationMessage['reply_from'];
+}
+
+export interface ConversationTurn {
   turn_id: number;
-  /** One-sentence gist (thread_gist), null until generated. */
+  thread_id: number;
+  messages: ConversationMessage[];
+}
+
+export interface ThreadBlock {
+  thread_id: number;
   gist: string | null;
-  /** First row's content, clipped — the collapsed-pill preview. */
   preview: string;
   last_activity_at: string | null;
-  /** True while the turn is unsettled/in-flight (no settle0 row yet). */
   working: boolean;
-  /**
-   * True when the turn's most recent execution ended CRASHED (an unhandled step
-   * exception, or a process death the boot sweep stamped). A crash that produced
-   * no reply row settles to working:false with no other trace, so this is the
-   * only signal the render has to show an "ended unexpectedly" note rather than
-   * a bare tool-trace footer. Absent (undefined) on legacy/non-crashed blocks.
-   */
   crashed?: boolean;
-  /** Row-span duration in ms (0 for a single-row turn). */
+  cancelled?: boolean;
+  archived?: boolean;
+  unread?: boolean;
+  project_id?: number | null;
   duration_ms: number;
-  messages: ConversationMessage[];
-  /**
-   * The ConfigType identity (`user`/`scheduled`/`discovery`) this block was
-   * resolved under — turn_id is only unique PER TYPE, so a refetch must trust
-   * this over whatever type it requested with. Required on the backend DTO,
-   * so required here: a missing stamp is a contract violation, not a case to
-   * fall back from.
-   */
+  turns: number[];
+  last_row_id: number;
+  has_more: boolean;
   type: string;
+  channel?: null;
+  context_size: number | null;
+  model?: string | null;
+  questions?: Ask[];
+}
+
+export type DelegateThreadBlock = Omit<ThreadBlock, 'type' | 'channel'> & { type: null; channel: string };
+
+export interface TurnStopResult {
+  cancelled: true | null;
+  reason: 'no_active_turn' | null;
 }
 
 interface ListingEnvelope<T> {
@@ -141,63 +127,201 @@ interface ListingEnvelope<T> {
   pagination: { page: number; limit: number; total: number };
 }
 
-interface SingleEnvelope<T> {
+export interface SingleEnvelope<T> {
   success: true;
   result: T;
 }
 
+function rememberContextSizes(
+  rows: { type: string | null; thread_id: number | null; context_size: number | null }[],
+): void {
+  const sizes = useContextSizeStore();
+  for (const row of rows) {
+    if (row.type == null || row.thread_id == null) continue;
+    sizes.set(row.type, row.thread_id, row.context_size ?? null);
+  }
+}
+
+export const THREAD_PAGE_TURNS = 5;
+
+function pageQuery(before?: number): URLSearchParams {
+  const q = new URLSearchParams({ limit: String(THREAD_PAGE_TURNS) });
+  if (before != null) q.set('before', String(before));
+  return q;
+}
+
 export const conversation = {
-  /**
-   * GET /api/threads/all — collapsed thread metadata for the feed (id +
-   * gist/preview/last activity). Returns the `limit` most-recently-active
-   * threads; `threads_returned` advances pagination. With `query`, the same
-   * getter filters to matching threads (the search overlay's source).
-   *
-   * `type` (the ProcessorConfig identity) is forwarded to the backend, which
-   * resolves it to a transcript channel; defaults to "user" server-side when omitted.
-   *
-   * The backend uses page/limit pagination; callers pass offset (default 0).
-   * We derive `page = floor(offset/limit)+1` and recompute `has_more` from the
-   * server-supplied pagination.total so the consumer's shape is unchanged.
-   */
   threads(
     limit = 20,
     offset?: number,
     query?: string,
     type?: string,
-  ): Promise<{ threads: ConversationThread[]; has_more: boolean; threads_returned: number }> {
+    archived?: boolean,
+    project?: number | 'none',
+  ): Promise<{ threads: ConversationThread[]; has_more: boolean; threads_returned: number; total: number }> {
     const page = Math.floor((offset ?? 0) / limit) + 1;
     const params = new URLSearchParams({ limit: String(limit), page: String(page) });
     if (query) params.set('q', query);
     if (type) params.set('type', type);
+    if (archived !== undefined) params.set('archived', archived ? '1' : '0');
+    if (project !== undefined) params.set('project', String(project));
     return api.get<ListingEnvelope<ConversationThread>>(`/api/threads/all?${params.toString()}`).then((body) => {
       const threads = body.result;
-      const has_more = page * limit < body.pagination.total;
-      return { threads, has_more, threads_returned: threads.length };
+      rememberContextSizes(threads);
+      const total = body.pagination.total;
+      return { threads, has_more: page * limit < total, threads_returned: threads.length, total };
     });
   },
 
-  /**
-   * GET /api/threads/<turn_id> — one turn's full block (expand + WS refetch).
-   *
-   * `type` is forwarded when supplied; the backend resolves it to a transcript
-   * channel and defaults to "user" when omitted.
-   */
-  thread(turnId: number, type?: string): Promise<ConversationTurnBlock> {
-    const params = type ? `?type=${encodeURIComponent(type)}` : '';
-    return api.get<SingleEnvelope<ConversationTurnBlock>>(`/api/threads/${turnId}${params}`).then((body) => body.result);
+  archive(turnId: number, archived: boolean, type: string): Promise<{ thread_id: number; archived: boolean }> {
+    return api
+      .post<SingleEnvelope<{ thread_id: number; archived: boolean }>>(
+        `/api/threads/archive/${turnId}?type=${encodeURIComponent(type)}`,
+        { archived },
+      )
+      .then((body) => body.result);
   },
 
-  /**
-   * GET /api/threads/batch?id[]= — many blocks in one round-trip, a pure
-   * concatenation of the single-turn getter over the given ids (a read → GET).
-   *
-   * `type` is forwarded when supplied; the backend resolves it to a transcript channel.
-   */
-  batch(turnIds: number[], type?: string): Promise<{ blocks: ConversationTurnBlock[] }> {
-    const q = new URLSearchParams();
+  rename(turnId: number, name: string, type: string): Promise<{ thread_id: number; gist: string }> {
+    return api
+      .post<SingleEnvelope<{ thread_id: number; gist: string }>>(
+        `/api/threads/rename/${turnId}?type=${encodeURIComponent(type)}`,
+        { name },
+      )
+      .then((body) => body.result);
+  },
+
+  setProject(
+    turnId: number,
+    projectId: number | null,
+    type: string,
+  ): Promise<{ thread_id: number; project_id: number | null }> {
+    return api
+      .post<SingleEnvelope<{ thread_id: number; project_id: number | null }>>(
+        `/api/threads/project/${turnId}?type=${encodeURIComponent(type)}`,
+        { project_id: projectId },
+      )
+      .then((body) => body.result);
+  },
+
+  deleteThread(turnId: number, type: string): Promise<{ thread_id: number; type: string }> {
+    return api
+      .del<SingleEnvelope<{ thread_id: number; type: string }>>(
+        `/api/threads/delete/${turnId}?type=${encodeURIComponent(type)}`,
+      )
+      .then((body) => body.result);
+  },
+
+  forkThread(
+    turnId: number,
+    type: string,
+  ): Promise<{ id: number; turn_id: number; type: string }> {
+    return api
+      .post<SingleEnvelope<{ id: number; turn_id: number; type: string }>>(
+        `/api/threads/fork/${turnId}?type=${encodeURIComponent(type)}`,
+      )
+      .then((body) => body.result);
+  },
+
+  markThreadRead(turnId: number, type: string): Promise<void> {
+    return api
+      .post<SingleEnvelope<{ thread_id: number; unread: boolean }>>(
+        `/api/threads/read/${turnId}?type=${encodeURIComponent(type)}`,
+      )
+      .then(() => undefined);
+  },
+
+  thread(turnId: number, type?: string, before?: number): Promise<ThreadBlock> {
+    const q = pageQuery(before);
+    if (type) q.set('type', type);
+    return useAsksStore()
+      .gather(
+        () => api.get<SingleEnvelope<ThreadBlock>>(`/api/threads/${turnId}?${q.toString()}`),
+        (body) => body.result.questions ?? [],
+      )
+      .then((body) => {
+        const block = body.result;
+        rememberContextSizes([block]);
+        return block;
+      });
+  },
+
+  queue(type: string): Promise<ConversationQueuedMessage[]> {
+    return api
+      .get<SingleEnvelope<{ messages: ConversationQueuedMessage[] }>>(`/api/threads/queue?type=${encodeURIComponent(type)}`)
+      .then((body) => body.result.messages);
+  },
+
+  editQueuedMessage(
+    turnId: number,
+    message: string,
+    type: string,
+  ): Promise<{ thread_id: number; message: string }> {
+    return api
+      .post<SingleEnvelope<{ thread_id: number; message: string }>>(
+        `/api/threads/edit/${turnId}?type=${encodeURIComponent(type)}`,
+        { message },
+      )
+      .then((body) => body.result);
+  },
+
+  toolCall(id: number): Promise<ToolCallDetail> {
+    return api.get<SingleEnvelope<ToolCallDetail>>(`/api/tool-calls/${id}`).then((body) => body.result);
+  },
+
+  turn(id: number): Promise<ConversationTurn> {
+    return api
+      .get<SingleEnvelope<ConversationTurn>>(`/api/turns/${id}?fields=${SUMMARY_FIELDS.join(',')}`)
+      .then((body) => body.result);
+  },
+
+  thinking(id: string): Promise<string[]> {
+    return api
+      .get<SingleEnvelope<{ transcript_id: number; traces: string[] }>>(`/api/thinking/${id}`)
+      .then((body) => body.result.traces);
+  },
+
+  delegateThread(turnId: number, channel: string, before?: number): Promise<DelegateThreadBlock> {
+    const q = pageQuery(before);
+    q.set('channel', channel);
+    return api
+      .get<SingleEnvelope<DelegateThreadBlock>>(`/api/threads/${turnId}?${q.toString()}`)
+      .then((body) => {
+        const block = body.result;
+        if (block.channel !== channel) {
+          throw new Error(`delegate turn ${turnId} was read on ${channel} but came back on ${block.channel}`);
+        }
+        return block;
+      });
+  },
+
+  stop(target: number | DelegateRef, type?: string): Promise<TurnStopResult> {
+    const [turnId, params] =
+      typeof target === 'number'
+        ? [target, type ? `?type=${encodeURIComponent(type)}` : '']
+        : [target.thread_id, `?channel=${encodeURIComponent(target.channel)}`];
+    return api.del<SingleEnvelope<TurnStopResult>>(`/api/threads/${turnId}${params}`).then((body) => {
+      const ack = body.result;
+      if (ack?.cancelled !== true && ack?.reason !== 'no_active_turn') {
+        throw new Error(`stop of turn ${turnId} got an unrecognised ack: ${JSON.stringify(body)}`);
+      }
+      return ack;
+    });
+  },
+
+  batch(turnIds: number[], type?: string): Promise<{ blocks: ThreadBlock[] }> {
+    const q = pageQuery();
     for (const id of turnIds) q.append('id[]', String(id));
     if (type) q.set('type', type);
-    return api.get<SingleEnvelope<{ blocks: ConversationTurnBlock[] }>>(`/api/threads/batch?${q.toString()}`).then((body) => body.result);
+    return useAsksStore()
+      .gather(
+        () => api.get<SingleEnvelope<{ blocks: ThreadBlock[] }>>(`/api/threads/batch?${q.toString()}`),
+        (body) => body.result.blocks.flatMap((block) => block.questions ?? []),
+      )
+      .then((body) => {
+        const { blocks } = body.result;
+        rememberContextSizes(blocks);
+        return { blocks };
+      });
   },
 };

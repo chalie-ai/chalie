@@ -1,16 +1,7 @@
-/**
- * Voice store — availability + recorder slices.
- *
- * The recorder lives in the store (not a component) because the mic button
- * belongs to InputDock but transcripts must reach the session without a direct
- * import chain. WAV encoding decodes the browser's native MediaRecorder output
- * (webm / mp4 / ogg) via AudioContext.decodeAudioData, then writes a 44-byte
- * RIFF/WAVE header with interleaved 16-bit PCM samples.
- */
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import type { WakeLockHandle } from '@chalie/shared';
-import { platform as adapter } from '@chalie/shared';
+import { webPlatformAdapter as adapter } from '@chalie/shared';
 import { voice } from '../api/voice';
 import { emit } from '../composables/useEventBus';
 import { useSessionStore } from './session';
@@ -18,29 +9,41 @@ import { useSessionStore } from './session';
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_MS = 60_000;
 
-export const MAX_RECORD_MS = 10 * 60 * 1000; // 10 minutes
+export const MAX_RECORD_MS = 10 * 60 * 1000;
 
 export type RecorderState = 'idle' | 'recording' | 'uploading';
 
+const NO_MIC_MESSAGE = 'No microphone found. Connect one and try again.';
+const BLOCKED_MESSAGE =
+  "Chalie isn't allowed to use the microphone. Turn it on in your system's privacy settings and try again.";
+const BUSY_MESSAGE = 'The microphone is busy or not working. Check it and try again.';
+const UNSUPPORTED_MESSAGE =
+  "This browser won't let Chalie use the microphone here. Open Chalie over HTTPS or on this computer.";
+const GENERIC_MESSAGE = 'Could not start recording.';
+
+const CAPTURE_ERROR_MESSAGES: Record<string, string> = {
+  NotFoundError: NO_MIC_MESSAGE,
+  DevicesNotFoundError: NO_MIC_MESSAGE,
+  OverconstrainedError: NO_MIC_MESSAGE,
+  NotAllowedError: BLOCKED_MESSAGE,
+  PermissionDeniedError: BLOCKED_MESSAGE,
+  NotReadableError: BUSY_MESSAGE,
+  TrackStartError: BUSY_MESSAGE,
+  AbortError: BUSY_MESSAGE,
+  NotSupportedError: UNSUPPORTED_MESSAGE,
+};
+
 export const useVoiceStore = defineStore('voice', () => {
-  /** True once /voice/health returns status==='ok'. */
   const available = ref(false);
-  /** True while the health poll is in flight (mic stays hidden until done). */
   const loading = ref(true);
 
   const recorderState = ref<RecorderState>('idle');
 
-  // Internal refs — not reactive (raw objects, not observed by Vue).
   let _mediaRecorder: MediaRecorder | null = null;
   let _audioChunks: Blob[] = [];
   let _maxRecordTimer: ReturnType<typeof setTimeout> | null = null;
   let _wakeLock: WakeLockHandle | null = null;
 
-  /**
-   * Poll GET /voice/health until it terminates, then set `available`:
-   *   'ok' → available, stop · 'unavailable' → hidden, stop
-   *   'loading' → re-poll every 2s up to 60s · timeout/error → unavailable
-   */
   async function checkAvailability(): Promise<void> {
     const deadline = Date.now() + MAX_POLL_MS;
     for (;;) {
@@ -56,7 +59,6 @@ export const useVoiceStore = defineStore('voice', () => {
           loading.value = false;
           return;
         }
-        // 'loading' — re-poll until deadline.
         if (Date.now() >= deadline) {
           available.value = false;
           loading.value = false;
@@ -71,41 +73,12 @@ export const useVoiceStore = defineStore('voice', () => {
     }
   }
 
-  /** True while a native on-device STT capture is in flight (Tauri only). */
-  let _nativeSTT = false;
-
-  /** Single entry point for the mic button. */
   async function toggleRecording(): Promise<void> {
-    if (_nativeSTT) {
-      _nativeSTT = false;
-      recorderState.value = 'idle';
-      try {
-        await adapter.stopSTT();
-      } catch (err) {
-        console.debug('[voice] stopSTT:', err);
-      }
-      return;
-    }
     if (recorderState.value === 'recording') {
       await _stopAndUpload();
       return;
     }
-    if (recorderState.value !== 'idle') return; // 'uploading' — ignore clicks.
-
-    // On the native runtime, capture on-device (server /voice/transcribe is
-    // bypassed). Native partial/final results arrive as chalie:voice-transcript
-    // window events emitted by the plugin, so we do NOT re-emit here.
-    try {
-      await adapter.startSTT();
-      _nativeSTT = true;
-      useSessionStore().errorMessage = null;
-      recorderState.value = 'recording';
-      return;
-    } catch (err) {
-      // STT_UNSUPPORTED (web) / permission-denied / no on-device model →
-      // fall back to the MediaRecorder + /voice/transcribe path.
-      console.debug('[voice] native STT unavailable, falling back:', err);
-    }
+    if (recorderState.value !== 'idle') return;
     await _startRecording();
   }
 
@@ -116,24 +89,13 @@ export const useVoiceStore = defineStore('voice', () => {
       stream = await adapter.getUserMedia({ audio: true });
     } catch (err: unknown) {
       const name = err instanceof DOMException ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        session.errorMessage = 'Microphone access denied';
-      } else if (name === 'NotSupportedError') {
-        // webPlatformAdapter maps non-secure context to NotSupportedError
-        session.errorMessage = 'Microphone not available (requires HTTPS)';
-      } else {
-        session.errorMessage = 'Could not start recording';
-      }
-      // Mic is gated by `available`, but a race can reach here; leave disabled.
-      available.value = false;
+      session.errorMessage = CAPTURE_ERROR_MESSAGES[name] ?? GENERIC_MESSAGE;
       return;
     }
 
     session.errorMessage = null;
     _audioChunks = [];
 
-    // No mimeType constraint — we always convert to WAV before upload, so the
-    // browser's default (webm/Chrome, mp4/iOS) is fine.
     _mediaRecorder = new MediaRecorder(stream);
     _mediaRecorder.ondataavailable = (e: BlobEvent) => {
       if (e.data.size > 0) _audioChunks.push(e.data);
@@ -145,7 +107,6 @@ export const useVoiceStore = defineStore('voice', () => {
     _wakeLock = adapter.createWakeLock();
     void _wakeLock.acquire();
 
-    // Auto-stop at the 10-minute limit.
     _maxRecordTimer = setTimeout(() => {
       if (recorderState.value === 'recording') void _stopAndUpload();
     }, MAX_RECORD_MS);
@@ -166,15 +127,11 @@ export const useVoiceStore = defineStore('voice', () => {
     const chunks = await new Promise<Blob[]>((resolve) => {
       recorder.onstop = () => {
         recorder.stream.getTracks().forEach((t) => t.stop());
-        // iOS Safari fires onstop before the last ondataavailable chunk;
-        // a small defer lets the event queue flush first.
         setTimeout(() => resolve([..._audioChunks]), 100);
       };
       try {
         recorder.requestData();
       } catch (err) {
-        // requestData() not supported on some browsers — recorder.stop()
-        // still flushes the last chunk.
         console.debug('[voice] requestData unsupported:', err);
       }
       recorder.stop();
@@ -203,27 +160,22 @@ export const useVoiceStore = defineStore('voice', () => {
     }
   }
 
-  /**
-   * Decode audio chunks (any format) and re-encode as 16-bit PCM WAV.
-   * decodeAudioData handles webm, mp4, ogg — whatever the browser recorded.
-   */
   async function _convertToWav(chunks: Blob[], mimeType: string): Promise<File> {
     const blob = new Blob(chunks, { type: mimeType });
     const arrayBuffer = await blob.arrayBuffer();
     const audioCtx = adapter.createAudioContext();
     const audioBuffer = await new Promise<AudioBuffer>((resolve, reject) => {
-      audioCtx.decodeAudioData(arrayBuffer, resolve, reject);
+      Promise.resolve(audioCtx.decodeAudioData(arrayBuffer, resolve, reject)).catch(reject);
     });
     void audioCtx.close();
     return _audioBufferToWav(audioBuffer);
   }
 
-  /** Encode an AudioBuffer as a 16-bit PCM WAV File (44-byte RIFF/WAVE header). */
   function _audioBufferToWav(audioBuffer: AudioBuffer): File {
     const numChannels = audioBuffer.numberOfChannels;
     const sampleRate = audioBuffer.sampleRate;
     const numSamples = audioBuffer.length;
-    const dataLength = numSamples * numChannels * 2; // 16-bit = 2 bytes/sample
+    const dataLength = numSamples * numChannels * 2;
     const buffer = new ArrayBuffer(44 + dataLength);
     const view = new DataView(buffer);
 
@@ -236,12 +188,12 @@ export const useVoiceStore = defineStore('voice', () => {
     writeStr(8, 'WAVE');
     writeStr(12, 'fmt ');
     view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);                            // PCM
+    view.setUint16(20, 1, true);
     view.setUint16(22, numChannels, true);
     view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * numChannels * 2, true); // byte rate
-    view.setUint16(32, numChannels * 2, true);              // block align
-    view.setUint16(34, 16, true);                           // bits per sample
+    view.setUint32(28, sampleRate * numChannels * 2, true);
+    view.setUint16(32, numChannels * 2, true);
+    view.setUint16(34, 16, true);
     writeStr(36, 'data');
     view.setUint32(40, dataLength, true);
 
@@ -261,14 +213,10 @@ export const useVoiceStore = defineStore('voice', () => {
     return new File([buffer], 'recording.wav', { type: 'audio/wav' });
   }
 
-  /** Upload wav to /voice/transcribe; return the transcript text or null. */
   async function _transcribe(file: File): Promise<string | null> {
     const resp = await voice.transcribe(file);
 
     if (!resp.ok) {
-      // The failure envelope carries one string; when voice deps or models are
-      // missing the server folds its install hint into it, so this message is
-      // already what the user should be shown.
       const body = await resp.json().catch(() => ({})) as { error?: string };
       throw new Error(body.error ?? `STT error: ${resp.status}`);
     }
@@ -277,7 +225,6 @@ export const useVoiceStore = defineStore('voice', () => {
     return body.result?.text ?? null;
   }
 
-  /** Release the mic track and reset state — call on unload / teardown. */
   function destroyRecorder(): void {
     if (_maxRecordTimer !== null) {
       clearTimeout(_maxRecordTimer);

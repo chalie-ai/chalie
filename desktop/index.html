@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+    <title>Chalie setup</title>
+    <script>
+      (function () {
+        var light = globalThis.matchMedia('(prefers-color-scheme: light)');
+        function apply() {
+          document.documentElement.dataset.theme = light.matches ? 'light' : 'dark';
+        }
+        apply();
+        light.addEventListener('change', apply);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

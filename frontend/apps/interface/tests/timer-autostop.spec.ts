@@ -36,12 +36,18 @@ test('an expired timer auto-silences its alarm ~30s later (card stays on Done)',
   // One entry point: ask the real assistant to start a short timer. The LLM
   // calls the real `timer` tool (title + duration_seconds); the backend anchors
   // the segment and broadcasts the rich card on this user-facing turn.
-  await page.locator('#chatInput').fill('Start a 30-second timer labelled Pasta.');
+  // A per-run token keys the thread this run starts, never one in history.
+  const token = `pasta${Date.now().toString(36)}`;
+  await page.locator('#chatInput').fill(`Start a 30-second timer labelled Pasta. (ref ${token})`);
   await page.locator('button.btn-action--send').click();
 
-  // The real turn renders a TimerCard. Target the newest card (.last()) so any
-  // timer left in conversation history by an earlier run is ignored.
-  const card = page.locator('.timer-card').last();
+  // The send starts a new thread; open it to watch its turn.
+  const row = page.locator('.thread-row').filter({ hasText: token });
+  await expect(row).toHaveCount(1, { timeout: 15_000 });
+  await row.click();
+
+  // The real turn renders a TimerCard inside the open thread.
+  const card = page.locator('.thread-panel .timer-card').last();
   await expect(card).toBeVisible({ timeout: 90_000 });
 
   const timeLine = card.locator('.timer-card__time');

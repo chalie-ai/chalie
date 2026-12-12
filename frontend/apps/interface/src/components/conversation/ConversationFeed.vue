@@ -1,183 +1,222 @@
-<!-- Conversation spine shell: history loader, end-of-history pill, scroll
-     pagination, and autoscroll. Rendering itself is delegated entirely to the
-     DOM contract — this component registers the spine as a surface (D14) and
-     upserts fetched turns through it; it no longer holds turn data itself. -->
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ConfigType } from '@chalie/shared';
-import { conversation as convoApi } from '../../api/conversation';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { LoadingSkeleton } from '@chalie/shared';
+import type { ThreadBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
-import { useAutoscroll } from '../../composables/useAutoscroll';
-import { registerSurface, unregisterSurface, upsertTurnToSurfaces, evictOldestAbove, SPINE_SURFACE_ID } from '../../utils/turnDom';
-import { syncDaymarks } from '../../utils/daymarks';
-import SpineTurn from './SpineTurn.vue';
-
-const PAGE_SIZE = 20;
-// Retained-turn window: while pinned near the bottom, older off-screen turns
-// past this many are evicted and lazy-reloaded on scroll-up (bounds the DOM).
-const KEEP_RENDERED = 30;
+import { useProjectsStore } from '../../stores/projects';
+import { useThreadSidebarStore } from '../../stores/threadSidebar';
+import ThreadGroup from './ThreadGroup.vue';
 
 const session = useSessionStore();
+const projects = useProjectsStore();
+const sidebar = useThreadSidebarStore();
+
+const groups = computed(() => [
+  { key: 'none', projectId: null, title: 'Uncategorised', colour: null },
+  ...projects.list.map((p) => ({ key: String(p.id), projectId: p.id, title: p.name, colour: p.colour })),
+]);
 
 const feedRef = ref<HTMLElement | null>(null);
-const turnsRef = ref<HTMLElement | null>(null);
-const { scrollToBottom, forceScrollToBottom, userScrolledUp } = useAutoscroll(feedRef);
+const groupsRef = ref<HTMLElement | null>(null);
+const groupRefs = ref<InstanceType<typeof ThreadGroup>[]>([]);
+const hasRows = ref(false);
+const loaded = ref(false);
 
-// D17 — the pagination cursor (offset/hasMore) is UI-local, owned here.
-const offset = ref(0);
-const hasMoreRef = ref(true);
-
-async function _fetchPage(pageOffset: number): Promise<number> {
-  const { threads, has_more } = await convoApi.threads(PAGE_SIZE, pageOffset, undefined, ConfigType.USER);
-  hasMoreRef.value = has_more;
-  if (!threads.length) return 0;
-
-  const ids = threads.map((t) => t.turn_id).filter((id): id is number => id != null);
-  if (!ids.length) return threads.length;
-
-  const { blocks } = await convoApi.batch(ids, ConfigType.USER);
-  for (const block of blocks) {
-    upsertTurnToSurfaces(block, ConfigType.USER);
-  }
-  return threads.length;
+function noteBlock(block: ThreadBlock): void {
+  const keep = !!block.archived === session.listArchived;
+  const listed = groupsRef.value?.querySelector(`[data-thread-id="${block.thread_id}"]`) != null;
+  if (keep ? !listed && block.working : listed) void session.refreshArchivedCount();
 }
 
-/** Registered with the session store (D17) — the store keeps `historyLoading`
- *  + the AuthError/initial-load event semantics, this owns the cursor. */
-async function _loadRecent(): Promise<{ isInitialLoad: boolean; loadedAny: boolean }> {
-  const isInitialLoad = offset.value === 0;
-  offset.value = 0;
-  hasMoreRef.value = true;
-  const loaded = await _fetchPage(0);
-  offset.value = loaded;
-  return { isInitialLoad, loadedAny: loaded > 0 };
-}
-
-async function _loadMore(): Promise<void> {
-  if (!hasMoreRef.value) return;
-  const loaded = await _fetchPage(offset.value);
-  offset.value += loaded;
-}
-
-// History pagination: on scroll within 150px of the top (and not already
-// loading/exhausted), anchor-preserve then paginate.
-let _paginating = false;
-
-async function _onScrollPaginate(): Promise<void> {
-  if (_paginating) return;
-  if (session.historyLoading || !hasMoreRef.value) return;
-
-  const scrollable = document.documentElement.scrollHeight > window.innerHeight + 100;
-  if (!scrollable) return;
-  if (window.scrollY >= 150) return;
-
-  _paginating = true;
-  try {
-    const prevHeight = document.body.scrollHeight;
-    const prevScrollY = window.scrollY;
-    await _loadMore();
+async function _loadRecent(): Promise<void> {
+  let archived: boolean;
+  do {
+    archived = session.listArchived;
+    await projects.load();
     await nextTick();
-    const added = document.body.scrollHeight - prevHeight;
-    if (added > 0) {
-      window.scrollTo({ top: prevScrollY + added, behavior: 'instant' });
-    }
-  } finally {
-    _paginating = false;
-  }
+    await Promise.all(groupRefs.value.map((group) => group.ready()));
+  } while (archived !== session.listArchived);
 }
 
-// Autoscroll: turnDom dispatches 'turn-upserted' after every DOM render
-// (initial load, WS-driven refetch, live growth mid-turn) — replaces the old
-// deep watch on the buffer's sortedBlocks. Reconcile the day dividers first so
-// their height is already in the layout when autoscroll measures the bottom.
-function onTurnUpserted(): void {
-  const c = turnsRef.value;
-  // Bound the DOM: while pinned near the bottom, drop the oldest off-screen
-  // turns past the retained window and resync the pagination cursor so scroll-up
-  // re-fetches exactly what was evicted. Gated on !userScrolledUp so reading
-  // history is never trimmed underneath the user.
-  if (c && !userScrolledUp.value) {
-    const before = c.childElementCount;
-    evictOldestAbove(c, KEEP_RENDERED);
-    if (c.childElementCount < before) {
-      offset.value = c.querySelectorAll(':scope > [data-version]').length;
-      hasMoreRef.value = true;
-    }
+function _scrollToBottom(): void {
+  const el = feedRef.value;
+  if (sidebar.showing && el) {
+    el.scrollTop = el.scrollHeight;
+    return;
   }
-  if (c) syncDaymarks(c);
-  scrollToBottom();
+  window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
 }
+
+function _atBottom(): boolean {
+  const el = feedRef.value;
+  if (sidebar.showing && el) return el.scrollTop + el.clientHeight >= el.scrollHeight - 150;
+  return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 150;
+}
+
+function _setScrollTop(top: number): void {
+  const el = feedRef.value;
+  if (sidebar.showing && el) el.scrollTop = top;
+  else window.scrollTo(0, top);
+}
+
+let _stuck = true;
+
+function _onScroll(): void {
+  if (sidebar.visible) _stuck = _atBottom();
+}
+
+let _listScrollTop = 0;
+watch(
+  () => [sidebar.visible, sidebar.showing] as const,
+  async ([visible], [wasVisible, wasShowing]) => {
+    if (wasVisible) _listScrollTop = wasShowing ? feedRef.value?.scrollTop ?? 0 : window.scrollY;
+    if (!visible) return;
+    await nextTick();
+    _setScrollTop(_listScrollTop);
+    _stuck = _atBottom();
+  },
+);
+
+watch(
+  () => [session.panelThreadId, session.panelType, session.newThreadProject] as const,
+  () => {
+    if (sidebar.overlay) sidebar.closeOverlay();
+  },
+);
+
+watch(
+  () => session.listArchived,
+  async () => {
+    hasRows.value = false;
+    _stuck = true;
+    void session.refreshArchivedCount();
+    await session.loadRecentConversation();
+    await nextTick();
+    _scrollToBottom();
+  },
+);
+
+function onTurnUpserted(): void {
+  const c = groupsRef.value;
+  if (!c) return;
+  hasRows.value = c.querySelector('[data-thread-id]') !== null;
+  if (_stuck && sidebar.visible) _scrollToBottom();
+}
+
+watch(feedRef, (el) => {
+  sidebar.listRef = el;
+});
 
 onMounted(async () => {
-  if (turnsRef.value) {
-    registerSurface({
-      id: SPINE_SURFACE_ID,
-      type: ConfigType.USER,
-      container: turnsRef.value,
-      component: SpineTurn,
-    });
-  }
-
-  document.addEventListener('session:history-initial-loaded', forceScrollToBottom);
   document.addEventListener('turn-upserted', onTurnUpserted);
+  feedRef.value?.addEventListener('scroll', _onScroll, { passive: true });
 
   session.registerHistoryLoader(_loadRecent);
+  void session.refreshArchivedCount();
   await session.loadRecentConversation();
+  loaded.value = true;
 
-  window.addEventListener('scroll', _onScrollPaginate, { passive: true });
+  await nextTick();
+  _scrollToBottom();
+  _stuck = true;
+
+  window.addEventListener('scroll', _onScroll, { passive: true });
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('scroll', _onScrollPaginate);
-  document.removeEventListener('session:history-initial-loaded', forceScrollToBottom);
+  window.removeEventListener('scroll', _onScroll);
+  feedRef.value?.removeEventListener('scroll', _onScroll);
   document.removeEventListener('turn-upserted', onTurnUpserted);
-  unregisterSurface(SPINE_SURFACE_ID);
+  if (sidebar.listRef === feedRef.value) sidebar.listRef = null;
 });
 </script>
 
 <template>
-  <main id="conversationFeed" ref="feedRef" class="conversation-spine">
-    <div v-if="session.historyLoading" class="history-loader">
-      <output class="history-loader__spinner" aria-label="Loading history" />
+  <main
+    id="conversationFeed"
+    ref="feedRef"
+    class="conversation-spine thread-list"
+    :class="{ 'thread-list--docked': sidebar.docked, 'thread-list--overlay': sidebar.overlay }"
+    tabindex="-1"
+  >
+    <div class="thread-list__head">
+      <div class="thread-list__tabs" role="group" aria-label="Show">
+        <button type="button" :aria-pressed="!session.listArchived" @click="session.showList(false)">Active</button>
+        <button type="button" :aria-pressed="session.listArchived" @click="session.showList(true)">
+          Archived · {{ session.archivedCount }}
+        </button>
+      </div>
     </div>
 
-    <div v-if="!hasMoreRef" class="history-end-pill">
-      <span class="history-end-pill__label">End of thread history</span>
+    <div ref="groupsRef" class="thread-list__groups">
+      <ThreadGroup
+        v-for="group in groups"
+        :key="`${session.listArchived}:${group.key}`"
+        ref="groupRefs"
+        :project-id="group.projectId"
+        :archived="session.listArchived"
+        :title="group.title"
+        :colour="group.colour"
+        @block="noteBlock"
+      />
     </div>
 
-    <div ref="turnsRef" class="conversation-spine__turns" />
+    <p v-if="loaded && !hasRows && !session.historyLoading" class="thread-list__empty">
+      {{ session.listArchived ? 'Nothing archived.' : 'No threads yet. Say something below to start one.' }}
+    </p>
+
+    <LoadingSkeleton v-if="session.historyLoading" class="history-loader" :rows="6" label="Loading threads" />
   </main>
 </template>
 
 <style scoped lang="scss">
+.thread-list__head,
+.thread-list__groups,
+.thread-list__empty,
 .history-loader {
+  width: 100%;
+  max-width: min(92%, 760px);
+  margin-inline: auto;
+}
+
+.thread-list__head {
   display: flex;
-  justify-content: center;
+  align-items: center;
+  margin-bottom: var(--space-md);
+}
+
+.thread-list__tabs {
+  display: inline-flex;
+  gap: 2px;
+
+  button {
+    height: 14px;
+    padding: 0 6px;
+    font: 500 8pt / 1 var(--font-ui);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 4px;
+
+    &[aria-pressed='true'] {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+  }
+}
+
+.thread-list__groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.thread-list__empty {
+  color: var(--muted);
+  text-align: center;
+  padding: var(--space-xl) 0;
+}
+
+.history-loader {
   padding: 12px 0;
-}
-
-.history-loader__spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid color-mix(in oklab, var(--violet) 20%, transparent);
-  border-top-color: var(--violet);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-.history-end-pill {
-  display: flex;
-  justify-content: center;
-  padding: 16px 0 8px;
-}
-
-.history-end-pill__label {
-  font-size: 11px;
-  color: var(--text-muted);
-  background: color-mix(in oklab, var(--text) 3%, transparent);
-  border: 1px solid color-mix(in oklab, var(--text) 7%, transparent);
-  border-radius: 20px;
-  padding: 4px 14px;
-  letter-spacing: 0.04em;
 }
 </style>

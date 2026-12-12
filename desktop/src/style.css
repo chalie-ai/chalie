@@ -1,0 +1,220 @@
+#app {
+  padding:
+    calc(var(--space-lg) + env(safe-area-inset-top, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-right, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-bottom, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-left, 0px));
+}
+
+#app::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg);
+  z-index: 1;
+}
+
+.wizard .back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-body);
+}
+
+.wizard .back:hover {
+  color: var(--text);
+}
+
+.wizard .back__icon {
+  flex: none;
+}
+
+.wizard .mark {
+  margin-bottom: var(--space-md);
+}
+
+.wizard fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.wizard .choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
+}
+
+.wizard .choices .btn {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  line-height: 1.4;
+  text-align: left;
+}
+
+.wizard .choices small {
+  font-weight: 400;
+}
+
+.wizard .choices .btn:not(.btn-primary) small {
+  color: var(--muted);
+}
+
+.wizard .servers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: var(--space-md) 0 var(--space-lg);
+}
+
+.wizard .server {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+
+.wizard .server__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wizard .server__name {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.wizard .server__host {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wizard .server__host {
+  color: var(--muted);
+  font-size: 0.875em;
+  font-weight: 400;
+}
+
+.wizard .btn-link {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  text-decoration: underline;
+}
+
+.wizard .btn-link:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+
+.wizard .searching {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.wizard .spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--control);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.wizard .actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.wizard .actions .btn {
+  flex: 1;
+}
+
+.wizard .message {
+  margin: 0 0 var(--space-lg);
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.wizard .message small,
+.wizard .login-error small {
+  display: block;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.wizard .output {
+  height: 12rem;
+  margin-bottom: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  overflow-y: auto;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wizard .output p {
+  margin: 0;
+  color: var(--text);
+}
+
+.wizard.notice {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  padding:
+    calc(var(--space-lg) + env(safe-area-inset-top, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-right, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-bottom, 0px))
+    calc(var(--space-lg) + env(safe-area-inset-left, 0px));
+  background: var(--bg);
+  text-align: center;
+}
+
+.wizard.notice h1,
+.wizard.notice p,
+.wizard.notice code,
+.wizard.notice .actions {
+  width: 100%;
+  max-width: 420px;
+}
+
+.wizard .command {
+  display: block;
+  margin-bottom: var(--space-lg);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  text-align: left;
+  overflow-wrap: anywhere;
+}

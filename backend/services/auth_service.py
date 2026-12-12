@@ -29,8 +29,8 @@ class AuthService:
         Returns the resulting vault state — ``"unlocked"``, or ``"locked"``
         when the password was right but the vault would not open — or ``None``
         when the credentials do not match the master account. Callers map
-        ``None`` to 401; a correct password against a shut vault is still a
-        successful login and must never be reported as a bad one.
+        ``None`` to 401; a correct password against a vault that will not open
+        is reported as a server fault (500), never as a bad password.
 
         The vault is opened with
         :meth:`~services.vault_service.VaultService.unlock_or_restore`, which
@@ -41,6 +41,8 @@ class AuthService:
 
         A database failure is not caught: an unreadable ``master_account`` is
         not a wrong password, and reporting it as one would hide the fault.
+        After the vault opens, every lane with a waiting message opens its
+        oldest.
         """
         from services.database import Database
         from services.vault_service import (
@@ -68,6 +70,11 @@ class AuthService:
             return "locked"
 
         self._reconnect_capabilities()
+
+        from models.message_queue import MessageQueue
+        from controllers.message_processor import MessageProcessor
+        for channel in MessageQueue.channels():
+            MessageProcessor.drain(channel)
         return "unlocked"
 
     def try_login(self) -> bool:
