@@ -23,9 +23,11 @@
 //!    "harmonise" the two files: the difference is the schema's, not an oversight.
 //! 2. **The row id is opaque text, not the PK the model thinks it is.** v1 generates
 //!    `secrets.token_hex(8)` — 16 lowercase hex characters from `os.urandom` — and
-//!    *ignores it on conflict* (docstring `:71-72`, statement `:79-84`), so the
-//!    key"). So a re-`set` of an existing pair leaves the original id in place, and a
-//!    caller must never treat the id as stable across a re-write.
+//!    *ignores it on conflict*: the INSERT lists all four columns (`:79`) but the conflict
+//!    clause assigns only `config_value` and `updated_at` (`:82-83`), never `id`. So a re-`set`
+//!    of an existing pair leaves the original id in place and the freshly generated one is
+//!    thrown away — a caller must never read back its own write by id, and `set` returns `None`
+//!    (`:68`), so it cannot even say which id won.
 //!
 //! # Logging
 //!
@@ -87,6 +89,16 @@ fn new_id() -> Option<String> {
 /// testable without a database or an unlocked vault.
 fn vault_failed_but_locked(error: &vault::VaultError) -> bool {
     !matches!(error, vault::VaultError::Locked)
+}
+
+/// The three statements inside v1's `try` (`tool_config.py:129-132`): seal, base64, write.
+/// Split out only so `set_encrypted` can wrap the whole chain in the one `except` at
+/// `:133-139` — v1 logs a *failed write* exactly as loudly as a failed seal, and a bare `?` on
+/// each statement would log only the seal half.
+async fn seal_and_store(tool_name: &str, key: &str, value: &str) -> laravel::Result<()> {
+    let blob = vault::encrypt_str(value).map_err(laravel::Error::from)?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(blob);
+    ToolConfig::set(tool_name, key, &encoded).await
 }
 
 impl ToolConfig {
@@ -161,14 +173,24 @@ impl ToolConfig {
         }
     }
 
-    /// v1 `set_encrypted` (`:119-139`): encrypt, base64, store through `set`. Every
-    /// failure propagates — unlike the read side, v1 logs at `error` level and re-raises
-    /// (`:133-139`), because a silently unwritten credential leaves a capability looking
-    /// configured when it is not.
+    /// v1 `set_encrypted` (`:119-139`): encrypt, base64, store through `set`. Every failure
+    /// propagates, and v1 logs at `error` level *before* re-raising (`:133-139`), because a
+    /// silently unwritten credential leaves a capability looking configured when it is not.
+    /// The `try` opens at `:129`, ahead of all three statements, so a locked vault is logged on
+    /// this path too — the opposite of the read side, where `VaultLockedError` is re-raised at
+    /// `:109-110` and never reaches the handler.
+    ///
+    /// The log line has no test: asserting that a format string contains its own text could not
+    /// fail. That the call answers `Err` is pinned downstream in `services::credentials`, where
+    /// a locked vault is one of the fake's states.
     pub async fn set_encrypted(tool_name: &str, key: &str, value: &str) -> laravel::Result<()> {
-        let blob = vault::encrypt_str(value).map_err(laravel::Error::from)?;
-        let encoded = base64::engine::general_purpose::STANDARD.encode(blob);
-        Self::set(tool_name, key, &encoded).await
+        if let Err(error) = seal_and_store(tool_name, key, value).await {
+            laravel::report(laravel::Error::msg(format!(
+                "[ToolConfig] set_encrypted('{tool_name}', '{key}') failed: {error}"
+            )));
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// v1 `delete_all` (`:141-151`): the uninstall wipe.
