@@ -298,23 +298,7 @@ impl GraphRows for SqliteGraphRows {
         bridge::call_result(
             async move {
                 let connection = connections.connection()?;
-                if posted_at(&connection, rowid).await?.flatten().is_none() {
-                    return Ok(());
-                }
-                let bound = posting(&config, rowid, &values)?;
-                let [command, fallback] = deletion();
-                // v1's pair (`:188-199`, `_fts_delete.py:26-39`): the external-content command, and
-                // only if it fails the plain `DELETE` a non-external-content table needs.
-                match attach(connection.query(command), bound).statement().await {
-                    Ok(_) => Ok(()),
-                    Err(_) => connection
-                        .query(fallback)
-                        .bind(rowid)
-                        .statement()
-                        .await
-                        .map(|_| ())
-                        .map_err(|again| failure(fallback, &again)),
-                }
+                unpost_on(&connection, &config, rowid, &values).await
             },
             WRITE,
         )
@@ -350,45 +334,7 @@ impl GraphRows for SqliteGraphRows {
         bridge::call_result(
             async move {
                 let connection = connections.connection()?;
-                connection
-                    .transaction(async |tx| {
-                        let posted = tx
-                            .query(INDEXED_AT_SQL)
-                            .bind(rowid)
-                            .select_one()
-                            .await
-                            .map_err(|error| failure(INDEXED_AT_SQL, &error))?;
-                        let steps = repost_plan(
-                            &config,
-                            rowid,
-                            &values,
-                            posted.map(|row| row.try_get("indexed_at")).transpose()?,
-                            drop_prior,
-                            at,
-                        )?;
-                        let [command, fallback] = deletion();
-                        for step in steps {
-                            let outcome = attach(tx.query(step.sql), step.bound).statement().await;
-                            if let Err(error) = outcome {
-                                if step.sql != command {
-                                    return Err(failure(step.sql, &error));
-                                }
-                                // v1's `except`: a table that is not external-content takes a plain
-                                // `DELETE` instead, and a fallback that works is not an error
-                                // (`:195-197`). The command's own failure is dropped as v1 drops it;
-                                // only a fallback that ALSO fails ends this call (D-GS-5, where v1
-                                // merely warns, `:198-199`).
-                                tx.query(fallback)
-                                    .bind(rowid)
-                                    .statement()
-                                    .await
-                                    .map_err(|again| failure(fallback, &again))?;
-                            }
-                        }
-                        Ok(())
-                    })
-                    .await
-                    .map_err(|error| failure("the repost transaction", &error))
+                repost_on(&connection, &config, rowid, &values, drop_prior, at).await
             },
             REPOST,
         )
@@ -519,7 +465,20 @@ async fn read(
     sql: &'static str,
     bound: Vec<Value<'static>>,
 ) -> Result<Vec<GraphRow>, laravel::Error> {
-    let connection = connections.connection()?;
+    read_on(&connections.connection()?, sql, bound).await
+}
+
+/// [`read`] against a connection the caller already holds.
+///
+/// Every verb has one of these, because a connection can only be held by somebody who means to
+/// share it: [`GraphRows::repost`] passes the one it opened its transaction on, and the `sqlite`
+/// test module below passes the one the application scope owns. That is what lets the pinned SQL
+/// be issued against real SQLite at all — see the module note on why a bridged call cannot be.
+async fn read_on(
+    connection: &AnyConnection,
+    sql: &'static str,
+    bound: Vec<Value<'static>>,
+) -> Result<Vec<GraphRow>, laravel::Error> {
     let rows = attach(connection.query(sql), bound)
         .select()
         .await
@@ -534,7 +493,15 @@ async fn write(
     sql: &'static str,
     bound: Vec<Value<'static>>,
 ) -> Result<(), laravel::Error> {
-    let connection = connections.connection()?;
+    write_on(&connections.connection()?, sql, bound).await
+}
+
+/// [`write`] against a connection the caller already holds. See [`read_on`].
+async fn write_on(
+    connection: &AnyConnection,
+    sql: &'static str,
+    bound: Vec<Value<'static>>,
+) -> Result<(), laravel::Error> {
     attach(connection.query(sql), bound)
         .statement()
         .await
@@ -548,7 +515,11 @@ async fn insert(
     connections: Arc<dyn Connections>,
     draft: GraphDraft,
 ) -> Result<i64, laravel::Error> {
-    let connection = connections.connection()?;
+    insert_on(&connections.connection()?, draft).await
+}
+
+/// [`insert`] against a connection the caller already holds. See [`read_on`].
+async fn insert_on(connection: &AnyConnection, draft: GraphDraft) -> Result<i64, laravel::Error> {
     let result = attach(connection.query(INSERT_ROW_SQL), draft_binds(draft))
         .insert()
         .await
@@ -629,6 +600,83 @@ fn attach<'q>(query: AnyQuery<'q>, bound: Vec<Value<'static>>) -> AnyQuery<'q> {
 /// database said.
 fn failure(sql: &'static str, error: &dyn std::fmt::Display) -> laravel::Error {
     laravel::Error::msg(format!("data_graph: `{sql}` failed: {error}"))
+}
+
+/// [`GraphRows::unpost`]'s statements, on a connection the caller holds. See [`read_on`] for why
+/// this half exists.
+async fn unpost_on(
+    connection: &AnyConnection,
+    config: &SearchConfig,
+    rowid: i64,
+    values: &[String],
+) -> Result<(), laravel::Error> {
+    if posted_at(connection, rowid).await?.flatten().is_none() {
+        return Ok(());
+    }
+    let bound = posting(config, rowid, values)?;
+    let [command, fallback] = deletion();
+    // v1's pair (`:188-199`, `_fts_delete.py:26-39`): the external-content command, and
+    // only if it fails the plain `DELETE` a non-external-content table needs.
+    match attach(connection.query(command), bound).statement().await {
+        Ok(_) => Ok(()),
+        Err(_) => connection
+            .query(fallback)
+            .bind(rowid)
+            .statement()
+            .await
+            .map(|_| ())
+            .map_err(|again| failure(fallback, &again)),
+    }
+}
+
+/// [`GraphRows::repost`]'s transaction, on a connection the caller holds. See [`read_on`].
+async fn repost_on(
+    connection: &AnyConnection,
+    config: &SearchConfig,
+    rowid: i64,
+    values: &[String],
+    drop_prior: bool,
+    at: Timestamp,
+) -> Result<(), laravel::Error> {
+    connection
+        .transaction(async |tx| {
+            let posted = tx
+                .query(INDEXED_AT_SQL)
+                .bind(rowid)
+                .select_one()
+                .await
+                .map_err(|error| failure(INDEXED_AT_SQL, &error))?;
+            let steps = repost_plan(
+                config,
+                rowid,
+                values,
+                posted.map(|row| row.try_get("indexed_at")).transpose()?,
+                drop_prior,
+                at,
+            )?;
+            let [command, fallback] = deletion();
+            for step in steps {
+                let outcome = attach(tx.query(step.sql), step.bound).statement().await;
+                if let Err(error) = outcome {
+                    if step.sql != command {
+                        return Err(failure(step.sql, &error));
+                    }
+                    // v1's `except`: a table that is not external-content takes a plain
+                    // `DELETE` instead, and a fallback that works is not an error
+                    // (`:195-197`). The command's own failure is dropped as v1 drops it;
+                    // only a fallback that ALSO fails ends this call (D-GS-5, where v1
+                    // merely warns, `:198-199`).
+                    tx.query(fallback)
+                        .bind(rowid)
+                        .statement()
+                        .await
+                        .map_err(|again| failure(fallback, &again))?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|error| failure("the repost transaction", &error))
 }
 
 #[cfg(test)]
@@ -977,5 +1025,284 @@ mod tests {
         assert!(READ > BUSY, "a read budget must outlast the busy timeout");
         assert!(WRITE > BUSY, "a write budget must outlast the busy timeout");
         assert!(REPOST > WRITE, "the transaction unit gets the most room");
+    }
+}
+
+/// The pinned statements against a real SQLite, on a real `data_graph`.
+///
+/// These call the `*_on` helpers on the application thread rather than reaching a verb through
+/// [`GraphRows`], and that is not a shortcut around the awkward part — it is the only way a
+/// database can be proved here at all. `testing::create()` refreshes an in-memory SQLite, and
+/// laravel-rust pins such a test to ONE connection, held inside a savepoint it opens for the
+/// test and rolls back at the end (`db/migrations/refresh.rs:69-84`, `db/pools.rs:659`,
+/// `SAVEPOINT laravel` at `:677`). Every trait method in this module crosses
+/// [`bridge::call_result`], which runs on the bridge runtime's thread and must therefore acquire
+/// a connection of its own — and cannot. Measured on this crate: the same `SELECT` answers
+/// instantly on the scope thread and, across the bridge, times out five seconds later saying
+/// "a test that refreshes the database runs on one connection, and an unfinished transaction or
+/// query is holding it".
+///
+/// So the split is deliberate. [`super::bridge`]'s tests prove the context and the thread hop,
+/// [`tests`] proves what each plan binds and in what order, and this module proves the one thing
+/// neither can: that the pinned text is SQL SQLite accepts against the schema the migrations
+/// actually build.
+///
+/// Each test here was checked by breaking the code it covers, because a database test that cannot
+/// fail is worse than none. Removing the guard from [`GraphRows::unpost`] fails the second test
+/// with `database disk image is malformed`. Swapping the `'delete'` command for its own fallback
+/// fails the first the same way. Dropping the transaction out of [`GraphRows::repost`] fails the
+/// third, which is the only one that can see it. Note that the first needs the source row to have
+/// MOVED since posting: while the row still matches the index, a plain `DELETE` removes the posting
+/// by accident and the two are indistinguishable.
+#[cfg(test)]
+mod sqlite {
+    use super::*;
+    use crate::models::data_graph::fts_terms;
+    use laravel::Application;
+
+    fn at() -> Timestamp {
+        Timestamp::from_second(1_796_896_800).expect("2026-12-10T10:00:00Z")
+    }
+
+    fn later() -> Timestamp {
+        Timestamp::from_second(1_796_896_860).expect("a minute on, 10:01:00Z")
+    }
+
+    fn draft(key: &str) -> GraphDraft {
+        GraphDraft {
+            kind: "contact".to_owned(),
+            key: key.to_owned(),
+            value: Some("Ann Grech".to_owned()),
+            source: Some("test".to_owned()),
+            first_seen_at: at(),
+            last_confirmed_at: at(),
+        }
+    }
+
+    /// One row's posting values, in `fts_columns` order: key, value, kind.
+    fn values(key: &str) -> Vec<String> {
+        vec![key.to_owned(), "Ann Grech".to_owned(), "contact".to_owned()]
+    }
+
+    /// The connection the test's own savepoint runs on.
+    async fn connection() -> AnyConnection {
+        db::default_connection().expect("the testing application has a default connection")
+    }
+
+    /// How many postings a query finds, with the terms built the way the model builds them.
+    async fn found(connection: &AnyConnection, query: &str) -> usize {
+        let Some(terms) = fts_terms(query) else {
+            return 0;
+        };
+        read_on(
+            connection,
+            FTS_SEARCH_SQL,
+            vec![terms.into(), "contact".to_owned().into(), 25usize.into()],
+        )
+        .await
+        .unwrap_or_else(|error| panic!("`{FTS_SEARCH_SQL}` failed: {error}"))
+        .len()
+    }
+
+    /// Rows a blank-query read sees, posted or not.
+    async fn live(connection: &AnyConnection) -> usize {
+        read_on(
+            connection,
+            LIVE_SQL,
+            vec!["contact".to_owned().into(), 25usize.into()],
+        )
+        .await
+        .unwrap_or_else(|error| panic!("`{LIVE_SQL}` failed: {error}"))
+        .len()
+    }
+
+    /// `indexed_at` exactly as the column holds it, which is what v2's bound [`Timestamp`] puts
+    /// there rather than v1's `datetime('now')` (D-GS-8).
+    async fn stamped(connection: &AnyConnection, rowid: i64) -> Option<String> {
+        connection
+            .query(INDEXED_AT_SQL)
+            .bind(rowid)
+            .select_one()
+            .await
+            .unwrap_or_else(|error| panic!("`{INDEXED_AT_SQL}` failed: {error}"))
+            .and_then(|row| {
+                row.try_get::<Option<String>>("indexed_at")
+                    .expect("a text column")
+            })
+    }
+
+    #[laravel::test(app = crate::testing::create)]
+    async fn the_delete_command_removes_a_real_posting(_app: Application) {
+        let connection = connection().await;
+        let rowid = insert_on(&connection, draft("repost.test"))
+            .await
+            .expect("the insert runs against the migrated schema");
+
+        // v1's first store, proved on the row rather than on a plan: the write is live to a blank
+        // query, invisible to a MATCH, and un-stamped, because the posting is a later unit
+        // (`data_graph.py:66-68`).
+        assert_eq!(live(&connection).await, 1, "the row is there");
+        assert_eq!(
+            found(&connection, "grech").await,
+            0,
+            "nothing is posted yet"
+        );
+        assert_eq!(stamped(&connection, rowid).await, None);
+
+        repost_on(
+            &connection,
+            &DATA_GRAPH_SEARCH,
+            rowid,
+            &values("repost.test"),
+            false,
+            at(),
+        )
+        .await
+        .expect("the first repost stamps and posts");
+        assert_eq!(found(&connection, "grech").await, 1, "the posting is real");
+        // `indexed_at` is TEXT. v2 writes the framework's ISO rendering of the CALLER's instant;
+        // v1 wrote `datetime('now')`, which is space-separated and second-granular
+        // (`search_expander_service.py:162`). Both text forms sort the same way, so this only
+        // matters to anything that compares the string rather than the moment. Measured here, and
+        // it says the crate's `time_precision` default of 6 costs nothing at a whole second.
+        assert_eq!(
+            stamped(&connection, rowid).await.as_deref(),
+            Some("2026-12-10T10:00:00+00:00"),
+            "the caller's instant is what the column holds, in the bound form (D-GS-8)"
+        );
+
+        // The source row moves on, which is what happens between a `save()` and the posting work
+        // that follows it (`data_graph.py:66-68` hands the rowid over, the expander reads later).
+        write_on(
+            &connection,
+            "UPDATE data_graph SET value = ? WHERE rowid = ?",
+            vec!["Bob Newname".to_owned().into(), rowid.into()],
+        )
+        .await
+        .expect("the row's text changed");
+
+        // Now remove the posting the index ACTUALLY holds. This is the property
+        // `_fts_delete.py:1-11` exists for, and the only shape that can show it: the `'delete'`
+        // command is told the indexed values and never reads the source row (`_fts_delete.py:6-7`),
+        // so it clears the entry. A plain `DELETE` does the opposite: it re-reads the row, derives
+        // the terms for "Bob Newname", and removes the wrong postings. Measured on this schema the
+        // very next MATCH answers `database disk image is malformed` — the corruption
+        // `_fts_delete.py:3-5` warns of, reproduced. With the source row left matching, the
+        // fallback removes the posting by accident, so an unchanged row proves nothing either way:
+        // the divergence is what makes this assertion worth writing.
+        unpost_on(
+            &connection,
+            &DATA_GRAPH_SEARCH,
+            rowid,
+            &values("repost.test"),
+        )
+        .await
+        .expect("an unpost of a posted row is not an error");
+        assert_eq!(
+            found(&connection, "grech").await,
+            0,
+            "the command removed the posting the index held; a plain DELETE strands it"
+        );
+        assert_eq!(
+            found(&connection, "newname").await,
+            0,
+            "and the row's newer text was never indexed by it"
+        );
+        assert_eq!(live(&connection).await, 1, "the base row survives");
+
+        // Re-adding after a removal must land once, not twice, which is the other half of what a
+        // stranded posting would break.
+        repost_on(
+            &connection,
+            &DATA_GRAPH_SEARCH,
+            rowid,
+            &values("repost.test"),
+            false,
+            later(),
+        )
+        .await
+        .expect("posted again");
+        assert_eq!(found(&connection, "grech").await, 1, "one posting, not two");
+    }
+
+    #[laravel::test(app = crate::testing::create)]
+    async fn an_unpost_of_an_unposted_row_writes_nothing(_app: Application) {
+        let connection = connection().await;
+        let rowid = insert_on(&connection, draft("never.test"))
+            .await
+            .expect("insert");
+
+        // D-GS-3 against the real index. The `'delete'` command for a row that was never posted
+        // does not fail — it strands a tombstone that corrupts the next match, which is exactly
+        // why the guard is a read of `indexed_at` and not a caller's flag.
+        unpost_on(
+            &connection,
+            &DATA_GRAPH_SEARCH,
+            rowid,
+            &values("never.test"),
+        )
+        .await
+        .expect("an unposted row is not an error");
+        assert_eq!(stamped(&connection, rowid).await, None);
+        assert_eq!(live(&connection).await, 1, "and the row survives");
+
+        unpost_on(
+            &connection,
+            &DATA_GRAPH_SEARCH,
+            rowid,
+            &values("never.test"),
+        )
+        .await
+        .expect("twice is still nothing to do");
+        assert_eq!(found(&connection, "grech").await, 0);
+    }
+
+    #[laravel::test(app = crate::testing::create)]
+    async fn a_failed_posting_takes_the_stamp_back_down(_app: Application) {
+        let connection = connection().await;
+        let rowid = insert_on(&connection, draft("atomic.test"))
+            .await
+            .expect("insert");
+        repost_on(
+            &connection,
+            &DATA_GRAPH_SEARCH,
+            rowid,
+            &values("atomic.test"),
+            false,
+            at(),
+        )
+        .await
+        .expect("posted");
+        let first = stamped(&connection, rowid).await.expect("stamped once");
+
+        // Remove the index mid-flight, so the stamp succeeds and the posting that follows cannot.
+        // v1 would keep the stamp: its FTS legs are each wrapped in a warning-only handler
+        // (`search_expander_service.py:178-179`, `:195-199`) inside a transaction it commits
+        // anyway, which leaves a row claiming to be indexed with nothing in the index. D-GS-5 is
+        // the deliberate divergence, so this is the test that pins it.
+        connection
+            .query("DROP TABLE data_graph_fts")
+            .statement()
+            .await
+            .expect("the index goes away inside the test's own savepoint");
+
+        let outcome = repost_on(
+            &connection,
+            &DATA_GRAPH_SEARCH,
+            rowid,
+            &values("atomic.test"),
+            true,
+            later(),
+        )
+        .await;
+        assert!(
+            outcome.is_err(),
+            "a repost whose posting cannot be written must fail, not warn"
+        );
+        assert_eq!(
+            stamped(&connection, rowid).await.as_deref(),
+            Some(first.as_str()),
+            "the second stamp must have rolled back with the posting"
+        );
     }
 }
