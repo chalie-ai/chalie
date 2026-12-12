@@ -30,7 +30,9 @@
 //! UTC is the fallback only until the first heartbeat arrives.
 
 pub mod client_context;
+pub mod contact_index;
 pub mod locale;
 
 pub use client_context::{ClientContext, ClientContextService, Heartbeat, Snapshot, Telemetry};
+pub use contact_index::ContactService;
 pub use locale::{AppLocale, Locale, LocaleFields};

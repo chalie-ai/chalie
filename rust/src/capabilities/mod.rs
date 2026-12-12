@@ -29,8 +29,8 @@ mod ubiquiti;
 
 pub use base::{CapabilityCommon, NOT_CONNECTED};
 pub use contact_resolver::{
-    CONTACT_KEY_PREFIX, ContactIndex, index_contact_profile, index_person, parse_contact_row,
-    resolve as resolve_contact,
+    CONTACT_KEY_PREFIX, ContactIndex, ContactRow, index_contact_profile, index_person,
+    parse_contact_row, resolve as resolve_contact,
 };
 pub use home::{
     EVENT_STATE_CHANGED, HomeCapability, HomeRest, HomeStateBridge, KEY_TOKEN, KEY_URL,

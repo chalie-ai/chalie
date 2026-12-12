@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod compactions;
+pub mod contact;
 pub mod data_graph;
 pub mod data_graph_edges;
 pub mod emails_sent;
