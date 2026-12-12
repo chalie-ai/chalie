@@ -33,6 +33,7 @@ pub mod bridge;
 pub mod client_context;
 pub mod contact_index;
 pub mod credentials;
+pub mod graph_store;
 pub mod http;
 pub mod locale;
 pub mod manifests;
