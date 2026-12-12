@@ -29,10 +29,13 @@
 //! current timezone based on what is picked up by the telemetry endpoint."
 //! UTC is the fallback only until the first heartbeat arrives.
 
+pub mod bridge;
 pub mod client_context;
 pub mod contact_index;
+pub mod http;
 pub mod locale;
 
+pub use bridge::{BridgeError, calls_in_flight};
 pub use client_context::{ClientContext, ClientContextService, Heartbeat, Snapshot, Telemetry};
 pub use contact_index::ContactService;
 pub use locale::{AppLocale, Locale, LocaleFields};

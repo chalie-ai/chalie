@@ -425,6 +425,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlite-vec",
+ "tokio",
  "zeroize",
 ]
 

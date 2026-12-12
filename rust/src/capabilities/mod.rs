@@ -47,7 +47,8 @@ pub use mail::{
 };
 pub use ports::{
     AppleScript, CalendarStore, ContactSource, EmailTriage, HomeEvents, HttpFetch, HttpReply,
-    ImapMail, MailTransport, Method, NoCode, PromptedCode, TelegramApi, TransportError,
+    HttpRequest, ImapMail, MailTransport, Method, NoCode, PromptedCode, TelegramApi,
+    TransportError, TransportKind,
 };
 pub use telegram::{DEFAULT_TIMEOUT, MESSAGE_KINDS, TelegramCapability, WEBHOOK_SET};
 // The UniFi keys share names with home's (`ubiquiti:url` beside `home:url`), so only
