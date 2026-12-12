@@ -355,6 +355,21 @@ struct Step {
 /// `data_graph`'s posting sequence for one row: the stamp, the previous posting only when there is
 /// one to drop, then the new posting — v1's order (`:161-177`).
 ///
+/// **The invariant this leans on**: one `values` list feeds BOTH the delete and the post, exactly as
+/// v1 does — it reads `fts_vals` from the base row (`search_expander_service.py:152-158`) and uses it
+/// at `:169` and `:172-177`. That is only safe because a posted row's three indexed columns never
+/// move afterwards: `store` supersedes a contradicting value with a NEW row rather than editing the
+/// old one (`contact.py:49-52`, `exact_key.py:44-52`), and nothing in this module writes `key`,
+/// `value` or `kind` after the insert — `CONFIRM_SQL` touches five other columns, `MARK_INDEXED_SQL`
+/// one. Measured what breaks that: post a row, `UPDATE data_graph SET value` by hand, then repost
+/// with the row's new values. The `'delete'` command is then told terms the index never held, it
+/// ANSWERS `Ok`, and the very next `MATCH` fails with `database disk image is malformed`. A verb
+/// that mutates an indexed column would have to pass the old values for the delete and the new ones
+/// for the post. v2 keeps v1's one-list shape on purpose, so this invariant is the only thing
+/// holding it up: anything that later wants in-place edits must take TWO lists, the old posting's
+/// values for the delete and the new ones for the post, and that is a change to the trait, not to
+/// this function.
+///
 /// `posted` is the guard read's three-state answer: `None` when the row is gone (D-GS-6),
 /// `Some(None)` when it exists and was never posted, `Some(Some(at))` when it is posted. The delete
 /// needs BOTH that evidence and the caller's `drop_prior` (D-GS-3).
