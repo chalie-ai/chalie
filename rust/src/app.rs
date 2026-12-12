@@ -11,9 +11,18 @@ pub fn configure() -> ApplicationBuilder {
 
     Application::configure()
         .with_migrations(migrations())
-        // Decision 33: production boots seed, not just `db:seed`. The seeders are
-        // idempotent — `policy_seed_version` gates the 261 triples — so a boot on an
-        // already-seeded DB is a no-op (measured: 261 rows after two runs, not 522).
+        // Decision 33: production boots seed, not just `db:seed`. Idempotence is
+        // structural, not versioned: `apply()` upserts against the
+        // UNIQUE (channel, permission) key (migration 2026_12_02_000200:79, applied at
+        // seeders/policy.rs:328), so a boot on an already-seeded DB rewrites the same
+        // 261 rows instead of doubling them. `policy_seed_version` records which asset
+        // the DB converged to — nothing reads it (measured: no use outside the seeder).
+        //
+        // 261, where the shipped 1.4.5 asset carries 267. The six absent rows are
+        // `rotate` and `zoom` across chat / external_agent / subconscious, and neither
+        // tool is ported. `GET /api/policies` pages this table straight to the client,
+        // so seeding them would list two phantom tools — a user-visible call, and it
+        // waits for Dylan.
         //
         // Guarded, not unconditional: laravel-rust runs every `booted` hook before any
         // console command, so seeding on a schema-less DB makes `migrate` itself fail with
