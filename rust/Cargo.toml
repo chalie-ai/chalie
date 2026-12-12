@@ -119,5 +119,6 @@ rustls-native-certs = "=0.8.5"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "rustls", "ring", "rustls-native-certs"] }
+serde_yaml = "0.9.34"
 
 [dev-dependencies]

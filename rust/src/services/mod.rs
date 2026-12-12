@@ -34,6 +34,7 @@ pub mod client_context;
 pub mod contact_index;
 pub mod http;
 pub mod locale;
+pub mod manifests;
 
 pub use bridge::{BridgeError, calls_in_flight};
 pub use client_context::{ClientContext, ClientContextService, Heartbeat, Snapshot, Telemetry};
