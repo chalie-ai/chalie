@@ -93,3 +93,6 @@ frontend/**/.auth/
 ds-bundle/
 .design-sync/.cache/
 .design-sync/node_modules
+
+# Scratch artefacts from the vault-vectors pass — regenerated, never tracked.
+rust/plan/vault-vectors/vectors.json

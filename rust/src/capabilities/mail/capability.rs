@@ -441,6 +441,7 @@ impl MailIngest for ImapHandler {
 /// `EmailTriage`), the [`MailIngest`] handover above, [`MailSender`] for the send
 /// leg, [`MailMonitor`] for the CardDAV refresh behind the throttle, and the
 /// contact index v1 feeds from two of them.
+#[derive(Clone)]
 pub struct MailSeams {
     pub imap: Arc<dyn ImapMail>,
     pub ingest: Arc<dyn MailIngest>,

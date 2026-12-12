@@ -39,6 +39,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use crate::services::credentials::SqlCredentialStore;
 use crate::services::http::Requests;
 use crate::services::manifests::Manifests;
 
@@ -67,10 +68,9 @@ static CONTAINER: OnceLock<Arc<Container>> = OnceLock::new();
 ///
 /// Each `None` is a gap with a file behind it, not a placeholder:
 /// - `credentials` — v1 reads these through `ToolConfig.get_encrypted`
-///   (`models/tool_config.py:88`), which needs the unlocked vault. The crypto is ported
-///   (`src/vault.rs`, 193/193 vectors) but no `CredentialStore` implementor exists yet, so
-///   no package that authenticates can be built — which is all four wired packages, since
-///   every one takes `credentials`.
+///   (`models/tool_config.py:88`), which needs the unlocked vault. `SqlCredentialStore`
+///   implements it (`services/credentials.rs:404`), so this field is real and the four
+///   packages that authenticate are each one seam away rather than two.
 /// - `home_events`, `home_bridge`, `apple_script`, `telegram_api` — the I/O for those three
 ///   capabilities is only implemented inside `#[cfg(test)]` (`IdleEvents`, `SilentBridge`,
 ///   `RecordingScript`, `OneUpdate`).
@@ -81,7 +81,11 @@ pub fn seams(manifests: Arc<Manifests>) -> Seams {
     Seams {
         // The first production implementor of a capability seam: `services::http`.
         http: Some(Arc::new(Requests::new())),
-        credentials: None,
+        // The credential seam landed with `SqlCredentialStore`; it holds no connection of
+        // its own, so this is cheap and it is honest.
+        credentials: Some(Arc::new(SqlCredentialStore::new())),
+        // Blocked by one adapter underneath the mail seams, named on the field.
+        mail: None,
         manifests: Some(manifests),
         home_events: None,
         home_bridge: None,
@@ -134,9 +138,12 @@ pub fn peek() -> Option<Arc<Container>> {
 /// entire surface is eleven such methods, and v1's route bodies never call anything else.
 ///
 /// What actually keeps these five routes at `501` is upstream of the routes:
-/// [`super::wired_packages`] can only emit a package whose seams are all present, and
-/// `CredentialStore`, `HomeEvents`, `HomeStateBridge`, `AppleScript` and `TelegramApi` have
-/// no production implementor (`HttpFetch`, `ManifestSource` and `PromptedCode` do). So the
+/// [`super::wired_packages`] only emits a package whose seams are all production, and
+/// `HomeEvents`, `HomeStateBridge`, `AppleScript` and `TelegramApi` have no implementor
+/// outside a test module, while mail's bundle waits on the `Embedder` underneath
+/// `AnchorTriage`. `CredentialStore` used to be on that list; it stopped being true when
+/// `SqlCredentialStore` landed, and `HttpFetch`, `ManifestSource` and `PromptedCode` never were.
+/// So the
 /// registry is empty at boot and there is nothing to enumerate — not an adapter gap. Two
 /// smaller ones remain for the wave that lights them: this function's caller must retain the
 /// [`Manifests`] it builds, because v1's bodies read `name`/`version`/`providers`/`fields`
@@ -192,29 +199,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_unwired_container_yields_an_empty_not_a_wrong_registry() {
-        // The state of the crate today: no `CredentialStore` implementor, so no package can
-        // be constructed — all four take `credentials`. Asserting emptiness here is the
-        // point. A registry that answered with four half-built capabilities would make every
-        // `/api/capabilities` body a lie, because `is_connected()` on a stub-backed package
-        // reports ready.
+    fn a_package_registers_only_when_every_one_of_its_seams_is_production() {
+        // The rule is the port of v1's discovery loop, not a snapshot of today: v1 imports
+        // every package directory and drops the ones whose constructor raises
+        // (`__init__.py:57-64`); here a package is emitted only when each seam it needs has a
+        // production implementor. Asserting *emptiness* used to be this test's point, and it
+        // was wrong twice over — it pinned a temporary state as spec, and it assumed no
+        // package could be built without the credential seam, which was only true of the
+        // four that authenticate. `ubiquiti` takes http, code, credentials and manifests, and
+        // all four are production, so it registers.
         let registry = build();
+        let ids = registry
+            .all()
+            .iter()
+            .map(|cap| cap.get_id())
+            .collect::<Vec<_>>();
 
-        assert!(
-            registry.all().is_empty(),
-            "expected nothing wired while the credential seam has no production implementor, \
-             got {:?}",
-            registry
-                .all()
-                .iter()
-                .map(|cap| cap.get_id())
-                .collect::<Vec<_>>()
+        assert_eq!(
+            ids,
+            vec!["ubiquiti".to_string()],
+            "the wired set drifted; each absent package owes a named seam \
+             (home: home_events + home_bridge, imessage: apple_script, \
+             telegram: telegram_api, mail: the Embedder under EmailTriage)"
         );
         assert!(
             registry.skipped().is_empty(),
-            "`skipped` is v1's missing-manifest list, not this one: {:?}",
+            "`skipped` is v1's missing-manifest list, not a gap list: {:?}",
             registry.skipped()
         );
+
+        // The invariant that makes registering safe at all, and it is v1's own: a capability
+        // that has never been configured reports disconnected (`base.py:37`, carried by
+        // `CapabilityCommon::new` via `ConnectionState::default()`), so the dashboard shows a
+        // setup card rather than a live integration. A stub seam would report the opposite.
+        for cap in registry.all() {
+            assert!(
+                !cap.is_connected(),
+                "{} registered as connected with no credential in the vault",
+                cap.get_id()
+            );
+        }
     }
 
     #[test]
@@ -253,7 +277,15 @@ mod tests {
         assert!(seams.http.is_some(), "the bridge landed at 1ec97c76");
         assert!(seams.manifests.is_some(), "the reader landed at 36443347");
         assert!(seams.code.is_some(), "NoCode is a production type");
-        assert!(seams.credentials.is_none(), "still in flight");
+        // `SqlCredentialStore` is production, so every package that authenticates is now
+        // one seam away instead of two.
+        assert!(seams.credentials.is_some(), "merged at 4825438c");
+        // The mail bundle is absent for one named reason: `AnchorTriage::new` needs an
+        // `Embedder`, which the providers pass owes (`tools/search/router.rs:36-41`).
+        assert!(
+            seams.mail.is_none(),
+            "blocked on Embedder, not on mail's own seams"
+        );
         assert!(seams.home_events.is_none());
         assert!(seams.home_bridge.is_none());
         assert!(seams.apple_script.is_none());

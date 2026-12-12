@@ -61,6 +61,8 @@ pub use ubiquiti::UbiquitiCapability;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use self::mail::{MailCapability, MailSeams};
+
 use crate::agent::capability::{
     AbstractCapability, CapabilitySource, CredentialStore, ManifestSource,
 };
@@ -84,8 +86,9 @@ pub struct Wired {
 pub type WiredBuilder = Arc<dyn Fn() -> Arc<dyn AbstractCapability> + Send + Sync>;
 
 /// The seams the wired packages are built against. Each package takes only the
-/// fields it uses; mail's IMAP, SMTP, CalDAV and CardDAV seams join this once the
-/// mail stages land.
+/// fields it uses. Mail is the exception and the reason it is a bundle: its eight
+/// collaborators are only constructible together, so they arrive as one
+/// `Option<MailSeams>` on [`Seams::mail`] rather than as eight optional fields.
 /// Every field is optional, and that is the whole design.
 ///
 /// v1 does not ask whether a package's dependencies exist: it imports the module, and an
@@ -107,6 +110,22 @@ pub struct Seams {
     /// The 2FA ask a UniFi sign-in blocks on; `NoCode` until the messaging layer is
     /// reachable from the capability registry.
     pub code: Option<Arc<dyn PromptedCode>>,
+    /// The mail package's eight collaborators, as one bundle rather than eight optional
+    /// fields, because they are only constructible together: `VaultImap::new` takes the
+    /// triage and outgoing-message seams (`mail/connect.rs:105-110`) and
+    /// `CarddavContacts::new` takes the contact index (`mail/carddav.rs:412`), so no subset
+    /// of the bundle can be built to stand on its own.
+    ///
+    /// `None` for a specific reason, which is now worth naming: every mail seam has a
+    /// production implementor — `VaultImap`, `ImapHandler`, `LettreMail`, `CarddavContacts`,
+    /// `Caldav`, `AnchorTriage`, `ContactService`, `ImapConnection` — so the mail lane's own
+    /// work is done. What is missing is one adapter *underneath* them:
+    /// `AnchorTriage::new` needs an `Embedder` (`mail/triage.rs:100`), and the only two
+    /// implementors of that trait are the test fakes in the same file (`:168`, `:189`). The
+    /// trait's own doc puts it in the providers pass alongside `ModelRunner`
+    /// (`tools/search/router.rs:36-41`), not in the mail pass. Mail is one adapter from
+    /// registering, and that adapter is not mail's to write.
+    pub mail: Option<MailSeams>,
 }
 
 /// The package directories discovery knows about — the five `*_capability` directories
@@ -164,6 +183,26 @@ pub fn wired_packages(seams: &Seams) -> Vec<Wired> {
             build: Arc::new(move || {
                 Arc::new(ImessageCapability::new(
                     Arc::clone(&script),
+                    Arc::clone(&credentials),
+                    Arc::clone(&manifests),
+                ))
+            }),
+        });
+    }
+
+    // Alphabetically between `imessage_capability` and `telegram_capability`, which is
+    // where v1's `sorted(capabilities_dir.iterdir())` puts `mail_capability`.
+    if let (Some(mail), Some(credentials), Some(manifests)) = (
+        seams.mail.clone(),
+        seams.credentials.clone(),
+        seams.manifests.clone(),
+    ) {
+        wired.push(Wired {
+            package: "mail_capability",
+            id: "mail",
+            build: Arc::new(move || {
+                Arc::new(MailCapability::new(
+                    mail.clone(),
                     Arc::clone(&credentials),
                     Arc::clone(&manifests),
                 ))
