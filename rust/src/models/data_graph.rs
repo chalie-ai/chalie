@@ -25,7 +25,7 @@
 //! | `__search__ = DATA_GRAPH_SEARCH` | `:53` | [`DATA_GRAPH_SEARCH`] |
 //! | `_REINFORCE_BOOST = 0.05` | `:55` | [`REINFORCE_BOOST`] |
 //! | `__init_subclass__` → `register_kind` | `:57-61` | [`KindRegistry::register`] (fork F1) |
-//! | `save` → `_sync_search_index` on insert only | `:63-69` | [`GraphRows::insert`] posts; [`GraphRows::confirm`] does not |
+//! | `save` → `_sync_search_index` on insert only | `:63-69` | [`GraphRows::save_posted`] (one call for the INSERT and its posting); [`GraphRows::confirm`] does not post |
 //! | `_sync_search_index` → `enqueue` | `:70-79` | [`GraphRows::post`] (fork F2) |
 //! | `_purge_search_index` → `fts5_external_delete` | `:81-91` | [`GraphRows::unpost`] |
 //! | `live(kind=None)` | `:93-96` | [`GraphRows::live`] + [`LIVE_SQL`] |
@@ -45,6 +45,28 @@
 //!   a thread-owned store and a background thread posts the FTS row. Here the posting is part of
 //!   the write instead — fork F2.
 //!
+//! # Divergences from v1 in this file, numbered so a call site can cite them
+//!
+//! * **D-PG-1** — a purge of a row with no posting asks for nothing. v1 calls
+//!   `fts5_external_delete` unconditionally (`data_graph.py:81-91`) and swallows every
+//!   failure it produces (`_fts_delete.py:30-39` ends in a `logger.warning`), because
+//!   Python has exceptions to drop. This seam answers `Result`, and a `'delete'` command
+//!   for a rowid with nothing left is `database disk image is malformed` (`A35`) — an
+//!   outcome with no safe equivalent to swallowing. So [`GraphStore::posted`] gates it.
+//!   Same visible result (the index ends unchanged, the caller continues), no warning and
+//!   no damaged index. Pinned by
+//!   `a_purge_of_a_never_posted_row_asks_for_no_delete_at_all` and
+//!   `a_second_purge_of_the_same_row_asks_for_nothing_the_first_one_already_deleted`,
+//!   both of which assert a CALL COUNT of zero rather than an `Ok`.
+//! * **D-PG-2** — that gate reads a column, not the index, because there is no way to
+//!   ask FTS5 membership cheaply: a rowid read on an external-content table answers from
+//!   the BASE row for every content row whether or not it was posted (`A20`-`A23`). So a
+//!   posting removed behind the port's back still looks live and its delete IS asked for.
+//!   v1's only purge caller deletes the base row immediately after
+//!   (`migration_015_purge_document_data_graph_rows.py:39-41`) so it never meets this;
+//!   here it is surfaced as an error rather than a corruption, pinned by
+//!   `a_purge_whose_delete_fails_keeps_the_stamp_so_a_retry_can_still_try`.
+//!
 //! # Style forks, for `rust/plan/agent-style-forks.md` (its owner writes it, not this lane)
 //!
 //! * **F1** — v1 registers a kind in `__init_subclass__` (`data_graph.py:57-61`), a hook Rust has
@@ -55,7 +77,7 @@
 //!   plus three one-line free functions, ~15 lines.
 //! * **F2** — v1's FTS post is asynchronous (queue + worker, and the `except` at
 //!   `data_graph.py:74-79` means a save never fails because the index could not be told). Here
-//!   the post is one operation of [`GraphRows`], issued inside [`GraphRows::insert`]. Measured
+//!   the post is one operation of [`GraphRows`], issued inside [`GraphRows::save_posted`]. Measured
 //!   consequence (`expander_probes.py` Q2a): in v1 a freshly stored contact is INVISIBLE to
 //!   `search()` until the worker has run — `search('ann')` answered `[]` with the row present in
 //!   `data_graph` and `indexed_at` NULL, and answered the row only after `_process` (`Q3b`/`Q3c`).
@@ -382,45 +404,80 @@ fn posting_values(
         .collect()
 }
 
-/// The store this row type lives in: eight methods, seven of them one SQL statement
-/// apiece and the eighth ([`GraphRows::repost`]) v1's posting trio as one atomic unit.
+/// The store this row type lives in: ten methods. Eight of them are exactly one SQL
+/// statement apiece; the other two ([`GraphRows::repost`], [`GraphRows::save_posted`])
+/// exist because v1 runs a MULTI-statement unit inside one transaction, and a sync
+/// `Arc<dyn GraphRows>` hopped across a runtime boundary cannot hold a connection
+/// between calls — so a multi-statement unit has to be ONE method to be atomic.
 ///
 /// Synchronous, because the only holder of this lane — `ContactIndex`
 /// (`contact_resolver.rs:28-32`) — is a frozen sync trait held as
 /// `Arc<dyn ContactIndex>` (`mail/capability.rs:365`, `mail/carddav.rs:404`).
 ///
+/// # The seam contract, one row per method
+///
+/// Round trips counts SEPARATE STATEMENTS, which is what your runtime hop costs you.
+/// `must be atomic` answers the question that decides whether the adapter has to hold a
+/// connection across calls: everywhere it says **no**, one statement, one borrow, done;
+/// everywhere it says **yes**, the pairing is already inside a method, so it is still
+/// one call and still one round trip.
+///
+/// | method | statement it must execute | rows back | round trips | must be atomic |
+/// |---|---|---|---|---|
+/// | `active_by_key` | `SELECT * FROM data_graph WHERE kind = ? AND key = ? AND active = 1 LIMIT 1` | 0 or 1 row — the OLDEST active one, no `ORDER BY`, no `deleted_at` filter (v1's, verbatim) | 1 | no |
+/// | `live` | `SELECT * FROM data_graph WHERE kind = ? AND active = 1 AND deleted_at IS NULL ORDER BY key ASC LIMIT ?` | rows in `key` order, including never-posted ones | 1 | no |
+/// | `fts` | `SELECT d.* FROM data_graph_fts JOIN data_graph d ON d.rowid = data_graph_fts.rowid WHERE data_graph_fts MATCH ? AND d.kind = ? AND d.active = 1 AND d.deleted_at IS NULL LIMIT ?` | rows in rank order | 1 | no |
+/// | `insert` | `INSERT INTO data_graph (kind, key, value, source, first_seen_at, last_confirmed_at) VALUES (?, ?, ?, ?, ?, ?)` | the new rowid | 1 | **yes — with its stamp and post** |
+/// | `confirm` | `UPDATE data_graph SET storage_strength = ?, retrieval_weight = ?, evidence_count = ?, last_confirmed_at = ?, last_accessed_at = ? WHERE id = ?` | nothing | 1 | no |
+/// | `stamp` | `UPDATE data_graph SET indexed_at = ? WHERE rowid = ?` | nothing | 1 | **yes — it is part of `repost`** |
+/// | `post` | `INSERT INTO data_graph_fts(rowid, key, value, kind) VALUES (?, ?, ?, ?)` | nothing | 1 | **yes — it is part of `repost`** |
+/// | `unpost` | `INSERT INTO data_graph_fts(data_graph_fts, rowid, key, value, kind) VALUES('delete', ?, ?, ?, ?)`, falling back to `DELETE FROM data_graph_fts WHERE rowid = ?` | nothing; an ERROR for a rowid with no posting (`A35`) | 1 | **yes — it is part of `repost`** |
+/// | `repost` (default) | stamp → `'delete'` only if `drop_prior` → post | nothing | 3 statements, **1 call** | **yes** |
+/// | `save_posted` (default) | insert → stamp → post (never a `'delete'`) | the new rowid | 3 statements, **1 call** | **yes** |
+///
 /// # Round trips, per operation the contact lane performs
 ///
 /// | operation | seam calls, in order | statements |
 /// |---|---|---|
-/// | `store` new key | `active_by_key` → `insert` → `repost` | 1 + 1 + 3 |
+/// | `store` new key | `active_by_key` → `save_posted` | 1 + (1 + 1 + 1) |
 /// | `store` same value | `active_by_key` → `confirm` | 1 + 1 |
-/// | `store` new value on an active row | `active_by_key` → `insert` → `repost` | 1 + 1 + 3 |
+/// | `store` contradicting value | `active_by_key` → `save_posted` | 1 + (1 + 1 + 1) |
 /// | `search` blank query | `live` | 1 |
 /// | `search` with terms | `fts` | 1 |
-/// | `reindex` (the self-heal shape) | `stamp` [+ `unpost`] → `post`, i.e. one `repost` | 3 |
-/// | `purge` | `unpost` | 1 |
+/// | `reindex` (the self-heal shape) | `repost` | 3 |
+/// | `purge` | `unpost`, and **only** when [`GraphStore::posted`] says a posting exists | 1, or 0 |
 ///
-/// Nothing here needs two statements on one connection EXCEPT `repost`, and that is
-/// why `repost` exists as its own method rather than being assembled by the caller:
-/// v1 wraps exactly those three in `with Database.transaction()`
-/// (`search_expander_service.py:145-146`) and passes the one `conn` into
-/// `_mark_indexed` (`:148-150`). A bridge that implements the seven primitive methods
-/// can leave `repost` to the default and be correct but non-atomic; a bridge that
-/// overrides it can be atomic without any change in this file. That is the whole
-/// transaction answer the brief asked for: **one seam method wants a transaction, and
-/// it is spelled for you.**
+/// So the transaction answer the brief asked for, in one sentence: **two units want one
+/// connection, and both are already methods.** `repost` is v1's worker transaction —
+/// `with Database.transaction()` (`search_expander_service.py:145-146`) passing the one
+/// `conn` into `_mark_indexed` (`:148-150`); `save_posted` is the pair you asked me to
+/// name this turn, because your own bridge design says a pooled connection cannot
+/// survive two round trips over the hop, and v1's `save()`-then-post is two round trips
+/// unless a method binds them. A bridge that implements only the eight primitives is
+/// correct but non-atomic (recorded as `D-CI-2`); a bridge that overrides these two
+/// gets v1's durability with no change in this file. Nothing here needs a connection
+/// held BETWEEN calls, so the `block_on`-nested-in-runtime problem stays theoretical.
 ///
-/// **The bridge this needs, stated plainly.** laravel-rust 0.2.0 has no
-/// synchronous query path: `db::default_connection()` is sync but every handle it
-/// hands out is a future (`AnyConnection::query` → `AnyQuery`,
+/// **The bridge this needs, stated plainly.** laravel-rust 0.2.0 has no synchronous
+/// query path: `db::default_connection()` is sync but every handle it hands out is a
+/// future (`AnyConnection::query` → `AnyQuery`,
 /// `laravel-rust-database-0.2.0/src/db/neutral.rs:235`), and `begin`/`transaction`
-/// return `impl Future` (`db.rs:931`, `:977`). There is no `rusqlite` in the lock
-/// (404 names, `sqlx-sqlite` only) and no `block_on` anywhere in the framework, so
-/// a production implementor of this trait belongs to the registration wave — the
-/// identical position `HttpFetch` (`ports.rs:203`) is already in: six test fakes,
-/// zero production impls. `mail/smtp.rs:3199-3213`'s `block_on` is `#[cfg(test)]`
-/// and spins on a noop waker, which cannot drive a pooled query.
+/// return `impl Future` (`laravel-rust-database-0.2.0/src/db.rs:931`, `:977` — that
+/// crate's file, not this repo's `rust/src/db.rs`, which is 58 lines and has no
+/// `begin` in it). That is the ONLY reason a production implementor of this trait
+/// belongs to the registration wave; an earlier draft of this note also claimed the
+/// runtime was missing, and that was wrong. Measured in the lock: tokio 1.54.1 is
+/// already resolved (`Cargo.lock:3537`, with bytes, libc, mio, pin-project-lite,
+/// signal-hook-registry, socket2 and tokio-macros as its deps), and 28 packages depend
+/// on it — `laravel-rust-database` itself among them. What `rust/Cargo.toml` lacks is
+/// the direct edge, so the bridge needs that one line and it adds ZERO names to the
+/// 404 in the lock, exactly as `rustls` and `rustls-native-certs` did.
+///
+/// Two more facts the note relied on, kept because they are still true and now
+/// qualified: there is no `rusqlite` in the graph (`sqlx-sqlite` only, 404 names) to
+/// sidestep the runtime with, and the `block_on` at `mail/smtp.rs:3199-3213` is
+/// test-only, spinning on a noop waker that cannot drive a pooled query. The seam stays
+/// sync because each method is ONE hop to the runtime the bridge owns, never two.
 ///
 /// Errors are `String` because that is the shape the seams of this crate answer
 /// with (a `{"error": …}` value at the tool edge), and because v1's own index write
@@ -542,6 +599,38 @@ pub trait GraphRows: Send + Sync {
             self.unpost(rowid, config, values)?;
         }
         self.post(rowid, config, values)
+    }
+
+    /// The second atomic unit: v1's `Model.save()` INSERT (`model.py:100-119`) and the
+    /// posting that must follow it, as one call.
+    ///
+    /// Why this is a method and not two: the rowid is produced BY the insert, so a
+    /// caller cannot pre-bind it, and under the registration bridge every seam call is
+    /// its own trip to the runtime — an INSERT in one and a `stamp`+`post` in the next
+    /// can never share a transaction. v1 spends two round trips here too (one in
+    /// `save()`, the trio in the expander's worker transaction,
+    /// `search_expander_service.py:145-146`), so the DEFAULT keeps v1's order and v1's
+    /// non-atomicity; an override collapses the three statements onto one connection
+    /// inside one `db::transaction`, which is what answers `D-CI-2`'s write ordering by
+    /// design instead of by luck.
+    ///
+    /// `config` is `Option` because postability is the caller's question, not this
+    /// method's: a kind absent from the registry gets its row and no posting
+    /// (`data_graph.py:71-72`), and this must not re-derive the answer.
+    fn save_posted(
+        &self,
+        draft: &GraphDraft,
+        config: Option<&SearchConfig>,
+        at: Timestamp,
+    ) -> Result<i64, String> {
+        let id = self.insert(draft)?;
+        let Some(config) = config else {
+            return Ok(id);
+        };
+        // `drop_prior` is false by construction: a fresh rowid has never been posted
+        // (`search_expander_service.py:152-158` reads `indexed_at` as NULL for it).
+        self.repost(id, config, &draft.posting_values(config), false, at)?;
+        Ok(id)
     }
 }
 
@@ -758,6 +847,28 @@ impl GraphStore {
             .then_some(config)
     }
 
+    /// The one question that decides whether an index REMOVAL is legal: does this row
+    /// have a posting that could still exist?
+    ///
+    /// It is a question about a column, not about the index, and that is deliberate —
+    /// there is no cheap way to ask FTS5. `SELECT … FROM data_graph_fts WHERE rowid = ?`
+    /// on an external-content table reads the BASE row, not the index, so it answers for
+    /// every content row whether or not it was ever posted (`A20`-`A23`); a `MATCH` for
+    /// a term the row holds is the only truthful read, and that is not a probe, it is a
+    /// query. So v1's freshness column is the membership record — `indexed_at` is what
+    /// the expander's own `heal_where` reads
+    /// (`search_expander_service.py:84-99`, `:168`) — and `NULL` means no posting.
+    ///
+    /// The reason this deserves a name and a guard is the cost of getting it wrong:
+    /// an `unpost` for a rowid with nothing left is not a no-op, it is
+    /// `database disk image is malformed` (`A35`, measured on the shipped
+    /// interpreter's SQLite 3.53.3). Every other method in this file can at worst give
+    /// a wrong answer. This one can destroy the index, so the deciding layer owns the
+    /// check and a test pins the call count at zero.
+    pub fn posted(&self, row: &GraphRow) -> bool {
+        self.postable().is_some() && row.indexed_at.is_some()
+    }
+
     /// v1 `save()` on a row that had no id (`data_graph.py:63-68`), plus the three
     /// statements the expander worker would have run for it afterwards
     /// (`search_expander_service.py:161-177`), in that order.
@@ -781,18 +892,11 @@ impl GraphStore {
             first_seen_at: now,
             last_confirmed_at: now,
         };
-        let id = self.rows.insert(&draft)?;
-        let Some(config) = self.postable() else {
-            return Ok(id);
-        };
-        // Two round trips total, as v1 spends two (one in `save()`, the trio in a
-        // worker transaction): the INSERT, then the posting as ONE seam call so the
-        // bridge can make v1's atomicity real. `drop_prior` is false because a fresh
-        // rowid has never been posted — v1's `prior_indexed` is NULL here by
-        // construction (`search_expander_service.py:152-158`).
-        self.rows
-            .repost(id, config, &draft.posting_values(config), false, now)?;
-        Ok(id)
+        // One seam call for the INSERT plus its posting, so the bridge can put both
+        // sides of v1's write on one connection in one transaction. The default
+        // implementation issues them in v1's order, which is why the recorded statement
+        // sequence — insert, stamp, post — is unchanged.
+        self.rows.save_posted(&draft, self.postable(), now)
     }
 
     /// v1 `reinforce()` (`data_graph.py:136-144`): the arithmetic
@@ -881,16 +985,13 @@ impl GraphStore {
         let Some(config) = self.postable() else {
             return Ok(());
         };
-        // One seam call = v1's whole `_mark_indexed`, guard included:
-        // `row.indexed_at.is_some()` IS v1's `if prior_indexed is not None`
-        // (`search_expander_service.py:168`).
-        self.rows.repost(
-            row.id,
-            config,
-            &row.posting_values(config),
-            row.indexed_at.is_some(),
-            now,
-        )
+        // One seam call = v1's whole `_mark_indexed`, guard included: `posted()` IS
+        // v1's `if prior_indexed is not None` (`search_expander_service.py:168`), and
+        // asking it here rather than reading the column inline keeps one definition of
+        // "a posting exists" for the whole lane.
+        let drop_prior = self.posted(row);
+        self.rows
+            .repost(row.id, config, &row.posting_values(config), drop_prior, now)
     }
 
     /// v1 `_purge_search_index` (`data_graph.py:81-90`) → `fts5_external_delete`
@@ -903,12 +1004,40 @@ impl GraphStore {
     /// (`expander_probes.py` Q6a/Q6b): the row disappears from `search()` while
     /// `live()` still returns it, because a purge touches the posting and never the
     /// base row. Nothing in the contact lane sets `deleted_at` or `active = 0`.
-    pub fn purge(&self, row: &GraphRow) -> Result<(), String> {
+    ///
+    /// # The guard v1 does not need and this port cannot do without
+    ///
+    /// v1 calls `fts5_external_delete` unconditionally. It can, because that function
+    /// swallows everything: the `'delete'` command and its fallback `DELETE` are both in
+    /// `try`/`except` (`_fts_delete.py:30-39`), so a delete for a rowid with no posting
+    /// ends as a `logger.warning` and the migration carries on. My seam has no exception
+    /// to swallow — `unpost` returns `Result` and the caller sees it — so a port that
+    /// copied v1's shape would be asking SQLite to corrupt an index for a row that was
+    /// never indexed (`A35`). Two consequences, both tested here rather than assumed:
+    ///
+    /// * a row that was **never posted** (`indexed_at IS NULL`) issues ZERO `unpost`;
+    /// * a row that was posted and purged **once** issues exactly one `unpost`, and its
+    ///   stamp is cleared in the handle as part of the purge, so a second purge of the
+    ///   same handle is silent. Without that clear, `posted()` would keep saying yes to
+    ///   a posting that no longer exists — which is precisely the double-delete this
+    ///   guard exists to prevent.
+    ///
+    /// Clearing `indexed_at` on the in-memory row touches no SQL: the purge never writes
+    /// the base table, per v1. A caller that RE-READS the row gets the stored stamp back
+    /// and could still ask twice; that is v1's own exposure (its only purge caller
+    /// deletes the base row immediately after, migration `:39-41`), and it is recorded as
+    /// `D-PG-2` rather than papered over.
+    pub fn purge(&self, row: &mut GraphRow) -> Result<(), String> {
+        if !self.posted(row) {
+            return Ok(());
+        }
         let Some(config) = self.postable() else {
             return Ok(());
         };
         self.rows
-            .unpost(row.id, config, &row.posting_values(config))
+            .unpost(row.id, config, &row.posting_values(config))?;
+        row.indexed_at = None;
+        Ok(())
     }
 }
 
@@ -1160,12 +1289,13 @@ mod tests {
         );
     }
 
-    /// The kind [`posted_store`] binds to. `contact` because it is the only kind this
+    /// The kind [`posted_store`] binds to. Named ContactTestKind, not the real
+    /// `contact::ContactKind`, because this module must not depend on the layer above it. `contact` because it is the only kind this
     /// lane writes, and `GraphKind::search_config`'s default is v1's `__search__ =
     /// DATA_GRAPH_SEARCH` (`data_graph.py:53`), so a store through it posts.
-    struct ContactKind;
+    struct ContactTestKind;
 
-    impl GraphKind for ContactKind {
+    impl GraphKind for ContactTestKind {
         fn kind(&self) -> &'static str {
             "contact"
         }
@@ -1178,7 +1308,7 @@ mod tests {
         let rows = Arc::new(fixture::MemoryGraphRows::default());
         let graph = GraphStore::new(
             Arc::clone(&rows) as Arc<dyn GraphRows>,
-            Arc::new(ContactKind),
+            Arc::new(ContactTestKind),
         );
         (graph, rows)
     }
@@ -1290,12 +1420,12 @@ mod tests {
         );
         // The removal itself: one `'delete'` command, and it carries the values the
         // posting was built from (`_fts_delete.py:23-24`), not the row's current state.
-        let stale = rows
+        let mut stale = rows
             .rows()
             .into_iter()
             .find(|row| row.id == zed)
             .expect("the demoted row is still in the base table");
-        graph.purge(&stale).expect("purge");
+        graph.purge(&mut stale).expect("purge");
         assert_eq!(
             rows.drops().len(),
             1,
@@ -1332,13 +1462,13 @@ mod tests {
             .expect("a valueless contact");
         let posted = rows.postings().first().expect("one posting").values.clone();
         assert_eq!(posted[1], "", "the NULL was posted as empty text");
-        let row = rows
+        let mut row = rows
             .rows()
             .into_iter()
             .find(|row| row.id == id)
             .expect("the row");
         assert_eq!(row.value, None, "while the base row kept its NULL");
-        graph.purge(&row).expect("purge the NULL-valued row");
+        graph.purge(&mut row).expect("purge the NULL-valued row");
         assert_eq!(
             rows.drops().first().expect("one delete").values,
             posted,
@@ -1347,6 +1477,173 @@ mod tests {
         assert!(
             rows.postings().is_empty(),
             "and nothing is stranded in the index"
+        );
+    }
+
+    /// The corruption guard, pinned at the layer that DECIDES.
+    ///
+    /// `A35` is the only failure in this lane that damages the database instead of
+    /// misreading it: an FTS5 `'delete'` command for a rowid with nothing left answers
+    /// `database disk image is malformed`, measured on the shipped interpreter's SQLite
+    /// 3.53.3. So the assertion below is a CALL COUNT, never an `Ok` — an `Ok` from a
+    /// fake proves the fake was polite, while zero recorded `unpost` calls proves the
+    /// statement was never asked for.
+    #[test]
+    fn a_purge_of_a_never_posted_row_asks_for_no_delete_at_all() {
+        // Two ways a row can exist with no posting, and only the second is caught by the
+        // kind being unsearchable:
+        //
+        // (1) a kind registered but NOT searchable posts nothing (`data_graph.py:71-72`);
+        //     the live 1.4.5 database holds exactly those rows for kind `user_specific`,
+        //     `indexed_at` NULL and no posting;
+        // (2) a row that reached the base table without this lane ever posting it —
+        //     another vertical, a migration, an earlier release. That is why the self-heal
+        //     scan exists at all (`search_expander_service.py:84-99`).
+        //
+        // Case (2) is what `posted()` is FOR: the store there is fully searchable, so
+        // `postable()` says go and only the freshness column says there is nothing to
+        // delete. v1 asks anyway and swallows the answer (`_fts_delete.py:30-39`).
+        let (graph, rows) = posted_store();
+        assert!(graph.postable().is_some(), "this kind IS searchable");
+        let id = rows
+            .insert(&GraphDraft {
+                kind: "contact".to_string(),
+                key: "contact:never@example.com".to_string(),
+                value: Some("Never".to_string()),
+                source: None,
+                first_seen_at: moment(0),
+                last_confirmed_at: moment(0),
+            })
+            .expect("a row planted by someone else, never posted");
+        assert!(rows.postings().is_empty(), "the index has nothing for it");
+        let mut row = rows
+            .rows()
+            .into_iter()
+            .find(|stored| stored.id == id)
+            .expect("the planted row");
+        assert!(row.indexed_at.is_none(), "and its freshness column is NULL");
+        assert!(!graph.posted(&row), "so the deciding function says no");
+        graph
+            .purge(&mut row)
+            .expect("purging an unposted row is not an error");
+        assert_eq!(
+            rows.drops().len(),
+            0,
+            "and it issued ZERO 'delete' commands — the statement that would have answered `A35`"
+        );
+        assert_eq!(
+            rows.trace()
+                .iter()
+                .filter(|call| **call == "unpost")
+                .count(),
+            0,
+            "not even a statement was spent on it"
+        );
+        // (1) the unsearchable kind, silenced from the other direction.
+        let quiet = Arc::new(fixture::MemoryGraphRows::default());
+        let mut registry = KindRegistry::default();
+        registry.register("contact", None);
+        let unposted = GraphStore::with_registry(
+            Arc::clone(&quiet) as Arc<dyn GraphRows>,
+            Arc::new(ContactTestKind),
+            registry,
+        );
+        let id = unposted
+            .insert("contact:none@example.com", Some("None"), None, moment(0))
+            .expect("the base row is still written");
+        assert!(quiet.postings().is_empty(), "and nothing was posted");
+        let mut row = quiet
+            .rows()
+            .into_iter()
+            .find(|stored| stored.id == id)
+            .expect("the stored row");
+        unposted
+            .purge(&mut row)
+            .expect("purging it is not an error either");
+        assert_eq!(quiet.drops().len(), 0, "and again no delete was asked for");
+    }
+
+    #[test]
+    fn a_second_purge_of_the_same_row_asks_for_nothing_the_first_one_already_deleted() {
+        // The exact sequence `A35` punishes, driven through the public path rather than
+        // defended inside the fake. Purge once: one delete. Purge the same handle again:
+        // silence, because the purge that succeeded cleared the stamp it was gating on.
+        let (graph, rows) = posted_store();
+        let id = graph
+            .insert(
+                "contact:ann@example.com",
+                Some("Ann"),
+                Some("imap"),
+                moment(0),
+            )
+            .expect("store");
+        let mut row = rows
+            .rows()
+            .into_iter()
+            .find(|stored| stored.id == id)
+            .expect("the stored row");
+        assert!(graph.posted(&row), "a fresh row has a posting");
+        graph.purge(&mut row).expect("first purge");
+        assert_eq!(rows.drops().len(), 1, "one delete command, and one only");
+        assert!(
+            rows.postings().is_empty(),
+            "the index no longer holds the row"
+        );
+        assert!(
+            row.indexed_at.is_none(),
+            "and the handle knows the posting is gone"
+        );
+        let spent = rows.trace().len();
+        graph
+            .purge(&mut row)
+            .expect("a second purge is a no-op, not a failure");
+        assert_eq!(
+            rows.drops().len(),
+            1,
+            "so the double delete cannot reach the seam from the deciding layer"
+        );
+        assert_eq!(
+            rows.trace().len(),
+            spent,
+            "and it costs no statement at all"
+        );
+    }
+
+    #[test]
+    fn a_purge_whose_delete_fails_keeps_the_stamp_so_a_retry_can_still_try() {
+        // The exposure no guard can see, recorded as D-PG-2: `indexed_at` is the ONLY
+        // membership record available, because a rowid read on an external-content table
+        // answers from the BASE row (`A20`-`A23`). So a posting removed behind the port's
+        // back still looks posted, and the delete is asked for. What is pinned here is the
+        // shape of the outcome: this port REPORTS the refusal where v1 swallows it into a
+        // `logger.warning` (`_fts_delete.py:35-39`), and a failed purge leaves the stamp
+        // alone, so the caller keeps the claim it made rather than losing it silently.
+        let (graph, rows) = posted_store();
+        let id = graph
+            .insert(
+                "contact:ann@example.com",
+                Some("Ann"),
+                Some("imap"),
+                moment(0),
+            )
+            .expect("store");
+        let mut row = rows
+            .rows()
+            .into_iter()
+            .find(|stored| stored.id == id)
+            .expect("the stored row");
+        rows.forget_posting(id);
+        assert!(graph.posted(&row), "the stale flag still says posted");
+        let reason = graph
+            .purge(&mut row)
+            .expect_err("so the delete is asked for, and SQLite refuses it");
+        assert_eq!(
+            reason, "database disk image is malformed",
+            "the refusal is `A35`'s own text, surfaced rather than swallowed"
+        );
+        assert!(
+            row.indexed_at.is_some(),
+            "and a failed purge does not clear the stamp"
         );
     }
 
@@ -1398,7 +1695,7 @@ mod tests {
         let bundled = Arc::new(Bundled::default());
         let graph = GraphStore::new(
             Arc::clone(&bundled) as Arc<dyn GraphRows>,
-            Arc::new(ContactKind),
+            Arc::new(ContactTestKind),
         );
         graph
             .insert("contact:zed@example.com", Some("Zed"), None, moment(0))
@@ -1408,6 +1705,127 @@ mod tests {
             ["insert", "repost"],
             "so a store costs the bridge two round trips, and the transaction is its call to place"
         );
+    }
+
+    #[test]
+    fn the_insert_and_its_posting_are_one_call_the_bridge_can_override() {
+        // The second atomic unit, and the reason `GraphStore::insert` does not call the
+        // legs itself. Under the bridge design the caller named this turn — one runtime,
+        // a channel per seam call — a pooled connection cannot survive two round trips, so
+        // an INSERT in one call and its stamp+post in another can never share a
+        // transaction. One method for the pair is the only shape that lets the adapter
+        // give `store()` the atomicity v1's worker had for free.
+        let paired = Arc::new(Paired::default());
+        let graph = GraphStore::new(
+            Arc::clone(&paired) as Arc<dyn GraphRows>,
+            Arc::new(ContactTestKind),
+        );
+        let id = graph
+            .insert(
+                "contact:zed@example.com",
+                Some("Zed"),
+                Some("carddav"),
+                moment(0),
+            )
+            .expect("insert through the override");
+        assert_eq!(
+            paired.calls(),
+            ["save_posted"],
+            "one method, reached by dyn dispatch, with no primitive spoken beside it"
+        );
+        assert_eq!(
+            id, 1,
+            "the rowid comes back from the pair, not from a second call"
+        );
+        assert_eq!(
+            paired.postings(),
+            1,
+            "and the posting happened inside the unit, in v1's order"
+        );
+    }
+
+    /// The shape of a bridge that puts v1's INSERT and its posting on ONE connection: the
+    /// primitives delegate to the honest fixture and are recorded so a test can see them
+    /// being skipped, and `save_posted` is overridden — which is the second atomic unit
+    /// this seam offers, the one `store()` needs.
+    #[derive(Default)]
+    struct Paired {
+        inner: fixture::MemoryGraphRows,
+        calls: Mutex<Vec<String>>,
+    }
+
+    impl Paired {
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().expect("paired lock").clone()
+        }
+
+        fn postings(&self) -> usize {
+            self.inner.postings().len()
+        }
+
+        fn said(&self, name: &str) {
+            self.calls
+                .lock()
+                .expect("paired lock")
+                .push(name.to_string());
+        }
+    }
+
+    impl GraphRows for Paired {
+        fn active_by_key(&self, kind: &str, key: &str) -> Result<Option<GraphRow>, String> {
+            self.said("active_by_key");
+            self.inner.active_by_key(kind, key)
+        }
+
+        fn live(&self, kind: &str, limit: usize) -> Result<Vec<GraphRow>, String> {
+            self.said("live");
+            self.inner.live(kind, limit)
+        }
+
+        fn fts(&self, kind: &str, terms: &str, limit: usize) -> Result<Vec<GraphRow>, String> {
+            self.said("fts");
+            self.inner.fts(kind, terms, limit)
+        }
+
+        fn insert(&self, draft: &GraphDraft) -> Result<i64, String> {
+            self.said("insert");
+            self.inner.insert(draft)
+        }
+
+        fn confirm(&self, row: &GraphRow) -> Result<(), String> {
+            self.said("confirm");
+            self.inner.confirm(row)
+        }
+
+        fn stamp(&self, rowid: i64, at: Timestamp) -> Result<(), String> {
+            self.said("stamp");
+            self.inner.stamp(rowid, at)
+        }
+
+        fn post(&self, rowid: i64, config: &SearchConfig, values: &[String]) -> Result<(), String> {
+            self.said("post");
+            self.inner.post(rowid, config, values)
+        }
+
+        fn unpost(
+            &self,
+            rowid: i64,
+            config: &SearchConfig,
+            values: &[String],
+        ) -> Result<(), String> {
+            self.said("unpost");
+            self.inner.unpost(rowid, config, values)
+        }
+
+        fn save_posted(
+            &self,
+            draft: &GraphDraft,
+            config: Option<&SearchConfig>,
+            at: Timestamp,
+        ) -> Result<i64, String> {
+            self.said("save_posted");
+            self.inner.save_posted(draft, config, at)
+        }
     }
 
     /// The shape a production implementor takes: the trio as one call, and the

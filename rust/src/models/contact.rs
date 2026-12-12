@@ -25,10 +25,24 @@
 //! v1 gets its behaviour twice over: `ContactRow(DataGraphRow)` inherits the shell
 //! (`data_graph.py:19`) and `__init_subclass__` (`:57-61`) turns the `KIND` ClassVar at
 //! `contact.py:24` into a search registration. Rust has no inheritance, so the shell
-//! lives in [`GraphStore`], the ClassVars live on [`ContactRow`] as a [`GraphKind`] impl,
+//! lives in [`GraphStore`], the ClassVars live on [`ContactKind`] as a [`GraphKind`] impl,
 //! and the registration is the one `register_kind` call in [`GraphStore::new`]. The two
 //! methods that were `@classmethod`s on the subclass (`contact.py:26-31`, `:33-54`) are
 //! module functions taking the shell they would have received from `cls`.
+//!
+//! # The name, and why this type is not called `ContactRow`
+//!
+//! v1's class is `ContactRow` (`contact.py:23`), and the obvious port keeps the name. It
+//! cannot: `crate::capabilities::contact_resolver::ContactRow` (`contact_resolver.rs:19`)
+//! already owns that name for the two-field `key`/`value` pair the frozen
+//! `ContactIndex::search` returns (`:20-22`, `:31`), and that is the type the mail layer
+//! reads. The
+//! two are nothing alike — one is a kind descriptor holding ClassVars, the other is a
+//! tool-response row — but they meet in exactly one file, `services/contact_index.rs`,
+//! which imports the DTO and constructs this one. A crate must not carry two meanings for
+//! one name, so this type is `ContactKind` and `ContactRow` means only the DTO. Every
+//! `ContactRow` string left in this file is a citation of v1's Python class, never a Rust
+//! path; `grep -rn 'struct ContactRow' src` answers one hit, in `contact_resolver.rs`.
 //!
 //! # The one behaviour that is easy to get wrong, and measured
 //!
@@ -67,9 +81,13 @@ pub const KIND: &str = "contact";
 /// `KIND` at `:24` and, inherited untouched from the shell, `__search__` at
 /// `data_graph.py:53`. `ContactRow` overrides neither `__search__` nor
 /// `_REINFORCE_BOOST` (`:55`), so the trait's defaults are v1's values.
-pub struct ContactRow;
+///
+/// `ContactKind` is v1's `ContactRow` class object — see the naming section in this
+/// file's header. It carries no fields because the class carries no state: the state is
+/// the rows, and those live behind [`GraphStore`].
+pub struct ContactKind;
 
-impl GraphKind for ContactRow {
+impl GraphKind for ContactKind {
     fn kind(&self) -> &'static str {
         KIND
     }
@@ -152,7 +170,7 @@ mod tests {
         let rows = Arc::new(MemoryGraphRows::default());
         let store = GraphStore::new(
             Arc::clone(&rows) as Arc<dyn GraphRows>,
-            Arc::new(ContactRow),
+            Arc::new(ContactKind),
         );
         (store, rows)
     }
@@ -680,7 +698,10 @@ mod tests {
                 Ok(())
             }
         }
-        let graph = GraphStore::new(Arc::new(Broken) as Arc<dyn GraphRows>, Arc::new(ContactRow));
+        let graph = GraphStore::new(
+            Arc::new(Broken) as Arc<dyn GraphRows>,
+            Arc::new(ContactKind),
+        );
         let outcome = store(
             &graph,
             "contact:ann@example.com",

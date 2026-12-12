@@ -47,6 +47,19 @@
 //! plain `SELECT` on one proves nothing). `models/data_graph.rs` names the same
 //! interpreter in its own header.
 //!
+//! # Naming: `contact::ContactKind`, not `contact::ContactRow`
+//!
+//! v1's class is `ContactRow` (`models/contact.py:23`) and the frozen seam's read type is
+//! also `ContactRow` (`capabilities/contact_resolver.rs:19`), which is the two-field
+//! `key`/`value` pair `search` hands back (`:20-22`, and `contact_resolver.py:94-95`
+//! parses `r.key` with `r.value or ""`), not a name/email struct — the resolver parses the
+//! display name out of the key itself. One crate, two meanings, and they meet in this file,
+//! which imports the DTO and constructs the kind. So the model type is
+//! [`crate::models::contact::ContactKind`] — a kind descriptor holding v1's ClassVars, not
+//! a row — and every `ContactRow` string left in these comments is a citation of v1's
+//! Python class, never a Rust path. Measured: `grep -rn 'struct ContactRow' rust/src`
+//! answers one hit, in `contact_resolver.rs`.
+//!
 //! # Divergences, named
 //!
 //! * **D-CI-1 — a blank query is v1's `key ASC` scan, not v1's `search`.** The frozen
@@ -69,12 +82,20 @@
 //!   `contact_index_probes.py` P7c shows `indexed_at` NULL on all three rows a flip-flop
 //!   created, and `expander_probes.py` Q2a shows `search('ann')` answering `[]` for a row
 //!   that is present in `data_graph` until `_process` runs. Here [`GraphStore::insert`]
-//!   issues the INSERT and then the posting trio as ONE [`GraphRows::repost`] call, so a
-//!   contact is searchable the moment it is stored. `repost` exists precisely so v1's
-//!   transaction has somewhere to live: the default implementation in `models/data_graph.rs`
-//!   is those three statements in v1's order, and the bridge overrides that ONE method to
-//!   run them on a single connection inside a single transaction. Until it does, the trio
-//!   is atomic in v1 and not here — the only place in this lane where that is true, and
+//!   asks for the INSERT and its posting as ONE [`GraphRows::save_posted`] call, so a
+//!   contact is searchable the moment it is stored. Both multi-statement units —
+//!   `save_posted` (insert, stamp, post) and [`GraphRows::repost`] (stamp, optional
+//!   `'delete'`, post) — exist precisely so v1's transaction has somewhere to live: each
+//!   default is those statements in v1's order, and the bridge overrides the ONE method to
+//!   run them on a single connection inside a single transaction. They are METHODS rather
+//!   than two calls each because a sync seam hopped across a runtime boundary cannot hold a
+//!   pooled connection between round trips, and v1's `save()`-then-post is two round trips
+//!   unless something binds them. Both overrides are proven reachable through
+//!   `Arc<dyn GraphRows>` in `models/data_graph.rs`
+//!   (`the_insert_and_its_posting_are_one_call_the_bridge_can_override`,
+//!   `the_repost_unit_is_v1s_order_and_overridable_through_the_trait_object`). Until the
+//!   bridge overrides them, the trio is atomic in v1 and not here — the only place in this
+//!   lane where that is true, and
 //!   one method's work in the registration wave, not a schema question. That is strictly
 //!   more timely and never less correct: the guard the worker
 //!   applied to a kind before posting (`:138-143`) is applied by
@@ -162,7 +183,7 @@ impl ContactService {
     /// searchable kind in this process at all.
     pub fn new(rows: Arc<dyn GraphRows>) -> Self {
         Self {
-            graph: GraphStore::new(rows, Arc::new(contact::ContactRow)),
+            graph: GraphStore::new(rows, Arc::new(contact::ContactKind)),
         }
     }
 
@@ -173,7 +194,7 @@ impl ContactService {
     /// rows the live 1.4.5 database left unindexed.
     pub fn with_registry(rows: Arc<dyn GraphRows>, registry: KindRegistry) -> Self {
         Self {
-            graph: GraphStore::with_registry(rows, Arc::new(contact::ContactRow), registry),
+            graph: GraphStore::with_registry(rows, Arc::new(contact::ContactKind), registry),
         }
     }
 
@@ -359,6 +380,62 @@ mod tests {
         let trace = rows.trace();
         assert_eq!(trace.iter().filter(|call| **call == "post").count(), 1);
         assert_eq!(trace.iter().filter(|call| **call == "stamp").count(), 1);
+    }
+
+    /// The one test in this lane that prevents CORRUPTION rather than a wrong answer.
+    ///
+    /// `A35`: a second FTS5 `'delete'` command for a rowid with nothing left is
+    /// `database disk image is malformed`, measured on the shipped interpreter's SQLite
+    /// 3.53.3. It is reachable only through the purge path, and v1's `ContactRow.store`
+    /// (`contact.py:33-54`) has no purge in any of its three branches — a flip-flop
+    /// INSERTs, it never deletes a posting. So the service must be provably delete-free
+    /// across a whole flip-flop, and a purge of what it left behind must be idempotent.
+    /// Both claims are read off the recorded call count, never off a return value, so a
+    /// polite fake cannot hide a second delete.
+    #[test]
+    fn a_flip_flop_through_the_service_deletes_no_posting_and_a_purge_deletes_once() {
+        let (service, rows) = index();
+        service
+            .store("contact:ann@example.com", "Ann", "imap")
+            .expect("first sighting");
+        service
+            .store("contact:ann@example.com", "Zed", "carddav")
+            .expect("a contradicting name");
+        service
+            .store("contact:ann@example.com", "Ann", "imap")
+            .expect("the revert");
+        assert!(
+            rows.drops().is_empty(),
+            "not one 'delete' across three stores — v1's store() has no purge to port"
+        );
+        assert_eq!(
+            rows.rows().len(),
+            2,
+            "and the twin row is still v1's, P6h/P6i reproduced rather than fixed"
+        );
+        let mut all = rows.rows();
+        for row in &mut all {
+            service
+                .graph()
+                .purge(row)
+                .expect("every row this lane wrote was posted, so each has a posting to drop");
+        }
+        assert_eq!(rows.drops().len(), 2, "one delete per posting that existed");
+        for row in &mut all {
+            service
+                .graph()
+                .purge(row)
+                .expect("a second pass is a no-op, not a failure");
+        }
+        assert_eq!(
+            rows.drops().len(),
+            2,
+            "and it asked for NOTHING — the already-purged rowid is never deleted twice from this layer"
+        );
+        assert!(
+            rows.postings().is_empty(),
+            "so the index is left empty rather than malformed"
+        );
     }
 
     #[test]
