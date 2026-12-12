@@ -286,6 +286,19 @@ impl CapabilityRegistry {
             .map(|(_, cap)| Arc::clone(cap))
     }
 
+    /// The registry in discovery order, keyed by the id v1 used as its dict key
+    /// (`__init__.py:40` `manifest.get("id", subdir.name)`). A route needs the key with the
+    /// adapter: v1's `_summary_dto(cap_id, cap)` (`api/endpoints/capabilities.py:86-104`)
+    /// passes the key in as the body's `id` and as the `ToolConfig` lookup prefix for
+    /// `last_sync_at`, so an id read back off the adapter is a second source of truth.
+    #[must_use]
+    pub fn entries(&self) -> Vec<(String, Arc<dyn AbstractCapability>)> {
+        self.entries
+            .iter()
+            .map(|(id, cap)| (id.clone(), Arc::clone(cap)))
+            .collect()
+    }
+
     pub fn all(&self) -> Vec<Arc<dyn AbstractCapability>> {
         self.entries
             .iter()

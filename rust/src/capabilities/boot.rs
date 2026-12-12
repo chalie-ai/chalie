@@ -44,8 +44,24 @@ use crate::services::manifests::Manifests;
 
 use super::{CapabilityRegistry, NoCode, Seams, Wired, wired_packages};
 
+/// What one boot produced: the registry **and the seams it was assembled from**.
+///
+/// The seams have to be retained, not just consumed. v1's `_Capability` Protocol declares
+/// `get_manifest()` and `load_credential(key)` as zero-argument calls
+/// (`api/endpoints/capabilities.py:36,42`) because Python capabilities reach their own
+/// module globals; the Rust port passes the seam in as an argument instead
+/// (`agent/capability.rs:366` `get_manifest(&self, source)`, `:381`
+/// `load_credential(&self, store, key)`), which is what makes the trait object testable.
+/// The cost is that a route holding only an `Arc<dyn AbstractCapability>` cannot build a
+/// response body at all — no manifest, no config, no `fields`. So the container hands out
+/// both halves, and the seam instances are the *same* `Arc`s the packages were built with.
+pub struct Container {
+    pub registry: Arc<CapabilityRegistry>,
+    pub seams: Arc<Seams>,
+}
+
 /// The process-wide cache, named after the v1 global it replaces.
-static REGISTRY: OnceLock<Arc<CapabilityRegistry>> = OnceLock::new();
+static CONTAINER: OnceLock<Arc<Container>> = OnceLock::new();
 
 /// Build the seams the crate can honour today.
 ///
@@ -82,7 +98,26 @@ pub fn seams(manifests: Arc<Manifests>) -> Seams {
 /// no socket is opened, no table is read.
 #[must_use]
 pub fn boot() -> Arc<CapabilityRegistry> {
-    Arc::clone(REGISTRY.get_or_init(|| Arc::new(build())))
+    Arc::clone(&container().registry)
+}
+
+/// Boot if nothing has, and hand back the registry with the seams that built it.
+#[must_use]
+pub fn container() -> Arc<Container> {
+    Arc::clone(CONTAINER.get_or_init(|| {
+        let (registry, seams) = assemble();
+        Arc::new(Container {
+            registry: Arc::new(registry),
+            seams,
+        })
+    }))
+}
+
+/// The container if something has already booted it, without booting it. A route uses this
+/// so that no request can be the thing that decides when capability discovery happens.
+#[must_use]
+pub fn peek() -> Option<Arc<Container>> {
+    CONTAINER.get().map(Arc::clone)
 }
 
 /// The registry if something has already booted it, without booting it. A request handler
@@ -110,15 +145,23 @@ pub fn boot() -> Arc<CapabilityRegistry> {
 #[allow(dead_code)]
 #[must_use]
 pub fn registry() -> Option<Arc<CapabilityRegistry>> {
-    REGISTRY.get().map(Arc::clone)
+    CONTAINER.get().map(|entry| Arc::clone(&entry.registry))
 }
 
 /// The one place the container is assembled, split out so a test can build a fresh registry
 /// without touching the process-wide cache.
 #[must_use]
+#[cfg(test)]
 pub fn build() -> CapabilityRegistry {
+    assemble().0
+}
+
+/// The one place the container is assembled, split out so a test can build a fresh registry
+/// without touching the process-wide cache.
+fn assemble() -> (CapabilityRegistry, Arc<Seams>) {
     let manifests = Arc::new(Manifests::new());
-    let wired: Vec<Wired> = wired_packages(&seams(Arc::clone(&manifests)));
+    let built = seams(Arc::clone(&manifests));
+    let wired: Vec<Wired> = wired_packages(&built);
     let loaded = wired.iter().map(|entry| entry.package).collect::<Vec<_>>();
 
     let registry = CapabilityRegistry::load(manifests.as_ref(), wired);
@@ -141,7 +184,7 @@ pub fn build() -> CapabilityRegistry {
         )));
     }
 
-    registry
+    (registry, Arc::new(built))
 }
 
 #[cfg(test)]

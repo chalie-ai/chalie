@@ -619,12 +619,12 @@ impl AbstractCapability for UbiquitiCapability {
         let verify_ssl = verify_ssl_from(credentials.get("verify_ssl"));
 
         if url.is_empty() {
-            return Err(CapabilityConfigError(
+            return Err(CapabilityConfigError::new(
                 "UniFi Controller URL is required".to_string(),
             ));
         }
         if username.is_empty() || password.is_empty() {
-            return Err(CapabilityConfigError(
+            return Err(CapabilityConfigError::new(
                 "Username and Password are required".to_string(),
             ));
         }
@@ -836,7 +836,7 @@ mod tests {
         let missing = cap
             .configure(&credentials(&[("username", Value::String("dylan".into()))]))
             .err()
-            .map(|error| error.0);
+            .map(|error| error.message);
         assert_eq!(missing.as_deref(), Some("UniFi Controller URL is required"));
 
         let partial = cap
@@ -845,7 +845,7 @@ mod tests {
                 ("username", Value::String("dylan".into())),
             ]))
             .err()
-            .map(|error| error.0);
+            .map(|error| error.message);
         assert_eq!(
             partial.as_deref(),
             Some("Username and Password are required")

@@ -686,7 +686,7 @@ fn submit_port(
     };
     let whole = match raw {
         Value::Null => {
-            return Err(CapabilityConfigError(
+            return Err(CapabilityConfigError::new(
                 "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"
                     .to_string(),
             ));
@@ -702,13 +702,13 @@ fn submit_port(
         Value::String(text) => match text.trim().parse::<i64>() {
             Ok(parsed) => parsed as f64,
             Err(_) => {
-                return Err(CapabilityConfigError(format!(
+                return Err(CapabilityConfigError::new(format!(
                     "invalid literal for int() with base 10: '{text}'"
                 )));
             }
         },
         other => {
-            return Err(CapabilityConfigError(format!(
+            return Err(CapabilityConfigError::new(format!(
                 "int() argument must be a string, a bytes-like object or a real number, not '{}'",
                 py_type_name(other)
             )));
@@ -820,21 +820,21 @@ fn offers_protocol(stored: &Value, name: &str) -> bool {
 /// v1 `configure`'s third `ValueError` (`capability.py:118-121`), the one text in the
 /// ladder that names the providers it knows about.
 fn unsupported_provider(email: &str) -> CapabilityConfigError {
-    CapabilityConfigError(format!(
+    CapabilityConfigError::new(format!(
         "[mail] Unsupported provider for '{email}'. Supported: Google, Apple, Yahoo, Outlook. For custom servers, pass imap_host."
     ))
 }
 
 /// v1 `configure`'s fourth `ValueError` (`capability.py:232-235`).
 fn all_probes_failed(email: &str) -> CapabilityConfigError {
-    CapabilityConfigError(format!(
+    CapabilityConfigError::new(format!(
         "[mail] All protocol probes failed for '{email}'. Check credentials and ensure app passwords are enabled."
     ))
 }
 
 /// v1 `configure`'s fifth `ValueError` (`capability.py:242-244`).
 fn post_connect_failed(email: &str) -> CapabilityConfigError {
-    CapabilityConfigError(format!(
+    CapabilityConfigError::new(format!(
         "[mail] Post-configure connect() failed for '{email}'."
     ))
 }
@@ -1197,10 +1197,12 @@ impl AbstractCapability for MailCapability {
             .map(py_text)
             .unwrap_or_default();
         if email.is_empty() {
-            return Err(CapabilityConfigError(ERR_EMAIL_REQUIRED.to_string()));
+            return Err(CapabilityConfigError::new(ERR_EMAIL_REQUIRED.to_string()));
         }
         if password.is_empty() {
-            return Err(CapabilityConfigError(ERR_PASSWORD_REQUIRED.to_string()));
+            return Err(CapabilityConfigError::new(
+                ERR_PASSWORD_REQUIRED.to_string(),
+            ));
         }
         let provider = provider_from_submit(&email, credentials)?;
         self.inner.persist_provider(&email, &password, &provider)?;

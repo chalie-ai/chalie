@@ -770,7 +770,7 @@ impl AbstractCapability for TelegramCapability {
         let (username, offset) = check_token(&self.inner.bot, token).map_err(|reason| {
             let mut state = Self::lock(&self.inner);
             state.failure = Some(format!("{FAILED} {reason}"));
-            CapabilityConfigError(reason)
+            CapabilityConfigError::new(reason)
         })?;
         let attempt = Arc::new(Attempt {
             token: token.to_string(),
@@ -805,7 +805,7 @@ impl AbstractCapability for TelegramCapability {
             });
         if let Err(error) = spawned {
             Self::lock(&self.inner).attempt = None;
-            return Err(CapabilityConfigError(format!("{FAILED} {error}")));
+            return Err(CapabilityConfigError::new(format!("{FAILED} {error}")));
         }
         Ok(())
     }

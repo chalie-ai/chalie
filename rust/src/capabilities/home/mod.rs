@@ -679,12 +679,12 @@ impl AbstractCapability for HomeCapability {
         let url = given(credentials, "url").trim_end_matches('/').to_string();
         let token = given(credentials, "token");
         if url.is_empty() {
-            return Err(CapabilityConfigError(
+            return Err(CapabilityConfigError::new(
                 "Home Assistant URL is required".to_string(),
             ));
         }
         if token.is_empty() {
-            return Err(CapabilityConfigError(
+            return Err(CapabilityConfigError::new(
                 "Long-Lived Access Token is required".to_string(),
             ));
         }
@@ -692,7 +692,7 @@ impl AbstractCapability for HomeCapability {
         self.inner.set_config(&url, &token, verify_ssl);
 
         if let Err(error) = self.inner.rest.probe() {
-            return Err(CapabilityConfigError(format!(
+            return Err(CapabilityConfigError::new(format!(
                 "[home] Connection probe failed: {error}"
             )));
         }
@@ -888,7 +888,7 @@ mod tests {
     fn configure_needs_a_url_and_a_token_before_it_probes() {
         let http = Arc::new(FakeHttp::default());
         let cap = capability(Arc::clone(&http));
-        let missing_url = cap.configure(&Map::new()).err().map(|error| error.0);
+        let missing_url = cap.configure(&Map::new()).err().map(|error| error.message);
         assert_eq!(
             missing_url.as_deref(),
             Some("Home Assistant URL is required")
@@ -898,7 +898,7 @@ mod tests {
             "url".to_string(),
             Value::String("http://ha.local:8123/".to_string()),
         );
-        let missing_token = cap.configure(&credentials).err().map(|error| error.0);
+        let missing_token = cap.configure(&credentials).err().map(|error| error.message);
         assert_eq!(
             missing_token.as_deref(),
             Some("Long-Lived Access Token is required")
@@ -925,7 +925,7 @@ mod tests {
         let error = cap
             .configure(&credentials)
             .err()
-            .map(|error| error.0)
+            .map(|error| error.message)
             .unwrap_or_default();
         assert!(
             error.starts_with("[home] Connection probe failed:"),

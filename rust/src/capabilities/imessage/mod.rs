@@ -430,7 +430,7 @@ impl AbstractCapability for ImessageCapability {
         laravel::report(laravel::Error::msg(format!(
             "[imessage] Could not connect: {error}"
         )));
-        Err(CapabilityConfigError(error))
+        Err(CapabilityConfigError::new(error))
     }
 
     /// v1 `connect` (`capability.py:157-163`): connected exactly when a handle is
@@ -740,7 +740,7 @@ mod tests {
         let error = cap
             .configure(&credentials)
             .err()
-            .map(|error| error.0)
+            .map(|error| error.message)
             .unwrap_or_default();
         // v1 `_configure` (`capability.py:144-152`) puts the mapped reason in the config
         // error, not AppleScript's raw detail: -1743 becomes the automation hint.
@@ -763,7 +763,7 @@ mod tests {
         let error = cap
             .configure(&Map::new())
             .err()
-            .map(|error| error.0)
+            .map(|error| error.message)
             .unwrap_or_default();
         assert_eq!(error, NO_HANDLE);
         assert!(

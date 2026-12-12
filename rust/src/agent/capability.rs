@@ -267,13 +267,81 @@ pub trait CredentialStore: Send + Sync {
     fn delete_all(&self, tool_name: &str, keep: &[String]) -> Result<(), VaultError>;
 }
 
+/// v1 `actions/capabilities/setup.py:44-52` — the `SetupFailureReason` literals, and the
+/// four words the setup route puts in the response's `reason` field so a client can word the
+/// failure itself instead of parsing an error sentence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupReason {
+    /// v1 `:61-63` — a `requests.HTTPError` whose status was 401 or 403.
+    CredentialsRejected,
+    /// v1 `:64-65` — an `SSLError` carrying `CERTIFICATE_VERIFY_FAILED`.
+    CertificateUntrusted,
+    /// v1 `:66` — a `ConnectionError` or a `Timeout`.
+    Unreachable,
+    /// v1 `:67` — the fall-through, and what the route answers when a package raised
+    /// without naming a cause.
+    InvalidConfiguration,
+}
+
+impl SetupReason {
+    /// The wire spelling: v1's `Literal[...]` values are snake_case.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CredentialsRejected => "credentials_rejected",
+            Self::CertificateUntrusted => "certificate_untrusted",
+            Self::Unreachable => "unreachable",
+            Self::InvalidConfiguration => "invalid_configuration",
+        }
+    }
+}
+
 /// v1 `configure` raising `ValueError` with a descriptive message.
+///
+/// v1 carries the reason in the *exception type* its `__cause__` chain holds
+/// (`setup.py:59-67`); Rust has no exception chain to walk out of a trait method, so a
+/// package names the reason when it knows one and leaves `None` when it does not. `None`
+/// is not a gap in the message: the route resolves it to `InvalidConfiguration`, which is
+/// exactly v1's own fall-through for an unrecognised cause.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapabilityConfigError(pub String);
+pub struct CapabilityConfigError {
+    pub message: String,
+    pub reason: Option<SetupReason>,
+    /// Set only by [`From<VaultError>`]. v1's `VaultLockedError` is a `ChalieException`
+    /// (`exceptions/exception.py:159`, whose base is `Exception`, **not** `ValueError`), so it
+    /// escapes `setup.py`'s inner `except ValueError` and the outer handler turns it into a
+    /// 403 (`api/actions/capabilities/setup.py:118-121`). Flattening the vault's message into a
+    /// config error would answer 422 `invalid_configuration` where v1 answers 403 — so the
+    /// distinction rides on this field rather than on the string.
+    pub vault_locked: bool,
+}
+
+impl CapabilityConfigError {
+    /// A failure that names no cause — v1's `raise ValueError("...")`.
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            reason: None,
+            vault_locked: false,
+        }
+    }
+
+    /// A failure whose cause the package recognised, e.g. an `HttpFetch` error that said
+    /// `unreachable` or `cert_refused`.
+    #[must_use]
+    pub fn with_reason(message: impl Into<String>, reason: SetupReason) -> Self {
+        Self {
+            message: message.into(),
+            reason: Some(reason),
+            vault_locked: false,
+        }
+    }
+}
 
 impl std::fmt::Display for CapabilityConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
@@ -284,7 +352,10 @@ impl std::error::Error for CapabilityConfigError {}
 /// vault's message becomes the config error's message rather than being swallowed.
 impl From<VaultError> for CapabilityConfigError {
     fn from(error: VaultError) -> Self {
-        Self(error.to_string())
+        Self {
+            vault_locked: matches!(error, VaultError::Locked),
+            ..Self::new(error.to_string())
+        }
     }
 }
 
