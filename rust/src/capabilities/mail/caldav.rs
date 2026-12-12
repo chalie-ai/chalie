@@ -156,7 +156,7 @@
 //!   `d:` form; the ask, if you want byte-identity, is one constant in `dav.rs`.
 //! - **`sync-collection` is not ported because v1 never sends it.** All seven call sites go
 //!   through `principal.calendars()` + `date_search()`/`search(uid=)`, so `sync=True` and its
-//!   `400`-retry-with-no-token leg (`lib:calendar_object_set.py:1385-1416`) cost v1 zero requests
+//!   `400`-retry-with-no-token leg (`calendarobjectresource.py:1509` and its no-retry guard at `:1546-1560`) cost v1 zero requests
 //!   (P3, P7, P12, P16 transcripts). The fallback the brief warns about is the *other* direction:
 //!   a server that omits `calendar-data` from a query reply makes v1 GET each hit, and this
 //!   adapter reproduces that cost rather than hiding it (`each_hit`).
@@ -214,10 +214,12 @@ use super::vevent::{FREQUENCIES, VEvent, parse_event};
 use crate::capabilities::ports::{CalendarStore, EventDraft, HttpFetch};
 use crate::services::locale;
 
-/// v1 `configuration.py:25` `default_timeout[1]`, the value `DavWire` stamps on every request.
-/// v1's connect half (`capability.py:490`, 10 s) is the transport's business: `HttpRequest`
+/// v1 `_CONNECT_TIMEOUT` (`caldav_handler.py:104`), handed to the client at `:155`: the deadline
+/// every request on this wire carries. v1's own refusal proves the number — its captured error
+/// text reads `Read timed out. (read timeout=10)`. `carddav.rs:385` uses the same 10 s for the
+/// sibling wire. The connect half (`capability.py:490`) is the transport's business: `HttpRequest`
 /// carries one deadline and `HttpFetch` decides how to spend it.
-const READ_TIMEOUT: u64 = 60;
+const READ_TIMEOUT: u64 = 10;
 
 /// v1 `_LIST_DEFAULT_FUTURE_DAYS` (`:29`) — the default window, and the fallback when only one
 /// bound parses.
@@ -2664,7 +2666,7 @@ mod tests {
         // `97 - len(message) - len("[...]")` — 41 characters here — and prints the breaks as
         // breaks. This port escapes them and cuts the escaped text at 40 (`escaped_head`), so the
         // two names differ in both length and shape: measured `…END:VCALEND [...]` against
-        // `/private/tmp/caldav-check/p100.txt` and `p106.py`, pinned below as this port writes it.
+        // `/private/tmp/caldav-check/p100.txt` and `probe106.py`, pinned below as this port writes it.
         let raw = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
         assert_eq!(
             found_stream(raw).expect_err("two is not one"),
