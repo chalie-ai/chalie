@@ -8,20 +8,8 @@ pub enum Error {
     #[error(transparent)]
     PluginInvoke(#[from] tauri::plugin::mobile::PluginInvokeError),
     #[cfg(desktop)]
-    #[error("PERMISSION_DENIED")]
-    PermissionDenied,
-    #[cfg(desktop)]
-    #[error("RECOGNIZER_UNAVAILABLE")]
-    RecognizerUnavailable,
-    #[cfg(desktop)]
-    #[error("LOCALE_UNSUPPORTED")]
-    LocaleUnsupported,
-    #[cfg(desktop)]
-    #[error("AUDIO_UNAVAILABLE")]
-    AudioUnavailable,
-    #[cfg(desktop)]
-    #[error("START_FAILED")]
-    StartFailed,
+    #[error("{0}")]
+    Dictation(String),
 }
 
 impl Serialize for Error {

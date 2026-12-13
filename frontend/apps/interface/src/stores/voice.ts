@@ -34,6 +34,8 @@ const CAPTURE_ERROR_MESSAGES: Record<string, string> = {
   NotSupportedError: UNSUPPORTED_MESSAGE,
 };
 
+const WAVEFORM_BARS = 40;
+
 const NATIVE_START_ERROR_MESSAGES: Record<string, string> = {
   PERMISSION_DENIED:
     "Chalie isn't allowed to use the microphone or speech recognition. Turn them on in your device's settings and try again.",
@@ -59,6 +61,9 @@ export const useVoiceStore = defineStore('voice', () => {
   let _maxRecordTimer: ReturnType<typeof setTimeout> | null = null;
   let _wakeLock: WakeLockHandle | null = null;
   let _nativeSession = false;
+  const dictating = ref(false);
+  const liveText = ref('');
+  const levels = ref<number[]>(Array.from({ length: WAVEFORM_BARS }, () => 0));
 
   async function checkAvailability(): Promise<void> {
     if (supportsNativeDictation()) {
@@ -193,11 +198,16 @@ export const useVoiceStore = defineStore('voice', () => {
     const session = useSessionStore();
     _nativeSession = true;
     recorderState.value = 'recording';
+    liveText.value = '';
+    levels.value = levels.value.map(() => 0);
+    dictating.value = true;
 
-    const channel = new Channel<{ text?: unknown }>();
-    channel.onmessage = (message: { text?: unknown }): void => {
-      const text = typeof message.text === 'string' ? message.text : '';
-      if (text) emit('chalie:voice-transcript', { text });
+    const channel = new Channel<{ text?: unknown; level?: unknown }>();
+    channel.onmessage = (message: { text?: unknown; level?: unknown }): void => {
+      if (typeof message.level === 'number') {
+        levels.value = [...levels.value.slice(1), message.level];
+      }
+      if (typeof message.text === 'string') liveText.value = message.text;
     };
 
     try {
@@ -206,6 +216,7 @@ export const useVoiceStore = defineStore('voice', () => {
       const code = typeof err === 'string' ? err : err instanceof Error ? err.message : '';
       session.errorMessage = NATIVE_START_ERROR_MESSAGES[code] ?? GENERIC_MESSAGE;
       _nativeSession = false;
+      dictating.value = false;
       recorderState.value = 'idle';
       return;
     }
@@ -214,6 +225,7 @@ export const useVoiceStore = defineStore('voice', () => {
       void invoke('plugin:stt|stop').catch((err: unknown) => {
         console.debug('[voice] native stop after early cancel:', err);
       });
+      dictating.value = false;
       recorderState.value = 'idle';
       return;
     }
@@ -231,14 +243,19 @@ export const useVoiceStore = defineStore('voice', () => {
     recorderState.value = 'uploading';
     void _wakeLock?.release();
 
+    let text = liveText.value;
     try {
-      await invoke('plugin:stt|stop');
+      const result = await invoke<{ text?: unknown }>('plugin:stt|stop');
+      if (typeof result?.text === 'string') text = result.text;
     } catch (err: unknown) {
       console.error('[VoiceRecorder] native STT stop error:', err);
       useSessionStore().errorMessage = 'Transcription failed';
     } finally {
+      dictating.value = false;
+      liveText.value = '';
       recorderState.value = 'idle';
     }
+    if (text.trim()) emit('chalie:voice-transcript', { text: text.trim() });
   }
 
   async function _convertToWav(chunks: Blob[], mimeType: string): Promise<File> {
@@ -313,6 +330,8 @@ export const useVoiceStore = defineStore('voice', () => {
     }
     if (_nativeSession) {
       _nativeSession = false;
+      dictating.value = false;
+      liveText.value = '';
       void invoke('plugin:stt|stop').catch((err: unknown) => {
         console.debug('[voice] native stop on destroy:', err);
       });
@@ -337,6 +356,9 @@ export const useVoiceStore = defineStore('voice', () => {
     loading,
     checkAvailability,
     recorderState,
+    dictating,
+    liveText,
+    levels,
     toggleRecording,
     destroyRecorder,
     MAX_RECORD_MS,

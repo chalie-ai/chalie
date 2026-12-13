@@ -38,6 +38,7 @@ import OffScreenAsks from './OffScreenAsks.vue';
 import DockError from './DockError.vue';
 import ProgressRing from '../shared/ProgressRing.vue';
 import VoicePlayerDialog from '../voice/VoicePlayerDialog.vue';
+import DictationOverlay from '../voice/DictationOverlay.vue';
 
 const props = withDefaults(defineProps<{ dockId: string; turnId?: number | null; type?: string }>(), {
   turnId: null,
@@ -67,7 +68,7 @@ const questions = computed<QuestionAsk[]>(() =>
 );
 const questionNow = useWaitClock(() => questions.value.length);
 
-const { available: voiceAvailable, recorderState } = storeToRefs(voiceStore);
+const { available: voiceAvailable, recorderState, dictating } = storeToRefs(voiceStore);
 const percentShown = ref(false);
 
 const THINKING_ITEMS = [
@@ -321,7 +322,8 @@ watch(recorderState, (state) => {
 
 function onVoiceTranscript({ text: transcript }: { text: string }): void {
   if (!isActiveDock.value) return;
-  text.value = transcript;
+  const typed = text.value.trimEnd();
+  text.value = typed ? `${typed} ${transcript}` : transcript;
   nextTick(() => {
     const el = textareaRef.value;
     if (!el) return;
@@ -421,7 +423,10 @@ onBeforeUnmount(() => {
           <Icon name="plus" :size="16" />
         </button>
 
+        <DictationOverlay v-if="dictating && isActiveDock" />
+
         <textarea
+          v-show="!(dictating && isActiveDock)"
           id="chatInput"
           ref="textareaRef"
           v-model="text"

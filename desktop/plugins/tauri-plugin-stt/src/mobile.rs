@@ -28,10 +28,9 @@ impl<R: Runtime> Stt<R> {
             .map_err(Into::into)
     }
 
-    pub async fn stop(&self) -> crate::Result<()> {
+    pub async fn stop(&self) -> crate::Result<TranscriptEvent> {
         self.handle
-            .run_mobile_plugin::<()>("stop", ())
-            .map(|_| ())
+            .run_mobile_plugin::<TranscriptEvent>("stop", ())
             .map_err(Into::into)
     }
 }

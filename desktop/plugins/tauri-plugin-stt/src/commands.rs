@@ -11,6 +11,6 @@ pub(crate) async fn start<R: Runtime>(
 }
 
 #[command]
-pub(crate) async fn stop<R: Runtime>(app: AppHandle<R>) -> Result<()> {
+pub(crate) async fn stop<R: Runtime>(app: AppHandle<R>) -> Result<TranscriptEvent> {
     app.stt().stop().await
 }
