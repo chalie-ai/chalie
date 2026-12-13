@@ -139,10 +139,14 @@ const menuRef = ref<HTMLDivElement | null>(null);
 
 const canSend = computed(
   () =>
-    text.value.trim().length > 0 || blocks.value.length > 0 || attachments.getFiles().length > 0,
+    (dictating.value && isActiveDock.value) ||
+    text.value.trim().length > 0 ||
+    blocks.value.length > 0 ||
+    attachments.getFiles().length > 0,
 );
 
 async function handleSend(): Promise<void> {
+  if (dictating.value && isActiveDock.value) await voiceStore.toggleRecording();
   const trimmed = text.value.trim();
   const files = attachments.getFiles();
   const quoted = blocks.value;
