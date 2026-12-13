@@ -62,10 +62,9 @@ pub fn run() {
             Ok(())
         });
 
-    #[cfg(target_os = "ios")]
-    let builder = builder.plugin(tauri_plugin_stt::init());
-
-    let builder = builder.plugin(tauri_plugin_location::init());
+    let builder = builder
+        .plugin(tauri_plugin_stt::init())
+        .plugin(tauri_plugin_location::init());
 
     #[cfg(desktop)]
     let builder = builder

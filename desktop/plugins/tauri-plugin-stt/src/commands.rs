@@ -7,10 +7,10 @@ pub(crate) async fn start<R: Runtime>(
     app: AppHandle<R>,
     channel: Channel<TranscriptEvent>,
 ) -> Result<()> {
-    app.stt().start(channel)
+    app.stt().start(channel).await
 }
 
 #[command]
 pub(crate) async fn stop<R: Runtime>(app: AppHandle<R>) -> Result<()> {
-    app.stt().stop()
+    app.stt().stop().await
 }

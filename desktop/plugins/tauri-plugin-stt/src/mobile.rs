@@ -22,13 +22,13 @@ pub struct Stt<R: Runtime> {
 }
 
 impl<R: Runtime> Stt<R> {
-    pub fn start(&self, channel: Channel<TranscriptEvent>) -> crate::Result<()> {
+    pub async fn start(&self, channel: Channel<TranscriptEvent>) -> crate::Result<()> {
         self.handle
             .run_mobile_plugin("start", StartPayload { channel })
             .map_err(Into::into)
     }
 
-    pub fn stop(&self) -> crate::Result<()> {
+    pub async fn stop(&self) -> crate::Result<()> {
         self.handle
             .run_mobile_plugin::<()>("stop", ())
             .map(|_| ())

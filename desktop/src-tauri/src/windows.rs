@@ -31,11 +31,7 @@ const PLATFORM: &str = if cfg!(target_os = "ios") {
     "macos"
 };
 
-const FEATURES: &[&str] = if cfg!(target_os = "ios") {
-    &["dictation", "location"]
-} else {
-    &["location"]
-};
+const FEATURES: &[&str] = &["dictation", "location"];
 
 #[derive(Debug)]
 enum Verdict {

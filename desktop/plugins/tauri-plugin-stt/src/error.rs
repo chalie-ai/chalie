@@ -7,8 +7,21 @@ pub enum Error {
     #[cfg(mobile)]
     #[error(transparent)]
     PluginInvoke(#[from] tauri::plugin::mobile::PluginInvokeError),
-    #[error("on-device speech-to-text is not supported on this platform")]
-    Unsupported,
+    #[cfg(desktop)]
+    #[error("PERMISSION_DENIED")]
+    PermissionDenied,
+    #[cfg(desktop)]
+    #[error("RECOGNIZER_UNAVAILABLE")]
+    RecognizerUnavailable,
+    #[cfg(desktop)]
+    #[error("LOCALE_UNSUPPORTED")]
+    LocaleUnsupported,
+    #[cfg(desktop)]
+    #[error("AUDIO_UNAVAILABLE")]
+    AudioUnavailable,
+    #[cfg(desktop)]
+    #[error("START_FAILED")]
+    StartFailed,
 }
 
 impl Serialize for Error {

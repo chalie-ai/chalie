@@ -15,11 +15,7 @@ use crate::windows;
 
 pub(crate) const MIN_SERVER_VERSION: &str = env!("CHALIE_MIN_SERVER_VERSION");
 
-const DEVICE_PERMISSIONS: &[&str] = if cfg!(target_os = "ios") {
-    &["stt:default", "location:default"]
-} else {
-    &["location:default"]
-};
+const DEVICE_PERMISSIONS: &[&str] = &["stt:default", "location:default"];
 
 pub(crate) async fn connect_and_show(
     window: &WebviewWindow,

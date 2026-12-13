@@ -36,10 +36,11 @@ const CAPTURE_ERROR_MESSAGES: Record<string, string> = {
 
 const NATIVE_START_ERROR_MESSAGES: Record<string, string> = {
   PERMISSION_DENIED:
-    "Chalie isn't allowed to use the microphone or speech recognition. Turn them on in your iPhone's Settings and try again.",
-  RECOGNIZER_UNAVAILABLE: "Dictation isn't available on this iPhone right now. Try again in a moment.",
+    "Chalie isn't allowed to use the microphone or speech recognition. Turn them on in your device's settings and try again.",
+  RECOGNIZER_UNAVAILABLE: "Dictation isn't available on this device right now. Try again in a moment.",
   LOCALE_UNSUPPORTED:
-    "Dictation doesn't support your iPhone's language. Switch the device language and try again.",
+    "Dictation doesn't support your device's language. Switch the device language and try again.",
+  AUDIO_UNAVAILABLE: "Chalie can't find a microphone. Connect one and try again.",
   START_FAILED: GENERIC_MESSAGE,
 };
 
