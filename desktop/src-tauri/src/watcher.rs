@@ -332,7 +332,7 @@ fn back_on_the_server(window: &WebviewWindow, address: &ServerAddress, wizard: O
         Some(url) if is_served_by(&url, address) && !is_login_page(&url) => window.reload(),
         _ => match address.base_url() {
             Ok(root) => {
-                session::allow_server_speech(window.app_handle(), &root);
+                session::allow_server_device_features(window.app_handle(), &root);
                 window.navigate(root)
             }
             Err(problem) => {

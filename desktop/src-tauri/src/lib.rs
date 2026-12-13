@@ -57,14 +57,16 @@ pub fn run() {
             #[cfg(desktop)]
             app.manage(install::InstallState::default());
             #[cfg(target_os = "ios")]
-            app.manage(session::SpeechOrigins::default());
+            app.manage(session::DeviceOrigins::default());
             windows::open_main(app.handle())?;
             watcher::install(app.handle());
             Ok(())
         });
 
     #[cfg(target_os = "ios")]
-    let builder = builder.plugin(tauri_plugin_stt::init());
+    let builder = builder
+        .plugin(tauri_plugin_stt::init())
+        .plugin(tauri_plugin_location::init());
 
     #[cfg(desktop)]
     let builder = builder

@@ -1,17 +1,12 @@
-/**
- * Client Context Heartbeat — periodically sends timezone, location, device,
- * battery, network, and preferences to the backend so
- * services read client context without per-request overhead. Singleton; safe
- * to call useHeartbeat() outside setup().
- */
+import { invoke, isTauri } from '@tauri-apps/api/core';
 
 import { system } from '../api';
 import { webPlatformAdapter } from '@chalie/shared';
 import { emit } from './useEventBus';
 
 const HEARTBEAT_INTERVAL = 5 * 60 * 1000;
-const GEO_TIMEOUT        = 10_000;           // for requestLocationPermission
-const GEO_MAX_AGE        = 0;                // always fresh when prompting
+const GEO_TIMEOUT        = 10_000;
+const GEO_MAX_AGE        = 0;
 
 const REGION_CURRENCY_MAP: Record<string, string> = {
   US: 'USD', GB: 'GBP', MT: 'EUR', DE: 'EUR', FR: 'EUR', IT: 'EUR',
@@ -27,12 +22,11 @@ const REGION_CURRENCY_MAP: Record<string, string> = {
   CL: 'CLP', CO: 'COP', PE: 'PEN',
 };
 
-/** Derive ISO 4217 currency code from the user's locale. */
 function _detectCurrency(locale: string): string {
   try {
     const region = locale.match(/[-_]([A-Z]{2})$/i)?.[1].toUpperCase();
     if (region) return REGION_CURRENCY_MAP[region] ?? 'USD';
-  } catch { /* fall through */ }
+  } catch { }
   return 'USD';
 }
 
@@ -47,7 +41,6 @@ interface NetworkInformation {
   downlink?: number;
 }
 
-/** Public API returned by useHeartbeat(). */
 export interface HeartbeatApi {
   start(): void;
   stop(): void;
@@ -133,14 +126,23 @@ function _getPreferences() {
   } as const;
 }
 
-/** Read location only if permission is already granted — never prompts. */
+function _usesNativeLocation(): boolean {
+  return window.chalieApp?.platform === 'ios' && isTauri();
+}
+
 async function _getGrantedLocation(): Promise<{ lat: number; lon: number } | null> {
+  if (_usesNativeLocation()) {
+    return invoke<{ lat: number; lon: number }>('plugin:location|current').catch((e: unknown) => {
+      console.warn('[heartbeat] native location unavailable:', e);
+      return null;
+    });
+  }
   if (!navigator.geolocation || !navigator.permissions) return null;
   try {
     if ((await navigator.permissions.query({ name: 'geolocation' })).state !== 'granted') return null;
     const pos = await webPlatformAdapter.getCurrentPosition({
       timeout: 3_000,
-      maximumAge: 300_000,   // accept 5-min cached position
+      maximumAge: 300_000,
     });
     return { lat: pos.coords.latitude, lon: pos.coords.longitude };
   } catch (e) {
@@ -161,7 +163,6 @@ async function _buildContextPayload(): Promise<Record<string, unknown>> {
 
   ctx['device'] = _detectDevice();
 
-  // Network + legacy connection field
   const network = _getNetwork();
   if (network) {
     ctx['network'] = network;
@@ -203,7 +204,6 @@ async function _sendContext(): Promise<void> {
     console.warn('[CLIENT HEARTBEAT] Error sending context:', err instanceof Error ? err.message : String(err));
   }
 
-  // Verify the session is still valid after every send.
   await _checkAuth();
 }
 
@@ -237,11 +237,11 @@ function onAuthFailure(cb: () => void): void {
   _authFailureCb = cb;
 }
 
-/**
- * Prompt for geolocation (call once after login) so later heartbeats capture
- * coords. Resends a fresh heartbeat immediately if granted.
- */
 async function requestLocationPermission(): Promise<void> {
+  if (_usesNativeLocation()) {
+    await _sendContext();
+    return;
+  }
   if (!navigator.geolocation) return;
   try {
     await webPlatformAdapter.getCurrentPosition({
@@ -261,7 +261,6 @@ const _heartbeatApi: HeartbeatApi = {
   requestLocationPermission,
 };
 
-/** Returns the singleton heartbeat controller — safe to call outside setup(). */
 export function useHeartbeat(): HeartbeatApi {
   return _heartbeatApi;
 }

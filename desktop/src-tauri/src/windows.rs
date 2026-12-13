@@ -203,7 +203,7 @@ fn new_window(app: &AppHandle, url: &Url) -> NewWindowResponse<Wry> {
     match verdict(app, url) {
         Verdict::Server => match app.get_webview_window(MAIN_WINDOW) {
             Some(window) => {
-                session::allow_server_speech(app, url);
+                session::allow_server_device_features(app, url);
                 if let Err(problem) = window.navigate(url.clone()) {
                     log::warn!("{url} could not be shown in the {MAIN_WINDOW} window: {problem}");
                 }
