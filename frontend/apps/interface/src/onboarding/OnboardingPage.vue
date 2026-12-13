@@ -120,7 +120,7 @@ async function handleAccountSubmit(): Promise<void> {
             :aria-describedby="fieldErrors.username ? 'accountUsernameError' : undefined"
             @input="clearError('username')"
           />
-          <p v-if="fieldErrors.username" id="accountUsernameError" class="field-error">
+          <p v-if="fieldErrors.username" id="accountUsernameError" class="field-error text-error">
             {{ fieldErrors.username }}
           </p>
         </div>
@@ -137,7 +137,7 @@ async function handleAccountSubmit(): Promise<void> {
             :aria-describedby="fieldErrors.password ? 'accountPasswordError' : undefined"
             @input="clearError('password')"
           />
-          <p v-if="fieldErrors.password" id="accountPasswordError" class="field-error">
+          <p v-if="fieldErrors.password" id="accountPasswordError" class="field-error text-error">
             {{ fieldErrors.password }}
           </p>
         </div>
@@ -154,7 +154,11 @@ async function handleAccountSubmit(): Promise<void> {
             :aria-describedby="fieldErrors.confirm ? 'accountConfirmPasswordError' : undefined"
             @input="clearError('confirm')"
           />
-          <p v-if="fieldErrors.confirm" id="accountConfirmPasswordError" class="field-error">
+          <p
+            v-if="fieldErrors.confirm"
+            id="accountConfirmPasswordError"
+            class="field-error text-error"
+          >
             {{ fieldErrors.confirm }}
           </p>
         </div>
@@ -163,7 +167,7 @@ async function handleAccountSubmit(): Promise<void> {
             {{ pending ? 'Creating...' : 'Create Account' }}
           </button>
         </div>
-        <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+        <p v-if="formError" class="form-error text-error" role="alert">{{ formError }}</p>
       </form>
     </div>
   </div>
@@ -246,14 +250,10 @@ async function handleAccountSubmit(): Promise<void> {
 }
 
 .field-error {
-  color: var(--deny-text);
-  font-size: var(--fs-body);
   margin: var(--space-xs) 0 0;
 }
 
 .form-error {
-  color: var(--deny-text);
-  font-size: var(--fs-body);
   margin: var(--space-sm) 0 0;
 }
 
