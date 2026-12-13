@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 interface Image {
   src: string;
@@ -38,11 +38,70 @@ const total = computed(() => images.value.length);
 
 const current = ref(Math.min(Math.max(props.index, 0), total.value - 1));
 
-const fitStyle = computed(() =>
-  props.fill && ratio.value
+const MAX_ZOOM = 5;
+const zoom = ref({ scale: 1, x: 0, y: 0 });
+const pointers = new Map<number, { x: number; y: number }>();
+
+const fitStyle = computed(() => ({
+  ...(props.fill && ratio.value
     ? { width: `min(${props.maxW}, calc(${props.maxH} * ${ratio.value}))` }
-    : { maxWidth: props.maxW, maxHeight: props.maxH },
-);
+    : { maxWidth: props.maxW, maxHeight: props.maxH }),
+  transform: `translate(${zoom.value.x}px, ${zoom.value.y}px) scale(${zoom.value.scale})`,
+}));
+
+function resetZoom(): void {
+  zoom.value = { scale: 1, x: 0, y: 0 };
+}
+
+function pinchOf(): { mid: { x: number; y: number }; dist: number } {
+  const [a, b] = [...pointers.values()];
+  return {
+    mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    dist: Math.hypot(a.x - b.x, a.y - b.y),
+  };
+}
+
+function onPointerDown(e: PointerEvent): void {
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+}
+
+function onPointerMove(e: PointerEvent): void {
+  const last = pointers.get(e.pointerId);
+  if (!last) return;
+  const z = zoom.value;
+  if (pointers.size === 2) {
+    const before = pinchOf();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const after = pinchOf();
+    if (!before.dist) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const cx = rect.left + rect.width / 2 - z.x;
+    const cy = rect.top + rect.height / 2 - z.y;
+    const scale = Math.min(MAX_ZOOM, Math.max(1, z.scale * (after.dist / before.dist)));
+    const k = scale / z.scale;
+    zoom.value = {
+      scale,
+      x: before.mid.x - cx - k * (before.mid.x - cx - z.x) + (after.mid.x - before.mid.x),
+      y: before.mid.y - cy - k * (before.mid.y - cy - z.y) + (after.mid.y - before.mid.y),
+    };
+    return;
+  }
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1 && z.scale > 1) {
+    zoom.value = { ...z, x: z.x + e.clientX - last.x, y: z.y + e.clientY - last.y };
+  }
+}
+
+function onPointerUp(e: PointerEvent): void {
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0 && zoom.value.scale <= 1.01) resetZoom();
+}
+
+watch(current, () => {
+  pointers.clear();
+  resetZoom();
+});
 
 function onLoad(e: Event): void {
   const img = e.target as HTMLImageElement;
@@ -108,6 +167,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         :style="fitStyle"
         referrerpolicy="no-referrer"
         @load="onLoad"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerUp"
       />
     </div>
   </Teleport>
@@ -127,10 +190,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
 
 .img-modal__img {
   object-fit: contain;
+  touch-action: none;
 }
 
 .img-modal__close {
   position: absolute;
+  z-index: 1;
   top: var(--space-md);
   right: var(--space-md);
   display: flex;
@@ -153,6 +218,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
 
 .img-modal__nav {
   position: absolute;
+  z-index: 1;
   top: 50%;
   translate: 0 -50%;
   display: flex;
@@ -183,6 +249,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
 
 .img-modal__position {
   position: absolute;
+  z-index: 1;
   bottom: var(--space-md);
   left: 50%;
   translate: -50% 0;
