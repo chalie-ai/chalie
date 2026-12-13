@@ -47,7 +47,7 @@ class ListAgentsAbility(AgentAbility[ListAgentsParams]):
     def run(self, params: ListAgentsParams) -> ToolResult:
         listed = [
             AgentService.view(agent)
-            for agent in Agent.spawned_by(self.bound().channel)
+            for agent in Agent.spawned_on(self.bound().channel, self.bound().turn_id)
             if self.mine(agent) and not AgentService.archived(agent)
         ]
         if not listed:

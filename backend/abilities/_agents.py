@@ -6,18 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""Shared base of the tools that manage the subagents a turn spawned —
-``list_agents``, ``agent_status``, ``stop_subagent`` and ``message_subagent``.
-
-Only the person's chat manages subagents, since only the chat is replied to
-late (:func:`replies_late`) — every other caller waits for its subagent, so
-there is nothing running for it to manage. And the chat manages only the
-subagents it spawned. :meth:`AgentAbility.mine` is that one rule; a subagent
-it does not cover reads exactly as one that does not exist. One of its own
-that is archived (:meth:`AgentService.archived`) is managed no more: a tool
-naming it answers that it was archived (:meth:`AgentAbility.owned`).
-"""
-
 from __future__ import annotations
 
 from abc import ABC
@@ -33,7 +21,6 @@ from services.agent_service import AgentService
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
 
-#: What a management tool answers for an archived subagent, read by the model.
 ARCHIVED_TEXT = "Subagent {type} #{agent_id} has been archived. Spawn a new one for this work."
 
 
@@ -47,23 +34,20 @@ class AgentAbility(Ability[B], ABC):
         return self.get_summary()
 
     def bound(self) -> MessageProcessor:
-        """The MessageProcessor this call runs under — every agent tool has one."""
         mp = self.mp
         if mp is None:
             raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
         return mp
 
     def mine(self, agent: Agent) -> bool:
-        """Whether this call may manage ``agent``: the caller is the person's
-        chat, and ``agent`` is one the chat spawned."""
         mp = self.bound()
-        return replies_late(mp.config.type()) and agent.spawned_by_channel == mp.channel
+        return (
+            replies_late(mp.config.type())
+            and agent.spawned_by_channel == mp.channel
+            and agent.spawned_in_turn == mp.turn_id
+        )
 
     def owned(self, agent_id: int) -> Agent | ToolResult:
-        """The subagent ``agent_id`` names when this call may manage it, else
-        the error the call returns: :func:`not_found` for one it may not
-        manage, ``agent-archived`` for one of its own that is archived
-        (:meth:`AgentService.archived`)."""
         agent = Agent.by_id(agent_id)
         if agent is None or not self.mine(agent):
             return not_found(agent_id)
@@ -73,12 +57,9 @@ class AgentAbility(Ability[B], ABC):
 
 
 def not_found(agent_id: int) -> ToolResult:
-    """The one answer for a subagent the caller may not manage — whether it
-    does not exist, another channel spawned it, or the caller is not the chat."""
     return ToolResult.err(f"No subagent with agent_id {agent_id}.", code="agent-not-found")
 
 
 def label(agent: Agent) -> str:
-    """``<type> #<agent_id>`` — how a subagent is named to the model."""
     return f"{agent.type} #{agent.agent_id}"
 
