@@ -1,11 +1,3 @@
-# Copyright 2026 Chalie AI
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-
 from __future__ import annotations
 
 import json
@@ -14,7 +6,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import FOLLOW_UP_BLOCK, Ability, B
-from abilities._result import READ_CAP_CHARS, ToolResult, download
+from abilities._result import ToolResult
 from configs.enums.config_type import ConfigTypeEnum
 from exceptions import ThreadArchived
 from models.agent import Agent
@@ -193,7 +185,7 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
                         name, agent.agent_id, turn_id)
             return
         if answer.strip():
-            text = answer if len(answer) <= READ_CAP_CHARS else download(answer, name)
+            text = answer
             response_id = Transcript.last_answer_id(channel, turn_id)
             if response_id is None:
                 raise RuntimeError(f"{name} #{agent.agent_id} turn {turn_id} answered without a settled row")

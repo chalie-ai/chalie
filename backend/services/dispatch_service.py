@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import replace
 from typing import TYPE_CHECKING, Callable, cast
 
 from abilities._ability import FOLLOW_UP_BLOCK, UNKNOWN_TOOL
@@ -11,9 +10,7 @@ from services.key_healer import KeyHealer
 from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.find_tools import FindToolsAbility
-from abilities.read import ReadAbility
-from abilities.turn_compaction import TurnCompaction
-from abilities._result import READ_CAP_CHARS, ToolResult, download, payload_text
+from abilities._result import ToolResult, payload_text
 from exceptions import VaultLockedError
 from models.tool_call import ToolCall
 from services.policy_manager import PolicyManager
@@ -166,7 +163,6 @@ class DispatchService:
         if tr.rich is not None and self.mp.config.RENDERS_CARDS:
             ordinal = self._next_ordinal(tool_name)
 
-        tr = self._fit(tool_name, tr, ordinal)
         state = ToolCall.ERROR if tr.status == "error" else ToolCall.DONE
 
         bare = self._render(tool_name, tr, ordinal)
@@ -256,18 +252,6 @@ class DispatchService:
                 code="non-canonical-result",
             )
         return raw
-
-
-    @staticmethod
-    def _fit(tool_name: str, tr: ToolResult, ordinal: "int | None") -> ToolResult:
-        carded = ordinal is not None and tr.rich is not None
-        payload = tr.rich if carded and tr.rich is not None else tr.body
-        if tool_name in (ReadAbility.NAME, TurnCompaction.NAME) or len(payload_text(payload)) <= READ_CAP_CHARS:
-            return tr
-        pointer = download(payload, tool_name)
-        if carded:
-            return ToolResult(status="error", body=pointer, meta=tr.meta, code="too-large")
-        return replace(tr, body=pointer)
 
     def _next_ordinal(self, tool_name: str) -> int:
         self._ordinals[tool_name] = self._ordinals.get(tool_name, 0) + 1

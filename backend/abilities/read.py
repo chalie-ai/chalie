@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import ClassVar
 
 from abilities._ability import Ability
-from abilities._result import READ_CAP_CHARS, ToolResult
+from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -63,22 +63,20 @@ class ReadAbility(Ability[ReadParamsBag]):
                     "The alias 'path' is also accepted."
                 ),
             },
-            Keys.offset: {
+            Keys.start_line: {
                 "type": "integer",
-                "minimum": 0,
+                "minimum": 1,
                 "description": (
-                    "Character position to start reading at, counted from 0. "
+                    "First line to read, counting from 1. "
                     "Leave out to start at the beginning of the file."
                 ),
             },
-            Keys.length: {
+            Keys.end_line: {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": READ_CAP_CHARS,
                 "description": (
-                    f"How many characters to read from the offset, up to "
-                    f"{READ_CAP_CHARS} characters. Leave out to read to the end "
-                    f"of the file."
+                    "Last line to read; this line is included in the result. "
+                    "Leave out to read to the end of the file."
                 ),
             },
         },
@@ -128,47 +126,33 @@ class ReadAbility(Ability[ReadParamsBag]):
         except NoTextContent as e:
             return ToolResult.err(str(e), code="no-text-content", source=source)
 
-        return self._read_window(text, params, source=source)
+        return self._filter_text(text, params, source=source)
 
-    def _read_window(
+    def _filter_text(
         self,
         text: str,
         params: ReadParamsBag,
         *,
         source: str,
     ) -> ToolResult:
-        offset = params.offset
-        total = len(text)
+        lines = text.splitlines(keepends=True)
+        total = len(lines)
 
-        if offset >= total and text:
+        if params.start_line is None and params.end_line is None:
+            return ToolResult.ok(text, source=source, total_lines=total)
+
+        start = params.start_line or 1
+        end = params.end_line or total
+        if start > total:
             return ToolResult.err(
-                f"Offset {offset} is past the end of the file. "
-                f"The file is {total} characters long.",
-                code="offset-out-of-range",
+                f"Line number {start} exceeds file length ({total} lines).",
+                code="line-out-of-range",
+                hint=f"The file has {total} lines.",
                 source=source,
             )
-
-        chunk = text[offset : offset + params.length] if params.length is not None else text[offset:]
-        if len(chunk) > READ_CAP_CHARS:
-            return ToolResult.err(
-                (
-                    f"This file can't be read because it exceeds {READ_CAP_CHARS} "
-                    f"character limit. The file is {total} characters long. Use the "
-                    f"{self.NAME} tool again with {Keys.offset} and {Keys.length} to "
-                    f"read it in smaller chunks."
-                ),
-                code="too-large",
-                total_chars=total,
-                source=source,
-            )
-
-        if offset == 0 and len(chunk) == total:
-            return ToolResult.ok(text, source=source)
+        if end > total:
+            end = total
+        chunk = "".join(lines[start - 1 : end])
         return ToolResult.ok(
-            chunk,
-            source=source,
-            offset=offset,
-            length=len(chunk),
-            total_chars=total,
-            partial=True,
+            chunk, source=source, lines=f"{start}-{end}", total_lines=total, partial=True,
         )

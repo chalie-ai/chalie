@@ -48,7 +48,7 @@ watch(
       <pre v-if="view.kind === 'command'" class="call-detail__box call-detail__code">{{ view.command }}</pre>
       <template v-else-if="view.kind === 'read'">
         <p class="call-detail__text">{{ view.source }}</p>
-        <p v-if="view.chars" class="call-detail__label">{{ view.chars }}</p>
+        <p v-if="view.lines" class="call-detail__label">{{ view.lines }}</p>
       </template>
       <template v-else-if="view.kind === 'edit' || view.kind === 'write'">
         <p class="call-detail__text">{{ view.path }}</p>

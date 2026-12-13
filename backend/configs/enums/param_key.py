@@ -1,12 +1,3 @@
-# Copyright 2026 Chalie AI
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-
-
 from __future__ import annotations
 
 from enum import StrEnum
@@ -51,6 +42,7 @@ class Keys(StrEnum):
     dtstart = "dtstart"
     duration_seconds = "duration_seconds"
     edits = "edits"
+    end_line = "end_line"
     entity_id = "entity_id"
     file_path = "file_path"
     frequency = "frequency"
@@ -72,7 +64,6 @@ class Keys(StrEnum):
     kind = "kind"
     label = "label"
     language = "language"
-    length = "length"
     limit = "limit"
     line = "line"
     list = "list"  # noqa: A003 — member name mirrors the wire key (shadows builtin)
@@ -84,7 +75,6 @@ class Keys(StrEnum):
     multi_select = "multi_select"
     name_ = "name"
     new_path = "new_path"
-    offset = "offset"
     operation = "operation"
     page = "page"
     path = "path"
@@ -113,6 +103,7 @@ class Keys(StrEnum):
     size = "size"
     source = "source"
     start_at = "start_at"
+    start_line = "start_line"
     status = "status"
     subject = "subject"
     subtitle = "subtitle"

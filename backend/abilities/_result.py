@@ -7,7 +7,6 @@ from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from configs.enums.param_key import Keys
 from services.tmp_storage import new_tmp_path
 
 if TYPE_CHECKING:
@@ -28,9 +27,6 @@ def truncate(
     return kept + suffix, True
 
 
-READ_CAP_CHARS = 5_000
-
-
 def payload_text(payload: "str | Mapping[str, object] | Sequence[object]") -> str:
     if isinstance(payload, str):
         return payload
@@ -48,17 +44,12 @@ def _line_per_line(value: object) -> object:
 
 
 def download(payload: "str | Mapping[str, object] | Sequence[object]", name: str) -> str:
-    from abilities.read import ReadAbility  # noqa: PLC0415
-
     text = payload if isinstance(payload, str) else json.dumps(
         _line_per_line(payload), ensure_ascii=False, indent=2,
     )
     path = new_tmp_path(f"{name}_{sha256(text.encode()).hexdigest()[:16]}.md")
     Path(path).write_text(text, encoding="utf-8")
-    return (
-        f"Result is too large. Result saved at {path}. Use {ReadAbility.NAME} again with "
-        f"{Keys.offset} and {Keys.length} to read it in smaller chunks."
-    )
+    return path
 
 
 @dataclass(frozen=True, slots=True)

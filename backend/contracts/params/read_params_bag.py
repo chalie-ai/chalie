@@ -3,38 +3,35 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Self
 
-from abilities._result import READ_CAP_CHARS, ToolResult
+from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 
 
 @dataclass(frozen=True, slots=True)
 class ReadParamsBag(ParamBag):
-    """Typed input of the read tool: a file path plus an optional character window (offset, length)."""
+    """``source`` — the file path to read. ``start_line`` / ``end_line`` —
+    optional line window, counted from 1, ``end_line`` inclusive."""
 
     source: str
-    offset: int
-    length: int | None
+    start_line: int | None
+    end_line: int | None
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
         source = cls.require_str(params, Keys.source)
         if isinstance(source, ToolResult):
             return source
-        offset = cls.opt_int(params, Keys.offset, lo=0)
-        if isinstance(offset, ToolResult):
-            return offset
-        length = cls.opt_int(params, Keys.length, lo=1)
-        if isinstance(length, ToolResult):
-            return length
-        if length is not None and length > READ_CAP_CHARS:
+        start_line = cls.opt_int(params, Keys.start_line, lo=1)
+        if isinstance(start_line, ToolResult):
+            return start_line
+        end_line = cls.opt_int(params, Keys.end_line, lo=1)
+        if isinstance(end_line, ToolResult):
+            return end_line
+        if start_line is not None and end_line is not None and end_line < start_line:
             return ToolResult.err(
-                f"'{Keys.length}' must be an integer ≤ {READ_CAP_CHARS}.",
+                "'end_line' must be greater than or equal to 'start_line'.",
                 code="invalid-param",
-                hint=f"got {length}; pass at most {READ_CAP_CHARS} characters per call.",
+                hint="swap the two values so end_line ≥ start_line.",
             )
-        return cls(
-            source=source,
-            offset=offset if offset is not None else 0,
-            length=length,
-        )
+        return cls(source=source, start_line=start_line, end_line=end_line)
