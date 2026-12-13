@@ -313,16 +313,23 @@ function focusAtEnd(): void {
 let _dockResizeObserver: ResizeObserver | null = null;
 
 let _unsubVoiceTranscript: (() => void) | null = null;
+let _voiceSessionFocused = false;
+
+watch(recorderState, (state) => {
+  if (state === 'recording') _voiceSessionFocused = false;
+});
 
 function onVoiceTranscript({ text: transcript }: { text: string }): void {
   if (!isActiveDock.value) return;
   text.value = transcript;
   nextTick(() => {
-    textareaRef.value?.focus();
     const el = textareaRef.value;
-    if (el) {
-      el.selectionStart = el.selectionEnd = el.value.length;
+    if (!el) return;
+    if (!_voiceSessionFocused) {
+      el.focus();
+      _voiceSessionFocused = true;
     }
+    el.selectionStart = el.selectionEnd = el.value.length;
   });
 }
 

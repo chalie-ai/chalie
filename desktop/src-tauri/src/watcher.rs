@@ -331,7 +331,10 @@ fn back_on_the_server(window: &WebviewWindow, address: &ServerAddress, wizard: O
     let back = match showing {
         Some(url) if is_served_by(&url, address) && !is_login_page(&url) => window.reload(),
         _ => match address.base_url() {
-            Ok(root) => window.navigate(root),
+            Ok(root) => {
+                session::allow_server_speech(window.app_handle(), &root);
+                window.navigate(root)
+            }
             Err(problem) => {
                 log::warn!("the window could not be put back on {address}: {problem}");
                 return;

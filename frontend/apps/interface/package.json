@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@chalie/shared": "workspace:*",
+    "@tauri-apps/api": "^2.9.0",
     "pinia": "^2.2.0",
     "vue": "^3.5.0"
   },

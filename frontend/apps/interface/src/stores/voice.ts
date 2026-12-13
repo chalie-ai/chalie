@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import type { WakeLockHandle } from '@chalie/shared';
 import { webPlatformAdapter as adapter } from '@chalie/shared';
 import { voice } from '../api/voice';
@@ -33,6 +34,21 @@ const CAPTURE_ERROR_MESSAGES: Record<string, string> = {
   NotSupportedError: UNSUPPORTED_MESSAGE,
 };
 
+const NATIVE_SILENCE_MS = 2500;
+
+const NATIVE_START_ERROR_MESSAGES: Record<string, string> = {
+  PERMISSION_DENIED:
+    "Chalie isn't allowed to use the microphone or speech recognition. Turn them on in your iPhone's Settings and try again.",
+  RECOGNIZER_UNAVAILABLE: "Dictation isn't available on this iPhone right now. Try again in a moment.",
+  LOCALE_UNSUPPORTED:
+    "Dictation doesn't support your iPhone's language. Switch the device language and try again.",
+  START_FAILED: GENERIC_MESSAGE,
+};
+
+function supportsNativeDictation(): boolean {
+  return window.chalieApp?.platform === 'ios' && isTauri();
+}
+
 export const useVoiceStore = defineStore('voice', () => {
   const available = ref(false);
   const loading = ref(true);
@@ -43,8 +59,15 @@ export const useVoiceStore = defineStore('voice', () => {
   let _audioChunks: Blob[] = [];
   let _maxRecordTimer: ReturnType<typeof setTimeout> | null = null;
   let _wakeLock: WakeLockHandle | null = null;
+  let _nativeSession = false;
+  let _silenceTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function checkAvailability(): Promise<void> {
+    if (supportsNativeDictation()) {
+      available.value = true;
+      loading.value = false;
+      return;
+    }
     const deadline = Date.now() + MAX_POLL_MS;
     for (;;) {
       try {
@@ -75,10 +98,18 @@ export const useVoiceStore = defineStore('voice', () => {
 
   async function toggleRecording(): Promise<void> {
     if (recorderState.value === 'recording') {
-      await _stopAndUpload();
+      if (_nativeSession) {
+        await _stopNative();
+      } else {
+        await _stopAndUpload();
+      }
       return;
     }
     if (recorderState.value !== 'idle') return;
+    if (supportsNativeDictation()) {
+      await _startNative();
+      return;
+    }
     await _startRecording();
   }
 
@@ -160,6 +191,80 @@ export const useVoiceStore = defineStore('voice', () => {
     }
   }
 
+  async function _startNative(): Promise<void> {
+    const session = useSessionStore();
+    _nativeSession = true;
+    recorderState.value = 'recording';
+
+    const channel = new Channel<{ text?: unknown }>();
+    channel.onmessage = (message: { text?: unknown }): void => {
+      const text = typeof message.text === 'string' ? message.text : '';
+      if (text) emit('chalie:voice-transcript', { text });
+      if (_silenceTimer !== null) {
+        clearTimeout(_silenceTimer);
+        _silenceTimer = null;
+      }
+      if (text && recorderState.value === 'recording') {
+        _silenceTimer = setTimeout(() => {
+          if (recorderState.value === 'recording') void _stopNative();
+        }, NATIVE_SILENCE_MS);
+      }
+    };
+
+    try {
+      await invoke('plugin:stt|start', { channel });
+    } catch (err: unknown) {
+      const code = typeof err === 'string' ? err : err instanceof Error ? err.message : '';
+      session.errorMessage = NATIVE_START_ERROR_MESSAGES[code] ?? GENERIC_MESSAGE;
+      _nativeSession = false;
+      recorderState.value = 'idle';
+      return;
+    }
+
+    if (!_nativeSession || recorderState.value !== 'recording') {
+      void invoke('plugin:stt|stop').catch((err: unknown) => {
+        console.debug('[voice] native stop after early cancel:', err);
+      });
+      recorderState.value = 'idle';
+      return;
+    }
+
+    session.errorMessage = null;
+
+    _wakeLock = adapter.createWakeLock();
+    void _wakeLock.acquire();
+
+    _maxRecordTimer = setTimeout(() => {
+      if (recorderState.value === 'recording') void _stopNative();
+    }, MAX_RECORD_MS);
+  }
+
+  async function _stopNative(): Promise<void> {
+    if (!_nativeSession || recorderState.value !== 'recording') return;
+    _nativeSession = false;
+
+    if (_maxRecordTimer !== null) {
+      clearTimeout(_maxRecordTimer);
+      _maxRecordTimer = null;
+    }
+    if (_silenceTimer !== null) {
+      clearTimeout(_silenceTimer);
+      _silenceTimer = null;
+    }
+
+    recorderState.value = 'uploading';
+    void _wakeLock?.release();
+
+    try {
+      await invoke('plugin:stt|stop');
+    } catch (err: unknown) {
+      console.error('[VoiceRecorder] native STT stop error:', err);
+      useSessionStore().errorMessage = 'Transcription failed';
+    } finally {
+      recorderState.value = 'idle';
+    }
+  }
+
   async function _convertToWav(chunks: Blob[], mimeType: string): Promise<File> {
     const blob = new Blob(chunks, { type: mimeType });
     const arrayBuffer = await blob.arrayBuffer();
@@ -229,6 +334,16 @@ export const useVoiceStore = defineStore('voice', () => {
     if (_maxRecordTimer !== null) {
       clearTimeout(_maxRecordTimer);
       _maxRecordTimer = null;
+    }
+    if (_silenceTimer !== null) {
+      clearTimeout(_silenceTimer);
+      _silenceTimer = null;
+    }
+    if (_nativeSession) {
+      _nativeSession = false;
+      void invoke('plugin:stt|stop').catch((err: unknown) => {
+        console.debug('[voice] native stop on destroy:', err);
+      });
     }
     if (_mediaRecorder && _mediaRecorder.state !== 'inactive') {
       try {

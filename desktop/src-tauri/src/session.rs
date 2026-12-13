@@ -1,7 +1,11 @@
 #[cfg(target_os = "ios")]
+use std::collections::HashSet;
+#[cfg(target_os = "ios")]
+use std::sync::Mutex;
+#[cfg(target_os = "ios")]
 use tauri::webview::cookie::time::OffsetDateTime;
 use tauri::webview::Cookie;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Url, WebviewWindow};
 
 use crate::config::{self, Credentials, Mode, Scheme, ServerAddress, ServerConfig};
 #[cfg(target_os = "ios")]
@@ -147,11 +151,47 @@ async fn store_session_cookie(
 
 pub(crate) fn navigate_to_server(window: &WebviewWindow, address: &ServerAddress) -> AppResult<()> {
     let url = address.base_url()?;
+    allow_server_speech(window.app_handle(), &url);
     log::info!("navigating main window to {url}");
     window.navigate(url).map_err(|e| AppError::Webview {
         message: format!("the navigation was refused: {e}"),
     })
 }
+
+#[derive(Default)]
+#[cfg(target_os = "ios")]
+pub(crate) struct SpeechOrigins(Mutex<HashSet<String>>);
+
+#[cfg(target_os = "ios")]
+pub(crate) fn allow_server_speech(app: &AppHandle, url: &Url) {
+    let source = url.origin();
+    if !source.is_tuple() {
+        return;
+    }
+    let origin = source.ascii_serialization();
+    let Some(granted) = app.try_state::<SpeechOrigins>() else {
+        return;
+    };
+    let Ok(mut origins) = granted.0.lock() else {
+        return;
+    };
+    if !origins.insert(origin.clone()) {
+        return;
+    }
+    drop(origins);
+    let slug: String = origin.chars().filter(char::is_ascii_alphanumeric).collect();
+    let capability = tauri::ipc::CapabilityBuilder::new(format!("stt-{slug}"))
+        .remote(format!("{origin}/*"))
+        .window(watcher::MAIN_WINDOW)
+        .permission("stt:default");
+    match app.add_capability(capability) {
+        Ok(()) => log::info!("{origin} may ask this iPhone to turn speech into text"),
+        Err(problem) => log::warn!("{origin} was not allowed to dictate: {problem}"),
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+pub(crate) fn allow_server_speech(_app: &AppHandle, _url: &Url) {}
 
 #[cfg(not(target_os = "ios"))]
 fn confirm_cookie_stored(window: &WebviewWindow, host: &str) -> AppResult<()> {

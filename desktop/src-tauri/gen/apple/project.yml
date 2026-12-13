@@ -55,6 +55,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.9.0
         CFBundleVersion: "0.9.0"
+        NSSpeechRecognitionUsageDescription: Chalie turns your speech into text on this iPhone.
     entitlements:
       path: chalie-desktop_iOS/chalie-desktop_iOS.entitlements
     scheme:
