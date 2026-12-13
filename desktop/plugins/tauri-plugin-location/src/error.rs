@@ -7,8 +7,12 @@ pub enum Error {
     #[cfg(mobile)]
     #[error(transparent)]
     PluginInvoke(#[from] tauri::plugin::mobile::PluginInvokeError),
-    #[error("the device location is not available on this platform")]
-    Unsupported,
+    #[cfg(desktop)]
+    #[error("PERMISSION_DENIED")]
+    PermissionDenied,
+    #[cfg(desktop)]
+    #[error("LOCATION_UNAVAILABLE")]
+    Unavailable,
 }
 
 impl Serialize for Error {

@@ -56,7 +56,6 @@ pub fn run() {
             log::info!("log directory: {}", app.path().app_log_dir()?.display());
             #[cfg(desktop)]
             app.manage(install::InstallState::default());
-            #[cfg(target_os = "ios")]
             app.manage(session::DeviceOrigins::default());
             windows::open_main(app.handle())?;
             watcher::install(app.handle());
@@ -64,9 +63,9 @@ pub fn run() {
         });
 
     #[cfg(target_os = "ios")]
-    let builder = builder
-        .plugin(tauri_plugin_stt::init())
-        .plugin(tauri_plugin_location::init());
+    let builder = builder.plugin(tauri_plugin_stt::init());
+
+    let builder = builder.plugin(tauri_plugin_location::init());
 
     #[cfg(desktop)]
     let builder = builder

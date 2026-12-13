@@ -36,6 +36,7 @@
       "icons/icon.ico"
     ],
     "macOS": {
+      "minimumSystemVersion": "11.0",
       "entitlements": "Entitlements.plist",
       "infoPlist": "Info.macos.plist"
     },

@@ -34,7 +34,7 @@ const PLATFORM: &str = if cfg!(target_os = "ios") {
 const FEATURES: &[&str] = if cfg!(target_os = "ios") {
     &["dictation", "location"]
 } else {
-    &[]
+    &["location"]
 };
 
 #[derive(Debug)]

@@ -21,7 +21,7 @@ pub struct Location<R: Runtime> {
 }
 
 impl<R: Runtime> Location<R> {
-    pub fn current(&self) -> crate::Result<Position> {
+    pub async fn current(&self) -> crate::Result<Position> {
         self.handle
             .run_mobile_plugin("current", ())
             .map_err(Into::into)

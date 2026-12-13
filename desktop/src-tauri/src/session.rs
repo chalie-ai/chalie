@@ -1,6 +1,4 @@
-#[cfg(target_os = "ios")]
 use std::collections::HashSet;
-#[cfg(target_os = "ios")]
 use std::sync::Mutex;
 #[cfg(target_os = "ios")]
 use tauri::webview::cookie::time::OffsetDateTime;
@@ -16,6 +14,12 @@ use crate::watcher;
 use crate::windows;
 
 pub(crate) const MIN_SERVER_VERSION: &str = env!("CHALIE_MIN_SERVER_VERSION");
+
+const DEVICE_PERMISSIONS: &[&str] = if cfg!(target_os = "ios") {
+    &["stt:default", "location:default"]
+} else {
+    &["location:default"]
+};
 
 pub(crate) async fn connect_and_show(
     window: &WebviewWindow,
@@ -160,10 +164,8 @@ pub(crate) fn navigate_to_server(window: &WebviewWindow, address: &ServerAddress
 }
 
 #[derive(Default)]
-#[cfg(target_os = "ios")]
 pub(crate) struct DeviceOrigins(Mutex<HashSet<String>>);
 
-#[cfg(target_os = "ios")]
 pub(crate) fn allow_server_device_features(app: &AppHandle, url: &Url) {
     let source = url.origin();
     if !source.is_tuple() {
@@ -181,19 +183,17 @@ pub(crate) fn allow_server_device_features(app: &AppHandle, url: &Url) {
     }
     drop(origins);
     let slug: String = origin.chars().filter(char::is_ascii_alphanumeric).collect();
-    let capability = tauri::ipc::CapabilityBuilder::new(format!("device-{slug}"))
-        .remote(format!("{origin}/*"))
-        .window(watcher::MAIN_WINDOW)
-        .permission("stt:default")
-        .permission("location:default");
+    let capability = DEVICE_PERMISSIONS.iter().fold(
+        tauri::ipc::CapabilityBuilder::new(format!("device-{slug}"))
+            .remote(format!("{origin}/*"))
+            .window(watcher::MAIN_WINDOW),
+        |capability, permission| capability.permission(*permission),
+    );
     match app.add_capability(capability) {
-        Ok(()) => log::info!("{origin} may use this iPhone's dictation and location"),
-        Err(problem) => log::warn!("{origin} was not allowed dictation and location: {problem}"),
+        Ok(()) => log::info!("{origin} may use {DEVICE_PERMISSIONS:?} on this device"),
+        Err(problem) => log::warn!("{origin} was not allowed {DEVICE_PERMISSIONS:?}: {problem}"),
     }
 }
-
-#[cfg(not(target_os = "ios"))]
-pub(crate) fn allow_server_device_features(_app: &AppHandle, _url: &Url) {}
 
 #[cfg(not(target_os = "ios"))]
 fn confirm_cookie_stored(window: &WebviewWindow, host: &str) -> AppResult<()> {
