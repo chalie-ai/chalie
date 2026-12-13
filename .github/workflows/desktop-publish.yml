@@ -2,7 +2,7 @@ name: Publish Desktop App
 
 on:
   push:
-    tags: ['v*.*.*']
+    tags: ['app-v*.*.*']
   workflow_dispatch:
     inputs:
       tag:
@@ -54,7 +54,7 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_ID_CERT }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
         run: |
-          version="${TAG#v}"
+          version="${TAG#app-v}"
           version="${version%%-*}"
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag $TAG does not carry a major.minor.patch version"; exit 1; }
           pnpm tauri build --config "{\"version\":\"$version\"}"
@@ -82,8 +82,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           prerelease=()
-          [[ $TAG == *-* ]] && prerelease=(--prerelease)
+          [[ ${TAG#app-v} == *-* ]] && prerelease=(--prerelease)
           gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" "${prerelease[@]}" \
+            || gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" --latest=false "${prerelease[@]}" \
             || gh release view "$TAG" >/dev/null
           gh release upload "$TAG" Chalie.dmg --clobber

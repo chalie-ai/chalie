@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 
 import { system } from '../api';
-import { webPlatformAdapter } from '@chalie/shared';
+import { hasNativeFeature, webPlatformAdapter } from '@chalie/shared';
 import { emit } from './useEventBus';
 
 const HEARTBEAT_INTERVAL = 5 * 60 * 1000;
@@ -127,7 +127,7 @@ function _getPreferences() {
 }
 
 function _usesNativeLocation(): boolean {
-  return window.chalieApp?.platform === 'ios' && isTauri();
+  return hasNativeFeature('location') && isTauri();
 }
 
 async function _getGrantedLocation(): Promise<{ lat: number; lon: number } | null> {

@@ -3,7 +3,7 @@ name: Publish iOS App
 on:
   push:
     branches: ['rc-*']
-    tags: ['v*.*.*']
+    tags: ['app-v*.*.*']
 
 permissions:
   contents: read
@@ -23,12 +23,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Read the version the server reports
+      - name: Pick the app version
         run: |
-          version="$(tr -d '[:space:]' < VERSION)"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            version="${GITHUB_REF_NAME#app-v}"
+          else
+            version="0.1.$(date -u +%y%m%d)"
+          fi
+          final=false
+          [[ $GITHUB_REF_TYPE == tag && $version != *-* ]] && final=true
           version="${version%%-*}"
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION does not hold a major.minor.patch version"; exit 1; }
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$version is not a major.minor.patch version"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "FINAL=$final" >> "$GITHUB_ENV"
 
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -106,13 +113,13 @@ jobs:
           echo "IPA=${ipas[0]}" >> "$GITHUB_ENV"
 
       - name: Upload to TestFlight
-        if: github.ref_type != 'tag' || contains(github.ref_name, '-')
+        if: env.FINAL != 'true'
         run: |
           xcrun altool --upload-app --type ios --file "$IPA" \
             --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
 
       - name: Submit to App Review
-        if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
+        if: env.FINAL == 'true'
         env:
           REVIEW_SERVER: ${{ secrets.APPSTORE_REVIEW_SERVER }}
           REVIEW_USER: ${{ secrets.APPSTORE_REVIEW_USER }}

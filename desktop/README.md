@@ -111,9 +111,22 @@ pnpm tauri dev      # run the app against the Vite dev server
 pnpm tauri build    # .app and .dmg in src-tauri/target/release/bundle/
 ```
 
-A local build is unsigned. Pushing a `v*.*.*` tag builds the release copy on CI,
-signed with the project's Developer ID and notarized by Apple, and attaches it to
-the tag's GitHub release as `Chalie.dmg`.
+A local build is unsigned. Pushing an `app-v0.1.<yymmdd>` tag builds the release
+copy on CI, signed with the project's Developer ID and notarized by Apple, and
+attaches it to the tag's GitHub release as `Chalie.dmg`. The same tag sends the
+iPhone app to App Review; a push to an `rc-*` branch sends it to TestFlight.
+
+## Versions
+
+The app has its own version line, `0.1.<yymmdd>`, separate from the server's.
+Every build records the server `VERSION` of the commit it was built from as the
+oldest server it opens. An older server gets an "Update your server" screen; a
+server that is the same or newer always opens. The screen offers an Update button
+only when the latest server release is new enough.
+
+The app tells the server's page which native features it has in
+`window.chalieApp.features`. The page uses dictation or location through the app
+only when they are listed.
 
 ## Gates
 

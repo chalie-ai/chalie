@@ -16,9 +16,9 @@ const RELOAD: &str = "reload";
 
 const CHANGE_SERVER: &str = "change-server";
 
-const VERSION_MISMATCH: &str = "version-mismatch";
+const SERVER_UPDATE: &str = "server-update";
 
-const WIZARD_FLAGS: [&str; 2] = [CHANGE_SERVER, VERSION_MISMATCH];
+const WIZARD_FLAGS: [&str; 2] = [CHANGE_SERVER, SERVER_UPDATE];
 
 #[cfg(desktop)]
 const CHANGE_SERVER_MENU: &str = "change-server-menu";
@@ -29,6 +29,12 @@ const PLATFORM: &str = if cfg!(target_os = "ios") {
     "ios"
 } else {
     "macos"
+};
+
+const FEATURES: &[&str] = if cfg!(target_os = "ios") {
+    &["dictation", "location"]
+} else {
+    &[]
 };
 
 #[derive(Debug)]
@@ -96,6 +102,7 @@ fn flag_page(wizard: &Url, flag: &str) -> Url {
 fn app_flag(wizard: &Url) -> String {
     let flag = serde_json::json!({
         "platform": PLATFORM,
+        "features": FEATURES,
         "changeServerUrl": flag_page(wizard, CHANGE_SERVER).to_string(),
     });
     format!(
@@ -257,18 +264,17 @@ fn watch_returns(app: &AppHandle, window: &WebviewWindow) {
     });
 }
 
-pub(crate) fn show_version_mismatch(window: &WebviewWindow) -> AppResult<()> {
-    let page = flag_target(window.app_handle(), VERSION_MISMATCH).map_err(|problem| {
-        AppError::Webview {
+pub(crate) fn show_server_update(window: &WebviewWindow) -> AppResult<()> {
+    let page =
+        flag_target(window.app_handle(), SERVER_UPDATE).map_err(|problem| AppError::Webview {
             message: format!("the app's own page is not known: {problem}"),
-        }
-    })?;
+        })?;
     if window.url().ok().as_ref() == Some(&page) {
         return Ok(());
     }
-    log::info!("showing the version notice at {page}");
+    log::info!("showing the server update notice at {page}");
     window.navigate(page).map_err(|problem| AppError::Webview {
-        message: format!("the version notice was not shown: {problem}"),
+        message: format!("the server update notice was not shown: {problem}"),
     })
 }
 

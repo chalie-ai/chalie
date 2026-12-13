@@ -105,7 +105,7 @@ pub(crate) fn came_back(app: &AppHandle) {
         let Some(window) = checking.get_webview_window(MAIN_WINDOW) else {
             return;
         };
-        show_version_notice(&checking, &window, &config.address).await;
+        show_update_notice(&window, &config.address).await;
     });
 }
 
@@ -160,7 +160,7 @@ impl Watch {
                     self.answering = true;
                     log::info!("{} is answering again", config.address);
                 }
-                if show_version_notice(&self.app, &window, &config.address).await {
+                if show_update_notice(&window, &config.address).await {
                     return;
                 }
                 if !status.has_session {
@@ -305,19 +305,15 @@ fn showing_wizard_page(wizard: Option<&Url>, page: Option<&Url>) -> bool {
     page.is_some_and(|page| windows::shows_wizard_page(page, wizard))
 }
 
-async fn show_version_notice(
-    app: &AppHandle,
-    window: &WebviewWindow,
-    address: &ServerAddress,
-) -> bool {
+async fn show_update_notice(window: &WebviewWindow, address: &ServerAddress) -> bool {
     if !window.url().is_ok_and(|url| is_served_by(&url, address)) {
         return false;
     }
-    if !session::versions_mismatch(app, address).await {
+    if !session::server_too_old(address).await {
         return false;
     }
-    if let Err(problem) = windows::show_version_mismatch(window) {
-        log::warn!("the version notice could not be shown: {problem}");
+    if let Err(problem) = windows::show_server_update(window) {
+        log::warn!("the server update notice could not be shown: {problem}");
     }
     true
 }

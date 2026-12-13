@@ -37,10 +37,11 @@ export interface AutoConnectResult {
   username: string | null;
 }
 
-export interface VersionStatus {
-  app: string;
+export interface ServerUpdateStatus {
   server: string;
-  server_is_older: boolean;
+  minimum: string;
+  below_minimum: boolean;
+  can_update: boolean;
   address: string;
 }
 
@@ -88,8 +89,8 @@ export function createAccount(
   return invoke<void>('create_account', { address, username, password });
 }
 
-export function versionStatus(): Promise<VersionStatus> {
-  return invoke<VersionStatus>('version_status');
+export function serverUpdateStatus(): Promise<ServerUpdateStatus> {
+  return invoke<ServerUpdateStatus>('server_update_status');
 }
 
 export function updateServer(): Promise<UpdateStarted> {

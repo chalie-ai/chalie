@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use reqwest::header::{COOKIE, RETRY_AFTER, SET_COOKIE};
+use reqwest::header::{COOKIE, RETRY_AFTER, SET_COOKIE, USER_AGENT};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tauri::webview::Cookie;
@@ -20,6 +20,8 @@ const LOGIN_PATH: &str = "api/auth/login";
 const REGISTER_PATH: &str = "api/auth/register";
 const LET_IN_PATH: &str = "api/threads/all?limit=1";
 const UPDATE_PATH: &str = "api/system/update";
+const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/chalie-ai/chalie/releases/latest";
+const RELEASE_USER_AGENT: &str = "Chalie-app";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -82,24 +84,57 @@ pub(crate) async fn version(address: &ServerAddress) -> AppResult<String> {
     Ok(health(&client(None)?, address).await?.version)
 }
 
-pub(crate) fn versions_differ(app: &str, server: &str) -> bool {
-    core(app) != core(server)
+pub(crate) fn versions_differ(before: &str, after: &str) -> bool {
+    core(before) != core(after)
 }
 
-pub(crate) fn server_is_older(app: &str, server: &str) -> bool {
-    let (app, server) = (numbers(app), numbers(server));
-    let places = app.len().max(server.len());
-    padded(&server, places) < padded(&app, places)
+pub(crate) fn is_below(version: &str, minimum: &str) -> bool {
+    let (Some(version), Some(minimum)) = (numbers(version), numbers(minimum)) else {
+        return false;
+    };
+    let places = version.len().max(minimum.len());
+    padded(&version, places) < padded(&minimum, places)
+}
+
+pub(crate) async fn latest_release() -> AppResult<String> {
+    #[derive(Deserialize)]
+    struct Release {
+        tag_name: String,
+    }
+
+    let url = Url::parse(LATEST_RELEASE_URL).map_err(|e| AppError::InvalidAddress {
+        message: format!("{LATEST_RELEASE_URL}: {e}"),
+    })?;
+    let response = client(None)?
+        .get(url.clone())
+        .header(USER_AGENT, RELEASE_USER_AGENT)
+        .send()
+        .await
+        .map_err(|e| send_failed(&url, &e))?;
+    if !response.status().is_success() {
+        return Err(not_chalie(&url, response.status()));
+    }
+    let release = response
+        .json::<Release>()
+        .await
+        .map_err(|e| AppError::NotChalie {
+            message: format!("{url} did not name the latest release: {e}"),
+        })?;
+    Ok(release
+        .tag_name
+        .strip_prefix('v')
+        .unwrap_or(&release.tag_name)
+        .to_string())
 }
 
 fn core(version: &str) -> &str {
     version.split('-').next().unwrap_or(version)
 }
 
-fn numbers(version: &str) -> Vec<u64> {
-    core(version)
+fn numbers(version: &str) -> Option<Vec<u64>> {
+    core(version.trim())
         .split('.')
-        .filter_map(|part| part.parse().ok())
+        .map(|part| part.parse().ok())
         .collect()
 }
 

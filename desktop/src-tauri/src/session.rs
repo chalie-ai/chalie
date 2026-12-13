@@ -15,6 +15,8 @@ use crate::server::{self, SessionCookie, SESSION_COOKIE_NAME};
 use crate::watcher;
 use crate::windows;
 
+pub(crate) const MIN_SERVER_VERSION: &str = env!("CHALIE_MIN_SERVER_VERSION");
+
 pub(crate) async fn connect_and_show(
     window: &WebviewWindow,
     address: &ServerAddress,
@@ -49,10 +51,10 @@ pub(crate) async fn show(
         mode,
         credentials: credentials.cloned(),
     };
-    let mismatch = versions_mismatch(window.app_handle(), address).await;
+    let too_old = server_too_old(address).await;
     hand_over_session(window, address, session, move |window| {
         config::write(window.app_handle(), &saved)?;
-        go_to_server(window, &saved.address, mismatch)
+        go_to_server(window, &saved.address, too_old)
     })
     .await?;
     watcher::arm(window.app_handle(), address);
@@ -60,19 +62,18 @@ pub(crate) async fn show(
 }
 
 pub(crate) async fn enter(window: &WebviewWindow, address: &ServerAddress) -> AppResult<()> {
-    let mismatch = versions_mismatch(window.app_handle(), address).await;
-    go_to_server(window, address, mismatch)
+    let too_old = server_too_old(address).await;
+    go_to_server(window, address, too_old)
 }
 
-fn go_to_server(window: &WebviewWindow, address: &ServerAddress, mismatch: bool) -> AppResult<()> {
-    if mismatch {
-        return windows::show_version_mismatch(window);
+fn go_to_server(window: &WebviewWindow, address: &ServerAddress, too_old: bool) -> AppResult<()> {
+    if too_old {
+        return windows::show_server_update(window);
     }
     navigate_to_server(window, address)
 }
 
-pub(crate) async fn versions_mismatch(app: &AppHandle, address: &ServerAddress) -> bool {
-    let installed = app.package_info().version.to_string();
+pub(crate) async fn server_too_old(address: &ServerAddress) -> bool {
     let server = match server::version(address).await {
         Ok(version) => version,
         Err(problem) => {
@@ -80,10 +81,10 @@ pub(crate) async fn versions_mismatch(app: &AppHandle, address: &ServerAddress) 
             return false;
         }
     };
-    if !server::versions_differ(&installed, &server) {
+    if !server::is_below(&server, MIN_SERVER_VERSION) {
         return false;
     }
-    log::info!("this app is {installed} and {address} is {server}");
+    log::info!("{address} is {server}, below the {MIN_SERVER_VERSION} this app needs");
     true
 }
 

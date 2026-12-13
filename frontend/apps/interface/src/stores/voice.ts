@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import type { WakeLockHandle } from '@chalie/shared';
-import { webPlatformAdapter as adapter } from '@chalie/shared';
+import { hasNativeFeature, webPlatformAdapter as adapter } from '@chalie/shared';
 import { voice } from '../api/voice';
 import { emit } from '../composables/useEventBus';
 import { useSessionStore } from './session';
@@ -46,7 +46,7 @@ const NATIVE_START_ERROR_MESSAGES: Record<string, string> = {
 };
 
 function supportsNativeDictation(): boolean {
-  return window.chalieApp?.platform === 'ios' && isTauri();
+  return hasNativeFeature('dictation') && isTauri();
 }
 
 export const useVoiceStore = defineStore('voice', () => {

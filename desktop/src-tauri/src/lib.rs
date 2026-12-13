@@ -4,10 +4,10 @@ mod config;
 mod cookies;
 mod discovery;
 mod error;
-#[cfg(target_os = "ios")]
-mod keyboard;
 #[cfg(desktop)]
 mod install;
+#[cfg(target_os = "ios")]
+mod keyboard;
 mod server;
 mod session;
 mod watcher;
@@ -44,7 +44,7 @@ pub fn run() {
             #[cfg(desktop)]
             commands::install_local,
             commands::create_account,
-            commands::version_status,
+            commands::server_update_status,
             commands::update_server,
             commands::open_server,
         ])

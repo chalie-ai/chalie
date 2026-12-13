@@ -87,7 +87,9 @@ pub(crate) async fn discover() -> Vec<DiscoveredServer> {
                     break;
                 }
                 Ok(None) => {}
-                Err(problem) => log::warn!("a found Chalie was never checked to the end: {problem}"),
+                Err(problem) => {
+                    log::warn!("a found Chalie was never checked to the end: {problem}")
+                }
             }
         }
     }

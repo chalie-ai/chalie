@@ -40,10 +40,11 @@ pub(crate) struct AutoConnectResult {
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct VersionStatus {
-    app: String,
+pub(crate) struct ServerUpdateStatus {
     server: String,
-    server_is_older: bool,
+    minimum: String,
+    below_minimum: bool,
+    can_update: bool,
     address: String,
 }
 
@@ -220,21 +221,39 @@ pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnect
 }
 
 #[tauri::command]
-pub(crate) async fn version_status(app: AppHandle) -> AppResult<VersionStatus> {
+pub(crate) async fn server_update_status(app: AppHandle) -> AppResult<ServerUpdateStatus> {
     let config = saved_server(&app)?;
     let server = server::version(&config.address).await?;
-    let installed = app.package_info().version.to_string();
-    let older = server::server_is_older(&installed, &server);
+    let minimum = session::MIN_SERVER_VERSION;
+    let below_minimum = server::is_below(&server, minimum);
+    let can_update = below_minimum && latest_release_meets(minimum).await;
     log::info!(
-        "version status: this app is {installed} and {} is {server}",
+        "server update status: {} is {server}, this app needs {minimum}, update offered: {can_update}",
         config.address
     );
-    Ok(VersionStatus {
-        app: installed,
+    Ok(ServerUpdateStatus {
         server,
-        server_is_older: older,
+        minimum: minimum.to_string(),
+        below_minimum,
+        can_update,
         address: config.address.to_string(),
     })
+}
+
+async fn latest_release_meets(minimum: &str) -> bool {
+    match server::latest_release().await {
+        Ok(latest) => {
+            let meets = !server::is_below(&latest, minimum);
+            log::info!("the latest Chalie release is {latest}, meets {minimum}: {meets}");
+            meets
+        }
+        Err(problem) => {
+            log::info!(
+                "the latest Chalie release could not be read, so no update is offered: {problem}"
+            );
+            false
+        }
+    }
 }
 
 #[tauri::command]
