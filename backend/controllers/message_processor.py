@@ -851,6 +851,7 @@ class MessageProcessor:
                     formatted = self._format(response.text)
                     if answer_row is not None:
                         self.transcript_service.settle(answer_row)
+                        self.current_transcript_id = answer_row
                 else:
                     formatted = self._store(response.text, settled=not nudge)
                     if nudge and (response.text or "").strip():
