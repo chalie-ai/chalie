@@ -77,12 +77,13 @@ define_class!(
         #[unsafe(method(locationManager:didUpdateLocations:))]
         fn did_update_locations(
             &self,
-            _manager: &CLLocationManager,
+            manager: &CLLocationManager,
             locations: &NSArray<CLLocation>,
         ) {
             let Some(location) = locations.lastObject() else {
                 return;
             };
+            unsafe { manager.stopUpdatingLocation() };
             let coordinate = unsafe { location.coordinate() };
             self.answer(|| {
                 Ok(Position {
@@ -93,7 +94,8 @@ define_class!(
         }
 
         #[unsafe(method(locationManager:didFailWithError:))]
-        fn did_fail(&self, _manager: &CLLocationManager, _error: &NSError) {
+        fn did_fail(&self, manager: &CLLocationManager, _error: &NSError) {
+            unsafe { manager.stopUpdatingLocation() };
             self.answer(|| Err(Error::Unavailable));
         }
     }
@@ -134,7 +136,7 @@ impl Locator {
         } else if status == CLAuthorizationStatus::AuthorizedAlways
             || status == CLAuthorizationStatus::AuthorizedWhenInUse
         {
-            unsafe { manager.requestLocation() };
+            unsafe { manager.startUpdatingLocation() };
         } else {
             self.answer(|| Err(Error::PermissionDenied));
         }
