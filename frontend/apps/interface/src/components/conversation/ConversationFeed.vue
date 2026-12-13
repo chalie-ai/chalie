@@ -44,7 +44,8 @@ function _scrollToBottom(): void {
     el.scrollTop = el.scrollHeight;
     return;
   }
-  window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+  const page = document.documentElement;
+  window.scrollTo({ top: page.scrollHeight - page.clientHeight, behavior: 'instant' });
 }
 
 function _atBottom(): boolean {
