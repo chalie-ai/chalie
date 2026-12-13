@@ -1,16 +1,3 @@
-"""
-UserDeviceAbility — the user's device, network, battery and display
-preferences on demand, read from the latest client heartbeat.
-
-The interface posts a heartbeat every few minutes and the backend persists it
-as the telemetry snapshot. None of that reaches the prompt on its own: the
-model calls this tool when a reply depends on the user's hardware or
-connection — screen size or input method, battery level, whether they are on
-a slow or metered connection, dark mode, reduced motion. It takes no
-parameters. The heartbeat's locale fields are carried by the system prompt
-instead, and the raw coordinates never leave the backend.
-"""
-
 from typing import ClassVar
 
 from abilities._ability import Ability
@@ -23,25 +10,27 @@ from services.telemetry_service import TelemetryService
 
 class UserDeviceAbility(Ability[UserDeviceParamsBag]):
     PARAMS: ClassVar[type[ParamBag] | None] = UserDeviceParamsBag
-    SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("device", "battery", "network", "screen")
+    SEARCHABLE_AS: ClassVar[tuple[str, ...]] = (
+        "device", "battery", "network", "screen", "location", "timezone",
+        "where am i", "time zone",
+    )
     NAME: ClassVar[str] = "user_device"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.INFORMATION
-
-    #: Heartbeat groups the tool returns, in this order. Anything else in the
-    #: snapshot (locale fields, coordinates, bookkeeping) stays out.
-    _GROUPS: ClassVar[tuple[str, ...]] = ("device", "network", "battery", "preferences")
 
     _PARAMETERS: ClassVar[dict[str, object]] = {"type": "object", "properties": {}}
 
     def get_summary(self) -> str:
         return (
-            "Returns info regarding user's device: hardware class, platform, "
-            "screen, input method, network type, battery level and display "
-            "preferences from the latest client heartbeat. Takes no parameters."
+            "Returns the full telemetry snapshot from the latest client heartbeat: "
+            "where the user is (location, time zone), their device, network, battery, "
+            "screen and display preferences, plus locale, language and currency. "
+            "Takes no parameters."
         )
 
     def get_examples(self) -> list[str]:
         return [
+            "where am I right now?",
+            "what time zone am I in?",
             "what device am I using right now?",
             "is my battery running low?",
             "am I on wifi or mobile data?",
@@ -51,16 +40,16 @@ class UserDeviceAbility(Ability[UserDeviceParamsBag]):
         ]
 
     def get_search_tooltip(self) -> str:
-        return "Returns info regarding user's device"
+        return "Returns the user's device, location and telemetry snapshot"
 
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
 
     def run(self, params: UserDeviceParamsBag) -> ToolResult:
         snapshot = TelemetryService.read().as_dict()
-        groups = {name: snapshot[name] for name in self._GROUPS if isinstance(snapshot.get(name), dict)}
-        if not groups:
+        payload = {key: value for key, value in snapshot.items() if not key.startswith("_")}
+        if not payload:
             return ToolResult.no_results(
                 hint="No heartbeat from the user's interface yet; device info arrives once it is open.",
             )
-        return ToolResult.ok(groups)
+        return ToolResult.ok(payload)

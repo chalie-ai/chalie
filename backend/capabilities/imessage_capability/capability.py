@@ -1,19 +1,3 @@
-"""iMessage capability — text the user through the Messages app on this Mac.
-
-The user gives the phone number or Apple ID email they use for iMessage, the
-handle. Setup hands Messages one confirmation for it and stores the handle only
-when Messages takes it, so a setup that cannot send keeps nothing. Every send
-goes to that one handle: there is no other recipient to choose. A send is a
-text, a voice note made from an audio file, or both, the text first.
-
-Messages is driven through ``osascript``. The script is fixed text read from
-stdin; the handle, the message and the audio file's path reach it as arguments
-(``on run argv``), so nothing the user or the model writes ever becomes part of
-the script. Success means Messages accepted the message, which is all
-AppleScript can tell; whether it arrived is not known. An audio file is
-handed to Messages at the path it was given.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -39,21 +23,12 @@ _AUTOMATION_HINT = (
 )
 _K_HANDLE = "imessage:handle"
 
-# Long enough for the first send, which waits while macOS asks the user
-# whether the app that runs Chalie may control Messages.
 _SEND_TIMEOUT_SECONDS = 60
 
-# AppleScript's "not allowed to send Apple events" error.
 _NOT_PERMITTED = "-1743"
 
 _RESULT_TAG = "CHALIE_IMESSAGE"
 
-# The service is picked by type: looking a chat up by its id fails on current
-# macOS. An empty message or path means that part is not sent. The phase says
-# how far the send got: nothing handed over, the first part being handed over,
-# or the text taken and the voice note failing. The error number is written out
-# by hand because some locales render its minus sign as a character that is
-# not "-".
 _SEND_SCRIPT = f"""\
 on run argv
     set thePhase to "before_send"
@@ -89,9 +64,6 @@ end asciiNumber
 
 
 def _hand_to_messages(handle: str, text: str, attachment: str = "") -> str | None:
-    """Hand *text*, then the file at *attachment*, to Messages for *handle*;
-    an empty one is not sent. ``None`` when Messages took them, otherwise why
-    not, saying so whenever something may have been sent anyway."""
     if not AVAILABLE:
         return APPLE_ONLY
     try:
@@ -115,7 +87,6 @@ def _hand_to_messages(handle: str, text: str, attachment: str = "") -> str | Non
 
 
 def _outcome(done: subprocess.CompletedProcess[str]) -> str | None:
-    """Read the one result line the script returns."""
     line = done.stdout.strip()
     if not line.startswith(f"{_RESULT_TAG}\t"):
         detail = done.stderr.strip() or line or f"osascript exited with code {done.returncode}."
@@ -153,13 +124,8 @@ class ImessageCapability(AbstractCapability):
     def unavailable_reason(self) -> str | None:
         return None if AVAILABLE else APPLE_ONLY
 
-    # ── Lifecycle ────────────────────────────────────────────────────
 
     def configure(self, credentials: dict[str, object]) -> None:
-        """Hand Messages the confirmation for the handle in *credentials*,
-        then store the handle. Every setup starts afresh, so the old
-        connection ends first; a failure keeps nothing and raises
-        ``ValueError`` saying why."""
         self.disconnect()
         handle = str(credentials.get("handle") or "").strip()
         error = _hand_to_messages(handle, _CONFIRMATION) if handle else _NO_HANDLE
@@ -172,9 +138,6 @@ class ImessageCapability(AbstractCapability):
         logger.info("[imessage] Connected.")
 
     def connect(self) -> bool:
-        """Connected exactly when a handle is stored and this is a Mac.
-        Nothing is sent, so a restart never depends on Messages. A locked
-        vault raises ``VaultLockedError``, as for every capability."""
         self._connected = AVAILABLE and bool(self.load_credential(_K_HANDLE))
         return self._connected
 
@@ -185,31 +148,23 @@ class ImessageCapability(AbstractCapability):
         logger.info("[imessage] Disconnected and the handle removed.")
 
     def status_note(self) -> str | None:
-        """Why the last setup failed, or where messages go."""
         if self._failure:
             return self._failure
         handle = self.load_credential(_K_HANDLE) if self.is_connected() else None
         return f"Messages go to {handle}." if handle else None
 
-    # ── Cognitive pipeline ───────────────────────────────────────────
 
     def ingest(self) -> list[object]:
-        """Chalie reads no iMessage inbox."""
         return []
 
     def understand(self, items: list[object]) -> list[object]:
         return items
 
     def _do_monitor(self) -> None:
-        """Nothing to poll: Chalie only sends."""
         return
 
-    # ── Sending ──────────────────────────────────────────────────────
 
     def send(self, message: str, audio: str | None = None) -> dict[str, object]:
-        """Hand *message*, then the audio file at *audio* as a voice note, to
-        Messages for the user's handle; a blank message is not sent. A success
-        names the handle in ``to``; a failure is an ``error`` text."""
         handle = self.load_credential(_K_HANDLE)
         if not handle:
             return {"error": _NOT_CONNECTED}
@@ -221,9 +176,8 @@ class ImessageCapability(AbstractCapability):
             return {"error": error}
         return {"to": handle}
 
-    # ── Tool handlers ────────────────────────────────────────────────
 
-    def _th_send(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_send(self, params: dict[str, object]) -> dict[str, object]:
         return self.send(str(params.get(Keys.message) or ""), audio=str(params.get(Keys.audio) or "") or None)
 
     def get_tools(self) -> list[dict[str, object]]:

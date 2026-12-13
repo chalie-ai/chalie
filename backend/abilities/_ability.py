@@ -50,7 +50,6 @@ class Ability(ABC, Generic[B]):
 
     def __init__(self, mp: "MessageProcessor | None" = None) -> None:
         self.mp = mp
-        self.telemetry: "dict[str, object] | None" = None
         self.tool_call_id: "int | None" = None
 
 

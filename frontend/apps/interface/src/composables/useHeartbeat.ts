@@ -4,7 +4,7 @@ import { system } from '../api';
 import { hasNativeFeature, webPlatformAdapter } from '@chalie/shared';
 import { emit } from './useEventBus';
 
-const HEARTBEAT_INTERVAL = 5 * 60 * 1000;
+const HEARTBEAT_INTERVAL = 10 * 60 * 1000;
 const GEO_TIMEOUT        = 10_000;
 const GEO_MAX_AGE        = 0;
 
@@ -45,13 +45,11 @@ export interface HeartbeatApi {
   start(): void;
   stop(): void;
   onAuthFailure(cb: () => void): void;
-  requestLocationPermission(): Promise<void>;
 }
 
 let _interval: ReturnType<typeof setInterval> | null = null;
 let _authFailureCb: (() => void) | null = null;
 let _authFailureFired = false;
-let _onVisibilityChange: (() => void) | null = null;
 
 function _classifyDeviceClass(coarse: boolean, minDim: number): 'phone' | 'tablet' | 'desktop' {
   if (coarse && minDim < 600) return 'phone';
@@ -164,13 +162,7 @@ async function _buildContextPayload(): Promise<Record<string, unknown>> {
   ctx['device'] = _detectDevice();
 
   const network = _getNetwork();
-  if (network) {
-    ctx['network'] = network;
-    if (network.effective_type) ctx['connection'] = network.effective_type;
-  } else {
-    const conn = (navigator as Navigator & { connection?: NetworkInformation }).connection;
-    if (conn?.effectiveType) ctx['connection'] = conn.effectiveType;
-  }
+  if (network) ctx['network'] = network;
 
   const battery = await _getBattery();
   if (battery) ctx['battery'] = battery;
@@ -207,19 +199,29 @@ async function _sendContext(): Promise<void> {
   await _checkAuth();
 }
 
+async function _requestLocationPermission(): Promise<void> {
+  if (_usesNativeLocation() || !navigator.geolocation) return;
+  try {
+    await webPlatformAdapter.getCurrentPosition({
+      timeout: GEO_TIMEOUT,
+      maximumAge: GEO_MAX_AGE,
+    });
+  } catch (e) {
+    console.warn('[heartbeat] geolocation request failed:', e);
+  }
+}
+
+async function _sendOnLoad(): Promise<void> {
+  await _requestLocationPermission();
+  await _sendContext();
+}
+
 function start(): void {
   if (_interval !== null) return;
 
-  void _sendContext();
+  void _sendOnLoad();
 
   _interval = setInterval(() => { void _sendContext(); }, HEARTBEAT_INTERVAL);
-
-  _onVisibilityChange = () => {
-    if (document.visibilityState === 'visible' && !_authFailureFired) {
-      void _sendContext();
-    }
-  };
-  document.addEventListener('visibilitychange', _onVisibilityChange);
 }
 
 function stop(): void {
@@ -227,38 +229,16 @@ function stop(): void {
     clearInterval(_interval);
     _interval = null;
   }
-  if (_onVisibilityChange !== null) {
-    document.removeEventListener('visibilitychange', _onVisibilityChange);
-    _onVisibilityChange = null;
-  }
 }
 
 function onAuthFailure(cb: () => void): void {
   _authFailureCb = cb;
 }
 
-async function requestLocationPermission(): Promise<void> {
-  if (_usesNativeLocation()) {
-    await _sendContext();
-    return;
-  }
-  if (!navigator.geolocation) return;
-  try {
-    await webPlatformAdapter.getCurrentPosition({
-      timeout: GEO_TIMEOUT,
-      maximumAge: GEO_MAX_AGE,
-    });
-    await _sendContext();
-  } catch (e) {
-    console.warn('[heartbeat] geolocation request failed:', e);
-  }
-}
-
 const _heartbeatApi: HeartbeatApi = {
   start,
   stop,
   onAuthFailure,
-  requestLocationPermission,
 };
 
 export function useHeartbeat(): HeartbeatApi {

@@ -1,5 +1,3 @@
-
-
 from __future__ import annotations
 
 import json
@@ -26,9 +24,6 @@ logger = logging.getLogger(__name__)
 
 _MANIFEST_PATH = FileMapperService.get_capabilities_path("mail_capability", "manifest.yaml")
 
-# ---------------------------------------------------------------------------
-# Credential key names (unified mail namespace)
-# ---------------------------------------------------------------------------
 
 _PLACEHOLDER_USERNAME = "{username}"
 _ERR_IMAP_NOT_CONNECTED = "Mail (IMAP) not connected."
@@ -54,11 +49,7 @@ _K_CALDAV_URL = "mail:caldav_url"
 _K_CARDDAV_URL = "mail:carddav_url"
 _K_PROTOCOLS = "mail:protocols"
 _K_IMAP_WATERMARK = "mail:imap_watermark"
-_K_WATERMARK = _K_IMAP_WATERMARK  # alias used by MailCapability
-
-
-# ---------------------------------------------------------------------------
-# MailCapability
+_K_WATERMARK = _K_IMAP_WATERMARK
 
 
 class MailCapability(AbstractCapability):
@@ -73,22 +64,15 @@ class MailCapability(AbstractCapability):
         self._carddav_ok: bool = False
         self._cycle_count: int = 0
 
-    # ------------------------------------------------------------------
-    # Identity
-    # ------------------------------------------------------------------
 
     def get_id(self) -> str:
         return "mail"
 
-    # ------------------------------------------------------------------
-    # Provider resolution
-    # ------------------------------------------------------------------
 
     def _resolve_provider(self, email: str) -> UnifiedProvider | None:
         provider = discover_provider(email)
         if provider is not None:
             return provider
-        # Fall back to stored connection fields (custom provider)
         imap_host = self.load_credential(_K_IMAP_HOST)
         if not imap_host:
             return None
@@ -104,9 +88,6 @@ class MailCapability(AbstractCapability):
             carddav_url=self.load_credential(_K_CARDDAV_URL) or None,
         )
 
-    # ------------------------------------------------------------------
-    # Lifecycle — configure helpers
-    # ------------------------------------------------------------------
 
     def _resolve_or_build_provider(self, email: str, credentials: dict[str, object]) -> UnifiedProvider:
         provider = discover_provider(email)
@@ -211,9 +192,6 @@ class MailCapability(AbstractCapability):
 
         return active
 
-    # ------------------------------------------------------------------
-    # Lifecycle — configure
-    # ------------------------------------------------------------------
 
     def configure(self, credentials: dict[str, object]) -> None:
         email = (cast(str, credentials.get("email") or credentials.get("username") or "")).strip()
@@ -243,9 +221,6 @@ class MailCapability(AbstractCapability):
                 f"[mail] Post-configure connect() failed for '{email}'."
             )
 
-    # ------------------------------------------------------------------
-    # Lifecycle — connect
-    # ------------------------------------------------------------------
 
     def connect(self) -> bool:
         email = self.load_credential(_K_EMAIL)
@@ -271,7 +246,6 @@ class MailCapability(AbstractCapability):
         self._caldav_ok = False
         self._carddav_ok = False
 
-        # --- IMAP ---
         if "imap" in protocols and provider.imap:
             try:
                 client = self._imap_handler.open_client(
@@ -291,7 +265,6 @@ class MailCapability(AbstractCapability):
             except Exception as exc:
                 logger.warning("[mail] IMAP connect failed: %s", exc)
 
-        # --- CalDAV ---
         if "caldav" in protocols and provider.caldav_url:
             caldav_url = provider.caldav_url.replace(_PLACEHOLDER_USERNAME, email)
             try:
@@ -304,7 +277,6 @@ class MailCapability(AbstractCapability):
             except Exception as exc:
                 logger.warning("[mail] CalDAV connect failed: %s", exc)
 
-        # --- CardDAV ---
         if "carddav" in protocols and provider.carddav_url:
             carddav_url = provider.carddav_url.replace(_PLACEHOLDER_USERNAME, email)
             try:
@@ -322,9 +294,6 @@ class MailCapability(AbstractCapability):
 
         return any_ok
 
-    # ------------------------------------------------------------------
-    # Lifecycle — disconnect
-    # ------------------------------------------------------------------
 
     def disconnect(self) -> None:
         self._imap_ok = False
@@ -336,9 +305,6 @@ class MailCapability(AbstractCapability):
         self.delete_credentials()
         logger.info("[mail] Disconnected and credentials removed.")
 
-    # ------------------------------------------------------------------
-    # Cognitive pipeline — ingest
-    # ------------------------------------------------------------------
 
     def ingest(self) -> list[object]:
         if not self.is_connected():
@@ -402,9 +368,6 @@ class MailCapability(AbstractCapability):
 
         return items
 
-    # ------------------------------------------------------------------
-    # Cognitive pipeline — understand
-    # ------------------------------------------------------------------
 
     def understand(self, items: list[object]) -> list[object]:
         if not items:
@@ -414,9 +377,6 @@ class MailCapability(AbstractCapability):
             self._imap_handler.understand(imap_items)
         return items
 
-    # ------------------------------------------------------------------
-    # Cognitive pipeline — monitor
-    # ------------------------------------------------------------------
 
     def _monitor_carddav(self, email: str, password: str, provider: UnifiedProvider) -> None:
         try:
@@ -446,9 +406,6 @@ class MailCapability(AbstractCapability):
 
         self._cycle_count += 1
 
-    # ------------------------------------------------------------------
-    # SMTP / guard helpers
-    # ------------------------------------------------------------------
 
     def _load_smtp_creds(self) -> SmtpCreds:
         smtp_host = self.load_credential(_K_SMTP_HOST)
@@ -462,9 +419,6 @@ class MailCapability(AbstractCapability):
             password=cast(str, self.load_credential(_K_PASSWORD)),
         )
 
-    # ------------------------------------------------------------------
-    # Tools — connection helpers
-    # ------------------------------------------------------------------
 
     def _open_imap_client(self) -> "_ImapClient | None":
         _email = self.load_credential(_K_EMAIL)
@@ -491,9 +445,6 @@ class MailCapability(AbstractCapability):
             url=_url, username=cast(str, _email), password=cast(str, _password)
         ))
 
-    # ------------------------------------------------------------------
-    # Tools — IMAP handler methods
-    # ------------------------------------------------------------------
 
     def _run_imap(
         self, fn: Callable[[_ImapClient], dict[str, object]],
@@ -514,28 +465,25 @@ class MailCapability(AbstractCapability):
         except Exception as exc:
             return {"error": str(exc)}
 
-    def _th_search_email(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_search_email(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_imap(lambda client: self._imap_handler.search(client, params))
 
-    def _th_read_email(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_read_email(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_imap(lambda client: self._imap_handler.read_email(client, params))
 
-    def _th_download_attachments(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_download_attachments(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_imap(lambda client: self._imap_handler.download_attachments(client, params))
 
-    def _th_draft_email(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_draft_email(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_imap(lambda client: self._imap_handler.draft_email(
             client, from_addr=cast(str, self.load_credential(_K_EMAIL)), params=params,
         ))
 
-    def _th_manage_email(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_manage_email(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_imap(lambda client: self._imap_handler.manage_email(client, params))
 
-    # ------------------------------------------------------------------
-    # Tools — SMTP handler methods
-    # ------------------------------------------------------------------
 
-    def _th_send_email(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_send_email(self, params: dict[str, object]) -> dict[str, object]:
         if not self._imap_ok:
             return {"error": _ERR_IMAP_NOT_CONNECTED}
         try:
@@ -544,7 +492,7 @@ class MailCapability(AbstractCapability):
         except Exception as exc:
             return {"error": str(exc)}
 
-    def _th_reply_email(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_reply_email(self, params: dict[str, object]) -> dict[str, object]:
         if not self._imap_ok:
             return {"error": _ERR_IMAP_NOT_CONNECTED}
         uid = params.get("uid")
@@ -585,7 +533,7 @@ class MailCapability(AbstractCapability):
         except Exception as exc:
             return {"error": str(exc)}
 
-    def _th_forward_email(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_forward_email(self, params: dict[str, object]) -> dict[str, object]:
         if not self._imap_ok:
             return {"error": _ERR_IMAP_NOT_CONNECTED}
         uid = params.get("uid")
@@ -636,9 +584,6 @@ class MailCapability(AbstractCapability):
         except Exception as exc:
             return {"error": str(exc)}
 
-    # ------------------------------------------------------------------
-    # Tools — CalDAV handler methods
-    # ------------------------------------------------------------------
 
     def _run_caldav(
         self, fn: Callable[[_CalDAVClient], dict[str, object]],
@@ -653,48 +598,42 @@ class MailCapability(AbstractCapability):
         except Exception as exc:
             return {"error": str(exc)}
 
-    def _th_create_event(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_create_event(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_caldav(lambda client: self._caldav_handler.create_event(client, params))
 
-    def _th_update_event(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_update_event(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_caldav(lambda client: self._caldav_handler.update_event(client, params))
 
-    def _th_delete_event(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_delete_event(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_caldav(lambda client: self._caldav_handler.delete_event(client, params))
 
-    def _th_list_events(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_list_events(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_caldav(lambda client: self._caldav_handler.list_events(client, params))
 
-    def _th_get_event(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_get_event(self, params: dict[str, object]) -> dict[str, object]:
         return self._run_caldav(lambda client: self._caldav_handler.get_event(client, params))
 
-    def _th_find_free_slots(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_find_free_slots(self, params: dict[str, object]) -> dict[str, object]:
         if not self._caldav_ok:
             return {"error": _ERR_CALDAV_NOT_CONNECTED}
         return self._caldav_handler.find_free_slots(params)
 
-    def _th_get_attendees(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_get_attendees(self, params: dict[str, object]) -> dict[str, object]:
         if not self._caldav_ok:
             return {"error": _ERR_CALDAV_NOT_CONNECTED}
         return self._caldav_handler.get_attendees(params)
 
-    # ------------------------------------------------------------------
-    # Tools — CardDAV handler methods
-    # ------------------------------------------------------------------
 
-    def _th_list_contacts(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_list_contacts(self, params: dict[str, object]) -> dict[str, object]:
         if not self._carddav_ok:
             return {"error": "Mail (CardDAV) not connected."}
         return self._carddav_handler.list_contacts(params)
 
-    def _th_get_contact(self, params: dict[str, object], telemetry: object = None) -> dict[str, object]:
+    def _th_get_contact(self, params: dict[str, object]) -> dict[str, object]:
         if not self._carddav_ok:
             return {"error": "Mail (CardDAV) not connected."}
         return self._carddav_handler.get_contact(params)
 
-    # ------------------------------------------------------------------
-    # Tools — builder helpers
-    # ------------------------------------------------------------------
 
     def _build_smtp_tools(self) -> list[dict[str, object]]:
         smtp_host = self.load_credential(_K_SMTP_HOST)
@@ -1026,9 +965,6 @@ class MailCapability(AbstractCapability):
             },
         ]
 
-    # ------------------------------------------------------------------
-    # Tools
-    # ------------------------------------------------------------------
 
     def get_tools(self) -> list[dict[str, object]]:
         tools: list[dict[str, object]] = []

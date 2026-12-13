@@ -1,10 +1,3 @@
-"""Tests for services.locale_service — the single localisation chokepoint.
-
-Uses the real telemetry JSON snapshot via the `db` fixture (which redirects
-the snapshot path into the test's tmp dir). No mocks. Tests the service's
-actual behavior: persist a heartbeat, call the service, verify the output.
-"""
-
 import sqlite3
 from datetime import datetime, timezone
 
@@ -12,7 +5,6 @@ import pytest
 
 
 def _seed_telemetry(db: sqlite3.Connection, **kwargs: object) -> None:
-    """Persist locale fields as a heartbeat snapshot, the way POST /health does."""
     from services.telemetry_service import TelemetryService
     TelemetryService.write(dict(kwargs))
 
@@ -20,23 +12,13 @@ def _seed_telemetry(db: sqlite3.Connection, **kwargs: object) -> None:
 @pytest.mark.unit
 class TestLocaleServiceReads:
     def test_reads_stored_values(self, db: sqlite3.Connection) -> None:
-        _seed_telemetry(
-            db, timezone="Europe/Malta", locale="en-MT", currency="EUR",
-            location={"lat": 35.899, "lon": 14.514}, location_name="Valletta",
-        )
-        from services.locale_service import get_timezone, get_locale, get_currency, get_location
+        _seed_telemetry(db, timezone="Europe/Malta")
+        from services.locale_service import get_timezone
         assert get_timezone().key == "Europe/Malta"
-        assert get_locale() == "en-MT"
-        assert get_currency() == "EUR"
-        assert get_location()["lat"] == 35.899
 
     def test_defaults_when_empty(self, db: sqlite3.Connection) -> None:
-        # Fresh db fixture = no snapshot file yet: the no-heartbeat state.
-        from services.locale_service import get_timezone, get_locale, get_currency, get_location
+        from services.locale_service import get_timezone
         assert get_timezone().key == "UTC"
-        assert get_locale() == "en-US"
-        assert get_currency() == "USD"
-        assert get_location()["lat"] is None
 
     def test_invalid_timezone_falls_back_to_utc(self, db: sqlite3.Connection) -> None:
         _seed_telemetry(db, timezone="Not/A/Zone")
@@ -67,15 +49,13 @@ class TestFormatDate:
 
 @pytest.mark.unit
 class TestCalculateInterval:
-    """calculate_interval returns (utc, local) tuple."""
-
     def test_returns_utc_and_local(self, db: sqlite3.Connection) -> None:
         _seed_telemetry(db, timezone="Europe/Malta")
         from services.locale_service import calculate_interval
         dt = datetime(2026, 5, 17, 10, 0, tzinfo=timezone.utc)
         utc_dt, local_dt = calculate_interval(dt, "day", 1)
         assert utc_dt == datetime(2026, 5, 18, 10, 0, tzinfo=timezone.utc)
-        assert local_dt.hour == 12  # Malta UTC+2 in May
+        assert local_dt.hour == 12
 
     def test_invalid_type_raises(self, db: sqlite3.Connection) -> None:
         from services.locale_service import calculate_interval

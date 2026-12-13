@@ -39,8 +39,6 @@ logger = logging.getLogger(__name__)
 health_ns = Namespace("health", description="Liveness, readiness, and metrics probes", path="/")
 system_ns = Namespace("system", description="System operations", path="/api/system")
 
-_SIGNAL_SOURCE_HEALTH = "/health"
-
 _RECORDS_LIMIT = 250
 _USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", *COMPACTIONS, "thinking")
 
@@ -79,21 +77,9 @@ def _health() -> Health:
     return Health(status="ok", version=APP_VERSION)
 
 
-def _absorb_heartbeat_signals(data: dict[str, object]) -> None:
-    from services.world_state import world_state, Signal
-    world_state.absorb(Signal(source=_SIGNAL_SOURCE_HEALTH, kind="heartbeat", payload=data))
-    device_class = data.get("device_class") or cast(dict[str, object], data.get("device") or {}).get("class")
-    if device_class:
-        world_state.absorb(Signal(source=_SIGNAL_SOURCE_HEALTH, kind="device", payload={"device_class": device_class}))
-
-
 def _persist_heartbeat(data: dict[str, object]) -> None:
     from services.client_context_service import ClientContextService
     ClientContextService().save(data)
-    try:
-        _absorb_heartbeat_signals(data)
-    except Exception as ws_err:
-        logger.warning(f"[HEALTH] Failed to absorb heartbeat signals into WorldState: {ws_err}")
 
 
 @health_ns.route("/health")

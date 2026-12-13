@@ -30,7 +30,7 @@ from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
 from services.markup import PROMPT_TAGS
 from services.personality.personality_service import personality_service
-from services.locale_service import get_timezone_abbreviation, read_locale_fields
+from services.locale_service import read_locale_fields
 from services.time_formatter_service import TimeFormatterService
 from services.turn_compaction_service import TurnCompactionService
 
@@ -168,20 +168,21 @@ class PromptService:
     def locale_line() -> str:
         fields = read_locale_fields()
         clauses: list[str] = []
-        if fields.get("location_name"):
-            clauses.append(f"User is currently in {fields['location_name']}.")
-        if abbreviation := get_timezone_abbreviation():
-            clauses.append(f"The timezone is {abbreviation}.")
-        language, currency = fields.get("language"), fields.get("currency")
-        if language and currency:
-            clauses.append(f"They prefer {language} and use the currency {currency}.")
-        elif language:
-            clauses.append(f"They prefer {language}.")
-        elif currency:
-            clauses.append(f"They use the currency {currency}.")
+        if locale := fields.get("locale"):
+            clauses.append(f"use the locale {locale}")
+        if language := fields.get("language"):
+            clauses.append(f"prefer {language}")
+        if currency := fields.get("currency"):
+            clauses.append(f"use the currency {currency}")
         if not clauses:
             return ""
-        return " ".join(clauses) + " Use this information to better tailor your response."
+        if len(clauses) == 1:
+            joined = clauses[0]
+        elif len(clauses) == 2:
+            joined = f"{clauses[0]} and {clauses[1]}"
+        else:
+            joined = f"{clauses[0]}, {clauses[1]} and {clauses[2]}"
+        return f"They {joined}. Use this information to better tailor your response."
 
     def _system_prompt_body(self) -> str:
         config = self.mp.config

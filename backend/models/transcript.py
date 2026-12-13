@@ -23,8 +23,7 @@ class Transcript(Model):
     __columns__: ClassVar[tuple[str, ...]] = (
         "id", "channel", "role", "content", "tool_call_id", "tool_name",
         "internal", "deliberation_score", "created_at", "xml_migrated",
-        "location_lat", "location_lon", "location_name", "turn_id", "settled",
-        "joined", "thread_id",
+        "turn_id", "settled", "joined", "thread_id",
     )
 
     @classmethod
@@ -40,9 +39,6 @@ class Transcript(Model):
     deliberation_score: float | None
     created_at: str
     xml_migrated: int
-    location_lat: float | None
-    location_lon: float | None
-    location_name: str | None
     turn_id: int | None
     settled: int
     joined: int

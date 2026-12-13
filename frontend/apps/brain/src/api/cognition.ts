@@ -33,9 +33,8 @@ export interface WorldTelemetry {
   device?: { class?: string; platform?: string; screen_w?: number; screen_h?: number } | null;
   battery?: { level?: number; charging?: boolean } | null;
   location_name?: string | null;
-  local_time?: string | null;
   timezone?: string | null;
-  connection?: string | null;
+  network?: { effective_type?: string; [k: string]: unknown } | null;
   preferences?: { color_scheme?: string; [k: string]: unknown } | null;
   [k: string]: unknown;
 }

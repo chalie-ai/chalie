@@ -27,8 +27,7 @@ const bgProcs = computed<(string | Record<string, unknown>)[]>(
 const deviceInfo = computed(() => telemetry.value.device || {});
 const battery = computed(() => telemetry.value.battery || {});
 const location = computed(() => telemetry.value.location_name || '');
-const localTime = computed(() => telemetry.value.local_time || '');
-const timezone = computed(() => telemetry.value.timezone || '');
+const network = computed(() => telemetry.value.network || {});
 const prefs = computed(() => telemetry.value.preferences || {});
 
 const signalEntries = computed(() => Object.entries(signals.value));
@@ -43,10 +42,6 @@ const deviceText = computed((): string => {
   return `${d.class || '—'} · ${d.platform || ''} · ${d.screen_w || '?'}×${d.screen_h || '?'}`;
 });
 
-// World telemetry tags like `[signal:news]` are bare brackets (no link target),
-// so the shared renderer leaves them as text — wrap them as world-tag chips here.
-// (?=(X))\1 emulates an atomic group — JS has no possessive quantifiers, so this
-// prevents char-by-char backtracking while probing for the closing bracket.
 function mdToHtml(md: string): string {
   return renderMd(md).replace(/\[(?=([^\]]+))\1\]/g, '<span class="world-tag">$1</span>');
 }
@@ -66,10 +61,6 @@ function mdToHtml(md: string): string {
               <td>{{ location || '—' }}</td>
             </tr>
             <tr>
-              <td class="key-cell">Local Time</td>
-              <td>{{ localTime }} ({{ timezone }})</td>
-            </tr>
-            <tr>
               <td class="key-cell">Device</td>
               <td>{{ deviceText }}</td>
             </tr>
@@ -79,7 +70,7 @@ function mdToHtml(md: string): string {
             </tr>
             <tr>
               <td class="key-cell">Network</td>
-              <td>{{ telemetry.connection || '—' }}</td>
+              <td>{{ network.effective_type || '—' }}</td>
             </tr>
             <tr>
               <td class="key-cell">Theme</td>

@@ -54,7 +54,6 @@ onMounted(() => {
   const heartbeat = useHeartbeat();
   heartbeat.onAuthFailure(handleAuthFailure);
   heartbeat.start();
-  void heartbeat.requestLocationPermission();
 
   globalThis.addEventListener('keydown', onSearchHotkey);
 });

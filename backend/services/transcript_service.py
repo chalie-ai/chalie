@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, cast
 
 from models.thread import Thread
@@ -10,8 +9,6 @@ from models.turn_signal import TurnSignal
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-
-logger = logging.getLogger(__name__)
 
 _NO_CEILING = 9223372036854775807
 
@@ -131,28 +128,11 @@ class TranscriptService:
         self, content: str, *, role: str, settled: int,
         tool_call_id: str | None = None, joined: bool = False,
     ) -> int:
-        loc = self._location()
         row = Transcript(
             channel=self.mp.channel, role=role, content=content,
             turn_id=self.mp.turn_id, thread_id=Thread.ensure(self.mp.channel, self.mp.turn_id),
             settled=settled, xml_migrated=1,
             deliberation_score=0.0,
-            location_lat=loc.get("lat"), location_lon=loc.get("lon"),
-            location_name=loc.get("name"),
             tool_call_id=tool_call_id, joined=int(joined),
         ).save()
         return cast("int", row.id)
-
-    def _location(self) -> dict[str, object]:
-        from configs.enums.channels import Channel  # noqa: PLC0415
-        if self.mp.channel != Channel.USER.value:
-            return {}
-        from services.locale_service import get_location  # noqa: PLC0415
-        try:
-            return get_location()
-        except Exception as exc:  # noqa: BLE001 — a geo hiccup must not lose the row
-            logger.warning(
-                "[TranscriptService] location backfill failed for %s: %s",
-                self.mp.channel, exc,
-            )
-            return {}

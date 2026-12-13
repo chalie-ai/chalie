@@ -9,6 +9,7 @@ from contracts.params.news_params_bag import CATEGORIES, NewsParamsBag
 from contracts.params.param_bag import ParamBag
 from services import news_sources
 from services.news_service import NewsService
+from services.telemetry_service import TelemetryService
 from exceptions import NewsFetchError
 
 logger = logging.getLogger(__name__)
@@ -91,10 +92,11 @@ class NewsAbility(Ability[NewsParamsBag]):
     def run(self, params: NewsParamsBag) -> ToolResult:
         query = params.query
         category = params.category
-        telemetry = self.telemetry or {}
+        location_name = TelemetryService.read().location_name or ""
+        country = location_name.rsplit(",", 1)[-1].strip() if location_name else ""
 
         svc = self._get_service()
-        country_code = self._resolve_country_code(telemetry.get("country"))
+        country_code = self._resolve_country_code(country)
 
         degraded = False
         if category:

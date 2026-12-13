@@ -1,12 +1,3 @@
-# Copyright 2026 Chalie AI
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-
-
 from __future__ import annotations
 
 import json
@@ -25,7 +16,6 @@ from abilities.turn_compaction import TurnCompaction
 from abilities._result import READ_CAP_CHARS, ToolResult, download, payload_text
 from exceptions import VaultLockedError
 from models.tool_call import ToolCall
-from services.client_context import ClientContext
 from services.policy_manager import PolicyManager
 
 if TYPE_CHECKING:
@@ -229,11 +219,6 @@ class DispatchService:
 
 
     def _run(self, ability: "Ability", params: dict[str, object], call_id: "int | None") -> ToolResult:
-        try:
-            ctx = ClientContext.current()
-            ability.telemetry = ctx.as_dict() if ctx else None
-        except Exception:  # noqa: BLE001
-            ability.telemetry = None
         ability.tool_call_id = call_id
 
         try:

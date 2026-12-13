@@ -1,5 +1,3 @@
-
-
 from __future__ import annotations
 
 import json
@@ -36,12 +34,10 @@ class UbiquitiCapability(AbstractCapability):
         self._verify_ssl: bool = False
         self._session: rest.Session | None = None
 
-    # ── Identity ─────────────────────────────────────────────────────
 
     def get_id(self) -> str:
         return "ubiquiti"
 
-    # ── Console session ──────────────────────────────────────────────
 
     def _console(self, origin: dict[str, object] | None, should_stop: Callable[[], bool] | None) -> rest.Console:
         return rest.Console(
@@ -60,7 +56,6 @@ class UbiquitiCapability(AbstractCapability):
         return self._session
 
     def _keep_session(self, session: rest.Session) -> None:
-        """Store a fresh console session over the one it replaces."""
         self.store_credential(_K_SESSION, json.dumps(session._asdict()))
         self._session = session
 
@@ -71,7 +66,6 @@ class UbiquitiCapability(AbstractCapability):
             return {"status": "error", "error": f"command is required for {action_name}"}
         return None
 
-    # ── Lifecycle ────────────────────────────────────────────────────
 
     def configure(self, credentials: dict[str, object]) -> None:
         url = (cast(str, credentials.get("url")) or "").strip().rstrip("/")
@@ -93,7 +87,6 @@ class UbiquitiCapability(AbstractCapability):
             url, site, verify_ssl, credentials.get("verify_ssl"),
         )
 
-        # A kept session belongs to the console and username it was made with.
         if self._session is not None and not self._session.made_with(url, username):
             self.delete_credentials()
             self._session = None
@@ -123,29 +116,19 @@ class UbiquitiCapability(AbstractCapability):
         return self._connected
 
     def disconnect(self) -> None:
-        """Forget the setup but keep the console session, so setting up the same
-        console and username again needs no new sign-in."""
         self._connected = False
         self.delete_credentials(keep=(_K_SESSION,))
         logger.info("[ubiquiti] Disconnected; setup removed, console session kept.")
 
-    # ── Cognitive pipeline ───────────────────────────────────────────
 
     def ingest(self) -> list[object]:
-        """Nothing is read in the background: a sign-in may wait on the user's
-        2FA code, so the console is reached only when a tool runs."""
         return []
 
     def understand(self, items: list[object]) -> list[object]:
         return items
 
     def _do_monitor(self) -> None:
-        """Nothing is checked: a sign-in may wait on the user's 2FA code, so the
-        console is reached only when a tool runs."""
-
-    # ── Tool handlers ────────────────────────────────────────────────
-    # ``origin`` and ``should_stop`` come from the run calling the tool: a code
-    # ask names its turn, and a stop ends the wait for a code.
+        ...
 
     def _require_connection(self) -> dict[str, object] | None:
         if not self.is_connected():
@@ -153,7 +136,7 @@ class UbiquitiCapability(AbstractCapability):
         return None
 
     def _th_list_devices(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection()
@@ -162,7 +145,7 @@ class UbiquitiCapability(AbstractCapability):
         return rest.list_devices(self._console(origin, should_stop))
 
     def _th_list_clients(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection()
@@ -172,7 +155,7 @@ class UbiquitiCapability(AbstractCapability):
                                  active_only=cast(bool, params.get("active_only", True)))
 
     def _th_get_info(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection()
@@ -181,7 +164,7 @@ class UbiquitiCapability(AbstractCapability):
         return rest.get_info(self._console(origin, should_stop), cast(str, params.get("target", "health")))
 
     def _th_control_client(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection() or self._require_mac_cmd(params, "control_client")
@@ -192,7 +175,7 @@ class UbiquitiCapability(AbstractCapability):
                                    cast(str, params["command"]), **extra)
 
     def _th_control_device(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection() or self._require_mac_cmd(params, "control_device")
@@ -203,7 +186,7 @@ class UbiquitiCapability(AbstractCapability):
                                    cast(str, params["command"]), **extra)
 
     def _th_manage_wlan(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection()
@@ -218,7 +201,7 @@ class UbiquitiCapability(AbstractCapability):
                                 cast(dict[str, object], params.get("updates", {})))
 
     def _th_manage_port_forward(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection()
@@ -234,7 +217,7 @@ class UbiquitiCapability(AbstractCapability):
                                         cast(dict[str, object], params.get("updates", {})))
 
     def _th_manage_traffic_rule(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection()
@@ -249,7 +232,7 @@ class UbiquitiCapability(AbstractCapability):
                                         cast(dict[str, object], params.get("updates", {})))
 
     def _th_authorize_guest(
-        self, params: dict[str, object], telemetry: object = None,
+        self, params: dict[str, object],
         origin: dict[str, object] | None = None, should_stop: Callable[[], bool] | None = None,
     ) -> dict[str, object]:
         err = self._require_connection()
@@ -268,7 +251,6 @@ class UbiquitiCapability(AbstractCapability):
         return rest.control_client(self._console(origin, should_stop), cast(str, mac), "authorize-guest",
                                    minutes=params.get("minutes", 60), **extra)
 
-    # ── Tool definitions ─────────────────────────────────────────────
 
     def get_tools(self) -> list[dict[str, object]]:
         return [
