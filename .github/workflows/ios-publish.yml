@@ -3,6 +3,7 @@ name: Publish iOS App
 on:
   push:
     branches: ['rc-*']
+    tags: ['v*.*.*']
 
 permissions:
   contents: read
@@ -94,7 +95,7 @@ jobs:
               --build-number "$GITHUB_RUN_NUMBER" \
               --config "{\"version\":\"$VERSION\"}"
 
-      - name: Upload to TestFlight
+      - name: Find the app package
         run: |
           shopt -s nullglob
           ipas=(desktop/src-tauri/gen/apple/build/arm64/*.ipa)
@@ -102,5 +103,30 @@ jobs:
             echo "expected exactly one app package, found ${#ipas[@]}: ${ipas[*]}"
             exit 1
           fi
-          xcrun altool --upload-app --type ios --file "${ipas[0]}" \
+          echo "IPA=${ipas[0]}" >> "$GITHUB_ENV"
+
+      - name: Upload to TestFlight
+        if: github.ref_type != 'tag' || contains(github.ref_name, '-')
+        run: |
+          xcrun altool --upload-app --type ios --file "$IPA" \
             --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+
+      - name: Submit to App Review
+        if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
+        env:
+          REVIEW_SERVER: ${{ secrets.APPSTORE_REVIEW_SERVER }}
+          REVIEW_USER: ${{ secrets.APPSTORE_REVIEW_USER }}
+          REVIEW_PASSWORD: ${{ secrets.APPSTORE_REVIEW_PASSWORD }}
+        run: |
+          [ -n "$REVIEW_SERVER" ] && [ -n "$REVIEW_USER" ] && [ -n "$REVIEW_PASSWORD" ] || { echo "the review server secrets are not set"; exit 1; }
+          umask 077
+          metadata="$RUNNER_TEMP/appstore-metadata"
+          cp -R desktop/appstore/metadata "$metadata"
+          printf '%s' "$REVIEW_USER" > "$metadata/review_information/demo_user.txt"
+          printf '%s' "$REVIEW_PASSWORD" > "$metadata/review_information/demo_password.txt"
+          printf '\n\nReview server address: %s\n' "$REVIEW_SERVER" >> "$metadata/review_information/notes.txt"
+          fastlane deliver --api_key_path "$RUNNER_TEMP/asc-key.json" --app_identifier ai.chalie.app \
+            --ipa "$IPA" --app_version "$VERSION" \
+            --metadata_path "$metadata" --screenshots_path desktop/appstore/screenshots --overwrite_screenshots true \
+            --submit_for_review true --automatic_release true --force true --run_precheck_before_submit false \
+            --submission_information '{"export_compliance_uses_encryption": false, "add_id_info_uses_idfa": false}'

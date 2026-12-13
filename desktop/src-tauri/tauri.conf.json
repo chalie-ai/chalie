@@ -41,7 +41,7 @@
     },
     "iOS": {
       "developmentTeam": "XRLZMC462N",
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "17.0"
     }
   }
 }

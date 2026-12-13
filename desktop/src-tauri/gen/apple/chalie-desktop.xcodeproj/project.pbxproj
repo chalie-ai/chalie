@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0455E01B30A391325C09EF59 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5445299A764AF5F049512BA8 /* UIKit.framework */; };
+		133A4C845D28350523ABF1A0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D7BB95509E5955CAF3E16E1A /* PrivacyInfo.xcprivacy */; };
 		13644FDEC04010F0CB11D96A /* assets in Resources */ = {isa = PBXBuildFile; fileRef = D60B01C8EA339EB427D14117 /* assets */; };
 		147B3A26BD89035F8C705B5B /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B6319A37F578F7CD6D261BD5 /* WebKit.framework */; };
 		2947DD78C5C45DAE8D36FC97 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 84AFF9FD9FDA14E3ADC2C9AD /* Metal.framework */; };
@@ -24,10 +25,12 @@
 /* Begin PBXFileReference section */
 		05CBEF31C6BBDDE00976C44C /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
 		0F7C4AD3468E14039A261F50 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		2CAC7CE51E5DE100EDAE8F58 /* cookies.rs */ = {isa = PBXFileReference; path = cookies.rs; sourceTree = "<group>"; };
 		38788EAC8D30CA20CB899593 /* discovery.rs */ = {isa = PBXFileReference; path = discovery.rs; sourceTree = "<group>"; };
 		3CD35E15554A9ECE3D59BEE8 /* session.rs */ = {isa = PBXFileReference; path = session.rs; sourceTree = "<group>"; };
 		5445299A764AF5F049512BA8 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		745C128DE78C22392E444593 /* chalie-desktop_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "chalie-desktop_iOS.entitlements"; sourceTree = "<group>"; };
+		7818CE473C984D32DBB0DC08 /* keyboard.rs */ = {isa = PBXFileReference; path = keyboard.rs; sourceTree = "<group>"; };
 		7EF3D2AB9A6BE76522F65D49 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		80CD99AD349987244424E5C2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8431AFF50220300C620473D5 /* error.rs */ = {isa = PBXFileReference; path = error.rs; sourceTree = "<group>"; };
@@ -44,6 +47,7 @@
 		C2AC2476C70610A53FC4A853 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		CAB257A457A465424A418B58 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		D60B01C8EA339EB427D14117 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		D7BB95509E5955CAF3E16E1A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E029557CBF5AF688A91E9E2A /* install.rs */ = {isa = PBXFileReference; path = install.rs; sourceTree = "<group>"; };
 		E26C8F2D9CF4D73790358D9D /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		E4E4E2C5DAA0DCC06F60A55F /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
@@ -105,6 +109,7 @@
 			children = (
 				745C128DE78C22392E444593 /* chalie-desktop_iOS.entitlements */,
 				BC8FBCA3F98309334BD03B94 /* Info.plist */,
+				D7BB95509E5955CAF3E16E1A /* PrivacyInfo.xcprivacy */,
 			);
 			path = "chalie-desktop_iOS";
 			sourceTree = "<group>";
@@ -131,9 +136,11 @@
 			children = (
 				05CBEF31C6BBDDE00976C44C /* commands.rs */,
 				8C87A106065F2A015357AEF3 /* config.rs */,
+				2CAC7CE51E5DE100EDAE8F58 /* cookies.rs */,
 				38788EAC8D30CA20CB899593 /* discovery.rs */,
 				8431AFF50220300C620473D5 /* error.rs */,
 				E029557CBF5AF688A91E9E2A /* install.rs */,
+				7818CE473C984D32DBB0DC08 /* keyboard.rs */,
 				C2AC2476C70610A53FC4A853 /* lib.rs */,
 				86502277068DD2EA067555B8 /* main.rs */,
 				8ED6D08B9424A68F5B970788 /* server.rs */,
@@ -231,6 +238,7 @@
 			files = (
 				7E5039BEFAB50B24148F1800 /* Assets.xcassets in Resources */,
 				6D7BAB7C5D36633616AE82F6 /* LaunchScreen.storyboard in Resources */,
+				133A4C845D28350523ABF1A0 /* PrivacyInfo.xcprivacy in Resources */,
 				13644FDEC04010F0CB11D96A /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -324,7 +332,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -415,7 +423,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
