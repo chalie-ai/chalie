@@ -6,6 +6,7 @@ defineProps<{ servers: DiscoveredServer[] }>();
 const emit = defineEmits<{
   (e: 'connect', server: DiscoveredServer): void;
   (e: 'manual'): void;
+  (e: 'search'): void;
 }>();
 
 function host(address: string): string {
@@ -28,6 +29,7 @@ function host(address: string): string {
     </div>
   </div>
 
+  <button type="button" class="btn btn-link" @click="emit('search')">Search again</button>
   <button type="button" class="btn btn-link" @click="emit('manual')">
     Connect to a different Chalie
   </button>

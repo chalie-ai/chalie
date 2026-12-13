@@ -364,6 +364,7 @@ function backToSaved(): void {
       :servers="servers"
       @connect="connectTo"
       @manual="askForAddress"
+      @search="search"
     />
 
     <NoServers
