@@ -4,5 +4,7 @@
 <dict>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Chalie uses the microphone when you press its microphone button, and turns what you say into text on this iPhone.</string>
 </dict>
 </plist>
