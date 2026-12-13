@@ -16,6 +16,8 @@ from services.websocket import Websocket
 if TYPE_CHECKING:
     from typing import Protocol
 
+    import numpy as np
+
     class _KokoroModel(Protocol):
         def create(self, text: str, voice: str, speed: float, lang: str) -> "tuple[object, int]": ...
 
@@ -35,6 +37,13 @@ class VoiceTranscriptService:
     MAX_SYNTHESIS_ATTEMPTS = 3
     SILENCE_PEAK_THRESHOLD = 0.001
     MIN_ENCODED_DURATION_RATIO = 0.9
+
+    LOUDNESS_TARGET_LUFS = -16.0
+    LOUDNESS_TOLERANCE_LU = 0.5
+    LOUDNESS_MAX_PASSES = 4
+    PEAK_CEILING_DBFS = -1.0
+    LIMITER_LOOKAHEAD_SECONDS = 0.005
+    LIMITER_RELEASE_SECONDS = 0.050
 
     MAX_TTS_CHUNK_CHARS = 320
     TTS_SILENCE_PAD_SECONDS = 0.15
@@ -199,6 +208,50 @@ class VoiceTranscriptService:
             and cls._encoded_audio_survived(audio_bytes, len(samples_arr) / sample_rate)
         )
 
+    @classmethod
+    def _limit(
+        cls,
+        samples: "np.ndarray[tuple[int], np.dtype[np.float64]]",
+        sample_rate: int,
+        ceiling: float,
+    ) -> "np.ndarray[tuple[int], np.dtype[np.float64]]":
+        import numpy as np
+
+        look = max(1, int(round(sample_rate * cls.LIMITER_LOOKAHEAD_SECONDS)))
+        release = max(1, int(round(sample_rate * cls.LIMITER_RELEASE_SECONDS)))
+        padded = np.concatenate([np.abs(samples), np.zeros(look, dtype=samples.dtype)])
+        envelope = np.max(np.lib.stride_tricks.sliding_window_view(padded, look + 1), axis=1)
+        needed = 20.0 * np.log10(ceiling / np.maximum(envelope, ceiling))
+        ramp = (-float(np.min(needed)) / release) * np.arange(needed.size, dtype=np.float64)
+        gains = 10.0 ** ((np.minimum.accumulate(needed - ramp) + ramp) / 20.0)
+        return samples * gains
+
+    @classmethod
+    def _level(cls, samples: object, sample_rate: int) -> object:
+        import numpy as np
+        import pyloudnorm as pyln
+
+        samples_arr = cast("np.ndarray[tuple[int], np.dtype[np.float32]]", samples)
+        arr = np.asarray(samples_arr, dtype=np.float64)
+        meter = pyln.Meter(sample_rate)
+        if sample_rate <= 0 or arr.size < meter.block_size * sample_rate:
+            return samples
+
+        ceiling = 10.0 ** (cls.PEAK_CEILING_DBFS / 20.0)
+        for _ in range(cls.LOUDNESS_MAX_PASSES):
+            loudness = meter.integrated_loudness(arr)
+            if not np.isfinite(loudness):
+                return samples
+            if (
+                abs(loudness - cls.LOUDNESS_TARGET_LUFS) <= cls.LOUDNESS_TOLERANCE_LU
+                and float(np.max(np.abs(arr))) <= ceiling
+            ):
+                return arr.astype(np.float32, copy=False)
+            arr = cls._limit(
+                arr * 10.0 ** ((cls.LOUDNESS_TARGET_LUFS - loudness) / 20.0), sample_rate, ceiling
+            )
+        return arr.astype(np.float32, copy=False)
+
     def synthesize(self, text: str) -> tuple[object, int, bytes]:
         cls = type(self)
         cleaned = SpokenTextService.speakable(text.strip())
@@ -250,6 +303,7 @@ class VoiceTranscriptService:
                 raise RuntimeError("Kokoro returned no sample rate")
             sr = rate
 
+        samples = cls._level(samples, sr)
         audio_bytes = self._audio_to_mp3_bytes(samples, sr)
         return samples, sr, audio_bytes
 

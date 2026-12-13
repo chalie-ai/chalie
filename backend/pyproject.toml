@@ -46,6 +46,7 @@ dependencies = [
     "kokoro-onnx>=0.5.0",
     "useful-moonshine-onnx>=20251121",
     "soundfile>=0.13.0",
+    "pyloudnorm>=0.1.1",
     "ddgs>=0.1.0",
     "cryptography>=43.0.0",
     # Snapshot Time-Machine zips: pyzipper writes/reads WZ-AES-256 archives and
