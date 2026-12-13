@@ -9,35 +9,17 @@ const password = ref('');
 const confirmPassword = ref('');
 const pending = ref(false);
 
-interface Toast {
-  id: number;
-  message: string;
-  type: 'success' | 'error' | 'info';
-}
-let nextId = 0;
-const toasts = ref<Toast[]>([]);
-
-const TOAST_VISIBLE_MS = 3000;
-
-function showToast(message: string, type: Toast['type'] = 'info'): void {
-  const id = ++nextId;
-  toasts.value.push({ id, message, type });
-  setTimeout(() => {
-    toasts.value = toasts.value.filter((t) => t.id !== id);
-  }, TOAST_VISIBLE_MS);
-}
-
 async function handleAccountSubmit(): Promise<void> {
   if (!username.value.trim()) {
-    showToast('Username required', 'error');
+    console.warn('[Onboarding] Username required');
     return;
   }
   if (password.value.length < 8) {
-    showToast('Password must be at least 8 characters', 'error');
+    console.warn('[Onboarding] Password must be at least 8 characters');
     return;
   }
   if (password.value !== confirmPassword.value) {
-    showToast('Passwords do not match', 'error');
+    console.warn('[Onboarding] Passwords do not match');
     return;
   }
 
@@ -53,11 +35,14 @@ async function handleAccountSubmit(): Promise<void> {
     window.location.replace(next === '/' ? '/brain/' : next);
   } catch (err) {
     if (err instanceof HttpError && err.status === 409) {
-      showToast('Account already exists', 'error');
+      console.warn('[Onboarding] Account already exists', err);
     } else if (err instanceof HttpError) {
-      showToast(err.error ?? `Failed to create account (HTTP ${err.status})`, 'error');
+      console.warn(
+        `[Onboarding] ${err.error ?? `Failed to create account (HTTP ${err.status})`}`,
+        err,
+      );
     } else {
-      showToast('Network error', 'error');
+      console.warn('[Onboarding] Network error', err);
     }
   } finally {
     pending.value = false;
@@ -124,12 +109,6 @@ async function handleAccountSubmit(): Promise<void> {
           </button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <div class="toast-container">
-    <div v-for="toast in toasts" :key="toast.id" class="toast" :class="`toast-${toast.type}`">
-      {{ toast.message }}
     </div>
   </div>
 </template>
@@ -220,44 +199,9 @@ async function handleAccountSubmit(): Promise<void> {
   flex: 1;
 }
 
-.toast-container {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  z-index: 10000;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  pointer-events: none;
-}
-
-.toast {
-  background: var(--surface-2);
-  padding: 12px 16px;
-  font-size: var(--fs-body);
-  font-weight: 500;
-  pointer-events: auto;
-
-  &.toast-success {
-    color: var(--allow-text);
-  }
-  &.toast-error {
-    color: var(--deny-text);
-  }
-  &.toast-info {
-    color: var(--pink-text);
-  }
-}
-
 @media (max-width: 600px) {
   .ob-card {
     padding: 24px;
-  }
-
-  .toast-container {
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
   }
 }
 </style>

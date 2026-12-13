@@ -8,7 +8,6 @@ import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
 import { turnSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
-import { showToast } from '../utils/toast';
 import {
   getTurnEl,
   isTurnWorking,
@@ -194,7 +193,6 @@ export const useSessionStore = defineStore('session', {
       if (threadId == null || threadId === NEW_THREAD_ID) {
         if (!result) return;
         this.listArchived = false;
-        showToast('New thread started.');
         return;
       }
       if (result?.queued) {
@@ -353,15 +351,11 @@ export const useSessionStore = defineStore('session', {
 
     async setThreadArchived(turnId: number, type: string, archived: boolean): Promise<void> {
       if (!(await this._fileThread(turnId, type, archived))) return;
-      if (!archived) {
-        showToast('Restored to your threads.', undefined, 4500);
-        return;
-      }
+      if (!archived) return;
       if (turnId === this.panelThreadId && type === this.panelType) {
         this.closeThreadPanel();
         this.listArchived = false;
       }
-      showToast('Thread archived.', () => void this._fileThread(turnId, type, false), 4500);
     },
 
     async _fileThread(turnId: number, type: string, archived: boolean): Promise<boolean> {
@@ -388,7 +382,6 @@ export const useSessionStore = defineStore('session', {
         this.closeThreadPanel();
       }
       void this.refreshArchivedCount();
-      showToast('Thread deleted.', undefined, 4500);
       return true;
     },
 

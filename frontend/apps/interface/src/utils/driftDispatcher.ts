@@ -1,7 +1,6 @@
 import type { DelegateRef, TurnExecutionState, WsPushEvent, WsTurnExecutionEvent } from '@chalie/shared';
 import { useAsksStore } from '@chalie/shared';
 import { conversation as convoApi } from '../api/conversation';
-import { showToast } from './toast';
 import { clearLiveTurn, finishLiveTool, setDelegateState, setLiveToolDelegate, startLiveTool } from './liveActTrail';
 import { reconcileCancelledTurn } from './cancelReconcile';
 import { isDelegateChannel } from './delegateChannel';
@@ -156,9 +155,6 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
       hooks().refreshArchivedCount?.();
       return true;
     }
-    case 'provider_retry':
-      showToast((data as { message?: string }).message ?? 'The AI provider had a problem — retrying…');
-      return true;
     case 'context_size': {
       if (turnId == null) return true;
       if (channel != null) return true;

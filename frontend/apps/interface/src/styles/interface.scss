@@ -381,7 +381,6 @@ body {
 .model-select__trigger:active,
 .model-select__item:active,
 .loading-overlay__skip:active,
-.chalie-toast__undo:active,
 .drawer-row:active {
   translate: 0 1px;
 }
@@ -671,26 +670,4 @@ body {
   select {
     font-size: 16px !important;
   }
-}
-
-.chalie-toast {
-  position: fixed;
-  left: 50%;
-  bottom: var(--space-xl);
-  transform: translateX(-50%);
-  z-index: 2000;
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  max-width: min(90vw, 28rem);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--surface-2);
-  color: var(--text);
-}
-.chalie-toast__undo {
-  border: 0;
-  background: none;
-  color: var(--pink-text);
-  font-weight: 600;
-  cursor: pointer;
 }

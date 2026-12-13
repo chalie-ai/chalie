@@ -1,12 +1,6 @@
 import { defineStore } from 'pinia';
-import { HttpError } from '@chalie/shared';
 import { deleteArtifact, listArtifacts, setArtifactVisibility } from '../api/artifacts';
 import type { Artifact, ArtifactVisibility } from '../api/artifacts';
-import { showToast } from '../utils/toast';
-
-function reason(action: string, err: unknown): string {
-  return err instanceof HttpError && err.error ? err.error : `Couldn't ${action}`;
-}
 
 export const useArtifactsStore = defineStore('artifacts', {
   state: () => ({
@@ -45,7 +39,7 @@ export const useArtifactsStore = defineStore('artifacts', {
       try {
         await setArtifactVisibility(name, visibility);
       } catch (err) {
-        showToast(reason('share that artifact', err));
+        console.warn('[Artifacts] Couldn\'t share that artifact', err);
         return;
       }
       this.items = this.items.map((item) => (item.name === name ? { ...item, visibility } : item));
@@ -55,7 +49,7 @@ export const useArtifactsStore = defineStore('artifacts', {
       try {
         await deleteArtifact(name);
       } catch (err) {
-        showToast(reason('delete that artifact', err));
+        console.warn('[Artifacts] Couldn\'t delete that artifact', err);
         return;
       }
       this.items = this.items.filter((item) => item.name !== name);

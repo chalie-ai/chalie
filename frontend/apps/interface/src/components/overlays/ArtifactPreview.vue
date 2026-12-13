@@ -4,7 +4,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useArtifactsStore } from '../../stores/artifacts';
 import { useSessionStore } from '../../stores/session';
 import type { ArtifactVisibility } from '../../api/artifacts';
-import { showToast } from '../../utils/toast';
 
 const artifacts = useArtifactsStore();
 const session = useSessionStore();
@@ -28,13 +27,12 @@ const visibility = computed<ArtifactVisibility>(
 
 async function copyLink(): Promise<void> {
   if (!navigator.clipboard) {
-    showToast("Couldn't copy that link");
+    console.warn('[ArtifactPreview] Copy failed');
     return;
   }
-  await navigator.clipboard.writeText(link.value).then(
-    () => showToast('Link copied'),
-    () => showToast("Couldn't copy that link"),
-  );
+  await navigator.clipboard.writeText(link.value).catch((err: unknown) => {
+    console.warn('[ArtifactPreview] Copy failed', err);
+  });
 }
 
 function openTab(): void {
