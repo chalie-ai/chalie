@@ -26,6 +26,19 @@
       </button>
     </div>
 
+    <audio
+      ref="audioEl"
+      class="voice-player__audio"
+      playsinline
+      preload="auto"
+      @play="_onPlay"
+      @pause="_onPause"
+      @ended="_onEnded"
+      @timeupdate="_updateProgress"
+      @durationchange="_syncDuration"
+      @error="_onError"
+    ></audio>
+
     <div v-show="uiState !== 'loading' && !errorMsg" class="voice-player__controls">
       <button
         ref="playBtnEl"
@@ -79,6 +92,7 @@ const props = withDefaults(defineProps<{ dockScope?: number | null }>(), {
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const playBtnEl = ref<HTMLButtonElement | null>(null);
 const progressEl = ref<HTMLInputElement | null>(null);
+const audioEl = ref<HTMLAudioElement | null>(null);
 
 const uiState = ref<'idle' | 'loading'>('idle');
 const errorMsg = ref<string | null>(null);
@@ -90,17 +104,7 @@ const timeLabel = ref('0:00 / 0:00');
 let _openGeneration = 0;
 let _fetchAbort: AbortController | null = null;
 
-let _audioCtx: AudioContext | null = null;
-
-let _ctxStateUnbind: (() => void) | null = null;
-
-let _buffer: AudioBuffer | null = null;
-let _currentSource: AudioBufferSourceNode | null = null;
-let _sourceStartCtxTime = 0;
-let _sourceStartOffset = 0;
-let _paused = false;
-let _pausedOffset = 0;
-let _progressTimer: ReturnType<typeof setInterval> | null = null;
+let _audioUrl: string | null = null;
 let _wakeLock: WakeLockHandle | null = null;
 
 let _boundKeydown: ((e: KeyboardEvent) => void) | null = null;
@@ -123,51 +127,6 @@ onBeforeUnmount(() => {
   _unbindKeyboard();
 });
 
-function _ensureContext(): AudioContext {
-  if (_audioCtx) return _audioCtx;
-  const ctx = webPlatformAdapter.createAudioContext();
-  _audioCtx = ctx;
-  const listener = (): void => _onCtxStateChange();
-  ctx.addEventListener('statechange', listener);
-  _ctxStateUnbind = () => ctx.removeEventListener('statechange', listener);
-  return ctx;
-}
-
-function _dropContext(): void {
-  _ctxStateUnbind?.();
-  _ctxStateUnbind = null;
-  void _audioCtx?.close().catch(() => {});
-  _audioCtx = null;
-}
-
-async function _resumeContext(ctx: AudioContext): Promise<boolean> {
-  if ((ctx.state as string) === 'running') return true;
-  try {
-    await ctx.resume();
-  } catch (err) {
-    console.debug('[VoicePlayer] resume failed:', err);
-  }
-  return (ctx.state as string) === 'running';
-}
-
-async function _revivedContext(): Promise<AudioContext | null> {
-  const ctx = _ensureContext();
-  if (await _resumeContext(ctx)) return ctx;
-  _dropContext();
-  const fresh = _ensureContext();
-  return (await _resumeContext(fresh)) ? fresh : null;
-}
-
-function _onCtxStateChange(): void {
-  if (_audioCtx && (_audioCtx.state as string) !== 'running' && isPlaying.value) {
-    _pausedOffset = _currentPosition();
-    _stopCurrentSource();
-    _paused = true;
-    isPlaying.value = false;
-    _stopProgressTimer();
-  }
-}
-
 async function _open(transcriptId: number): Promise<void> {
   _openGeneration += 1;
   const gen = _openGeneration;
@@ -175,11 +134,8 @@ async function _open(transcriptId: number): Promise<void> {
   _fetchAbort?.abort();
   _fetchAbort = new AbortController();
 
+  _revokeUrl();
   _resetPlayback();
-
-  _dropContext();
-  _ensureContext();
-  void _revivedContext();
 
   _showDialog();
   uiState.value = 'loading';
@@ -191,17 +147,18 @@ async function _open(transcriptId: number): Promise<void> {
     if (gen !== _openGeneration || !resp) return;
     if (!resp.ok) throw new Error('Speech is not available for this message');
 
-    const arrayBuf = await resp.arrayBuffer();
+    const blob = new Blob([await resp.arrayBuffer()], { type: 'audio/mpeg' });
     if (gen !== _openGeneration) return;
 
-    const buffer = await _decodeAudio(arrayBuf);
-    if (gen !== _openGeneration) return;
-
-    _buffer = buffer;
+    _revokeUrl();
+    const el = audioEl.value;
+    if (!el) return;
+    _audioUrl = URL.createObjectURL(blob);
+    el.src = _audioUrl;
     uiState.value = 'idle';
-    duration.value = buffer.duration || 0;
     progressValue.value = 0;
-    void _playBufferFrom(buffer, 0);
+    _setupMediaSession();
+    void _play();
   } catch (err: unknown) {
     if ((err as { name?: string }).name === 'AbortError') return;
     if (gen !== _openGeneration) return;
@@ -211,34 +168,30 @@ async function _open(transcriptId: number): Promise<void> {
   }
 }
 
-function _decodeAudio(arrayBuffer: ArrayBuffer): Promise<AudioBuffer> {
-  return new Promise<AudioBuffer>((resolve, reject) => {
-    if (!_audioCtx) {
-      reject(new Error('AudioContext gone'));
-      return;
-    }
-    Promise.resolve(_audioCtx.decodeAudioData(arrayBuffer, resolve, reject)).catch(reject);
-  });
-}
-
 function _close(): void {
   _openGeneration += 1;
   _fetchAbort?.abort();
+  _revokeUrl();
   _resetPlayback();
-  _dropContext();
+  _clearMediaSession();
   const d = dialogEl.value;
   if (d?.open) d.close();
   _unbindKeyboard();
 }
 
+function _revokeUrl(): void {
+  if (_audioUrl === null) return;
+  URL.revokeObjectURL(_audioUrl);
+  _audioUrl = null;
+}
+
 function _resetPlayback(): void {
-  _stopCurrentSource();
-  _stopProgressTimer();
-  _buffer = null;
-  _sourceStartCtxTime = 0;
-  _sourceStartOffset = 0;
-  _paused = false;
-  _pausedOffset = 0;
+  const el = audioEl.value;
+  if (el) {
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+  }
   isPlaying.value = false;
   uiState.value = 'idle';
   duration.value = 0;
@@ -247,112 +200,122 @@ function _resetPlayback(): void {
   void _wakeLock?.release();
 }
 
-async function _playBufferFrom(buffer: AudioBuffer, offset: number): Promise<void> {
-  const ctx = await _revivedContext();
-  if (!ctx) {
-    isPlaying.value = false;
-    _stopProgressTimer();
-    errorMsg.value = 'Audio is blocked — tap the speaker again';
-    return;
-  }
-
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.connect(ctx.destination);
-
-  source.onended = () => {
-    if (source !== _currentSource) return;
-    _currentSource = null;
-    if (_paused) return;
-    isPlaying.value = false;
-    _stopProgressTimer();
-    progressValue.value = buffer.duration || 0;
-    void _wakeLock?.release();
-  };
-
+async function _play(): Promise<void> {
+  const el = audioEl.value;
+  if (!el || _audioUrl === null) return;
   try {
-    source.start(0, offset);
-  } catch (err) {
-    console.error('[VoicePlayer] source.start failed:', err);
-    errorMsg.value = 'Playback error';
-    return;
+    await el.play();
+  } catch (err: unknown) {
+    console.error('[VoicePlayer] play() failed:', err);
+    isPlaying.value = false;
+    errorMsg.value = 'Audio is blocked — tap the speaker again';
   }
+}
 
-  _currentSource = source;
-  _sourceStartCtxTime = ctx.currentTime;
-  _sourceStartOffset = offset;
-  _paused = false;
+function _pause(): void {
+  if (_audioUrl === null) return;
+  audioEl.value?.pause();
+}
+
+function _onPlay(): void {
+  if (_audioUrl === null) return;
   isPlaying.value = true;
-  _startProgressTimer();
-
+  _updateProgress();
   if (!_wakeLock) _wakeLock = webPlatformAdapter.createWakeLock();
   void _wakeLock.acquire();
+  _setMediaSessionState('playing');
 }
 
-function _stopCurrentSource(): void {
-  if (!_currentSource) return;
-  _currentSource.onended = null;
-  try {
-    _currentSource.stop();
-  } catch {}
-  try {
-    _currentSource.disconnect();
-  } catch {}
-  _currentSource = null;
+function _onPause(): void {
+  if (_audioUrl === null) return;
+  isPlaying.value = false;
+  _updateProgress();
+  void _wakeLock?.release();
+  _setMediaSessionState('paused');
 }
 
-function _currentPosition(): number {
-  if (_paused) return _pausedOffset;
-  if (!_currentSource || !_audioCtx) return 0;
-  return _sourceStartOffset + (_audioCtx.currentTime - _sourceStartCtxTime);
+function _onEnded(): void {
+  if (_audioUrl === null) return;
+  isPlaying.value = false;
+  progressValue.value = duration.value;
+  timeLabel.value = `${_fmt(duration.value)} / ${_fmt(duration.value)}`;
+  void _wakeLock?.release();
+  _setMediaSessionState('none');
+}
+
+function _onError(): void {
+  const el = audioEl.value;
+  if (!el || _audioUrl === null || el.currentSrc !== _audioUrl) return;
+  console.error('[VoicePlayer] playback error:', el.error);
+  errorMsg.value = 'Playback error';
+  _revokeUrl();
 }
 
 function _togglePlayPause(): void {
-  if (!_audioCtx || !_buffer) return;
-  if (_paused) {
-    void _playBufferFrom(_buffer, _pausedOffset);
-    return;
-  }
-  if (!_currentSource) {
-    void _playBufferFrom(_buffer, 0);
-    return;
-  }
-  _pausedOffset = _currentPosition();
-  _stopCurrentSource();
-  _paused = true;
-  isPlaying.value = false;
-  _stopProgressTimer();
-  void _wakeLock?.release();
+  const el = audioEl.value;
+  if (!el || _audioUrl === null) return;
+  if (el.paused) void _play();
+  else _pause();
 }
 
 function _onScrub(e: Event): void {
-  if (!_buffer) return;
-  const offset = Number.parseFloat((e.target as HTMLInputElement).value) || 0;
-  _stopCurrentSource();
-  void _playBufferFrom(_buffer, offset);
+  const el = audioEl.value;
+  if (!el || _audioUrl === null) return;
+  el.currentTime = Number.parseFloat((e.target as HTMLInputElement).value) || 0;
+  _updateProgress();
+  if (el.paused) void _play();
 }
 
-function _startProgressTimer(): void {
-  _stopProgressTimer();
-  _progressTimer = setInterval(() => _updateProgress(), 200);
-}
-
-function _stopProgressTimer(): void {
-  if (_progressTimer !== null) {
-    clearInterval(_progressTimer);
-    _progressTimer = null;
-  }
+function _syncDuration(): void {
+  const d = audioEl.value?.duration ?? 0;
+  duration.value = Number.isFinite(d) ? d : 0;
 }
 
 function _updateProgress(): void {
-  const buf = _buffer;
-  if (!buf) return;
-  const cur = _currentPosition();
-  const dur = buf.duration || 0;
-  if (!Number.isNaN(dur)) {
-    progressValue.value = Math.min(cur, dur);
-  }
+  const el = audioEl.value;
+  if (!el || _audioUrl === null) return;
+  _syncDuration();
+  const dur = duration.value;
+  const cur = el.currentTime || 0;
+  progressValue.value = Math.min(cur, dur);
   timeLabel.value = `${_fmt(cur)} / ${_fmt(dur)}`;
+}
+
+function _setMediaSessionState(state: MediaSessionPlaybackState): void {
+  if (!('mediaSession' in navigator)) return;
+  navigator.mediaSession.playbackState = state;
+}
+
+function _setupMediaSession(): void {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: 'Chalie', artist: 'Chalie' });
+    navigator.mediaSession.setActionHandler('play', () => void _play());
+    navigator.mediaSession.setActionHandler('pause', () => _pause());
+    navigator.mediaSession.setActionHandler('stop', () => _close());
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      const el = audioEl.value;
+      if (!el || _audioUrl === null || typeof details.seekTime !== 'number') return;
+      el.currentTime = details.seekTime;
+      _updateProgress();
+    });
+  } catch (err: unknown) {
+    console.debug('[VoicePlayer] media session unavailable:', err);
+  }
+}
+
+function _clearMediaSession(): void {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.setActionHandler('play', null);
+    navigator.mediaSession.setActionHandler('pause', null);
+    navigator.mediaSession.setActionHandler('stop', null);
+    navigator.mediaSession.setActionHandler('seekto', null);
+    _setMediaSessionState('none');
+  } catch (err: unknown) {
+    console.debug('[VoicePlayer] media session teardown failed:', err);
+  }
 }
 
 function _fmt(s: number): string {
@@ -417,6 +380,10 @@ function _unbindKeyboard(): void {
 }
 
 .voice-player:not([open]) {
+  display: none;
+}
+
+.voice-player__audio {
   display: none;
 }
 
