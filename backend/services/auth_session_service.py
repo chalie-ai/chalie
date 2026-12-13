@@ -1,10 +1,3 @@
-"""Cookie-based session management.
-
-Sessions are stored in both MemoryStore (hot cache) and SQLite (durable).
-MemoryStore is checked first for speed; SQLite is the fallback that
-survives container restarts. Cookie: ``chalie_session`` (HTTP-only,
-SameSite=Lax).
-"""
 import hashlib
 import logging
 import secrets
@@ -18,30 +11,27 @@ logger = logging.getLogger(__name__)
 
 
 def _hash_session_token(raw_token: str) -> str:
-    """SHA-256 of the raw session token; the SQLite row stores only the hash."""
     return hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
 
 
-def _persist_session_to_sqlite(token: str) -> None:
-    """Write session to SQLite so it survives MemoryStore wipes (restart).
+def _memory_key(raw_token: str) -> str:
+    return f"{SESSION_KEY_PREFIX}{_hash_session_token(raw_token)}"
 
-    Only the SHA-256 hash of the token is persisted — never the raw token —
-    mirroring the wrapper-auth path so a DB leak cannot yield live tokens.
-    """
+
+def _persist_session_to_sqlite(token: str, wrapper_id: str | None = None) -> None:
     try:
         from services.database import Database
         with Database.transaction() as conn:
             conn.execute(
-                """INSERT OR REPLACE INTO auth_sessions (token, created_at, expires_at)
-                   VALUES (?, ?, datetime('now', '+30 days'))""",
-                (_hash_session_token(token), utc_now().isoformat())
+                """INSERT OR REPLACE INTO auth_sessions (token, created_at, expires_at, wrapper_id)
+                   VALUES (?, ?, datetime('now', '+30 days'), ?)""",
+                (_hash_session_token(token), utc_now().isoformat(), wrapper_id)
             )
     except Exception as e:
         logger.exception(f"[Session] SQLite persist failed: {e}")
 
 
 def _delete_session_from_sqlite(token: str) -> None:
-    """Remove session from SQLite."""
     try:
         from services.database import Database
         with Database.transaction() as conn:
@@ -51,7 +41,6 @@ def _delete_session_from_sqlite(token: str) -> None:
 
 
 def _validate_session_in_sqlite(token: str) -> bool:
-    """Check SQLite for a valid (non-expired) session and rehydrate MemoryStore."""
     try:
         from services.database import Database
         rows = Database.conn().execute(
@@ -61,10 +50,9 @@ def _validate_session_in_sqlite(token: str) -> bool:
             (_hash_session_token(token),)
         ).fetchall()
         if rows:
-            # Rehydrate MemoryStore so subsequent requests are fast
             from services.memory_client import MemoryClientService
             store = MemoryClientService.create_connection()
-            store.setex(f"{SESSION_KEY_PREFIX}{token}", SESSION_TTL, "1")
+            store.setex(_memory_key(token), SESSION_TTL, "1")
             logger.info("[Session] Rehydrated session from SQLite (post-restart)")
             return True
         return False
@@ -74,26 +62,18 @@ def _validate_session_in_sqlite(token: str) -> bool:
 
 
 def _cookie_secure() -> bool:
-    """Mark the session cookie ``Secure`` only when the deployment serves HTTPS.
-
-    Sourced from the ``ssl_enabled`` DB setting (the same flag that drives TLS
-    serving) so cookie scope tracks the wire scheme without any environment var.
-    """
     from models.setting import Setting
     return Setting.get_bool(Setting.SSL_ENABLED)
 
 
-def create_session(response: Response) -> str:
-    """Generates a cryptographically secure random token, stores it in both
-    MemoryStore (fast path) and SQLite (durable), and attaches the
-    ``chalie_session`` HTTP-only cookie to the given response object."""
+def create_session(response: Response, wrapper_id: str | None = None) -> str:
     from services.memory_client import MemoryClientService
 
     token = secrets.token_urlsafe(32)
     store = MemoryClientService.create_connection()
-    store.setex(f"{SESSION_KEY_PREFIX}{token}", SESSION_TTL, "1")
+    store.setex(_memory_key(token), SESSION_TTL, "1")
 
-    _persist_session_to_sqlite(token)
+    _persist_session_to_sqlite(token, wrapper_id)
 
     response.set_cookie(
         SESSION_COOKIE_NAME,
@@ -108,21 +88,8 @@ def create_session(response: Response) -> str:
 
 
 def validate_session(request: Request) -> bool:
-    """A session only counts while the vault is unlocked — a sealed vault
-    fails the check even for a live token. Checks MemoryStore first (fast
-    path). If MemoryStore misses (e.g.
-    after restart), falls back to SQLite and rehydrates MemoryStore on hit.
-
-    A pre-flight auto-login (``AuthService.try_login``) authenticates the very
-    request it ran on: its cookie is only minted on the way out, so the flag it
-    leaves on ``g`` stands in until the client has the cookie. Without it the
-    request that just logged in would still be answered 401."""
     from flask import g
     from services.memory_client import MemoryClientService
-    from services.vault_service import get_vault_service
-
-    if not get_vault_service().is_unlocked():
-        return False
 
     if getattr(g, "preflight_login", False):
         return True
@@ -132,31 +99,47 @@ def validate_session(request: Request) -> bool:
         return False
 
     store = MemoryClientService.create_connection()
-    key = f"{SESSION_KEY_PREFIX}{token}"
+    key = _memory_key(token)
     exists = store.exists(key)
     if exists:
-        store.expire(key, SESSION_TTL)  # Slide the TTL
+        store.expire(key, SESSION_TTL)
         return True
 
     return _validate_session_in_sqlite(token)
 
 
 def destroy_session(request: Request, response: Response) -> None:
-    """Deletes the session from both MemoryStore and SQLite, then deletes
-    the ``chalie_session`` cookie from the client."""
     from services.memory_client import MemoryClientService
 
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if token:
         store = MemoryClientService.create_connection()
-        store.delete(f"{SESSION_KEY_PREFIX}{token}")
+        store.delete(_memory_key(token))
         _delete_session_from_sqlite(token)
     response.delete_cookie(SESSION_COOKIE_NAME)
     logger.info("[Session] Destroyed session")
 
 
+def destroy_device_sessions(wrapper_id: str) -> None:
+    from services.database import Database
+    from services.memory_client import MemoryClientService
+
+    with Database.transaction() as conn:
+        hashes = [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT token FROM auth_sessions WHERE wrapper_id = ?", (wrapper_id,)
+            ).fetchall()
+        ]
+        conn.execute("DELETE FROM auth_sessions WHERE wrapper_id = ?", (wrapper_id,))
+    if hashes:
+        MemoryClientService.create_connection().delete(
+            *(f"{SESSION_KEY_PREFIX}{digest}" for digest in hashes)
+        )
+    logger.info("[Session] Destroyed %d device session(s)", len(hashes))
+
+
 def cleanup_expired_sessions() -> None:
-    """Delete expired sessions from SQLite. Called periodically or on startup."""
     try:
         from services.database import Database
         with Database.transaction() as conn:

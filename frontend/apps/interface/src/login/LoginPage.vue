@@ -1,11 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { auth, AuthError, HttpError } from '../api/auth';
-
-function getNextDest(): string {
-  const next = new URLSearchParams(window.location.search).get('next');
-  return next && next.startsWith('/') ? next : '/';
-}
+import { getNextDest } from './nextDest';
 
 const username = ref('');
 const password = ref('');

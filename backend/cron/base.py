@@ -1,14 +1,3 @@
-"""ScheduledJob base contract and the idle-gated cognition job.
-
-The cron package unifies two hand-rolled crontabs (``scheduler_service`` and
-``subconscious_worker``) into one minute-aligned runner over ``ScheduledJob``
-classes. Concrete jobs subclass ``ScheduledJob`` (or ``IdleGatedJob`` for the
-idle-gated cognition loop) and register themselves in ``cron.JOBS``.
-
-``ScheduledJobProtocol`` is the duck-type the runner uses to iterate the
-registry without pulling in concrete classes at import time.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -24,22 +13,8 @@ logger = logging.getLogger(__name__)
 
 
 def llm_provider_configured() -> bool:
-    """True when the vault is unlocked and at least one LLM provider is
-    available for CHAT turns. While the vault is sealed no turn may open, so
-    this is False however many providers are stored.
-
-    Mirrors the selection fallback chain the CHAT path uses in
-    :meth:`provider_service.ProviderService._select`: ``get_selected_provider``
-    first, then ``get_providers``. A fresh install has neither set for the
-    first seconds/minutes of life, so this is the shared precondition for any
-    cron job that drives an LLM turn — gate on this in ``should_run`` before
-    the job's own work starts, so a skipped tick never stamps ``last_fired``.
-    """
     from services.provider_cache_service import ProviderCacheService  # noqa: PLC0415
-    from services.vault_service import get_vault_service  # noqa: PLC0415
 
-    if not get_vault_service().is_unlocked():
-        return False
     return (
         bool(ProviderCacheService.get_selected_provider())
         or bool(ProviderCacheService.get_providers())
@@ -48,12 +23,7 @@ def llm_provider_configured() -> bool:
 
 @runtime_checkable
 class ScheduledJobProtocol(Protocol):
-    """The duck-type the runner uses to iterate the job registry.
-
-    Declares exactly two methods: ``should_run`` (the cron gate) and
-    ``execute`` (the work). Concrete jobs implement both; the runner never
-    instantiates this protocol directly.
-    """
+    """Duck-type the cron runner uses to iterate the job registry."""
 
     def should_run(self) -> bool: ...
 
@@ -61,12 +31,7 @@ class ScheduledJobProtocol(Protocol):
 
 
 class ScheduledJob:
-    """Concrete base for every cron job. Never registered directly.
-
-    Subclasses set ``name`` and the five cron fields (``minute`` / ``hour`` /
-    ``dom`` / ``month`` / ``dow`` — ``"*"`` means "every"). The runner acquires
-    ``_lock`` non-reentrantly so a slow job can never stall the minute tick.
-    """
+    """Concrete base for every cron job; never registered directly."""
 
     name: str = ""
     minute: str = "*"
@@ -79,35 +44,22 @@ class ScheduledJob:
         self._lock = threading.Lock()
 
     def should_run(self) -> bool:
-        """True when the five cron fields match the current local minute."""
+        """Invoked by cron.runner._poll_and_dispatch on each minute poll."""
         return matches(
             utc_now(), self.minute, self.hour, self.dom, self.month, self.dow
         )
 
     def execute(self) -> None:
-        """Run the job's work and log its status detail.
-
-        Template method: every job implements ``_run`` (the work, returning a
-        short status string) — never ``execute``. The base owns the uniform
-        ``[CRON]`` logging so all jobs report the same way; ``IdleGatedJob``
-        extends this to also stamp its durable last-fired clock.
-        """
+        """Invoked by cron.runner._poll_and_dispatch once should_run passes."""
         logger.info("[CRON] %s: %s", self.name, self._run())
 
     def _run(self) -> str:
-        """Subclass hook — the actual work; returns a short status detail."""
+        """Invoked by ScheduledJob.execute once the cron gate passes."""
         raise NotImplementedError
 
 
 class IdleGatedJob(ScheduledJob):
-    """A minute-aligned job that self-throttles via idle-window + min-interval.
-
-    Subclasses implement ``_run`` (the actual work). The base provides
-    ``execute`` which wraps ``_run`` and, in a ``finally`` block, stamps the
-    durable last-fired timestamp — so a failing job still respects its
-    interval. The cron fields stay at their ``"*"`` defaults (fire every
-    minute); the gates live in ``should_run``.
-    """
+    """Minute-aligned job that self-throttles via idle-window + min-interval gates."""
 
     idle_window: timedelta = timedelta(minutes=30)
     min_interval: timedelta = timedelta(minutes=5)
@@ -133,13 +85,6 @@ class IdleGatedJob(ScheduledJob):
         )
 
     def execute(self) -> None:
-        """Run the work, log it, then stamp last_fired even on failure.
-
-        Overrides ``ScheduledJob.execute`` to add the durable ``last_fired``
-        stamp in a ``finally`` — so a raising ``_run`` still advances the
-        interval gate. Subclasses implement ``_run`` (inherited hook), never
-        this.
-        """
         try:
             detail = self._run()
             logger.info("[CRON] %s: %s", self.name, detail)
@@ -147,7 +92,6 @@ class IdleGatedJob(ScheduledJob):
             self._persist_fired(utc_now())
 
     def _is_idle(self) -> bool:
-        """True when the user has been idle at least ``idle_window``."""
         from models.transcript import Transcript  # noqa: PLC0415
 
         last_msg_raw = Transcript.last_user_message_at()
@@ -159,7 +103,6 @@ class IdleGatedJob(ScheduledJob):
         return True
 
     def _interval_elapsed(self) -> bool:
-        """True when ``min_interval`` has passed since the last durable stamp."""
         now = utc_now()
         last = self._get_last_fired().load()
         if last is None:

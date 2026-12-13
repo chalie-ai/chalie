@@ -1,13 +1,13 @@
 use std::fmt;
 use std::time::Duration;
 
-use reqwest::header::{COOKIE, RETRY_AFTER, SET_COOKIE, USER_AGENT};
+use reqwest::header::{AUTHORIZATION, COOKIE, SET_COOKIE, USER_AGENT};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tauri::webview::Cookie;
 use tauri::Url;
 
-use crate::config::{Credentials, ServerAddress};
+use crate::config::ServerAddress;
 use crate::error::{AppError, AppResult};
 
 pub(crate) const SESSION_COOKIE_NAME: &str = "chalie_session";
@@ -16,10 +16,11 @@ const HEALTH_PATH: &str = "health";
 #[cfg(desktop)]
 const READY_PATH: &str = "ready";
 const STATUS_PATH: &str = "api/auth/status";
-const LOGIN_PATH: &str = "api/auth/login";
-const REGISTER_PATH: &str = "api/auth/register";
-const LET_IN_PATH: &str = "api/threads/all?limit=1";
+const AUTHORIZE_PATH: &str = "api/auth/device/authorize";
+const TOKEN_PATH: &str = "api/auth/device/token";
+const SESSION_PATH: &str = "api/auth/device/session";
 const UPDATE_PATH: &str = "api/system/update";
+pub(crate) const CALLBACK_SCHEME: &str = "chalie";
 const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/chalie-ai/chalie/releases/latest";
 const RELEASE_USER_AGENT: &str = "Chalie-app";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -207,70 +208,102 @@ async fn asking(
         })
 }
 
-pub(crate) async fn login(
+pub(crate) fn authorize_url(
     address: &ServerAddress,
-    credentials: &Credentials,
-) -> AppResult<SessionCookie> {
-    let url = endpoint(address, LOGIN_PATH)?;
+    state: &str,
+    challenge: &str,
+    name: &str,
+) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("redirect_uri", &format!("{CALLBACK_SCHEME}://auth"));
+    query.append_pair("state", state);
+    query.append_pair("code_challenge", challenge);
+    query.append_pair("code_challenge_method", "S256");
+    query.append_pair("name", name);
+    format!("{address}/{AUTHORIZE_PATH}?{}", query.finish())
+}
+
+pub(crate) async fn device_token(
+    address: &ServerAddress,
+    code: &str,
+    verifier: &str,
+) -> AppResult<String> {
+    #[derive(Serialize)]
+    struct Grant<'a> {
+        code: &'a str,
+        code_verifier: &'a str,
+    }
+    #[derive(Deserialize)]
+    struct Token {
+        token: String,
+    }
+
+    let url = endpoint(address, TOKEN_PATH)?;
     let response = client(None)?
         .post(url.clone())
-        .json(credentials)
+        .json(&Grant {
+            code,
+            code_verifier: verifier,
+        })
         .send()
         .await
         .map_err(|e| send_failed(&url, &e))?;
     let status = response.status();
-    log::info!("login {url} answered {}", status.as_u16());
-    match status {
-        StatusCode::OK => session_cookie(&response),
-        StatusCode::UNAUTHORIZED => Err(AppError::InvalidCredentials),
-        StatusCode::TOO_MANY_REQUESTS => Err(AppError::RateLimited {
-            retry_after_seconds: retry_after_seconds(&response),
-        }),
-        other => Err(AppError::ServerFailed {
-            status: other.as_u16(),
-        }),
-    }
-}
-
-pub(crate) async fn already_let_in(address: &ServerAddress) -> AppResult<Option<SessionCookie>> {
-    let url = endpoint(address, LET_IN_PATH)?;
-    let response = get(&client(None)?, &url).await?;
-    let status = response.status();
+    log::info!("device token {url} answered {}", status.as_u16());
     if !status.is_success() {
-        log::info!("{url} answered {} without letting us in", status.as_u16());
-        return Ok(None);
+        return Err(AppError::ServerFailed {
+            status: status.as_u16(),
+        });
     }
-    match session_cookie(&response) {
-        Ok(session) => {
-            log::info!("{address} let us in without a login");
-            Ok(Some(session))
-        }
-        Err(problem) => {
-            log::info!("{url} answered {} but {problem}", status.as_u16());
-            Ok(None)
-        }
-    }
+    response
+        .json::<Token>()
+        .await
+        .map(|token| token.token)
+        .map_err(|e| AppError::NotChalie {
+            message: format!("{url} did not hand over a token: {e}"),
+        })
 }
 
-pub(crate) async fn register(
+pub(crate) async fn device_session(
     address: &ServerAddress,
-    credentials: &Credentials,
-) -> AppResult<SessionCookie> {
-    let url = endpoint(address, REGISTER_PATH)?;
+    token: &str,
+) -> AppResult<(SessionCookie, VaultState)> {
+    #[derive(Deserialize)]
+    struct Granted {
+        ok: bool,
+        vault_state: VaultState,
+    }
+
+    let url = endpoint(address, SESSION_PATH)?;
     let response = client(None)?
         .post(url.clone())
-        .json(credentials)
+        .header(AUTHORIZATION, format!("Bearer {token}"))
         .send()
         .await
         .map_err(|e| send_failed(&url, &e))?;
     let status = response.status();
-    log::info!("register {url} answered {}", status.as_u16());
+    log::info!("device session {url} answered {}", status.as_u16());
     match status {
-        StatusCode::CREATED => session_cookie(&response),
-        StatusCode::CONFLICT => Err(AppError::AccountExists),
-        StatusCode::UNPROCESSABLE_ENTITY => Err(AppError::InvalidAccount {
-            message: refusal(response).await,
-        }),
+        StatusCode::OK => {
+            let session = session_cookie(&response)?;
+            let granted: Granted = response.json().await.map_err(|e| AppError::NotChalie {
+                message: format!("{url} did not answer the device session: {e}"),
+            })?;
+            if !granted.ok {
+                return Err(AppError::TokenRejected);
+            }
+            Ok((session, granted.vault_state))
+        }
+        StatusCode::UNAUTHORIZED => {
+            let body: serde_json::Value = response.json().await.unwrap_or_default();
+            if body.get("error").and_then(serde_json::Value::as_str) == Some("invalid_token") {
+                Err(AppError::TokenRejected)
+            } else {
+                Err(AppError::ServerFailed {
+                    status: status.as_u16(),
+                })
+            }
+        }
         other => Err(AppError::ServerFailed {
             status: other.as_u16(),
         }),
@@ -296,32 +329,6 @@ pub(crate) async fn update(
             status: other.as_u16(),
         }),
     }
-}
-
-async fn refusal(response: reqwest::Response) -> String {
-    #[derive(Deserialize)]
-    struct Refused {
-        error: String,
-        #[serde(default)]
-        details: Vec<Reason>,
-    }
-    #[derive(Deserialize)]
-    struct Reason {
-        msg: String,
-    }
-
-    let Ok(refused) = response.json::<Refused>().await else {
-        return "the server did not say what was wrong with them".to_string();
-    };
-    if refused.details.is_empty() {
-        return refused.error;
-    }
-    refused
-        .details
-        .into_iter()
-        .map(|reason| reason.msg)
-        .collect::<Vec<_>>()
-        .join("; ")
 }
 
 fn session_header(session: &SessionCookie) -> String {
@@ -371,18 +378,8 @@ fn session_cookie(response: &reqwest::Response) -> AppResult<SessionCookie> {
         }
     }
     Err(AppError::NotChalie {
-        message: format!("the login succeeded but set no {SESSION_COOKIE_NAME} cookie"),
+        message: format!("the sign-in succeeded but set no {SESSION_COOKIE_NAME} cookie"),
     })
-}
-
-fn retry_after_seconds(response: &reqwest::Response) -> Option<u64> {
-    response
-        .headers()
-        .get(RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .parse()
-        .ok()
 }
 
 fn send_failed(url: &Url, error: &reqwest::Error) -> AppError {

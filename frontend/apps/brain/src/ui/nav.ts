@@ -45,5 +45,14 @@ export const NAV: NavItem[] = [
   },
   { id: 'mcp', label: 'MCP', icon: 'server', group: 'system' },
   { id: 'import-export', label: 'Import / Export', icon: 'database-backup', group: 'system' },
-  { id: 'system', label: 'System', icon: 'network', group: 'system' },
+  {
+    id: 'system',
+    label: 'System',
+    icon: 'network',
+    group: 'system',
+    sub: [
+      { id: 'general', label: 'General' },
+      { id: 'devices', label: 'Devices' },
+    ],
+  },
 ];

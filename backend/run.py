@@ -224,8 +224,8 @@ def _init_services() -> None:
     except Exception:
         pass
 
-    logger.info("[Startup] Encryption key deferred to post-login (vault mode)")
-    logger.info("[Startup] Capability reconnection deferred to post-login (vault mode)")
+    from services.auth_service import AuthService
+    AuthService().unlock_at_start()
 
     try:
         from models.setting import Setting

@@ -14,8 +14,15 @@ mod watcher;
 mod windows;
 
 use tauri::webview::PageLoadEvent;
-use tauri::Manager;
+use tauri::{Manager, Webview, WebviewWindow};
 use tauri_plugin_log::{Target, TargetKind};
+
+fn main_window(webview: &Webview) -> Option<WebviewWindow> {
+    if webview.label() != watcher::MAIN_WINDOW {
+        return None;
+    }
+    webview.app_handle().get_webview_window(watcher::MAIN_WINDOW)
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -30,20 +37,32 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
-        .on_page_load(|_webview, payload| match payload.event() {
-            PageLoadEvent::Started => log::info!("page load started: {}", payload.url()),
-            PageLoadEvent::Finished => log::info!("page loaded: {}", payload.url()),
+        .on_page_load(|webview, payload| {
+            let url = payload.url();
+            match payload.event() {
+                PageLoadEvent::Started => {
+                    log::info!("page load started: {url}");
+                    #[cfg(desktop)]
+                    if let Some(window) = main_window(webview) {
+                        session::page_started(&window, url);
+                    }
+                }
+                PageLoadEvent::Finished => {
+                    log::info!("page loaded: {url}");
+                    if let Some(window) = main_window(webview) {
+                        session::page_loaded(&window, url);
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_setup_state,
             commands::discover_servers,
             commands::resolve_server,
-            commands::connect,
-            commands::enter_without_credentials,
+            commands::sign_in,
             commands::auto_connect,
             #[cfg(desktop)]
             commands::install_local,
-            commands::create_account,
             commands::server_update_status,
             commands::update_server,
             commands::open_server,
@@ -57,6 +76,7 @@ pub fn run() {
             #[cfg(desktop)]
             app.manage(install::InstallState::default());
             app.manage(session::DeviceOrigins::default());
+            app.manage(session::PageExchange::default());
             windows::open_main(app.handle())?;
             watcher::install(app.handle());
             Ok(())
@@ -64,7 +84,8 @@ pub fn run() {
 
     let builder = builder
         .plugin(tauri_plugin_stt::init())
-        .plugin(tauri_plugin_location::init());
+        .plugin(tauri_plugin_location::init())
+        .plugin(tauri_plugin_web_auth::init());
 
     #[cfg(desktop)]
     let builder = builder

@@ -14,9 +14,10 @@ pub(crate) enum AppError {
     NotChalie {
         message: String,
     },
-    InvalidCredentials,
-    RateLimited {
-        retry_after_seconds: Option<u64>,
+    TokenRejected,
+    SignInCancelled,
+    SignInFailed {
+        message: String,
     },
     ServerFailed {
         status: u16,
@@ -39,10 +40,6 @@ pub(crate) enum AppError {
     NotReady {
         message: String,
     },
-    AccountExists,
-    InvalidAccount {
-        message: String,
-    },
 }
 
 pub(crate) type AppResult<T> = Result<T, AppError>;
@@ -59,13 +56,9 @@ impl fmt::Display for AppError {
             Self::InvalidAddress { message } => write!(f, "{INVALID_ADDRESS_PREFIX}{message}"),
             Self::Unreachable { message } => write!(f, "unreachable: {message}"),
             Self::NotChalie { message } => write!(f, "not a Chalie server: {message}"),
-            Self::InvalidCredentials => f.write_str("invalid credentials"),
-            Self::RateLimited {
-                retry_after_seconds,
-            } => match retry_after_seconds {
-                Some(seconds) => write!(f, "rate limited, retry in {seconds}s"),
-                None => f.write_str("rate limited"),
-            },
+            Self::TokenRejected => f.write_str("the server rejected the stored token"),
+            Self::SignInCancelled => f.write_str("the sign-in was cancelled"),
+            Self::SignInFailed { message } => write!(f, "the sign-in failed: {message}"),
             Self::ServerFailed { status } => write!(f, "the server answered {status}"),
             Self::Config { message } => write!(f, "configuration: {message}"),
             Self::Webview { message } => write!(f, "webview: {message}"),
@@ -77,10 +70,6 @@ impl fmt::Display for AppError {
             Self::AlreadyRunning => f.write_str(ALREADY_RUNNING),
             #[cfg(desktop)]
             Self::NotReady { message } => write!(f, "Chalie is not answering yet: {message}"),
-            Self::AccountExists => f.write_str("this Chalie already has an account"),
-            Self::InvalidAccount { message } => {
-                write!(f, "those account details were refused: {message}")
-            }
         }
     }
 }

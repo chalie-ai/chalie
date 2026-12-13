@@ -21,6 +21,8 @@ import UsageSub from './views/cognition/UsageSub.vue';
 import PoliciesChatSub from './views/policies/ChatSub.vue';
 import PoliciesBackgroundSub from './views/policies/BackgroundSub.vue';
 import PoliciesExternalSub from './views/policies/ExternalSub.vue';
+import SystemGeneralSub from './views/system/GeneralSub.vue';
+import SystemDevicesSub from './views/system/DevicesSub.vue';
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -64,14 +66,21 @@ export const router = createRouter({
 
     { path: '/mcp', name: 'mcp', component: McpView },
     { path: '/import-export', name: 'import-export', component: ImportExportView },
-    { path: '/system', name: 'system', component: SystemView },
+    {
+      path: '/system',
+      name: 'system',
+      component: SystemView,
+      redirect: '/system/general',
+      children: [
+        { path: 'general', name: 'system-general', component: SystemGeneralSub },
+        { path: 'devices', name: 'system-devices', component: SystemDevicesSub },
+      ],
+    },
 
-    // Catch-all → providers.
     { path: '/:pathMatch(.*)*', redirect: '/providers' },
   ],
 });
 
-// True if the gate hard-redirected on initial nav; main.ts reads it to skip the mount.
 let _gateRedirected = false;
 export function authGateRedirected(): boolean {
   return _gateRedirected;
@@ -83,11 +92,6 @@ function hardRedirect(to: string): false {
   return false;
 }
 
-/**
- * Brain auth gate: !account → /on-boarding; !session → /login; !providers →
- * providersOnly LOCK (stay mounted, force Providers panel, NOT a hard redirect).
- * Network failure → stay; the real API endpoints guard themselves.
- */
 router.beforeEach(async (to) => {
   const { useShellStore } = await import('./stores/shell');
   const shell = useShellStore();
@@ -97,19 +101,17 @@ router.beforeEach(async (to) => {
     status = await system.authStatus();
   } catch (err) {
     if (err instanceof HttpError || err instanceof AuthError) {
-      // Server responded not-ok — treat as all-false → onboarding.
       return hardRedirect('/on-boarding/');
     }
-    // Server unreachable — stay; real endpoints still guard.
     return true;
   }
 
-  const { has_master_account, has_session, has_providers } = status;
+  const { has_master_account, has_session, has_providers, vault_state } = status;
 
   if (!has_master_account) {
     return hardRedirect('/on-boarding/');
   }
-  if (!has_session) {
+  if (!has_session || vault_state === 'locked') {
     return hardRedirect(
       '/login/?next=' + encodeURIComponent(window.location.pathname + window.location.search),
     );
@@ -117,10 +119,6 @@ router.beforeEach(async (to) => {
 
   if (!has_providers) {
     shell.providersOnly = true;
-    // Compare the TARGET route, not currentRoute: during the initial navigation
-    // currentRoute is still START_LOCATION (name undefined), so checking it makes
-    // this redirect retarget itself forever — the app never mounts and the guard
-    // hammers /auth/status once per loop iteration.
     if (to.name !== 'providers') {
       return { name: 'providers' };
     }

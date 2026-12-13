@@ -73,7 +73,7 @@ impl fmt::Display for Scheme {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct ServerAddress {
     scheme: Scheme,
     host: String,
@@ -241,28 +241,13 @@ impl fmt::Display for ServerAddress {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct Credentials {
-    pub(crate) username: String,
-    pub(crate) password: String,
-}
-
-impl fmt::Debug for Credentials {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Credentials")
-            .field("username", &self.username)
-            .field("password", &"<redacted>")
-            .finish()
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ServerConfig {
     #[serde(flatten)]
     pub(crate) address: ServerAddress,
     pub(crate) mode: Mode,
-    #[serde(flatten)]
-    pub(crate) credentials: Option<Credentials>,
+    #[serde(default)]
+    pub(crate) token: Option<String>,
 }
 
 pub(crate) fn config_path(app: &AppHandle) -> AppResult<PathBuf> {
@@ -283,15 +268,25 @@ pub(crate) fn read(app: &AppHandle) -> AppResult<Option<ServerConfig>> {
             })
         }
     };
-    serde_json::from_str(&text)
-        .map(Some)
-        .map_err(|e| AppError::Config {
-            message: format!(
-                "{} is not a Chalie configuration: {}",
-                path.display(),
-                said_without_quoting_the_file(&e)
-            ),
-        })
+    let invalid = |problem: serde_json::Error| AppError::Config {
+        message: format!(
+            "{} is not a Chalie configuration: {}",
+            path.display(),
+            said_without_quoting_the_file(&problem)
+        ),
+    };
+    let raw: serde_json::Value = serde_json::from_str(&text).map_err(&invalid)?;
+    let stale = raw.get("username").is_some() || raw.get("password").is_some();
+    let saved: ServerConfig = serde_json::from_value(raw).map_err(&invalid)?;
+    if stale {
+        match write(app, &saved) {
+            Ok(()) => log::info!("the old saved password was removed from {}", path.display()),
+            Err(problem) => {
+                log::warn!("the old saved password could not be removed: {problem}")
+            }
+        }
+    }
+    Ok(Some(saved))
 }
 
 fn said_without_quoting_the_file(problem: &serde_json::Error) -> String {

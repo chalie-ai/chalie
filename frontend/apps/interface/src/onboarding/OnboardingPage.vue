@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { auth, HttpError } from '../api/auth';
+import { getNextDest } from '../login/nextDest';
 
 const username = ref('');
 const password = ref('');
@@ -15,7 +16,6 @@ interface Toast {
 let nextId = 0;
 const toasts = ref<Toast[]>([]);
 
-// Drop from the queue after the 3s visible window.
 const TOAST_VISIBLE_MS = 3000;
 
 function showToast(message: string, type: Toast['type'] = 'info'): void {
@@ -43,12 +43,12 @@ async function handleAccountSubmit(): Promise<void> {
   pending.value = true;
   try {
     await auth.register(username.value.trim(), password.value);
-    window.location.replace('/brain/');
+    const next = getNextDest();
+    window.location.replace(next === '/' ? '/brain/' : next);
   } catch (err) {
     if (err instanceof HttpError && err.status === 409) {
       showToast('Account already exists', 'error');
     } else if (err instanceof HttpError) {
-      // Surface the server's {error} message when present, else a generic fallback.
       showToast(err.error ?? `Failed to create account (HTTP ${err.status})`, 'error');
     } else {
       showToast('Network error', 'error');

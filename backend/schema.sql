@@ -2,10 +2,12 @@
 CREATE TABLE IF NOT EXISTS auth_sessions (
     token TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    wrapper_id TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_wrapper ON auth_sessions(wrapper_id);
 
 CREATE TABLE IF NOT EXISTS vault_config (
     id              INTEGER PRIMARY KEY CHECK (id = 1),

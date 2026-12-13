@@ -38,13 +38,19 @@ class AuthService:
             )
             return "locked"
 
-        self._reconnect_capabilities()
-
-        from models.message_queue import MessageQueue
-        from controllers.message_processor import MessageProcessor
-        for channel in MessageQueue.channels():
-            MessageProcessor.drain(channel)
+        self._after_unlock()
         return "unlocked"
+
+    def unlock_at_start(self) -> bool:
+        try:
+            from services.vault_service import get_vault_service
+            if not get_vault_service().unlock_from_key_file():
+                logger.info("[Auth] Vault stays locked until a password sign-in")
+                return False
+            return True
+        except Exception as exc:
+            logger.error("[Auth] Startup key-file unlock failed: %s", exc)
+            return False
 
     def try_login(self) -> bool:
         path = FileMapperService.get_dev_credentials_path()
@@ -65,6 +71,14 @@ class AuthService:
         except Exception as exc:
             logger.warning("[Auth] vault state check failed: %s", exc)
             return "uninitialized"
+
+    def _after_unlock(self) -> None:
+        self._reconnect_capabilities()
+
+        from models.message_queue import MessageQueue
+        from controllers.message_processor import MessageProcessor
+        for channel in MessageQueue.channels():
+            MessageProcessor.drain(channel)
 
     def _reconnect_capabilities(self) -> None:
         try:

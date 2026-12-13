@@ -465,7 +465,9 @@ name = "chalie-desktop"
 version = "0.1.261213"
 dependencies = [
  "astro-dnssd",
+ "base64 0.22.1",
  "block2",
+ "getrandom 0.3.4",
  "if-addrs",
  "libc",
  "log",
@@ -477,13 +479,16 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-location",
  "tauri-plugin-log",
  "tauri-plugin-opener",
  "tauri-plugin-stt",
+ "tauri-plugin-web-auth",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -2137,6 +2142,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-authentication-services"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee6d6f7dab884a28adaec1012eb3889257a49cc145724e35f93ece2d209f8b25"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-cloud-kit"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3460,6 +3477,24 @@ dependencies = [
  "serde",
  "serde_json",
  "swift-rs",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
+name = "tauri-plugin-web-auth"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-authentication-services",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin",

@@ -1,9 +1,3 @@
-/**
- * Session heartbeat: polls GET /auth/status every 5 min and on tab refocus;
- * a logged-out response (has_master_account && !has_session) hard-redirects to
- * /login. Module-scoped state makes useHeartbeat() a process-wide singleton.
- */
-
 import { system } from '../api';
 
 let _intervalId: ReturnType<typeof setInterval> | null = null;
@@ -13,7 +7,7 @@ async function _checkSession(): Promise<void> {
   if (_redirected) return;
   try {
     const data = await system.authStatus();
-    if (data.has_master_account && !data.has_session) {
+    if (data.has_master_account && (!data.has_session || data.vault_state === 'locked')) {
       _redirected = true;
       stop();
       window.location.replace(
@@ -22,7 +16,6 @@ async function _checkSession(): Promise<void> {
       );
     }
   } catch {
-    // Transient network error — retry next tick.
   }
 }
 

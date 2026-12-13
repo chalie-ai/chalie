@@ -25,16 +25,10 @@ export interface ResolvedServer {
   status: ServerStatus;
 }
 
-export type InstallPhase =
-  | 'installing'
-  | 'starting'
-  | 'waiting'
-  | 'creating_account'
-  | 'connecting';
+export type InstallPhase = 'installing' | 'starting' | 'waiting' | 'connecting';
 
 export interface AutoConnectResult {
-  needs_credentials: boolean;
-  username: string | null;
+  needs_sign_in: boolean;
 }
 
 export interface ServerUpdateStatus {
@@ -61,32 +55,16 @@ export function resolveServer(input: string): Promise<ResolvedServer> {
   return invoke<ResolvedServer>('resolve_server', { input });
 }
 
-export function connect(
-  address: string,
-  username: string,
-  password: string,
-): Promise<void> {
-  return invoke<void>('connect', { address, username, password });
-}
-
-export function enterWithoutCredentials(address: string): Promise<boolean> {
-  return invoke<boolean>('enter_without_credentials', { address });
+export function signIn(address: string): Promise<void> {
+  return invoke<void>('sign_in', { address });
 }
 
 export function autoConnect(): Promise<AutoConnectResult> {
   return invoke<AutoConnectResult>('auto_connect');
 }
 
-export function installLocal(username: string, password: string): Promise<void> {
-  return invoke<void>('install_local', { username, password });
-}
-
-export function createAccount(
-  address: string,
-  username: string,
-  password: string,
-): Promise<void> {
-  return invoke<void>('create_account', { address, username, password });
+export function installLocal(): Promise<void> {
+  return invoke<void>('install_local');
 }
 
 export function serverUpdateStatus(): Promise<ServerUpdateStatus> {

@@ -10,7 +10,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::time::sleep;
 
-use crate::config::{Credentials, Mode, ServerAddress, ServerConfig};
+use crate::config::{Mode, ServerAddress, ServerConfig};
 use crate::error::{AppError, AppResult};
 use crate::server;
 use crate::session;
@@ -74,6 +74,7 @@ impl Plan {
     pub(crate) fn is_stopped_local(&self, config: &ServerConfig, problem: &AppError) -> bool {
         matches!(problem, AppError::Unreachable { .. })
             && config.mode == Mode::Local
+            && config.address == self.address
             && self.installed()
     }
 
@@ -134,7 +135,6 @@ enum Phase {
     Installing,
     Starting,
     Waiting,
-    CreatingAccount,
     Connecting,
 }
 
@@ -168,11 +168,10 @@ impl Drop for Slot<'_> {
     }
 }
 
-pub(crate) async fn install_and_register(
+pub(crate) async fn install_and_sign_in(
     window: &WebviewWindow,
     plan: &Plan,
     state: &InstallState,
-    credentials: &Credentials,
 ) -> AppResult<()> {
     let app = window.app_handle();
     let _slot = state.claim()?;
@@ -197,17 +196,8 @@ pub(crate) async fn install_and_register(
         |line| report(app, line),
     )
     .await?;
-    announce(app, Phase::CreatingAccount);
-    let session = server::register(&plan.address, credentials).await?;
     announce(app, Phase::Connecting);
-    session::show(
-        window,
-        &plan.address,
-        Mode::Local,
-        Some(credentials),
-        &session,
-    )
-    .await
+    session::sign_in(window, &plan.address, Mode::Local).await
 }
 
 pub(crate) async fn start_installed_chalie(

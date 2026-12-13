@@ -30,7 +30,7 @@ async function signInGate(): Promise<boolean> {
     return false;
   }
   if (!status.has_master_account) window.location.replace('/on-boarding/');
-  else if (!status.has_session) redirectToLogin();
+  else if (!status.has_session || status.vault_state === 'locked') redirectToLogin();
   else if (!status.has_providers) window.location.replace('/brain/');
   else return true;
   return false;

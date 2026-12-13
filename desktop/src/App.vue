@@ -6,11 +6,11 @@ import ChalieMark from '../../frontend/packages/shared/src/ui/ChalieMark.vue';
 import {
   autoConnect,
   discoverServers,
-  enterWithoutCredentials,
   getSetupState,
   onInstallPhase,
   openServer,
   serverUpdateStatus,
+  signIn,
   updateServer,
 } from './wizard/api';
 import type {
@@ -19,9 +19,7 @@ import type {
   ServerUpdateStatus,
   UnlistenFn,
 } from './wizard/api';
-import { describeError } from './wizard/errors';
-import CreateAccount from './wizard/CreateAccount.vue';
-import CredentialsForm from './wizard/CredentialsForm.vue';
+import { describeError, isKind } from './wizard/errors';
 import FoundServers from './wizard/FoundServers.vue';
 import InstallLocal from './wizard/InstallLocal.vue';
 import Message from './wizard/Message.vue';
@@ -35,16 +33,9 @@ type Step =
   | 'found'
   | 'none'
   | 'server'
-  | 'credentials'
-  | 'account'
+  | 'sign-in'
   | 'install'
   | 'server-update';
-
-const ALREADY_INSTALLED =
-  'Chalie is already installed and running on this Mac, so there is nothing to install. ' +
-  'Sign in to it.';
-
-const NO_ACCOUNT_YET = 'This Chalie has no account yet. Create one.';
 
 const NATIVE_START_TEXT: Partial<Record<InstallPhase, string>> = {
   starting: 'Starting Chalie on this Mac…',
@@ -69,11 +60,10 @@ const showingServerUpdate = new URLSearchParams(window.location.search).has(SERV
 const step = ref<Step>('loading');
 const savedServer = ref('');
 const address = ref('');
-const localAddress = ref('');
 const canInstall = ref(false);
 const servers = ref<DiscoveredServer[]>([]);
-const username = ref('');
-const notice = ref('');
+const signInBusy = ref(false);
+const signInCancelled = ref(false);
 const failure = ref<{ text: string; detail: string } | null>(null);
 const nativeStartPhase = ref<InstallPhase | null>(null);
 const retry = ref<() => void>(() => {});
@@ -127,7 +117,6 @@ async function start(): Promise<void> {
   try {
     const setup = await getSetupState();
     if (token !== current) return;
-    localAddress.value = setup.local ?? '';
     canInstall.value = setup.can_install;
     savedServer.value = setup.server ?? '';
     if (setup.server == null || changingServer) {
@@ -202,13 +191,8 @@ async function resume(): Promise<void> {
       if (token === current) nativeStartPhase.value = phase;
     });
     const result = await autoConnect();
-    if (token !== current || !result.needs_credentials) return;
-    username.value = result.username ?? '';
-    notice.value =
-      result.username == null
-        ? 'No saved login was found for this Chalie. Sign in once and it will be remembered.'
-        : 'The saved Chalie login was refused. Sign in again.';
-    step.value = 'credentials';
+    if (token !== current || !result.needs_sign_in) return;
+    goToSignIn(address.value);
   } catch (error) {
     if (token !== current) return;
     connectingCardShown.value = true;
@@ -234,12 +218,11 @@ async function search(): Promise<void> {
   }
 }
 
-async function connectTo(server: DiscoveredServer): Promise<void> {
-  await useServer(server.address, server.has_master_account);
+function connectTo(server: DiscoveredServer): void {
+  useServer(server.address);
 }
 
 function chooseInstall(): void {
-  address.value = localAddress.value;
   begin('install');
 }
 
@@ -247,41 +230,38 @@ function askForAddress(): void {
   begin('server');
 }
 
-function signInToLocal(nextAddress: string, why: string): void {
+function goToSignIn(nextAddress: string): void {
   address.value = nextAddress;
-  username.value = '';
-  notice.value = why;
-  begin('credentials');
+  begin('sign-in');
+  void openSignIn();
 }
 
-function signInInstead(nextAddress: string): void {
-  signInToLocal(nextAddress, ALREADY_INSTALLED);
-}
-
-async function useServer(nextAddress: string, hasAccount: boolean): Promise<void> {
-  const token = begin('connecting');
-  retry.value = () => void useServer(nextAddress, true);
-  address.value = nextAddress;
-  username.value = '';
-  notice.value = hasAccount ? '' : NO_ACCOUNT_YET;
-  if (!hasAccount) {
-    begin('account');
-    return;
-  }
+async function openSignIn(): Promise<void> {
+  if (signInBusy.value) return;
+  const token = current;
+  signInBusy.value = true;
+  signInCancelled.value = false;
+  failure.value = null;
   try {
-    const letIn = await enterWithoutCredentials(nextAddress);
-    if (token !== current || letIn) return;
-    begin('credentials');
+    await signIn(address.value);
   } catch (error) {
     if (token !== current) return;
+    if (isKind(error, 'sign_in_cancelled')) {
+      signInCancelled.value = true;
+      return;
+    }
     failure.value = describeError(error);
+  } finally {
+    if (token === current) signInBusy.value = false;
   }
+}
+
+function useServer(nextAddress: string): void {
+  goToSignIn(nextAddress);
 }
 
 function backToStart(): void {
   nativeStartPhase.value = null;
-  username.value = '';
-  notice.value = '';
   if (servers.value.length > 0) {
     begin('found');
     return;
@@ -373,29 +353,20 @@ function backToSaved(): void {
 
     <ServerForm v-else-if="step === 'server'" @ready="useServer" @back="backToStart" />
 
-    <CredentialsForm
-      v-else-if="step === 'credentials'"
-      :key="`${address}:${username}`"
-      :address="address"
-      :username="username"
-      :notice="notice"
-      @back="backToStart"
-    />
+    <template v-else-if="step === 'sign-in'">
+      <h1>Sign in</h1>
+      <p>Sign in to {{ address }} in the window that opens.</p>
+      <Message v-if="signInCancelled" text="Sign-in was cancelled." />
+      <Message v-if="failure" tone="error" :text="failure.text" :detail="failure.detail" />
+      <div class="actions">
+        <button type="button" class="btn btn-primary" :disabled="signInBusy" @click="openSignIn">
+          Sign in
+        </button>
+        <button type="button" class="btn" @click="backToStart">Back</button>
+      </div>
+    </template>
 
-    <CreateAccount
-      v-else-if="step === 'account'"
-      :key="address"
-      :address="address"
-      :notice="notice"
-      @back="backToStart"
-    />
-
-    <InstallLocal
-      v-else-if="step === 'install' && canInstall"
-      :address="address"
-      @sign-in="signInInstead"
-      @back="backToStart"
-    />
+    <InstallLocal v-else-if="step === 'install' && canInstall" @back="backToStart" />
 
     <template v-else-if="step === 'server-update'">
       <template v-if="serverUpdate">

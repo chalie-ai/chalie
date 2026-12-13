@@ -30,7 +30,6 @@ _SAFE_NAME_RE = re.compile(r'^[A-Za-z0-9 _\-\.]{1,100}$')
 _START_TIMEOUT_S = 10.0
 _STOP_TIMEOUT_S = 10.0
 _RECONCILE_INTERVAL_S = 5.0
-MCP_LOCKED_REPLY = "Chalie is locked: sign in first."
 
 
 def create_mcp_server() -> MCPServer:
@@ -42,10 +41,6 @@ def create_mcp_server() -> MCPServer:
         agent_name: str,
         project_or_task_name: str,
     ) -> str:
-        from services.vault_service import get_vault_service  # noqa: PLC0415
-
-        if not get_vault_service().is_unlocked():
-            return MCP_LOCKED_REPLY
         errors = []
         if not message or not message.strip():
             errors.append("'message' is required and cannot be empty.")

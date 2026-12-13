@@ -186,7 +186,7 @@ async function _checkAuth(): Promise<void> {
   if (_authFailureFired) return;
   try {
     const data = await system.authStatus();
-    if (data.has_master_account && !data.has_session) {
+    if (data.has_master_account && (!data.has_session || data.vault_state === 'locked')) {
       _authFailureFired = true;
       stop();
       _authFailureCb?.();

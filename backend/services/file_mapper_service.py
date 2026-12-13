@@ -5,10 +5,7 @@ _SNAPSHOT_STAGING_DIR = ".snapshot-staging"
 
 
 class FileMapperService:
-    """Resolves all file-system paths used by Chalie.
-
-    Constants resolve once at class-load time; every method is a classmethod.
-    """
+    """Resolves all file-system paths used by Chalie."""
 
     _LEGACY_DB_NAME: str = "chalie.db"
     _VERSIONED_DB_PREFIX: str = "chalie-"
@@ -62,6 +59,10 @@ class FileMapperService:
     @classmethod
     def get_secure_dir(cls) -> Path:
         return cls._SECURE_DIR
+
+    @classmethod
+    def get_vault_key_path(cls) -> Path:
+        return cls._DATA_DIR / "vault.key"
 
     @classmethod
     def get_vault_backup_path(cls, stamp: str) -> Path:

@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tokio::time::sleep;
 
-use crate::config::{self, Credentials, Mode, ServerAddress, ServerConfig};
+use crate::config::{self, Mode, ServerAddress, ServerConfig};
 use crate::discovery::{self, DiscoveredServer};
 use crate::error::{AppError, AppResult};
 use crate::server::{self, ServerStatus};
@@ -35,8 +35,7 @@ pub(crate) struct ResolvedServer {
 
 #[derive(Debug, Serialize)]
 pub(crate) struct AutoConnectResult {
-    needs_credentials: bool,
-    username: Option<String>,
+    needs_sign_in: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -116,26 +115,10 @@ pub(crate) async fn resolve_server(input: String) -> AppResult<ResolvedServer> {
 }
 
 #[tauri::command]
-pub(crate) async fn connect(
-    window: WebviewWindow,
-    address: String,
-    username: String,
-    password: String,
-) -> AppResult<()> {
+pub(crate) async fn sign_in(window: WebviewWindow, address: String) -> AppResult<()> {
     let address = ServerAddress::parse(&address)?;
     let mode = mode_when_saving(&address).await;
-    let credentials = Credentials { username, password };
-    session::connect_and_show(&window, &address, mode, &credentials).await
-}
-
-#[tauri::command]
-pub(crate) async fn enter_without_credentials(
-    window: WebviewWindow,
-    address: String,
-) -> AppResult<bool> {
-    let address = ServerAddress::parse(&address)?;
-    let mode = mode_when_saving(&address).await;
-    session::enter_without_credentials(&window, &address, mode).await
+    session::sign_in(&window, &address, mode).await
 }
 
 #[cfg(desktop)]
@@ -143,27 +126,9 @@ pub(crate) async fn enter_without_credentials(
 pub(crate) async fn install_local(
     window: WebviewWindow,
     state: State<'_, InstallState>,
-    username: String,
-    password: String,
 ) -> AppResult<()> {
     let plan = Plan::public_installer()?;
-    let credentials = Credentials { username, password };
-    watcher::disarm(window.app_handle());
-    install::install_and_register(&window, &plan, &state, &credentials).await
-}
-
-#[tauri::command]
-pub(crate) async fn create_account(
-    window: WebviewWindow,
-    address: String,
-    username: String,
-    password: String,
-) -> AppResult<()> {
-    let address = ServerAddress::parse(&address)?;
-    let mode = mode_when_saving(&address).await;
-    let credentials = Credentials { username, password };
-    let cookie = server::register(&address, &credentials).await?;
-    session::show(&window, &address, mode, Some(&credentials), &cookie).await
+    install::install_and_sign_in(&window, &plan, &state).await
 }
 
 #[tauri::command]
@@ -172,13 +137,21 @@ pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnect
     let config = saved_server(app)?;
     if enter_held_session(&window, &config).await {
         return Ok(AutoConnectResult {
-            needs_credentials: false,
-            username: None,
+            needs_sign_in: false,
         });
     }
-    log::info!("relaunch: signing in again to {}", config.address);
+    let Some(token) = config.token.clone() else {
+        log::info!(
+            "relaunch: {} has no stored token, so sign-in is needed",
+            config.address
+        );
+        return Ok(AutoConnectResult {
+            needs_sign_in: true,
+        });
+    };
     #[cfg_attr(mobile, allow(unused_mut))]
-    let mut outcome = sign_in_again(&window, &config).await;
+    let mut outcome =
+        session::enter_with_token(&window, &config.address, config.mode, token.clone()).await;
     #[cfg(desktop)]
     {
         let plan = Plan::for_this_mac();
@@ -186,38 +159,22 @@ pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnect
             if plan.is_stopped_local(&config, problem));
         if let (true, Some(plan)) = (stopped_local, &plan) {
             let state = app.state::<InstallState>();
-            watcher::disarm(app);
             log::info!(
                 "{} is not answering, and this Mac's own Chalie is installed; starting it",
                 config.address
             );
             outcome = match install::start_or_wait(app, plan, &state, &config.address).await {
-                Ok(()) => sign_in_again(&window, &config).await,
+                Ok(()) => {
+                    session::enter_with_token(&window, &config.address, config.mode, token.clone())
+                        .await
+                }
                 Err(problem) => Err(problem),
             };
         }
     }
-    match outcome {
-        Ok(()) => Ok(AutoConnectResult {
-            needs_credentials: false,
-            username: None,
-        }),
-        Err(AppError::InvalidCredentials) => {
-            watcher::disarm(app);
-            log::info!("{} was not let in with the saved login", config.address);
-            Ok(AutoConnectResult {
-                needs_credentials: true,
-                username: config
-                    .credentials
-                    .as_ref()
-                    .map(|saved| saved.username.clone()),
-            })
-        }
-        Err(other) => {
-            watcher::arm(app, &config.address);
-            Err(other)
-        }
-    }
+    outcome.map(|()| AutoConnectResult {
+        needs_sign_in: false,
+    })
 }
 
 #[tauri::command]
@@ -275,7 +232,6 @@ pub(crate) async fn update_server(window: WebviewWindow) -> AppResult<UpdateStar
 pub(crate) async fn open_server(window: WebviewWindow) -> AppResult<()> {
     let app = window.app_handle();
     let config = saved_server(app)?;
-    watcher::arm(app, &config.address);
     session::navigate_to_server(&window, &config.address)
 }
 
@@ -325,21 +281,6 @@ async fn enter_held_session(window: &WebviewWindow, config: &ServerConfig) -> bo
         log::warn!("relaunch: the window could not be shown {address}: {problem}");
         return false;
     }
-    watcher::arm(window.app_handle(), address);
     log::info!("relaunch: the window is still signed in to {address}");
     true
-}
-
-async fn sign_in_again(window: &WebviewWindow, config: &ServerConfig) -> AppResult<()> {
-    match &config.credentials {
-        Some(credentials) => {
-            session::connect_and_show(window, &config.address, config.mode, credentials).await
-        }
-        None => {
-            match session::enter_without_credentials(window, &config.address, config.mode).await? {
-                true => Ok(()),
-                false => Err(AppError::InvalidCredentials),
-            }
-        }
-    }
 }
