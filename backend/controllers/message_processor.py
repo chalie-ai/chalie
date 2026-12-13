@@ -214,6 +214,7 @@ class MessageProcessor:
         self._turn_image_limit: int | None = None
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
+        self._interrupted_answer: tuple[str, int | None] | None = None
         self._context_limit_hits: int = 0
         self._context_occupied: int | None = None
         self._replaced_tool_results: set[str] = set()
@@ -845,7 +846,15 @@ class MessageProcessor:
                 raise _TurnCancelled()
             nudge = self._owes_nudge() and not self._blocks_waiting()
             if not response.tool_calls:
-                formatted = self._store(response.text, settled=not nudge)
+                if not nudge and self._interrupted_answer is not None and not (response.text or "").strip():
+                    response.text, answer_row = self._interrupted_answer
+                    formatted = self._format(response.text)
+                    if answer_row is not None:
+                        self.transcript_service.settle(answer_row)
+                else:
+                    formatted = self._store(response.text, settled=not nudge)
+                    if nudge and (response.text or "").strip():
+                        self._interrupted_answer = (response.text, self.current_transcript_id)
                 self._capture_thinking_trace(response)
             else:
                 formatted = self._format(response.text or "")
