@@ -34,8 +34,6 @@ const CAPTURE_ERROR_MESSAGES: Record<string, string> = {
   NotSupportedError: UNSUPPORTED_MESSAGE,
 };
 
-const NATIVE_SILENCE_MS = 2500;
-
 const NATIVE_START_ERROR_MESSAGES: Record<string, string> = {
   PERMISSION_DENIED:
     "Chalie isn't allowed to use the microphone or speech recognition. Turn them on in your iPhone's Settings and try again.",
@@ -60,7 +58,6 @@ export const useVoiceStore = defineStore('voice', () => {
   let _maxRecordTimer: ReturnType<typeof setTimeout> | null = null;
   let _wakeLock: WakeLockHandle | null = null;
   let _nativeSession = false;
-  let _silenceTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function checkAvailability(): Promise<void> {
     if (supportsNativeDictation()) {
@@ -200,15 +197,6 @@ export const useVoiceStore = defineStore('voice', () => {
     channel.onmessage = (message: { text?: unknown }): void => {
       const text = typeof message.text === 'string' ? message.text : '';
       if (text) emit('chalie:voice-transcript', { text });
-      if (_silenceTimer !== null) {
-        clearTimeout(_silenceTimer);
-        _silenceTimer = null;
-      }
-      if (text && recorderState.value === 'recording') {
-        _silenceTimer = setTimeout(() => {
-          if (recorderState.value === 'recording') void _stopNative();
-        }, NATIVE_SILENCE_MS);
-      }
     };
 
     try {
@@ -233,24 +221,11 @@ export const useVoiceStore = defineStore('voice', () => {
 
     _wakeLock = adapter.createWakeLock();
     void _wakeLock.acquire();
-
-    _maxRecordTimer = setTimeout(() => {
-      if (recorderState.value === 'recording') void _stopNative();
-    }, MAX_RECORD_MS);
   }
 
   async function _stopNative(): Promise<void> {
     if (!_nativeSession || recorderState.value !== 'recording') return;
     _nativeSession = false;
-
-    if (_maxRecordTimer !== null) {
-      clearTimeout(_maxRecordTimer);
-      _maxRecordTimer = null;
-    }
-    if (_silenceTimer !== null) {
-      clearTimeout(_silenceTimer);
-      _silenceTimer = null;
-    }
 
     recorderState.value = 'uploading';
     void _wakeLock?.release();
@@ -334,10 +309,6 @@ export const useVoiceStore = defineStore('voice', () => {
     if (_maxRecordTimer !== null) {
       clearTimeout(_maxRecordTimer);
       _maxRecordTimer = null;
-    }
-    if (_silenceTimer !== null) {
-      clearTimeout(_silenceTimer);
-      _silenceTimer = null;
     }
     if (_nativeSession) {
       _nativeSession = false;
