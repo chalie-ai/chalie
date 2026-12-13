@@ -5,6 +5,7 @@ let package = Package(
     name: "tauri-plugin-stt",
     platforms: [
         .iOS(.v15),
+        .macOS(.v12),
     ],
     products: [
         .library(

@@ -5,7 +5,7 @@ let package = Package(
     name: "Dictation",
     platforms: [
         .iOS(.v15),
-        .macOS(.v11),
+        .macOS(.v12),
     ],
     products: [
         .library(name: "Dictation", type: .static, targets: ["DictationCore", "DictationBridge"]),

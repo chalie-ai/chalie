@@ -31,7 +31,46 @@ const PLATFORM: &str = if cfg!(target_os = "ios") {
     "macos"
 };
 
-const FEATURES: &[&str] = &["dictation", "location"];
+fn os_major_version() -> Option<u32> {
+    let key = b"kern.osproductversion\0";
+    let mut length: libc::size_t = 0;
+    let status = unsafe {
+        libc::sysctlbyname(
+            key.as_ptr().cast(),
+            std::ptr::null_mut(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if status != 0 || length == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u8; length];
+    let status = unsafe {
+        libc::sysctlbyname(
+            key.as_ptr().cast(),
+            buffer.as_mut_ptr().cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let version = std::str::from_utf8(&buffer).ok()?.trim_end_matches('\0');
+    version.split('.').next()?.parse().ok()
+}
+
+fn features() -> Vec<&'static str> {
+    let mut features: Vec<&'static str> = Vec::new();
+    if os_major_version().is_some_and(|major| major >= 26) {
+        features.push("dictation");
+    }
+    features.push("location");
+    features
+}
 
 #[derive(Debug)]
 enum Verdict {
@@ -98,7 +137,7 @@ fn flag_page(wizard: &Url, flag: &str) -> Url {
 fn app_flag(wizard: &Url) -> String {
     let flag = serde_json::json!({
         "platform": PLATFORM,
-        "features": FEATURES,
+        "features": features(),
         "changeServerUrl": flag_page(wizard, CHANGE_SERVER).to_string(),
     });
     format!(

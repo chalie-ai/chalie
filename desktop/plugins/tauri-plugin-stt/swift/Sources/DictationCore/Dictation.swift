@@ -7,7 +7,6 @@ public enum DictationFailure: String, Error {
   case assetsUnavailable = "ASSETS_UNAVAILABLE"
   case formatUnavailable = "FORMAT_UNAVAILABLE"
   case audioUnavailable = "AUDIO_UNAVAILABLE"
-  case recognizerUnavailable = "RECOGNIZER_UNAVAILABLE"
   case startFailed = "START_FAILED"
 
   public static func code(_ error: Error) -> String {
@@ -37,22 +36,13 @@ struct Transcript {
     }
   }
 
-  mutating func settle() {
-    update(pending, final: true)
-  }
-
   private static func joined(_ settled: String, _ pending: String) -> String {
     [settled, pending].filter { !$0.isEmpty }.joined(separator: " ")
   }
 }
 
-protocol Recognition {
-  func capture(_ buffer: AVAudioPCMBuffer)
-  func end() async -> String
-}
-
 @available(iOS 26.0, macOS 26.0, *)
-actor ModernRecognition: Recognition {
+actor ModernRecognition {
   private let sink: DictationSink
   private let transcriber: SpeechTranscriber
   private let analyzer: SpeechAnalyzer
@@ -146,96 +136,13 @@ actor ModernRecognition: Recognition {
   }
 }
 
-final class LegacyRecognition: Recognition, @unchecked Sendable {
-  private let recognizer: SFSpeechRecognizer
-  private let sink: DictationSink
-  private let lock = NSRecursiveLock()
-  private var request: SFSpeechAudioBufferRecognitionRequest?
-  private var task: SFSpeechRecognitionTask?
-  private var transcript = Transcript()
-  private var ended = false
-
-  init(_ sink: @escaping DictationSink) throws {
-    guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
-      throw DictationFailure.recognizerUnavailable
-    }
-    guard recognizer.supportsOnDeviceRecognition else {
-      throw DictationFailure.localeUnsupported
-    }
-    self.recognizer = recognizer
-    self.sink = sink
-  }
-
-  func begin() {
-    lock.lock()
-    defer { lock.unlock() }
-    guard !ended else { return }
-    let request = SFSpeechAudioBufferRecognitionRequest()
-    request.shouldReportPartialResults = true
-    request.requiresOnDeviceRecognition = true
-    self.request = request
-    task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-      self?.receive(result, error, from: request)
-    }
-  }
-
-  func capture(_ buffer: AVAudioPCMBuffer) {
-    lock.lock()
-    let request = self.request
-    lock.unlock()
-    request?.append(buffer)
-  }
-
-  func end() async -> String {
-    finish()
-  }
-
-  private func finish() -> String {
-    lock.lock()
-    ended = true
-    let request = self.request
-    let task = self.task
-    self.request = nil
-    self.task = nil
-    transcript.settle()
-    let whole = transcript.whole
-    lock.unlock()
-    request?.endAudio()
-    task?.cancel()
-    return whole
-  }
-
-  private func receive(_ result: SFSpeechRecognitionResult?, _ error: Error?,
-                       from request: SFSpeechAudioBufferRecognitionRequest) {
-    lock.lock()
-    guard request === self.request else {
-      lock.unlock()
-      return
-    }
-    let final = result?.isFinal ?? false
-    if let result = result {
-      transcript.update(result.bestTranscription.formattedString, final: final)
-    } else if error != nil {
-      transcript.settle()
-    }
-    let whole = transcript.whole
-    let restart = final || error != nil
-    lock.unlock()
-    if result != nil {
-      sink(DictationUpdate(text: whole, level: nil))
-    }
-    if restart {
-      begin()
-    }
-  }
-}
-
 @MainActor
+@available(iOS 26.0, macOS 26.0, *)
 public final class Dictation {
   public static let shared = Dictation()
 
   private let engine = AVAudioEngine()
-  private var recognition: Recognition?
+  private var recognition: ModernRecognition?
 
   private init() {}
 
@@ -245,17 +152,10 @@ public final class Dictation {
       throw DictationFailure.permissionDenied
     }
     do {
-      if #available(iOS 26.0, macOS 26.0, *) {
-        let (modern, format) = try await ModernRecognition.make(sink)
-        try startCapture(feeding: format, sink: sink) { modern.capture($0) }
-        recognition = modern
-        await modern.begin()
-      } else {
-        let legacy = try LegacyRecognition(sink)
-        try startCapture(feeding: nil, sink: sink) { legacy.capture($0) }
-        recognition = legacy
-        legacy.begin()
-      }
+      let (modern, format) = try await ModernRecognition.make(sink)
+      try startCapture(feeding: format, sink: sink) { modern.capture($0) }
+      recognition = modern
+      await modern.begin()
     } catch {
       recognition = nil
       stopCapture()
@@ -271,7 +171,7 @@ public final class Dictation {
     return await recognition.end()
   }
 
-  private func startCapture(feeding format: AVAudioFormat?, sink: @escaping DictationSink,
+  private func startCapture(feeding format: AVAudioFormat, sink: @escaping DictationSink,
                             forward: @escaping (AVAudioPCMBuffer) -> Void) throws {
     #if os(iOS)
     try Dictation.beginAudioSession()
@@ -281,7 +181,7 @@ public final class Dictation {
     guard natural.sampleRate > 0, natural.channelCount > 0 else {
       throw DictationFailure.audioUnavailable
     }
-    let target = format ?? natural
+    let target = format
     let converter = target == natural ? nil : AVAudioConverter(from: natural, to: target)
     guard target == natural || converter != nil else {
       throw DictationFailure.formatUnavailable
@@ -330,7 +230,7 @@ public final class Dictation {
       power += samples[index] * samples[index]
     }
     let decibels = 20 * log10(max((power / Float(count)).squareRoot(), 0.000_01))
-    return min(max((decibels + 50) / 50, 0), 1)
+    return min(max((decibels + 50) / 30, 0), 1)
   }
 
   private nonisolated static func converted(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter,

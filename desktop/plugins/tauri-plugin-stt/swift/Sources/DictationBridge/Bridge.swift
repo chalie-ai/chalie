@@ -7,6 +7,10 @@ public typealias DictationStopCallback = @convention(c) (UnsafePointer<CChar>) -
 
 @_cdecl("chalie_dictation_start")
 public func chalieDictationStart(_ update: DictationUpdateCallback, _ done: DictationStartCallback) {
+  guard #available(iOS 26.0, macOS 26.0, *) else {
+    "RECOGNIZER_UNAVAILABLE".withCString { done($0) }
+    return
+  }
   Task { @MainActor in
     do {
       try await Dictation.shared.start { change in
@@ -23,6 +27,10 @@ public func chalieDictationStart(_ update: DictationUpdateCallback, _ done: Dict
 
 @_cdecl("chalie_dictation_stop")
 public func chalieDictationStop(_ done: DictationStopCallback) {
+  guard #available(iOS 26.0, macOS 26.0, *) else {
+    "".withCString { done($0) }
+    return
+  }
   Task { @MainActor in
     let text = await Dictation.shared.stop()
     text.withCString { done($0) }

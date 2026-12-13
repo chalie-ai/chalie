@@ -10,6 +10,10 @@ class StartArgs: Decodable {
 
 class SttPlugin: Plugin {
   @objc public func start(_ invoke: Invoke) throws {
+    guard #available(iOS 26.0, *) else {
+      invoke.reject("RECOGNIZER_UNAVAILABLE")
+      return
+    }
     let args = try invoke.parseArgs(StartArgs.self)
     let channel = args.channel
     Task { @MainActor in
@@ -23,6 +27,10 @@ class SttPlugin: Plugin {
   }
 
   @objc public func stop(_ invoke: Invoke) throws {
+    guard #available(iOS 26.0, *) else {
+      invoke.resolve(["text": ""])
+      return
+    }
     Task { @MainActor in
       let text = await Dictation.shared.stop()
       invoke.resolve(["text": text])
