@@ -394,7 +394,7 @@ onBeforeUnmount(() => {
       :now="questionNow"
     />
 
-    <OffScreenAsks v-if="isActiveDock" />
+    <OffScreenAsks v-if="turnId != null || !session.threadOpen" />
 
     <ImageAttachStrip v-if="isActiveDock" :limit="attachLimit" />
 
