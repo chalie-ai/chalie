@@ -272,7 +272,7 @@ class SttPlugin: Plugin {
     var failure: NSError?
     converter.convert(to: converted, error: &failure) { _, status in
       if taken {
-        status.pointee = .endOfStream
+        status.pointee = .noDataNow
         return nil
       }
       taken = true
