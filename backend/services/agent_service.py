@@ -25,6 +25,7 @@ from services.time_utils import parse_utc, utc_now
 CRASHED_TEXT = "This session has crashed, start a new one"
 CANCELLED_TEXT = "This session has been cancelled, start a new one"
 ARCHIVE_AFTER = timedelta(days=7)
+LIST_WITHIN = timedelta(hours=24)
 
 
 class AgentService:
@@ -86,11 +87,11 @@ class AgentService:
         return row.content
 
     @staticmethod
-    def archived(agent: Agent) -> bool:
+    def archived(agent: Agent, after: timedelta = ARCHIVE_AFTER) -> bool:
         if agent.status == Agent.RUNNING:
             return False
         row = Transcript.get(agent.response_id)
-        return row is None or parse_utc(row.created_at) < utc_now() - ARCHIVE_AFTER
+        return row is None or parse_utc(row.created_at) < utc_now() - after
 
     @staticmethod
     def spawn_call_id(agent: Agent) -> int | None:

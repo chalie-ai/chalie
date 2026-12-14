@@ -15,7 +15,7 @@ from abilities._result import ToolResult
 from contracts.params.agent_params_bag import ListAgentsParams
 from contracts.params.param_bag import ParamBag
 from models.agent import Agent
-from services.agent_service import AgentService
+from services.agent_service import LIST_WITHIN, AgentService
 
 _FIELDS = ("agent_id", "type", "summary", "status")
 _NO_AGENTS = "You have no subagents"
@@ -48,7 +48,7 @@ class ListAgentsAbility(AgentAbility[ListAgentsParams]):
         listed = [
             AgentService.view(agent)
             for agent in Agent.spawned_on(self.bound().channel, self.bound().turn_id)
-            if self.mine(agent) and not AgentService.archived(agent)
+            if self.mine(agent) and not AgentService.archived(agent, LIST_WITHIN)
         ]
         if not listed:
             return ToolResult.ok(_NO_AGENTS)
