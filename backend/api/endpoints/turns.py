@@ -26,7 +26,7 @@ class TurnsEndpoint(Endpoint):
     """The turn resource: one turn of a thread, read on its own."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
 
     response_dto = {
         "get": DocumentedResponse(Turn),

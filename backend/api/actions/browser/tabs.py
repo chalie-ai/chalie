@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 class BrowserTabs(Action):
     """Action listing, opening and closing the browser's tabs."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post", "delete"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post", "delete"})
     request_dto: ClassVar[type[Request] | None] = BrowserOpenTabRequest
     _post_may_create: ClassVar[bool] = True
     response_dto = {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from '@chalie/shared';
+import { Icon, withAccessToken } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useArtifactsStore } from '../../stores/artifacts';
 import { useSessionStore } from '../../stores/session';
@@ -14,8 +14,14 @@ const shareWrapRef = ref<HTMLElement | null>(null);
 const shareOpen = ref(false);
 
 const name = computed(() => artifacts.previewName ?? '');
-const src = computed(() => `/artifacts/${encodeURIComponent(name.value)}`);
-const link = computed(() => `${window.location.origin}${src.value}`);
+const frameSrc = ref('');
+const link = computed(
+  () => `${window.location.origin}/artifacts/${encodeURIComponent(name.value)}`,
+);
+
+function captureFrameSrc(): void {
+  frameSrc.value = withAccessToken(`/artifacts/${encodeURIComponent(name.value)}`);
+}
 const visibility = computed<ArtifactVisibility>(
   () => artifacts.items.find((item) => item.name === name.value)?.visibility ?? 'private',
 );
@@ -74,6 +80,7 @@ watch(
     if (opened) window.addEventListener('keydown', onKeydown, true);
     else window.removeEventListener('keydown', onKeydown, true);
     if (!opened) return;
+    captureFrameSrc();
     if (!artifacts.items.some((item) => item.name === opened)) void artifacts.load();
     await nextTick();
     panelRef.value?.focus();
@@ -82,7 +89,10 @@ watch(
 
 onMounted(() => {
   document.addEventListener('click', onDocumentClick);
-  if (artifacts.previewName) window.addEventListener('keydown', onKeydown, true);
+  if (artifacts.previewName) {
+    captureFrameSrc();
+    window.addEventListener('keydown', onKeydown, true);
+  }
 });
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick);
@@ -190,7 +200,7 @@ onBeforeUnmount(() => {
     <iframe
       :key="name"
       class="artifact-preview__frame"
-      :src="src"
+      :src="frameSrc"
       sandbox="allow-scripts"
       :title="name"
     />

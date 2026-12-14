@@ -9,8 +9,7 @@ void (async () => {
   try {
     const status = await system.authStatus();
     if (status.has_master_account) {
-      const next = new URLSearchParams(window.location.search).get('next');
-      window.location.replace(next ? `/login/?next=${encodeURIComponent(next)}` : '/login/');
+      window.location.replace('/login/' + window.location.search);
       return;
     }
   } catch {

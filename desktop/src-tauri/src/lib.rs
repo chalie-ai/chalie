@@ -1,7 +1,5 @@
 mod commands;
 mod config;
-#[cfg(target_os = "ios")]
-mod cookies;
 mod discovery;
 mod error;
 #[cfg(desktop)]
@@ -60,6 +58,7 @@ pub fn run() {
             commands::discover_servers,
             commands::resolve_server,
             commands::sign_in,
+            commands::access_token,
             commands::auto_connect,
             #[cfg(desktop)]
             commands::install_local,
@@ -76,7 +75,8 @@ pub fn run() {
             #[cfg(desktop)]
             app.manage(install::InstallState::default());
             app.manage(session::DeviceOrigins::default());
-            app.manage(session::PageExchange::default());
+            app.manage(session::TokenCache::default());
+            app.manage(session::SignInOnce::default());
             windows::open_main(app.handle())?;
             watcher::install(app.handle());
             Ok(())

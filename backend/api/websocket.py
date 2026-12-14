@@ -30,12 +30,21 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _validate_cookie_session(flask_request: object) -> bool:
-    """The browser path: a signed session cookie rides the HTTP upgrade."""
+def _validate_url_token(flask_request: object) -> str:
     from flask import Request
-    from services.auth_session_service import validate_session
+    from services.auth_token_service import AuthTokenService
+    from services.vault_service import get_vault_service
 
-    return validate_session(cast(Request, flask_request))
+    raw = cast(Request, flask_request).args.get("access_token") or ""
+    if not raw or not AuthTokenService().validate_access(raw):
+        return "invalid"
+    if not get_vault_service().is_unlocked():
+        return "vault_locked"
+    return "ok"
+
+
+def _auth_error_message(status: str) -> str:
+    return "vault_locked" if status == "vault_locked" else "Unauthorized"
 
 
 def _ws_handler(ws: object) -> None:
@@ -43,11 +52,10 @@ def _ws_handler(ws: object) -> None:
 
     ws_typed = cast(_WS, ws)
 
-    # The signed session cookie rides the HTTP upgrade — checked at handshake
-    # time, before the socket is registered with the broker.
-    if not _validate_cookie_session(flask_request):
+    status = _validate_url_token(flask_request)
+    if status != "ok":
         try:
-            ws_typed.send(json.dumps({"type": "error", "message": "Unauthorized"}))
+            ws_typed.send(json.dumps({"type": "error", "message": _auth_error_message(status)}))
         except Exception:
             pass
         try:
@@ -69,32 +77,22 @@ def _ws_handler(ws: object) -> None:
             if raw is None:
                 Websocket.broadcast(WsMessage(type="ping"))
                 continue
-            # Only expected client message is pong — everything else is ignored.
     except Exception as exc:
         logger.debug("[WS] Connection closed: %s", exc)
     finally:
         Websocket._disconnect(socket)
 
 
-# ── Live browser tab ─────────────────────────────────────────────────────────
-
-_CLOSE_FORBIDDEN = 4403    # final: the client stops reconnecting
+_CLOSE_FORBIDDEN = 4403
 _CLOSE_UNKNOWN_TAB = 4404
-_RECEIVE_POLL = 1.0        # s — how often the input loop checks its sender is still up
+_RECEIVE_POLL = 1.0
 
 _CTRL, _META, _SHIFT = 2, 4, 8
 _BUTTONS = {"left": 1, "right": 2, "middle": 4, "none": 0}
-# Chrome runs no native editing shortcuts for synthetic keys, so these go as
-# editor commands: (key, shift held) → command.
 _EDIT_COMMANDS = {("a", False): "selectAll", ("z", False): "undo", ("z", True): "redo", ("y", False): "redo"}
 
 
 def _allowed_origin(flask_request: "Request") -> bool:
-    """Whether the upgrade's ``Origin`` may drive a tab: absent, this server's own host
-    (either scheme, as a TLS proxy changes it) or the configured deployment domain.
-
-    The session cookie rides an upgrade from any site's page, so this is what keeps
-    another site from watching and steering the user's browser."""
     origin = flask_request.headers.get("Origin")
     if origin is None:
         return True
@@ -104,18 +102,12 @@ def _allowed_origin(flask_request: "Request") -> bool:
 
 
 def _ws_browser_handler(ws: object, tab_id: str) -> None:
-    """Stream the tab *tab_id* and forward the viewer's input to it.
-
-    Authenticates like ``/ws``, then refuses an upgrade from another site's
-    page. The stream thread is the socket's only writer once it starts; this
-    thread only receives, posting each valid input message straight to the
-    page without waiting on it.
-    """
     from flask import request as flask_request
 
     ws_typed = cast(_WS, ws)
-    if not _validate_cookie_session(flask_request):
-        ws_typed.send(json.dumps({"type": "error", "message": "Unauthorized"}))
+    status = _validate_url_token(flask_request)
+    if status != "ok":
+        ws_typed.send(json.dumps({"type": "error", "message": _auth_error_message(status)}))
         ws_typed.close(reason=_CLOSE_FORBIDDEN, message="Unauthorized")
         return
     if not _allowed_origin(flask_request):
@@ -144,11 +136,9 @@ def _ws_browser_handler(ws: object, tab_id: str) -> None:
 
 
 def _forward(viewer: Viewer, raw: str | bytes) -> None:
-    """Post one input message to the viewer's page; a malformed one is logged and dropped."""
     try:
         message = browser_input.validate_json(raw)
     except ValidationError as e:
-        # Never the raw input: a dropped key or text message may carry what the user typed.
         details = "; ".join(f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}"
                             for err in e.errors(include_url=False, include_input=False))
         logger.warning("[BROWSER] dropped a malformed input message for tab %s: %s", viewer.tab.id, details)
@@ -161,7 +151,6 @@ def _forward(viewer: Viewer, raw: str | bytes) -> None:
 
 def _cdp_input(message: BrowserMouseInput | BrowserWheelInput | BrowserKeyInput | BrowserTextInput,
                ) -> tuple[str, dict[str, object]]:
-    """The ``Input`` command for one viewer input message."""
     if isinstance(message, BrowserMouseInput):
         return "Input.dispatchMouseEvent", {
             "type": message.event, "x": message.x, "y": message.y, "button": message.button,

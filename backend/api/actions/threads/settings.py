@@ -19,7 +19,7 @@ class ThreadsSettings(Action):
     """Reads and changes the model and thinking level a thread runs on."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
     request_dto: ClassVar[type[Request] | None] = ThreadSettingsChange
     response_dto = {
         "get": DocumentedResponse(ThreadSettings),

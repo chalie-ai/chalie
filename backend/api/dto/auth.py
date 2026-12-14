@@ -23,15 +23,28 @@ class LoginRequest(DTO):
     password: str = Field(min_length=1)
 
 
-class DeviceTokenRequest(DTO):
-    code: str = Field(min_length=1)
-    code_verifier: str = Field(min_length=1)
-
-
-class DeviceTokenResponse(DTO):
-    token: str
-
-
-class VaultResult(DTO):
-    ok: bool
+class TokenResponse(DTO):
+    access_token: str
+    token_type: str
+    expires_in: int
+    refresh_token: str
     vault_state: str
+
+
+class AuthorizeRequest(DTO):
+    redirect_uri: str = Field(min_length=1)
+    state: str = ""
+    code_challenge: str = Field(min_length=1)
+    code_challenge_method: str = Field(min_length=1)
+
+
+class AuthorizeResponse(DTO):
+    redirect: str
+
+
+class LogoutRequest(DTO):
+    refresh_token: str = Field(min_length=1)
+
+
+class LogoutResponse(DTO):
+    ok: bool

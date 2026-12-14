@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue';
+import { withAccessToken } from '@chalie/shared';
 import { useArtifactsStore } from '../../stores/artifacts';
 
 export interface ArtifactSharePayload {
@@ -14,6 +16,15 @@ const props = defineProps<{
 
 const artifacts = useArtifactsStore();
 
+const frameSrc = ref(withAccessToken(props.payload.url));
+
+watch(
+  () => props.payload.url,
+  (url) => {
+    frameSrc.value = withAccessToken(url);
+  },
+);
+
 function open(): void {
   artifacts.openPreview(props.payload.name);
 }
@@ -25,7 +36,7 @@ function open(): void {
       <span class="artifact-share-card__clip">
         <iframe
           class="artifact-share-card__frame"
-          :src="payload.url"
+          :src="frameSrc"
           :title="payload.name"
           sandbox="allow-scripts"
           loading="lazy"

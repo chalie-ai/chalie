@@ -1,3 +1,4 @@
+import { clearTokens, getAccessToken, isAppMode } from './authTokens';
 import type { GetHost } from './types';
 
 export class AuthError extends Error {
@@ -10,8 +11,8 @@ export class AuthError extends Error {
 export class HttpError extends Error {
   constructor(
     public readonly status: number,
-    public readonly error?: string, // server-provided message parsed from a JSON {error} body, if any
-    public readonly body?: unknown, // the full parsed JSON error body, if any
+    public readonly error?: string,
+    public readonly body?: unknown,
   ) {
     super(`HTTP ${status}`);
     this.name = 'HttpError';
@@ -19,54 +20,61 @@ export class HttpError extends Error {
 }
 
 export interface RequestOpts {
-  /**
-   * Defaults to `true` (401 → run auth-error handler, then throw AuthError). Set
-   * `false` for callers that must read the 401 as *data*, not session expiry —
-   * the login form (401 = bad credentials) and the auth-status gate probe.
-   */
   redirectOnAuthError?: boolean;
 }
 
-export type AuthErrorHandler = () => void;
-
-/**
- * Hard-navigate to /login/ with the current path+query as `next`, so signing in
- * brings the user back. Pure navigation: a caller that can fire more than once
- * keeps its own latch, as the client does with `_authErrorFired` for its
- * default auth-error handler.
- */
 export function redirectToLogin(): void {
   const next = window.location.pathname + window.location.search;
   window.location.replace('/login/?next=' + encodeURIComponent(next));
 }
 
-/**
- * Centralised Chalie REST client (configurable host, same-origin session
- * cookie). On 401: runs the auth-error handler unless `redirectOnAuthError:
- * false`, then always throws AuthError. Non-2xx → HttpError with the server's
- * {error} message.
- */
-export class ApiClient {
-  // Idempotency latch: after the first 401 fires the handler, later 401s no-op
-  // (already navigating away). Instance-scoped so test/HMR lifetimes stay isolated.
-  private _authErrorFired = false;
+let authErrorFired = false;
 
-  constructor(
-    private readonly getHost: GetHost,
-    private readonly onAuthError: AuthErrorHandler = redirectToLogin,
-  ) {}
+function withAuth(init: RequestInit | undefined, token: string | null): RequestInit {
+  const headers = new Headers(init?.headers);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return { ...init, headers };
+}
+
+async function errorField(res: Response): Promise<string | undefined> {
+  const body = await res.json().catch(() => null);
+  return body &&
+    typeof body === 'object' &&
+    typeof (body as { error?: unknown }).error === 'string'
+    ? (body as { error: string }).error
+    : undefined;
+}
+
+export async function authedFetch(
+  input: string,
+  init?: RequestInit,
+  opts?: RequestOpts,
+): Promise<Response> {
+  const token = await getAccessToken();
+  let res = await fetch(input, withAuth(init, token));
+  if (res.status !== 401) return res;
+  const kind = await errorField(res);
+  if (kind === 'invalid_token') {
+    const fresh = await getAccessToken(token ?? undefined);
+    if (fresh !== null) res = await fetch(input, withAuth(init, fresh));
+  }
+  if (res.status === 401) {
+    if (!isAppMode()) clearTokens();
+    if ((opts?.redirectOnAuthError ?? true) && !authErrorFired) {
+      authErrorFired = true;
+      redirectToLogin();
+    }
+    throw new AuthError();
+  }
+  return res;
+}
+
+export class ApiClient {
+  constructor(private readonly getHost: GetHost) {}
 
   private buildUrl(path: string): string {
     const host = this.getHost();
     return host ? host.replace(/\/$/, '') + path : path;
-  }
-
-  private fail401(opts?: RequestOpts): never {
-    if ((opts?.redirectOnAuthError ?? true) && !this._authErrorFired) {
-      this._authErrorFired = true;
-      this.onAuthError();
-    }
-    throw new AuthError();
   }
 
   private async throwHttp(res: Response): Promise<never> {
@@ -82,14 +90,12 @@ export class ApiClient {
   }
 
   private async request<T>(path: string, init?: RequestInit, opts?: RequestOpts): Promise<T> {
-    const res = await fetch(this.buildUrl(path), {
-      credentials: 'same-origin',
-      ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
-    });
-    if (res.status === 401) this.fail401(opts);
+    const res = await authedFetch(
+      this.buildUrl(path),
+      { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } },
+      opts,
+    );
     if (!res.ok) return this.throwHttp(res);
-    // Mutation routes answer 204 with an empty body — there is nothing to parse.
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
@@ -104,62 +110,41 @@ export class ApiClient {
     return this.request<T>(path, { method: 'PUT', body: JSON.stringify(body ?? {}) }, opts);
   }
   async del<T>(path: string, opts?: RequestOpts): Promise<T> {
-    const res = await fetch(this.buildUrl(path), {
-      method: 'DELETE',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (res.status === 401) this.fail401(opts);
+    const res = await authedFetch(
+      this.buildUrl(path),
+      { method: 'DELETE', headers: { 'Content-Type': 'application/json' } },
+      opts,
+    );
     if (!res.ok) return this.throwHttp(res);
     return (await res.json().catch(() => ({}))) as T;
   }
 
-  /** Multipart upload — no JSON Content-Type (browser sets the boundary). */
   async upload<T>(path: string, formData: FormData, opts?: RequestOpts): Promise<T> {
-    const res = await fetch(this.buildUrl(path), {
-      method: 'POST',
-      credentials: 'same-origin',
-      body: formData,
-    });
-    if (res.status === 401) this.fail401(opts);
+    const res = await authedFetch(this.buildUrl(path), { method: 'POST', body: formData }, opts);
     if (!res.ok) return this.throwHttp(res);
-    return (await res.json()) as T;
+    return await res.json();
   }
 
-  /**
-   * Multipart PUT — same contract as `upload` but with `method:'PUT'`. No
-   * Content-Type header so the browser sets the boundary; 401 → fail401, non-ok
-   * → throwHttp.
-   */
   async putForm<T>(path: string, formData: FormData, opts?: RequestOpts): Promise<T> {
-    const res = await fetch(this.buildUrl(path), {
-      method: 'PUT',
-      credentials: 'same-origin',
-      body: formData,
-    });
-    if (res.status === 401) this.fail401(opts);
+    const res = await authedFetch(this.buildUrl(path), { method: 'PUT', body: formData }, opts);
     if (!res.ok) return this.throwHttp(res);
-    return (await res.json()) as T;
+    return await res.json();
   }
 
-  /**
-   * POST returning the raw Response (binary/blob downloads). Throws AuthError on
-   * 401, but does NOT throw on other non-ok statuses — the caller inspects res.ok
-   * and reads .blob()/.json() itself.
-   */
   async download(path: string, body?: unknown, opts?: RequestOpts): Promise<Response> {
-    const res = await fetch(this.buildUrl(path), {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body ?? {}),
-    });
-    if (res.status === 401) this.fail401(opts);
-    return res;
+    return authedFetch(
+      this.buildUrl(path),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
+      },
+      opts,
+    );
   }
 
   health(): Promise<{ status: string } | null> {
-    return fetch(this.buildUrl('/health'), { credentials: 'same-origin' })
+    return authedFetch(this.buildUrl('/health'))
       .then((r) => r.json())
       .catch(() => null);
   }

@@ -219,8 +219,8 @@ def _backfill_data_graph_columns(conn: sqlite3.Connection) -> None:
 
 def _init_services() -> None:
     try:
-        from services.auth_session_service import cleanup_expired_sessions
-        cleanup_expired_sessions()
+        from services.auth_token_service import AuthTokenService
+        AuthTokenService().cleanup_expired()
     except Exception:
         pass
 

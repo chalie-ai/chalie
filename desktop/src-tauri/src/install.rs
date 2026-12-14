@@ -219,22 +219,6 @@ pub(crate) async fn start_installed_chalie(
     start_then_wait(plan, wait_at, on_phase, on_output).await
 }
 
-pub(crate) async fn start_or_wait(
-    app: &AppHandle,
-    plan: &Plan,
-    state: &InstallState,
-    wait_at: &ServerAddress,
-) -> AppResult<()> {
-    match start_installed_chalie(app, plan, state, true, wait_at).await {
-        Err(AppError::InstallRunning) => {
-            log::info!("{wait_at} is already being started; waiting for it");
-            announce(app, Phase::Waiting);
-            wait_until_ready(plan, wait_at, None).await
-        }
-        outcome => outcome,
-    }
-}
-
 async fn start_then_wait(
     plan: &Plan,
     wait_at: &ServerAddress,

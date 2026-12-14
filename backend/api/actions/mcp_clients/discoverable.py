@@ -1,12 +1,3 @@
-"""MCP discoverable-tools action — nested resource under /api/mcp-clients/discoverable.
-
-Covers:
-- GET /api/mcp-clients/discoverable  → get (connected, enabled server tool names)
-
-Only the sentinel/id-less form is meaningful — an id-addressed call 404s,
-since discoverable tools are not addressed by a single server id.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -22,7 +13,7 @@ from services.mcp_client_service import McpClientService
 class McpDiscoverable(Action):
     """Action listing every discoverable (enabled+connected) MCP tool name."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
     response_dto = {"get": DocumentedResponse(DiscoverableTools)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

@@ -1,10 +1,19 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Tauri's core default permissions for the main window, plus the opener plugin's default urls so links the page opens land in the browser.",
+  "description": "Tauri's core default permissions for the main window, the opener plugin's default urls so links the page opens land in the browser, and the app commands the wizard page invokes; access_token is left out so only the server origin's runtime capability grants it.",
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "opener:default"
+    "opener:default",
+    "allow-get-setup-state",
+    "allow-discover-servers",
+    "allow-resolve-server",
+    "allow-sign-in",
+    "allow-auto-connect",
+    "allow-install-local",
+    "allow-server-update-status",
+    "allow-update-server",
+    "allow-open-server"
   ]
 }

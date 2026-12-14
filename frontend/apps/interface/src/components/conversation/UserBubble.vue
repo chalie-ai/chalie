@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from '@chalie/shared';
+import { Icon, withAccessToken } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { ConversationAttachment, ConversationMessage } from '../../api/conversation';
 import ImagePreviewModal from '../overlays/ImagePreviewModal.vue';
@@ -100,7 +100,7 @@ function openVision(call: VisionCall): void {
   const shown = props.visionCalls.filter((one) => one.id === call.id || !thumbFailed(one));
   preview.value = {
     images: shown.map((one) => ({
-      src: visionImageSrc(one.id),
+      src: withAccessToken(visionImageSrc(one.id)),
       alt: imageBasename(one.image),
     })),
     index: shown.findIndex((one) => one.id === call.id),
@@ -110,11 +110,11 @@ function openVision(call: VisionCall): void {
 function openAttachment(att: ConversationAttachment): void {
   if (!att.url) return;
   if (att.is_image) {
-    preview.value = { images: [{ src: att.url, alt: att.filename }], index: 0 };
+    preview.value = { images: [{ src: withAccessToken(att.url), alt: att.filename }], index: 0 };
     return;
   }
   const a = document.createElement('a');
-  a.href = att.url;
+  a.href = withAccessToken(att.url);
   a.download = att.filename || 'attachment';
   a.rel = 'noopener';
   document.body.appendChild(a);
@@ -198,7 +198,7 @@ function openAttachment(att: ConversationAttachment): void {
         >
           <img
             loading="lazy"
-            :src="visionImageSrc(call.id)"
+            :src="withAccessToken(visionImageSrc(call.id))"
             :alt="imageBasename(call.image)"
             @error="brokenThumbs[call.id] = true"
           />

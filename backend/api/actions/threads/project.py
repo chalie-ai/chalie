@@ -21,7 +21,7 @@ class ThreadsProject(Action):
     """Files a thread under one of the person's projects, or under none."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     request_dto: ClassVar[type[Request] | None] = ThreadProjectChange
     response_dto = {
         "post": DocumentedResponse(

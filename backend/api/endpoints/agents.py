@@ -14,7 +14,7 @@ from services.agent_service import AgentService
 class AgentsEndpoint(Endpoint):
     """The agents resource: the running rows not archived."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all"})
 
     response_dto = {"get_all": DocumentedResponse(AgentResponse, listing=True)}
 

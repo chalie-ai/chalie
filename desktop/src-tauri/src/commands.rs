@@ -9,7 +9,6 @@ use crate::discovery::{self, DiscoveredServer};
 use crate::error::{AppError, AppResult};
 use crate::server::{self, ServerStatus};
 use crate::session;
-use crate::watcher;
 
 const UPDATE_POLL_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -121,6 +120,14 @@ pub(crate) async fn sign_in(window: WebviewWindow, address: String) -> AppResult
     session::sign_in(&window, &address, mode).await
 }
 
+#[tauri::command]
+pub(crate) async fn access_token(
+    app: AppHandle,
+    rejected: Option<String>,
+) -> AppResult<Option<String>> {
+    session::access_token(&app, rejected).await
+}
+
 #[cfg(desktop)]
 #[tauri::command]
 pub(crate) async fn install_local(
@@ -133,46 +140,18 @@ pub(crate) async fn install_local(
 
 #[tauri::command]
 pub(crate) async fn auto_connect(window: WebviewWindow) -> AppResult<AutoConnectResult> {
-    let app = window.app_handle();
-    let config = saved_server(app)?;
-    if enter_held_session(&window, &config).await {
-        return Ok(AutoConnectResult {
-            needs_sign_in: false,
-        });
-    }
-    let Some(token) = config.token.clone() else {
+    let config = saved_server(window.app_handle())?;
+    if config.refresh_token.is_none() {
         log::info!(
-            "relaunch: {} has no stored token, so sign-in is needed",
+            "relaunch: {} has no stored refresh token, so sign-in is needed",
             config.address
         );
         return Ok(AutoConnectResult {
             needs_sign_in: true,
         });
-    };
-    #[cfg_attr(mobile, allow(unused_mut))]
-    let mut outcome =
-        session::enter_with_token(&window, &config.address, config.mode, token.clone()).await;
-    #[cfg(desktop)]
-    {
-        let plan = Plan::for_this_mac();
-        let stopped_local = matches!((&outcome, &plan), (Err(problem), Some(plan))
-            if plan.is_stopped_local(&config, problem));
-        if let (true, Some(plan)) = (stopped_local, &plan) {
-            let state = app.state::<InstallState>();
-            log::info!(
-                "{} is not answering, and this Mac's own Chalie is installed; starting it",
-                config.address
-            );
-            outcome = match install::start_or_wait(app, plan, &state, &config.address).await {
-                Ok(()) => {
-                    session::enter_with_token(&window, &config.address, config.mode, token.clone())
-                        .await
-                }
-                Err(problem) => Err(problem),
-            };
-        }
     }
-    outcome.map(|()| AutoConnectResult {
+    session::enter(&window, &config.address).await?;
+    Ok(AutoConnectResult {
         needs_sign_in: false,
     })
 }
@@ -215,11 +194,17 @@ async fn latest_release_meets(minimum: &str) -> bool {
 
 #[tauri::command]
 pub(crate) async fn update_server(window: WebviewWindow) -> AppResult<UpdateStarted> {
-    let config = saved_server(window.app_handle())?;
+    let app = window.app_handle();
+    let config = saved_server(app)?;
     let address = &config.address;
-    let session = watcher::held_session(&window, address).await;
+    let token = session::access_token(app, None).await?
+        .ok_or_else(|| AppError::Config {
+            message: format!(
+                "the app is not signed in to {address}, so it cannot ask for an update"
+            ),
+        })?;
     let before = server::version(address).await?;
-    if !server::update(address, session.as_ref()).await? {
+    if !server::update(address, &token).await? {
         log::info!("{address} cannot update itself");
         return Ok(UpdateStarted { started: false });
     }
@@ -260,27 +245,4 @@ async fn wait_for_update(address: &ServerAddress, before: &str) {
         }
     }
     log::warn!("{address} never came back on a different version");
-}
-
-async fn enter_held_session(window: &WebviewWindow, config: &ServerConfig) -> bool {
-    let address = &config.address;
-    let Some(session) = watcher::held_session(window, address).await else {
-        return false;
-    };
-    let status = match server::status_with_session(address, Some(&session)).await {
-        Ok(status) => status,
-        Err(problem) => {
-            log::info!("relaunch: the session the window holds was refused: {problem}");
-            return false;
-        }
-    };
-    if !status.has_session {
-        return false;
-    }
-    if let Err(problem) = session::enter(window, address).await {
-        log::warn!("relaunch: the window could not be shown {address}: {problem}");
-        return false;
-    }
-    log::info!("relaunch: the window is still signed in to {address}");
-    true
 }

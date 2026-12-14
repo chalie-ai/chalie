@@ -20,6 +20,7 @@ class FilesPreview(Action):
 
     id_type: ClassVar[type[int] | type[str]] = str
     id_converter: ClassVar[str] = "path"
+    url_token_auth: ClassVar[bool] = True
     response_dto = {"get": DocumentedResponse(not_found=True)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

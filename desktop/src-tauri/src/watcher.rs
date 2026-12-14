@@ -8,7 +8,6 @@ use crate::config::{self, ServerAddress, ServerConfig};
 use crate::error::AppError;
 #[cfg(desktop)]
 use crate::install::{self, InstallState, Plan};
-use crate::server::{SessionCookie, SESSION_COOKIE_NAME};
 use crate::session;
 use crate::windows;
 
@@ -114,34 +113,6 @@ async fn show_update_notice(window: &WebviewWindow, address: &ServerAddress) -> 
         log::warn!("the server update notice could not be shown: {problem}");
     }
     true
-}
-
-pub(crate) async fn held_session(
-    window: &WebviewWindow,
-    address: &ServerAddress,
-) -> Option<SessionCookie> {
-    let url = match address.base_url() {
-        Ok(url) => url,
-        Err(problem) => {
-            log::warn!("the saved address cannot be turned into a URL: {problem}");
-            return None;
-        }
-    };
-    #[cfg(not(target_os = "ios"))]
-    let cookies = window.cookies_for_url(url);
-    #[cfg(target_os = "ios")]
-    let cookies = crate::cookies::cookies_for(window, &url).await;
-    let cookies = match cookies {
-        Ok(cookies) => cookies,
-        Err(problem) => {
-            log::warn!("the window's cookies for {address} could not be read: {problem}");
-            return None;
-        }
-    };
-    cookies
-        .into_iter()
-        .find(|cookie| cookie.name() == SESSION_COOKIE_NAME)
-        .map(SessionCookie::from_cookie)
 }
 
 fn page_at_launch(app: &AppHandle) -> Option<Url> {

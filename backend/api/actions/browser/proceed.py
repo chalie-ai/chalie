@@ -1,15 +1,3 @@
-"""Browser proceed action — ``POST /api/browser/proceed/<id>`` is the user's choice on a certificate warning.
-
-The tab's page was refused for its certificate. Proceeding lets the browser
-load that site — its host and port — despite the certificate, in every tab,
-until the browser closes, and sends the tab to the url refused. Returns once
-the browser has the request, not once the page loads.
-
-The body names the site the warning showed: a tab whose refusal has changed
-since — another site, or none — is a 409, and nothing is allowed. Only a
-signed-in user's session reaches this; no run's verb does.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -30,7 +18,7 @@ logger = logging.getLogger(__name__)
 class BrowserProceed(Action):
     """Action proceeding to a site despite its certificate, on the user's word."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     request_dto: ClassVar[type[Request] | None] = BrowserProceedRequest
     response_dto = {"post": DocumentedResponse(extras=(
         (404, "No open tab"),
@@ -38,7 +26,6 @@ class BrowserProceed(Action):
     ))}
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
-        """Proceed to the site the tab *id*'s certificate warning names."""
         if self.is_create(id):
             raise NotFoundError("Not found")
         body = cast(BrowserProceedRequest, data)

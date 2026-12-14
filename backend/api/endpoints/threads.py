@@ -29,7 +29,7 @@ class ThreadsEndpoint(Endpoint):
     id_type: ClassVar[type[int] | type[str]] = int
     max_limit: ClassVar[int] = 120
     _post_may_create: ClassVar[bool] = False
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all", "get", "post", "delete"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all", "get", "post", "delete"})
 
     response_dto = {
         "get_all": DocumentedResponse(ThreadSummary, listing=True),

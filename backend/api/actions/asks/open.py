@@ -14,7 +14,7 @@ from services.ask_user import AskUser
 class AsksOpen(Action):
     """Action listing the asks still waiting for a reply."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
     response_dto = {
         "get": DocumentedResponse(OpenAskResponse, listing=True, not_found=False),
     }

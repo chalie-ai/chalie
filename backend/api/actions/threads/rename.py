@@ -18,7 +18,7 @@ class ThreadsRename(Action):
     """Renames a thread: its label on the thread list and in its open view."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     request_dto: ClassVar[type[Request] | None] = ThreadRenameChange
     response_dto = {
         "post": DocumentedResponse(

@@ -91,10 +91,6 @@ class FileMapperService:
         return cls._CHALIE_ROOT / "VERSION"
 
     @classmethod
-    def get_dev_credentials_path(cls) -> Path:
-        return cls._CHALIE_ROOT / "credentials.json"
-
-    @classmethod
     def get_policy_defaults_path(cls) -> Path:
         return cls._ABILITIES_DIR / "assets" / "policy_defaults.json"
 

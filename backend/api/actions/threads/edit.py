@@ -26,7 +26,7 @@ class ThreadsEdit(Action):
     """Replaces the text of the message the person has waiting on one thread's lane."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     request_dto: ClassVar[type[Request] | None] = ThreadQueueEditChange
     response_dto = {
         "post": DocumentedResponse(

@@ -11,7 +11,6 @@ from tests._browser_live import (
     FORM_BUTTON,
     Site,
     as_frame,
-    cookie_header,
     listed,
     live_server,
     main_socket,
@@ -30,8 +29,6 @@ _ORIGIN: dict[str, object] = {"type": "user", "thread_id": 7}
 
 
 # Bug reported on 2026-11-09: the browser panel did not open while Chalie browsed; only a hand-off opened it
-
-
 def test_each_tab_lists_the_conversation_of_the_run_that_opened_it_and_the_users_own_none(
     site: Site, user: tuple[FlaskClient, str]
 ) -> None:
@@ -52,8 +49,6 @@ def test_each_tab_lists_the_conversation_of_the_run_that_opened_it_and_the_users
 
 
 # Bug reported on 2026-11-09: the browser panel did not open while Chalie browsed; only a hand-off opened it
-
-
 def test_a_popup_the_user_opens_while_a_run_waits_on_them_stays_in_the_runs_conversation(
     app: Flask, site: Site
 ) -> None:
@@ -82,7 +77,7 @@ def test_a_popup_the_user_opens_while_a_run_waits_on_them_stays_in_the_runs_conv
                 "handoff",
                 {"tab_id": tab.id, "reason": "Please sign in", "origin": _ORIGIN},
             )
-            with stream_socket(host, tab.id, cookie_header(token)) as ws:
+            with stream_socket(host, tab.id, token) as ws:
                 receive_until(ws, lambda m: as_frame(m, "meta") is not None)
                 for event in ("mousePressed", "mouseReleased"):
                     ws.send(

@@ -16,7 +16,7 @@ from services.llm_log_service import LlmLogService, VALID_WINDOWS
 from services.time_utils import utc_now
 from services.update_service import UpdateService
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH
-from .auth import require_auth, require_session
+from .auth import require_auth
 from .dto import Error, expects, register_dto, responds
 from .dto.boundary import error
 from .dto.health import ClientTelemetry, Health
@@ -122,7 +122,7 @@ class ReadinessResource(Resource):
 
 @health_ns.route("/metrics")
 class MetricsResource(Resource):
-    @require_session
+    @require_auth
     @health_ns.doc(description="Metrics dashboard — raw passthrough of the service-owned shape.")
     @health_ns.response(200, "Metrics dashboard (opaque service-owned body)")
     @health_ns.response(500, "Failed to retrieve metrics", model=_H["Error"])
@@ -138,7 +138,7 @@ class MetricsResource(Resource):
 
 @system_ns.route("/status")
 class SystemStatusResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.doc(description="Comprehensive system health and diagnostics.")
     @system_ns.response(200, "System health (ok or degraded — both 200)", model=_S["SystemStatus"])
     @system_ns.response(500, "Status check failed", model=_S["Error"])
@@ -185,7 +185,7 @@ class SystemStatusResource(Resource):
 
 @system_ns.route("/observability/records")
 class ObservabilityRecordsResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.doc(description="Paginated browser over the memory index, newest memory first.")
     @system_ns.param("offset", "Rows to skip (>=0)", _in="query")
     @system_ns.param("q", "Substring filter on line, body or keyword", _in="query")
@@ -239,7 +239,7 @@ class ObservabilityRecordsResource(Resource):
 
 @system_ns.route("/observability/tools")
 class ObservabilityToolsResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.response(200, "Tool usage list", model=_S["ToolUsageList"])
     @system_ns.response(500, "Failed to retrieve tool data", model=_S["Error"])
     @system_ns.doc(description="Tool usage counts from tool_calls — count + last_used per tool.")
@@ -265,7 +265,7 @@ class ObservabilityToolsResource(Resource):
 
 @system_ns.route("/observability/token-usage")
 class ObservabilityTokenUsageResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.param("window", "hour | day | week | month | lifetime (default day)", _in="query")
     @system_ns.response(200, "Token usage (opaque service-owned body)")
     @system_ns.response(422, "Invalid window", model=_S["Error"])
@@ -285,7 +285,7 @@ class ObservabilityTokenUsageResource(Resource):
 
 @system_ns.route("/observability/world-state")
 class ObservabilityWorldStateResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.response(200, "World state (opaque service-owned body)")
     @system_ns.response(500, "Failed to retrieve world state", model=_S["Error"])
     @system_ns.doc(description="World-state inputs — the raw telemetry snapshot — plus the rendered locale line.")
@@ -308,7 +308,7 @@ class ObservabilityWorldStateResource(Resource):
 
 @system_ns.route("/observability/write-queue")
 class ObservabilityWriteQueueResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.response(200, "Write queue stats", model=_S["WriteQueueStats"])
     @system_ns.response(500, "Failed to retrieve write queue stats", model=_S["Error"])
     @system_ns.doc(description="Write queue runtime statistics: backlog, completed writes, error count.")
@@ -357,7 +357,7 @@ def _tail_error_lines() -> list[dict[str, object]]:
 
 @system_ns.route("/observability/errors")
 class ObservabilityErrorsResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.response(200, "Recent error log lines", model=_S["ErrorsList"])
     @system_ns.response(500, "Failed to retrieve error log", model=_S["Error"])
     @system_ns.doc(description="Recent ERROR and CRITICAL log lines, newest first.")
@@ -382,7 +382,7 @@ class ObservabilityErrorsResource(Resource):
 @system_ns.route("/settings/<key>")
 @system_ns.param("key", "Setting key", _in="path")
 class SettingsResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.response(200, "Setting value", model=_S["Setting"])
     @system_ns.response(500, "Failed to get setting", model=_S["Error"])
     @system_ns.doc(description="Read an opaque setting by key.")
@@ -395,7 +395,7 @@ class SettingsResource(Resource):
             logger.exception(f"[REST API] get setting error: {e}")
             return error("Failed to get setting", 500)
 
-    @require_session
+    @require_auth
     @system_ns.expect(_S["SettingWrite"])
     @system_ns.response(200, "Setting written (value or null on delete)", model=_S["Setting"])
     @system_ns.response(500, "Failed to save setting", model=_S["Error"])
@@ -446,7 +446,7 @@ def _store_tls_material(cert: "FileStorage", key: "FileStorage") -> bool:
 
 @system_ns.route("/network")
 class NetworkResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.response(200, "Current deployment domain + TLS state", model=_S["NetworkState"])
     @system_ns.response(500, "Failed to read network settings", model=_S["Error"])
     @system_ns.doc(description="Current deployment domain + TLS state for the System page.")
@@ -463,7 +463,7 @@ class NetworkResource(Resource):
             logger.exception("[REST API] network state error")
             return error("Failed to read network settings", 500)
 
-    @require_session
+    @require_auth
     @system_ns.expect(_S["NetworkUpdate"])
     @system_ns.response(200, "Saved — restarting to apply", model=_S["NetworkUpdateResult"])
     @system_ns.response(422, "Invalid certificate/key, or SSL enabled without one", model=_S["Error"])
@@ -498,7 +498,7 @@ class NetworkResource(Resource):
 
 @system_ns.route("/update")
 class UpdateResource(Resource):
-    @require_session
+    @require_auth
     @system_ns.response(202, "Update started — the server restarts itself", model=_S["UpdateResult"])
     @system_ns.response(409, "No chalie command installed", model=_S["UpdateResult"])
     @system_ns.response(500, "Failed to start the update", model=_S["Error"])

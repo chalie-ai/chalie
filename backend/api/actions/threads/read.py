@@ -17,7 +17,7 @@ class ThreadsRead(Action):
     """Marks a thread read up to the newest transcript row it holds."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     response_dto = {
         "post": DocumentedResponse(
             ThreadRead,

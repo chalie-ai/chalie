@@ -1,18 +1,3 @@
-"""Selected (main) provider action — nested resource under /api/providers/selected.
-
-Covers:
-- GET  /api/providers/selected  → get  (currently active main provider)
-- POST /api/providers/selected  → post (pin the main provider; legacy PUT →
-  POST, the established contract reshape — see api/endpoints/providers.py)
-
-Reshaped to the ProviderRole{provider, source} envelope shared with vision/
-delegate for a uniform role-action wire shape — legacy returned a bare
-Provider|null here. ``source`` is always ``'explicit'`` once set, ``'none'``
-when unset (selected has no auto-fallback, unlike vision/delegate). Only the
-sentinel/id-less form is meaningful — an id-addressed call 404s, matching the
-discoverable-tools precedent (api/actions/mcp_clients/discoverable.py).
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -33,7 +18,7 @@ from services.provider_probe import invalidate_provider_cache
 class ProviderSelected(Action):
     """Action for reading/pinning the active main provider."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
     request_dto: ClassVar[type[Request] | None] = ProviderRef
     response_dto = {
         "get": DocumentedResponse(ProviderRole),

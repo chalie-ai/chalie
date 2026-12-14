@@ -1,9 +1,3 @@
-"""MCP server tools action — nested resource under /api/mcp-clients/tools.
-
-Covers:
-- GET /api/mcp-clients/tools/<id>  → get (one server's synced tool inventory)
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -21,7 +15,7 @@ class McpTools(Action):
     """Action listing the synced tool inventory of a single outbound MCP server."""
 
     id_type: ClassVar[type[int] | type[str]] = str
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
     response_dto = {"get": DocumentedResponse(McpTool, listing=True)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

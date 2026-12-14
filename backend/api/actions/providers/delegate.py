@@ -1,19 +1,3 @@
-"""Delegate-provider role action — nested resource under /api/providers/delegate.
-
-Covers:
-- GET  /api/providers/delegate  → get  (resolved delegate provider + resolution source)
-- POST /api/providers/delegate  → post (pin/clear the delegate provider; legacy
-  PUT → POST, the established contract reshape — see api/endpoints/providers.py)
-
-``source`` is ``'explicit'`` (pinned here) or ``'auto'`` (fell back to the
-main provider) — unlike vision there is no ``'none'`` clear state: clearing
-the pin always resolves back to the main provider (or ``'none'`` if no main
-provider is selected either). Cache invalidation runs only on the
-explicit-pin branch, matching the legacy resource exactly. Only the
-sentinel/id-less form is meaningful — an id-addressed call 404s, matching the
-discoverable-tools precedent (api/actions/mcp_clients/discoverable.py).
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -34,7 +18,7 @@ from services.provider_probe import invalidate_provider_cache
 class ProviderDelegate(Action):
     """Action for reading/pinning the delegate (subagent) provider role."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
     request_dto: ClassVar[type[Request] | None] = NullableProviderRef
     response_dto = {
         "get": DocumentedResponse(ProviderRole),

@@ -12,9 +12,9 @@ from models.thread import Thread
 
 
 class SchedulerTurns(Action):
-    """Action listing prompt-schedule threads, one row per schedule (§13.5)."""
+    """Action listing prompt-schedule threads, one row per schedule."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
     response_dto = {"get": DocumentedResponse(SchedulerTurn, listing=True)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

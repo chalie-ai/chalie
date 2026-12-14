@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
-from flask import Flask, Blueprint, Response, g, redirect, send_file, send_from_directory
+from flask import Flask, Blueprint, Response, redirect, send_file, send_from_directory
 from flask.typing import ResponseReturnValue
 from flask_compress import Compress
 from flask_cors import CORS
@@ -79,7 +79,7 @@ def _configure_app(app: Flask) -> None:
     from werkzeug.middleware.proxy_fix import ProxyFix
     setattr(app, 'wsgi_app', ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1))
 
-    CORS(app, origins=_deployment_origins(), supports_credentials=True)
+    CORS(app, origins=_deployment_origins())
 
     app.config['COMPRESS_MIMETYPES'] = ['application/json']
     Compress(app)
@@ -90,26 +90,6 @@ def _configure_app(app: Flask) -> None:
             response.headers.setdefault(header, value)
         if response.mimetype == "application/json":
             response.headers.setdefault("Cache-Control", "no-store")
-        return response
-
-
-def _register_preflight_login(app: Flask) -> None:
-    @app.before_request
-    def _preflight_login() -> None:
-        from flask import request
-        from services.auth_service import AuthService
-        from services.auth_session_service import validate_session
-        g.preflight_login = False
-        if validate_session(request):
-            return
-        if AuthService().try_login():
-            g.preflight_login = not validate_session(request)
-
-    @app.after_request
-    def _attach_preflight_session(response: Response) -> Response:
-        if getattr(g, "preflight_login", False):
-            from services.auth_session_service import create_session
-            create_session(response)
         return response
 
 
@@ -143,18 +123,10 @@ def _register_static_routes(app: Flask) -> None:
 
     @app.route('/brain/', methods=["GET"])
     def brain_index() -> ResponseReturnValue:
-        from services.auth_session_service import validate_session
-        from flask import request
-        if not validate_session(request):
-            return redirect('/login/?next=/brain/')
         return _send_index(brain_dir)
 
     @app.route('/brain/<path:filename>', methods=["GET"])
     def brain_static(filename: str) -> ResponseReturnValue:
-        from services.auth_session_service import validate_session
-        from flask import request
-        if not validate_session(request):
-            return redirect(f'/login/?next=/brain/{filename}')
         candidate = brain_dir / filename
         if candidate.is_file():
             if filename.startswith('assets/'):
@@ -183,13 +155,15 @@ def _register_static_routes(app: Flask) -> None:
         """Invoked by Flask for GET /artifacts/<name>"""
         from flask import request
         from services.artifact_service import ArtifactService, PRIVATE
-        from services.auth_session_service import validate_session
+        from services.vault_service import get_vault_service
 
         artifact = ArtifactService.find(name)
         if artifact is None:
             return _artifact_response(Response("Not found", status=404))
-        if artifact.visibility == PRIVATE and not validate_session(request):
-            return _artifact_response(Response("Forbidden", status=403))
+        if artifact.visibility == PRIVATE:
+            from api.auth import has_valid_user_token
+            if not has_valid_user_token(request.args.get("access_token")) or not get_vault_service().is_unlocked():
+                return _artifact_response(Response("Unauthorized", status=401))
         return _artifact_response(send_file(artifact.path, mimetype="text/html"))
 
     @app.route('/<path:filename>', methods=["GET"])
@@ -219,7 +193,6 @@ def create_app() -> Flask:
     )
 
     _configure_app(app)
-    _register_preflight_login(app)
     _register_namespaces(app, api)
 
     from flask_sock import Sock

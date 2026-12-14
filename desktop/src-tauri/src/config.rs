@@ -247,7 +247,7 @@ pub(crate) struct ServerConfig {
     pub(crate) address: ServerAddress,
     pub(crate) mode: Mode,
     #[serde(default)]
-    pub(crate) token: Option<String>,
+    pub(crate) refresh_token: Option<String>,
 }
 
 pub(crate) fn config_path(app: &AppHandle) -> AppResult<PathBuf> {
@@ -276,13 +276,15 @@ pub(crate) fn read(app: &AppHandle) -> AppResult<Option<ServerConfig>> {
         ),
     };
     let raw: serde_json::Value = serde_json::from_str(&text).map_err(&invalid)?;
-    let stale = raw.get("username").is_some() || raw.get("password").is_some();
+    let stale = raw.get("username").is_some()
+        || raw.get("password").is_some()
+        || raw.get("token").is_some();
     let saved: ServerConfig = serde_json::from_value(raw).map_err(&invalid)?;
     if stale {
         match write(app, &saved) {
-            Ok(()) => log::info!("the old saved password was removed from {}", path.display()),
+            Ok(()) => log::info!("the old saved credentials were removed from {}", path.display()),
             Err(problem) => {
-                log::warn!("the old saved password could not be removed: {problem}")
+                log::warn!("the old saved credentials could not be removed: {problem}")
             }
         }
     }

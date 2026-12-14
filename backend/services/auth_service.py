@@ -1,9 +1,6 @@
-import json
 import logging
 
 from werkzeug.security import check_password_hash
-
-from services.file_mapper_service import FileMapperService
 
 logger = logging.getLogger(__name__)
 
@@ -50,18 +47,6 @@ class AuthService:
             return True
         except Exception as exc:
             logger.error("[Auth] Startup key-file unlock failed: %s", exc)
-            return False
-
-    def try_login(self) -> bool:
-        path = FileMapperService.get_dev_credentials_path()
-        if not path.is_file():
-            return False
-
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return self.login(data["username"], data["password"]) == "unlocked"
-        except Exception as exc:
-            logger.error("[Auth] Auto-login from credentials.json failed: %s", exc)
             return False
 
     def vault_state(self) -> str:

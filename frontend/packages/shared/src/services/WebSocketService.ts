@@ -1,4 +1,6 @@
 import type { GetHost } from './types';
+import { ApiClient, redirectToLogin } from './ApiClient';
+import { clearTokens, getAccessToken, isAppMode } from './authTokens';
 import { ConfigType } from '../config/configType';
 
 export interface WsMessageEvent {
@@ -87,6 +89,7 @@ type Timer = ReturnType<typeof setTimeout>;
 type Interval = ReturnType<typeof setInterval>;
 
 export class WebSocketService {
+  private readonly http: ApiClient;
   private ws: WebSocket | null = null;
   private reconnectDelay = 1000;
   private readonly maxReconnectDelay = 30000;
@@ -96,6 +99,9 @@ export class WebSocketService {
   private connectHandler: (() => void) | null = null;
   private connected = false;
   private intentionallyClosed = false;
+  private tokenUsed: string | null = null;
+  private rejectedToken: string | null = null;
+  private connectGeneration = 0;
 
   private readonly staleThresholdMs = 90000;
   private readonly livenessCheckMs = 30000;
@@ -125,17 +131,17 @@ export class WebSocketService {
     }
   };
 
-  constructor(private readonly getHost: GetHost) {}
+  constructor(private readonly getHost: GetHost) {
+    this.http = new ApiClient(this.getHost);
+  }
 
   private baseUrl(): string {
     const host = this.getHost();
     return host ? host.replace(/\/$/, '') : globalThis.location.origin;
   }
-  private buildWsUrl(): string {
-    return this.baseUrl().replace(/^http/, 'ws') + '/ws';
-  }
-  private buildHttpUrl(path: string): string {
-    return this.baseUrl() + path;
+  private buildWsUrl(token: string): string {
+    const base = this.baseUrl().replace(/^http/, 'ws') + '/ws';
+    return `${base}?access_token=${encodeURIComponent(token)}`;
   }
 
   onDrift(handler: (data: WsPushEvent) => void): void {
@@ -170,6 +176,10 @@ export class WebSocketService {
   }
 
   connect(): void {
+    void this.openSocket();
+  }
+
+  private async openSocket(): Promise<void> {
     if (
       this.ws &&
       (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
@@ -178,9 +188,30 @@ export class WebSocketService {
     }
     this.intentionallyClosed = false;
     this.registerResumeListeners();
+    const generation = ++this.connectGeneration;
+    let token: string | null;
+    try {
+      token = await getAccessToken(this.rejectedToken ?? undefined);
+    } catch {
+      this.scheduleReconnect();
+      return;
+    }
+    if (generation !== this.connectGeneration || this.intentionallyClosed) return;
+    if (!token) {
+      redirectToLogin();
+      return;
+    }
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+    this.rejectedToken = null;
+    this.tokenUsed = token;
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.buildWsUrl());
+      ws = new WebSocket(this.buildWsUrl(token));
     } catch (err) {
       console.warn('[WS] Failed to create WebSocket:', err);
       this.scheduleReconnect();
@@ -221,6 +252,18 @@ export class WebSocketService {
       } catch {
         return;
       }
+      const raw = data as { type?: string; message?: unknown };
+      if (raw.type === 'error' && raw.message === 'vault_locked') {
+        if (!isAppMode()) clearTokens();
+        this.intentionallyClosed = true;
+        this.rejectedToken = null;
+        this.ws?.close();
+        redirectToLogin();
+        return;
+      }
+      if (raw.type === 'error' && raw.message === 'Unauthorized') {
+        this.rejectedToken = this.tokenUsed;
+      }
       this.dispatch(data);
     };
     ws.onclose = () => {
@@ -236,6 +279,7 @@ export class WebSocketService {
 
   close(): void {
     this.intentionallyClosed = true;
+    this.connectGeneration++;
     this.removeResumeListeners();
     this.stopLivenessWatch();
     this.clearConnectTimer();
@@ -365,19 +409,9 @@ export class WebSocketService {
     form.append('type', type);
     for (const file of files) form.append('files', file, file.name);
     const path = `/api/threads/${threadId ?? -1}`;
-    return fetch(this.buildHttpUrl(path), {
-      method: 'POST',
-      credentials: 'same-origin',
-      body: form,
-    })
-      .then(async (resp) => {
-        if (!resp.ok) {
-          onSendFailure('Chat request failed.');
-          return null;
-        }
-        const body = (await resp.json()) as { result: TurnSendResult };
-        return body.result;
-      })
+    return this.http
+      .upload<{ result: TurnSendResult }>(path, form)
+      .then((body) => body.result)
       .catch(() => {
         onSendFailure('Chat request failed.');
         return null;

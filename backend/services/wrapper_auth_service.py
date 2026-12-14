@@ -108,8 +108,6 @@ class WrapperAuthService:
             affected = cursor.rowcount
 
         if affected:
-            from services.auth_session_service import destroy_device_sessions
-            destroy_device_sessions(wrapper_id)
             logger.info("[WrapperAuth] Revoked wrapper: %s", safe(wrapper_id))
         return affected > 0
 

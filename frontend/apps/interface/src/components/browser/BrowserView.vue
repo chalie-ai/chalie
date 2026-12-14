@@ -1,7 +1,3 @@
-<!-- One server tab, live: the stream's JPEG frames drawn letterboxed on a
-     canvas, and the user's mouse, wheel, touch, keys, typing and paste sent
-     back to the page. Streams only while mounted, which is while the browser
-     panel shows this tab. -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
@@ -36,19 +32,14 @@ const emit = defineEmits<{ meta: [meta: StreamMeta] }>();
 
 const RETRY_FIRST_MS = 1000;
 const RETRY_MAX_MS = 30_000;
-/** A drag-resize fires a size per frame; the page is resized to the one it settles on. */
 const SIZE_SETTLE_MS = 150;
-/** A touch that travels further than this (view px) scrolls the page instead of tapping it. */
 const TAP_SLOP_PX = 8;
-/** The most characters one text message may carry; the server refuses longer ones. */
 const TEXT_MAX = 4096;
 
 const browser = useBrowserStore();
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const keysRef = ref<HTMLTextAreaElement | null>(null);
-/** The socket is open and a frame is on the canvas. */
 const live = ref(false);
-/** The server closed this tab; nothing more will stream. */
 const ended = ref(false);
 
 let socket: WebSocket | null = null;
@@ -74,12 +65,9 @@ let touch: {
   scrolling: boolean;
 } | null = null;
 let composing = false;
-/** The on-screen keyboard is wanted: the field raises it, and a tap focuses the field. */
 let keyboard = false;
-/** Keys sent down and not yet up, by code, so each gets its keyUp even if the field loses focus first. */
 const held = new Map<string, KeyInput>();
 
-// Moves and wheel deltas go out at most once per animation frame.
 let pendingMove: MouseInput | null = null;
 let pendingWheel: WheelInput | null = null;
 let frameRequest = 0;
@@ -93,16 +81,24 @@ function retryLater(): void {
   retryDelay = Math.min(retryDelay * 1.5, RETRY_MAX_MS);
 }
 
-/**
- * Open the stream. The backoff resets only once the stream has sent
- * something, so a server that accepts the socket and drops it at once is
- * retried at the growing delay, not every second.
- */
 function connect(): void {
   retryTimer = null;
+  void openStream();
+}
+
+async function openStream(): Promise<void> {
+  let url: string;
+  try {
+    url = await browserApi.streamUrl(props.tabId);
+  } catch (err) {
+    console.warn('[browser] stream socket failed to open:', err);
+    if (!disposed) retryLater();
+    return;
+  }
+  if (disposed) return;
   let ws: WebSocket;
   try {
-    ws = new WebSocket(browserApi.streamUrl(props.tabId));
+    ws = new WebSocket(url);
   } catch (err) {
     console.warn('[browser] stream socket failed to open:', err);
     retryLater();
@@ -124,10 +120,7 @@ function connect(): void {
     socket = null;
     live.value = false;
     if (disposed) return;
-    // A 4xxx code is the server's final word on this stream, as `closed` is.
     if (e.code >= 4000 && e.code <= 4999) ended.value = true;
-    // The tab may have closed while the socket was down; re-reading the tabs
-    // moves the panel off it, which unmounts this view.
     void browser.refresh();
     if (!ended.value) retryLater();
   };
@@ -164,17 +157,11 @@ function onServerMessage(text: string): void {
   }
 }
 
-/** The page's size in CSS px: the stream's word for it, else the frame's own. */
 function pageSize(): PageSize | null {
   if (meta) return meta;
   return frame ? { width: frame.width, height: frame.height } : null;
 }
 
-/**
- * Decode and draw frames one at a time. A frame that arrives mid-decode
- * replaces any still waiting, so a slow decode skips to the newest frame
- * instead of falling behind.
- */
 async function drawFrames(): Promise<void> {
   if (decoding) return;
   decoding = true;
@@ -198,7 +185,6 @@ async function drawFrames(): Promise<void> {
   decoding = false;
 }
 
-/** Each frame fits by its own size: a resized page's new size arrives before its first frame at that size. */
 function draw(): void {
   const canvas = canvasRef.value;
   const ctx = canvas?.getContext('2d');
@@ -208,7 +194,6 @@ function draw(): void {
   ctx.drawImage(frame, box.x, box.y, box.width, box.height);
 }
 
-/** Make the page's window this view: its CSS px at this screen's density. */
 function sendSize(): void {
   const canvas = canvasRef.value;
   if (canvas) {
@@ -229,7 +214,6 @@ function queueSize(): void {
   }, SIZE_SETTLE_MS);
 }
 
-/** Keep the canvas backing store at device px, so frames stay sharp on dense screens. */
 function resize(): void {
   const canvas = canvasRef.value;
   if (!canvas) return;
@@ -294,20 +278,10 @@ function queueWheel(point: PagePoint, deltaX: number, deltaY: number, modifiers:
   schedule();
 }
 
-/**
- * Keys go to the page from here on. The canvas cancels its own mousedown, a
- * tap's included, so the focus is not moved straight back off the field.
- */
 function focusPage(): void {
   keysRef.value?.focus({ preventScroll: true });
 }
 
-/**
- * Raise or drop the on-screen keyboard. The field asks for none until the
- * user wants one, so a tap on the page does not raise it and shrink the
- * view. A field already focused only raises the keyboard when focused
- * again, hence the blur first.
- */
 function setKeyboard(on: boolean): void {
   keyboard = on;
   const keys = keysRef.value;
@@ -360,7 +334,6 @@ function onPointerMove(e: PointerEvent): void {
   const canvas = canvasRef.value;
   const page = pageSize();
   if (!canvas || !page) return;
-  // The page follows the finger, so a drag in view px is that much page, unscaled.
   const { scale } = letterbox(canvas.clientWidth, canvas.clientHeight, page);
   queueWheel(point, (touch.lastX - e.clientX) / scale, (touch.lastY - e.clientY) / scale, 0);
   touch.lastX = e.clientX;
@@ -406,14 +379,6 @@ function onWheel(e: WheelEvent): void {
   );
 }
 
-/**
- * Every key but F6 goes to the page, Escape and Tab included, and none
- * reaches the app's own shortcuts; F6 is left to the panel, which moves the
- * focus out to its toolbar with it. Composition keys are left to the IME,
- * whose text goes out on compositionend; the paste chord is left to the
- * browser, whose paste event carries the clipboard. A key goes up on the
- * page only if it went down there, so the paste chord's V never does.
- */
 function onKey(e: KeyboardEvent, event: KeyInput['event']): void {
   if (e.key === 'F6') return;
   e.stopPropagation();
@@ -430,7 +395,6 @@ function onKey(e: KeyboardEvent, event: KeyInput['event']): void {
   send(msg);
 }
 
-/** The field lost the keys: every key still down on the page goes up, so none stays stuck. */
 function releaseKeys(): void {
   for (const down of held.values()) send({ ...down, event: 'keyUp', text: null, modifiers: 0 });
   held.clear();
@@ -440,7 +404,6 @@ function clearKeys(): void {
   if (keysRef.value) keysRef.value.value = '';
 }
 
-/** Text that reached the field without a forwarded key: an on-screen keyboard's. */
 function onInput(): void {
   const text = keysRef.value?.value;
   if (composing || !text) return;
@@ -464,7 +427,6 @@ function onPaste(e: ClipboardEvent): void {
   if (text) sendText(text);
 }
 
-/** Types text into the page, split by code point so a long paste fits the server's limit. */
 function sendText(text: string): void {
   const chars = Array.from(text);
   for (let i = 0; i < chars.length; i += TEXT_MAX) {
@@ -554,8 +516,6 @@ defineExpose({ focusPage, setKeyboard });
   touch-action: none;
 }
 
-// Holds keyboard focus for the page: present to the keyboard, invisible on
-// screen. 16px text keeps a phone from zooming in when it takes focus.
 .browser-view__keys {
   position: absolute;
   top: 0;

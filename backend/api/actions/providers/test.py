@@ -1,17 +1,3 @@
-"""Provider connectivity-test action — nested resource under /api/providers/test.
-
-Covers:
-- POST /api/providers/test  → post (live connectivity probe: a stored provider,
-  inline override fields, or both layered together)
-
-Only the sentinel/id-less form is meaningful — an id-addressed call 404s,
-matching the discoverable-tools precedent (api/actions/mcp_clients/discoverable.py).
-Every branch — including an unknown ``provider_id`` and internal probe
-failures — returns 200 with a failure payload rather than a non-2xx status,
-matching the legacy resource exactly (the test result carries its own
-success/error fields; the HTTP layer only fails on malformed input).
-"""
-
 from __future__ import annotations
 
 import time
@@ -31,7 +17,7 @@ from services.provider_probe import test_api_provider, test_codex_provider, test
 class ProviderTest(Action):
     """Action running a live connectivity test against a provider config."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     request_dto: ClassVar[type[Request] | None] = ProviderTestRequest
     response_dto = {"post": DocumentedResponse(ProviderTestResult)}
 

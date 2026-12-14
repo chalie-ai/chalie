@@ -31,7 +31,7 @@ class ThreadsFork(Action):
     """Forks a thread: a new thread carrying a copy of its transcript."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     response_dto = {
         "post": DocumentedResponse(
             ThreadFork,

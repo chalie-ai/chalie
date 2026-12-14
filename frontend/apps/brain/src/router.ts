@@ -21,8 +21,6 @@ import UsageSub from './views/cognition/UsageSub.vue';
 import PoliciesChatSub from './views/policies/ChatSub.vue';
 import PoliciesBackgroundSub from './views/policies/BackgroundSub.vue';
 import PoliciesExternalSub from './views/policies/ExternalSub.vue';
-import SystemGeneralSub from './views/system/GeneralSub.vue';
-import SystemDevicesSub from './views/system/DevicesSub.vue';
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -66,16 +64,7 @@ export const router = createRouter({
 
     { path: '/mcp', name: 'mcp', component: McpView },
     { path: '/import-export', name: 'import-export', component: ImportExportView },
-    {
-      path: '/system',
-      name: 'system',
-      component: SystemView,
-      redirect: '/system/general',
-      children: [
-        { path: 'general', name: 'system-general', component: SystemGeneralSub },
-        { path: 'devices', name: 'system-devices', component: SystemDevicesSub },
-      ],
-    },
+    { path: '/system', name: 'system', component: SystemView },
 
     { path: '/:pathMatch(.*)*', redirect: '/providers' },
   ],

@@ -19,7 +19,7 @@ class ThreadsArchive(Action):
     """Archives a thread or brings it back to the thread list."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     request_dto: ClassVar[type[Request] | None] = ThreadArchiveChange
     response_dto = {
         "post": DocumentedResponse(

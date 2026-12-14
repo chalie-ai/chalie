@@ -15,16 +15,15 @@ from typing import Protocol, cast
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from flask import Flask, Response
+from flask import Flask
 from flask.testing import FlaskClient
 from simple_websocket import Client, ConnectionClosed
 from werkzeug.serving import make_server
 
 from configs.channels.browser_agent import BrowserAgentConfig
 from configs.enums.policy_channel import PolicyChannel
-from contracts.constants.auth import SESSION_COOKIE_NAME
 from controllers.message_processor import MessageProcessor
-from services.auth_session_service import create_session
+from services.auth_token_service import AuthTokenService
 from services.file_mapper_service import FileMapperService
 from services.wrapper_auth_service import WrapperAuthService
 from tools.browser import pool, session, tabs
@@ -209,14 +208,10 @@ def live_server(app: Flask) -> Iterator[str]:
         server.server_close()
 
 
-def cookie_header(token: str) -> dict[str, str]:
-    return {"Cookie": f"{SESSION_COOKIE_NAME}={token}"}
-
-
 def signed_in(app: Flask) -> tuple[FlaskClient, str]:
-    token = create_session(Response())
+    token = str(AuthTokenService().issue()["access_token"])
     client = app.test_client()
-    client.set_cookie(SESSION_COOKIE_NAME, token)
+    client.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {token}"
     return client, token
 
 
@@ -270,12 +265,12 @@ class StreamSocket(Protocol):
 
 @contextmanager
 def stream_socket(
-    host: str, tab_id: str, headers: dict[str, str]
+    host: str, tab_id: str, token: str = "", headers: dict[str, str] | None = None
 ) -> Iterator[StreamSocket]:
-    ws = cast(
-        StreamSocket,
-        Client.connect(f"ws://{host}/ws/browser/{tab_id}", headers=headers),
-    )
+    url = f"ws://{host}/ws/browser/{tab_id}"
+    if token:
+        url = f"{url}?access_token={token}"
+    ws = cast(StreamSocket, Client.connect(url, headers=headers))
     try:
         yield ws
     finally:
@@ -323,7 +318,7 @@ def as_frame(message: str | bytes, kind: str) -> dict[str, object] | None:
 @contextmanager
 def main_socket(host: str, token: str) -> Iterator[StreamSocket]:
     ws = cast(
-        StreamSocket, Client.connect(f"ws://{host}/ws", headers=cookie_header(token))
+        StreamSocket, Client.connect(f"ws://{host}/ws?access_token={token}")
     )
     try:
         deadline = time.monotonic() + 10.0

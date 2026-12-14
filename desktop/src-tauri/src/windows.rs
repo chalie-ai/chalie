@@ -140,9 +140,12 @@ fn app_flag(wizard: &Url) -> String {
         "features": features(),
         "changeServerUrl": flag_page(wizard, CHANGE_SERVER).to_string(),
     });
+    let said = flag.to_string();
+    let fields = said.strip_suffix('}').unwrap_or("{}");
     format!(
         "if (!window.chalieApp) {{ Object.defineProperty(window, 'chalieApp', \
-         {{ value: Object.freeze({flag}) }}); }}"
+         {{ value: Object.freeze({fields}, accessToken: (rejected) => \
+         window.__TAURI_INTERNALS__.invoke('access_token', {{ rejected: rejected ?? null }}) }}) }}); }}"
     )
 }
 

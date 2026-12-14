@@ -9,5 +9,17 @@ fn main() {
     let version = version.trim();
     assert!(!version.is_empty(), "{} is empty", version_file.display());
     println!("cargo:rustc-env=CHALIE_MIN_SERVER_VERSION={version}");
-    tauri_build::build()
+    let attributes = tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+        "get_setup_state",
+        "discover_servers",
+        "resolve_server",
+        "sign_in",
+        "auto_connect",
+        "install_local",
+        "server_update_status",
+        "update_server",
+        "open_server",
+        "access_token",
+    ]));
+    tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

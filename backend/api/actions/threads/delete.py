@@ -28,7 +28,7 @@ class ThreadsDelete(Action):
     """Deletes a thread and everything it spawned, permanently."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"delete"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"delete"})
     response_dto = {
         "delete": DocumentedResponse(
             ThreadDelete,

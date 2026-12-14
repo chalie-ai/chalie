@@ -20,7 +20,7 @@ from services.turn_serializer_service import attachment_of
 class ThreadsQueue(Action):
     """The read of every message waiting on the channel's lanes."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
     response_dto = {"get": DocumentedResponse(ThreadQueue, not_found=False)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

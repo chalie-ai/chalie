@@ -16,7 +16,7 @@ from services.turn_serializer_service import get_service as _serializer
 class ThreadsBatch(Action):
     """Batch turn-block read for the conversation feed."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
     response_dto = {"get": DocumentedResponse(ThreadBatch, not_found=False)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

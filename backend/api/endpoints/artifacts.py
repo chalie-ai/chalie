@@ -15,7 +15,8 @@ from services.artifact_service import ArtifactService
 class Artifacts(Endpoint):
     """CRUD endpoint for the person's HTML artifacts."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all", "post", "delete"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all", "post", "delete"})
+    url_token_auth: ClassVar[bool] = True
     _post_may_create: ClassVar[bool] = False
     request_dto: ClassVar[type[Request] | None] = ArtifactRequest
     response_dto = {

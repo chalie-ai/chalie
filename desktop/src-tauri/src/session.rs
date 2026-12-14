@@ -1,49 +1,113 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-#[cfg(target_os = "ios")]
-use tauri::webview::cookie::time::OffsetDateTime;
-use tauri::webview::Cookie;
+use std::time::{Duration, Instant};
+
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 use tauri_plugin_web_auth::WebAuthExt;
+use tokio::sync::Mutex as AsyncMutex;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
 
-use crate::config::{self, Mode, Scheme, ServerAddress, ServerConfig};
-#[cfg(target_os = "ios")]
-use crate::cookies;
+use crate::config::{self, Mode, ServerAddress, ServerConfig};
 use crate::error::{AppError, AppResult};
-use crate::server::{self, SessionCookie, SESSION_COOKIE_NAME, VaultState};
+use crate::server::{self, Tokens};
 use crate::watcher;
 use crate::windows;
 
 pub(crate) const MIN_SERVER_VERSION: &str = env!("CHALIE_MIN_SERVER_VERSION");
 
-const DEVICE_PERMISSIONS: &[&str] = &["stt:default", "location:default"];
+const DEVICE_PERMISSIONS: &[&str] = &["stt:default", "location:default", "allow-access-token"];
 const VERIFIER_BYTES: usize = 32;
 const STATE_BYTES: usize = 16;
+const CACHED_TOKEN_MARGIN: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+pub(crate) struct TokenCache(AsyncMutex<Option<CachedToken>>);
+
+struct CachedToken {
+    token: String,
+    expires_at: Instant,
+    address: ServerAddress,
+}
+
+pub(crate) async fn access_token(
+    app: &AppHandle,
+    rejected: Option<String>,
+) -> AppResult<Option<String>> {
+    let Some(cache) = app.try_state::<TokenCache>() else {
+        return Ok(None);
+    };
+    let mut cached = cache.0.lock().await;
+    let saved = match config::read(app) {
+        Ok(Some(saved)) => saved,
+        Ok(None) => {
+            cached.take();
+            return Ok(None);
+        }
+        Err(problem) => return Err(problem),
+    };
+    if let Some(entry) = cached.as_ref() {
+        if entry.address == saved.address
+            && entry.expires_at > Instant::now() + CACHED_TOKEN_MARGIN
+            && rejected.as_deref() != Some(entry.token.as_str())
+        {
+            return Ok(Some(entry.token.clone()));
+        }
+    }
+    let Some(refresh_token) = saved.refresh_token.clone() else {
+        cached.take();
+        return Ok(None);
+    };
+    let refreshed = saved.address;
+    let tokens = match server::refresh_tokens(&refreshed, &refresh_token).await {
+        Ok(tokens) => tokens,
+        Err(AppError::TokenRejected) => {
+            forget_token(app);
+            cached.take();
+            return Ok(None);
+        }
+        Err(problem) => return Err(problem),
+    };
+    let latest = match config::read(app) {
+        Ok(Some(latest)) => latest,
+        Ok(None) => {
+            cached.take();
+            return Ok(None);
+        }
+        Err(problem) => return Err(problem),
+    };
+    if latest.address != refreshed {
+        log::info!("dropping the token refreshed for {refreshed}, the app now points at {}", latest.address);
+        cached.take();
+        return Ok(None);
+    }
+    let updated = ServerConfig {
+        address: refreshed.clone(),
+        mode: saved.mode,
+        refresh_token: Some(tokens.refresh_token.clone()),
+    };
+    config::write(app, &updated)?;
+    *cached = Some(CachedToken {
+        token: tokens.access_token.clone(),
+        expires_at: Instant::now() + Duration::from_secs(tokens.expires_in),
+        address: refreshed,
+    });
+    Ok(Some(tokens.access_token))
+}
 
 pub(crate) async fn sign_in(
     window: &WebviewWindow,
     address: &ServerAddress,
     mode: Mode,
 ) -> AppResult<()> {
-    let token = authorize(window, address, mode).await?;
-    enter_with_token(window, address, mode, token).await
-}
-
-async fn authorize(
-    window: &WebviewWindow,
-    address: &ServerAddress,
-    mode: Mode,
-) -> AppResult<String> {
     let verifier = random_token(VERIFIER_BYTES)?;
     let mut hasher = Sha256::new();
     hasher.update(verifier.as_bytes());
     let challenge = URL_SAFE_NO_PAD.encode(hasher.finalize());
     let state = random_token(STATE_BYTES)?;
-    let url = server::authorize_url(address, &state, &challenge, &device_name());
+    let url = server::sign_in_url(address, &state, &challenge)?;
     let callback = window
         .web_auth()
         .authenticate(&url, server::CALLBACK_SCHEME)
@@ -60,49 +124,32 @@ async fn authorize(
             message: "the sign-in came back with a different state".to_string(),
         });
     }
-    let token = server::device_token(address, &code, &verifier).await?;
+    let tokens = server::exchange_code(address, &code, &verifier).await?;
     let saved = ServerConfig {
         address: address.clone(),
         mode,
-        token: Some(token.clone()),
+        refresh_token: Some(tokens.refresh_token.clone()),
     };
     config::write(window.app_handle(), &saved)?;
-    Ok(token)
+    prime_token_cache(window.app_handle(), &saved.address, &tokens).await;
+    let too_old = server_too_old(address).await;
+    go_to_server(window, &saved.address, too_old)
 }
 
-pub(crate) async fn enter_with_token(
-    window: &WebviewWindow,
-    address: &ServerAddress,
-    mode: Mode,
-    token: String,
-) -> AppResult<()> {
-    let mut token = token;
-    let (session, _vault_state) = loop {
-        match server::device_session(address, &token).await {
-            Ok(granted) => break granted,
-            Err(AppError::TokenRejected) => {
-                forget_token(window.app_handle());
-                token = authorize(window, address, mode).await?;
-            }
-            Err(problem) => return Err(problem),
-        }
+async fn prime_token_cache(app: &AppHandle, address: &ServerAddress, tokens: &Tokens) {
+    let Some(cache) = app.try_state::<TokenCache>() else {
+        return;
     };
-    let too_old = server_too_old(address).await;
-    let saved = ServerConfig {
+    let mut cached = cache.0.lock().await;
+    *cached = Some(CachedToken {
+        token: tokens.access_token.clone(),
+        expires_at: Instant::now() + Duration::from_secs(tokens.expires_in),
         address: address.clone(),
-        mode,
-        token: Some(token),
-    };
-    hand_over_session(window, address, &session, move |window| {
-        config::write(window.app_handle(), &saved)?;
-        go_to_server(window, &saved.address, too_old)
-    })
-    .await?;
-    Ok(())
+    });
 }
 
 #[derive(Default)]
-pub(crate) struct PageExchange(AtomicBool);
+pub(crate) struct SignInOnce(AtomicBool);
 
 pub(crate) fn page_loaded(window: &WebviewWindow, url: &Url) {
     let app = window.app_handle().clone();
@@ -112,52 +159,25 @@ pub(crate) fn page_loaded(window: &WebviewWindow, url: &Url) {
     if !watcher::is_served_by(url, &config.address) || !watcher::is_login_page(url) {
         return;
     }
-    let Some(token) = config.token.clone() else {
-        return;
-    };
-    let Some(exchange) = app.try_state::<PageExchange>() else {
-        return;
-    };
-    if exchange.0.swap(true, Ordering::SeqCst) {
+    if config.refresh_token.is_some() {
         return;
     }
-    let root = match config.address.base_url() {
-        Ok(root) => root,
-        Err(problem) => {
-            log::warn!("the saved address cannot be turned into a URL: {problem}");
-            exchange.0.store(false, Ordering::SeqCst);
-            return;
-        }
+    let Some(guard) = app.try_state::<SignInOnce>() else {
+        return;
     };
-    let destination = next_page(url, &config.address).unwrap_or(root);
+    if guard.0.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let address = config.address;
     let mode = config.mode;
     let window = window.clone();
+    log::info!("opening the sign-in sheet at {address}");
     tauri::async_runtime::spawn(async move {
-        match server::device_session(&address, &token).await {
-            Ok((session, VaultState::Unlocked)) => {
-                hand_over(&window, &address, &session, Some(destination)).await;
-            }
-            Ok((session, _other)) => {
-                hand_over(&window, &address, &session, None).await;
-            }
-            Err(AppError::TokenRejected) => {
-                forget_token(&app);
-                if let Err(problem) = sign_in(&window, &address, mode).await {
-                    match problem {
-                        AppError::SignInCancelled => {
-                            log::info!("the sign-in sheet was cancelled")
-                        }
-                        other => {
-                            log::warn!("signing in after the token was rejected failed: {other}")
-                        }
-                    }
-                }
-            }
-            Err(problem) => log::warn!("the token could not be traded for a session: {problem}"),
+        if let Err(problem) = sign_in(&window, &address, mode).await {
+            log::warn!("the sign-in at {address} ended cancelled or failed: {problem}");
         }
-        if let Some(exchange) = app.try_state::<PageExchange>() {
-            exchange.0.store(false, Ordering::SeqCst);
+        if let Some(guard) = app.try_state::<SignInOnce>() {
+            guard.0.store(false, Ordering::SeqCst);
         }
     });
 }
@@ -182,46 +202,13 @@ pub(crate) fn page_started(window: &WebviewWindow, url: &Url) {
     });
 }
 
-fn next_page(url: &Url, address: &ServerAddress) -> Option<Url> {
-    let next = url
-        .query_pairs()
-        .find(|(key, _)| key == "next")
-        .map(|(_, value)| value.into_owned())?;
-    let joined = url.join(&next).ok()?;
-    watcher::is_served_by(&joined, address).then_some(joined)
-}
-
-async fn hand_over(
-    window: &WebviewWindow,
-    address: &ServerAddress,
-    session: &SessionCookie,
-    target: Option<Url>,
-) {
-    let saved = address.clone();
-    let handed = hand_over_session(window, address, session, move |window| {
-        if let Some(target) = target {
-            allow_server_device_features(window.app_handle(), &target);
-            if let Err(problem) = window.navigate(target) {
-                log::warn!("the window could not go to the next page: {problem}");
-            }
-        }
-        Ok(())
-    })
-    .await;
-    if let Err(problem) = handed {
-        log::warn!(
-            "the fresh session for {saved} could not be handed to the window: {problem}"
-        );
-    }
-}
-
-pub(crate) fn forget_token(app: &AppHandle) {
+fn forget_token(app: &AppHandle) {
     let Ok(Some(mut saved)) = config::read(app) else {
         return;
     };
-    saved.token = None;
+    saved.refresh_token = None;
     if let Err(problem) = config::write(app, &saved) {
-        log::warn!("the stored token could not be dropped: {problem}");
+        log::warn!("the stored refresh token could not be dropped: {problem}");
     }
 }
 
@@ -231,27 +218,6 @@ fn random_token(length: usize) -> AppResult<String> {
         message: format!("the app could not get random bytes: {e}"),
     })?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
-}
-
-fn device_name() -> String {
-    format!("Chalie on {}", machine_name())
-}
-
-#[cfg(target_os = "ios")]
-fn machine_name() -> String {
-    "iPhone".to_string()
-}
-
-#[cfg(not(target_os = "ios"))]
-fn machine_name() -> String {
-    let mut name = [0 as libc::c_char; 256];
-    if unsafe { libc::gethostname(name.as_mut_ptr(), name.len()) } == 0 {
-        let said = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_string_lossy();
-        if !said.is_empty() {
-            return said.into_owned();
-        }
-    }
-    "this device".to_string()
 }
 
 fn callback_parts(callback: &str) -> AppResult<(String, String)> {
@@ -302,64 +268,6 @@ pub(crate) async fn server_too_old(address: &ServerAddress) -> bool {
     true
 }
 
-pub(crate) async fn hand_over_session(
-    window: &WebviewWindow,
-    address: &ServerAddress,
-    session: &SessionCookie,
-    then: impl FnOnce(&WebviewWindow) -> AppResult<()> + Send + 'static,
-) -> AppResult<()> {
-    if address.scheme() == Scheme::Http && session.cookie().secure() == Some(true) {
-        return Err(AppError::Webview {
-            message: format!(
-                "the server marked the {SESSION_COOKIE_NAME} cookie Secure, so the window \
-                 would keep it but never send it back over http and the Chalie interface \
-                 would load signed out"
-            ),
-        });
-    }
-    let mut cookie = session.cookie().clone();
-    cookie.set_domain(address.host().to_string());
-    #[cfg(not(target_os = "ios"))]
-    {
-        cookie.unset_expires();
-        cookie.set_max_age(None);
-    }
-    #[cfg(target_os = "ios")]
-    if let Some(max_age) = cookie.max_age() {
-        cookie.set_expires(OffsetDateTime::now_utc() + max_age);
-        cookie.set_max_age(None);
-    }
-    store_session_cookie(window, address, cookie, then).await
-}
-
-#[cfg(not(target_os = "ios"))]
-async fn store_session_cookie(
-    window: &WebviewWindow,
-    address: &ServerAddress,
-    cookie: Cookie<'static>,
-    then: impl FnOnce(&WebviewWindow) -> AppResult<()>,
-) -> AppResult<()> {
-    window.set_cookie(cookie).map_err(|e| AppError::Webview {
-        message: format!("the cookie was refused: {e}"),
-    })?;
-    confirm_cookie_stored(window, address.host())?;
-    log::info!("cookie {SESSION_COOKIE_NAME} set for {}", address.host());
-    then(window)
-}
-
-#[cfg(target_os = "ios")]
-async fn store_session_cookie(
-    window: &WebviewWindow,
-    address: &ServerAddress,
-    cookie: Cookie<'static>,
-    then: impl FnOnce(&WebviewWindow) -> AppResult<()> + Send + 'static,
-) -> AppResult<()> {
-    let host = address.host().to_string();
-    cookies::store(window, &cookie).await?;
-    log::info!("cookie {SESSION_COOKIE_NAME} set for {host}");
-    then(window)
-}
-
 pub(crate) fn navigate_to_server(window: &WebviewWindow, address: &ServerAddress) -> AppResult<()> {
     let url = address.base_url()?;
     allow_server_device_features(window.app_handle(), &url);
@@ -399,20 +307,4 @@ pub(crate) fn allow_server_device_features(app: &AppHandle, url: &Url) {
         Ok(()) => log::info!("{origin} may use {DEVICE_PERMISSIONS:?} on this device"),
         Err(problem) => log::warn!("{origin} was not allowed {DEVICE_PERMISSIONS:?}: {problem}"),
     }
-}
-
-#[cfg(not(target_os = "ios"))]
-fn confirm_cookie_stored(window: &WebviewWindow, host: &str) -> AppResult<()> {
-    let stored = window.cookies().map_err(|e| AppError::Webview {
-        message: format!("the cookie store could not be read back: {e}"),
-    })?;
-    if stored
-        .iter()
-        .any(|cookie| cookie.name() == SESSION_COOKIE_NAME && cookie.domain() == Some(host))
-    {
-        return Ok(());
-    }
-    Err(AppError::Webview {
-        message: format!("the webview did not keep the {SESSION_COOKIE_NAME} cookie for {host}"),
-    })
 }

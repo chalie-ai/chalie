@@ -1,12 +1,3 @@
-"""Provider catalog action — nested resource under /api/providers/catalog.
-
-Covers:
-- GET /api/providers/catalog  → get (curated presets for the setup wizard)
-
-Only the sentinel/id-less form is meaningful — an id-addressed call 404s,
-matching the discoverable-tools precedent (api/actions/mcp_clients/discoverable.py).
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -22,7 +13,7 @@ from services.provider_catalog_service import get_catalog
 class ProviderCatalog(Action):
     """Action listing the curated provider presets for the setup wizard."""
 
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
     response_dto = {"get": DocumentedResponse(CatalogEntry, listing=True)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

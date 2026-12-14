@@ -6,6 +6,7 @@ export interface NativeApp {
   platform: NativePlatform;
   changeServerUrl: string;
   features?: readonly string[];
+  accessToken?: (rejected?: string) => Promise<string | null>;
 }
 
 declare global {

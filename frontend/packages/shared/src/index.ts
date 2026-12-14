@@ -1,5 +1,14 @@
-export { ApiClient, AuthError, HttpError, redirectToLogin } from './services/ApiClient';
-export type { RequestOpts, AuthErrorHandler } from './services/ApiClient';
+export { ApiClient, AuthError, HttpError, redirectToLogin, authedFetch } from './services/ApiClient';
+export type { RequestOpts } from './services/ApiClient';
+export {
+  saveTokens,
+  clearTokens,
+  currentAccessToken,
+  getAccessToken,
+  isAppMode,
+  withAccessToken,
+} from './services/authTokens';
+export type { TokenResponse } from './services/authTokens';
 export type { GetHost } from './services/types';
 export { WebSocketService } from './services/WebSocketService';
 export type {

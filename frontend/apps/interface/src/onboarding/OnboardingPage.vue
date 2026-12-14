@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { auth, HttpError } from '../api/auth';
 import { getNextDest } from '../login/nextDest';
+import { appAuthParams, handoffToApp } from '../login/appHandoff';
 
 const username = ref('');
 const password = ref('');
@@ -43,6 +44,11 @@ async function handleAccountSubmit(): Promise<void> {
   pending.value = true;
   try {
     await auth.register(username.value.trim(), password.value);
+    const params = appAuthParams();
+    if (params) {
+      await handoffToApp(params);
+      return;
+    }
     const next = getNextDest();
     window.location.replace(next === '/' ? '/brain/' : next);
   } catch (err) {

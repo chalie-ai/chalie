@@ -49,7 +49,8 @@ class ToolCallsImage(Action):
     """Action serving the image one vision call looked at, shrunk to a thumbnail size."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    url_token_auth: ClassVar[bool] = True
     response_dto = {
         "get": DocumentedResponse(
             not_found=True,

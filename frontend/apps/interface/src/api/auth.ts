@@ -1,31 +1,42 @@
-import { api, AuthError, HttpError } from '@chalie/shared';
+import { api, AuthError, HttpError, saveTokens } from '@chalie/shared';
+import type { TokenResponse } from '@chalie/shared';
 
-/** POST /auth/login response (existing backend contract — do not rename keys). */
-export interface LoginResult {
-  ok?: boolean;
-  vault_state?: 'unlocked' | 'locked' | 'uninitialized';
-  error?: string;
-  onboarding_required?: boolean;
+export interface AuthorizeParams {
+  redirect_uri: string;
+  state: string;
+  code_challenge: string;
+  code_challenge_method: string;
 }
 
-// Auth/onboarding endpoints: a 401 here is bad credentials / no session yet /
-// a routing probe, never "session expired mid-app" — so they opt out of the
-// client's redirect-on-401 and let the caller read the error.
+export interface AuthorizeResult {
+  redirect: string;
+}
+
 const NO_REDIRECT = { redirectOnAuthError: false } as const;
 
 export const auth = {
-  /** POST /auth/login — open a session (and unseal the vault) from a username +
-   *  password. Backs the login page. */
-  login(username: string, password: string): Promise<LoginResult> {
-    return api.post<LoginResult>('/api/auth/login', { username, password }, NO_REDIRECT);
+  async login(username: string, password: string): Promise<TokenResponse> {
+    const resp = await api.post<TokenResponse>(
+      '/api/auth/login',
+      { username, password },
+      NO_REDIRECT,
+    );
+    saveTokens(resp);
+    return resp;
   },
 
-  // register() backs the onboarding page, not the login page — it shares this
-  // auth module deliberately.
+  async register(username: string, password: string): Promise<TokenResponse> {
+    const resp = await api.post<TokenResponse>(
+      '/api/auth/register',
+      { username, password },
+      NO_REDIRECT,
+    );
+    saveTokens(resp);
+    return resp;
+  },
 
-  /** POST /auth/register — create the master account. */
-  register(username: string, password: string): Promise<void> {
-    return api.post<void>('/api/auth/register', { username, password }, NO_REDIRECT);
+  authorizeApp(params: AuthorizeParams): Promise<AuthorizeResult> {
+    return api.post<AuthorizeResult>('/api/auth/authorize', params, NO_REDIRECT);
   },
 };
 

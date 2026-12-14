@@ -14,7 +14,7 @@ class ThinkingEndpoint(Endpoint):
     """The thinking resource: one transcript row's chain-of-thought traces."""
 
     id_type: ClassVar[type[int] | type[str]] = int
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
 
     response_dto = {
         "get": DocumentedResponse(ThinkingTraces),

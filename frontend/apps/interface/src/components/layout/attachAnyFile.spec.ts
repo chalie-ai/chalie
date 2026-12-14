@@ -58,6 +58,16 @@ let wrapper: VueWrapper | null = null;
 beforeEach(async () => {
   setActivePinia(createPinia());
   posts.length = 0;
+  const store = new Map<string, string>([
+    ['chalie.access_token', 'test-access-token'],
+    ['chalie.access_expires_at', String(Date.now() + 900_000)],
+  ]);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, String(value)),
+    removeItem: (key: string) => void store.delete(key),
+    clear: () => store.clear(),
+  });
   vi.stubGlobal('fetch', fakeBackend);
   vi.stubGlobal('WebSocket', OpenSocket);
   getWebSocket().connect();
@@ -73,8 +83,8 @@ afterEach(() => {
 });
 
 describe('attaching a file through the attach button', () => {
+  // Bug reported on 2026-11-22: a file outside a fixed list of types, such as a router backup, could be dropped on the chat but not picked with the attach button
   it('offers every file type, and a picked file the app has never heard of is sent like a dropped one', async () => {
-    // Bug reported on 2026-11-22: a file outside a fixed list of types, such as a router backup, could be dropped on the chat but not picked with the attach button
     wrapper = mount(InputDock, { props: { dockId: 'main_spine_dock' }, attachTo: document.body });
     await flushPromises();
 
