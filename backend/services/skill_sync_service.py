@@ -43,7 +43,7 @@ def inbox_dir() -> Path:
 
 
 def _signature(folder: Path) -> str:
-    digest = hashlib.sha1()
+    digest = hashlib.sha256()
     for rel in skill_files(folder):
         stat = (folder / rel).stat()
         digest.update(f"{rel}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
