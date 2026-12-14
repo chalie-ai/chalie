@@ -78,6 +78,12 @@ class ClientContextService:
             else:
                 if cached.location_name is not None:
                     ctx["location_name"] = cached.location_name
+        elif cached.location:
+            ctx["location"] = cached.location
+            if cached.location_name is not None:
+                ctx["location_name"] = cached.location_name
+            if cached.location_name_stale:
+                ctx["_location_name_stale"] = True
 
         TelemetryService.write(ctx)
 
