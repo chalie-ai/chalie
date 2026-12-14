@@ -26,12 +26,21 @@ const showText = computed(() => {
   return !(text === '[File attached]' && props.message.attachments?.length);
 });
 
+const SENDER_WORDS: Record<string, { word: string; unnamed: string }> = {
+  schedule: { word: 'schedule', unnamed: 'a schedule' },
+  subagent: { word: 'subagent', unnamed: 'a subagent' },
+  outside_agent: { word: 'outside agent', unnamed: 'an outside agent' },
+};
+
 const fromThread = computed(() => props.message.reply_from?.kind === 'thread');
+const sender = computed(
+  () => SENDER_WORDS[props.message.reply_from?.kind ?? ''] ?? null,
+);
 const replyName = computed(() => {
   const origin = props.message.reply_from;
   if (!origin) return null;
   const summary = origin.summary?.trim();
-  if (fromThread.value) return summary || null;
+  if (fromThread.value || sender.value) return summary || null;
   return summary || (origin.tool_name ? subagentKind(origin.tool_name).name : null);
 });
 const replyKind = computed(() =>
@@ -143,6 +152,10 @@ function openAttachment(att: ConversationAttachment): void {
           >Received message from <b>{{ replyName }}</b></span
         >
         <span v-else-if="fromThread">Received message from another thread</span>
+        <span v-else-if="sender && replyName"
+          >Received message from {{ sender.word }} <b>{{ replyName }}</b></span
+        >
+        <span v-else-if="sender">Received message from {{ sender.unnamed }}</span>
         <span v-else-if="replyName"
           >{{ replyKind }} from <b>{{ replyName }}</b> agent</span
         >

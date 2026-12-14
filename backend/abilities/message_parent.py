@@ -16,7 +16,7 @@ from typing import ClassVar
 from abilities._ability import Ability
 from abilities._result import ToolResult
 from abilities.message_subagent import MessageSubagentAbility
-from abilities.message_thread import THREAD_MESSAGE, MessageThreadAbility, sender as thread_sender, thread_label
+from abilities.message_thread import MessageThreadAbility, received
 from configs.enums.channels import Channel
 from configs.enums.param_key import Keys
 from contracts.params.agent_params_bag import MessageParentParams
@@ -148,8 +148,7 @@ def chat_turn(opener: int | None, message: str) -> str:
     if call.tool_name == MessageParentAbility.NAME:
         return SUBAGENT_MESSAGE.format(agent_id=sender(call).agent_id, message=message)
     if call.tool_name == MessageThreadAbility.NAME:
-        thread = thread_sender(call)
-        return THREAD_MESSAGE.format(thread=thread_label(thread), thread_id=thread.turn_id, message=message)
+        return received(call, message)
     return message
 
 
