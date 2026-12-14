@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Chalie uses this to send your iMessages through Messages.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Chalie uses the microphone when you press its microphone button, to turn what you say into text on this Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Chalie turns your speech into text on this Mac.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Chalie sends your approximate location only to your own Chalie server, so it can answer questions about local weather, places and time.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Chalie sends your approximate location only to your own Chalie server, so it can answer questions about local weather, places and time.</string>
+</dict>
+</plist>

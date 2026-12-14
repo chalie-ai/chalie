@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Chalie uses the microphone when you press its microphone button, and turns what you say into text on this iPhone.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Chalie sends your approximate location only to your own Chalie server, so it can answer questions about local weather, places and time.</string>
+</dict>
+</plist>

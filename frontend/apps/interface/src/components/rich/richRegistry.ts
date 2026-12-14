@@ -1,36 +1,48 @@
 import type { Component } from 'vue';
 import { defineAsyncComponent } from 'vue';
+import type { ConversationSegment } from '../../api/conversation';
 
-/**
- * Maps a tag base name (full slug stripped of a trailing `_<digits>` ordinal,
- * e.g. "image_preview" from "image_preview_2") to the card component that
- * renders it. news/search are text-only, so there is no ArticleCard. Cards are
- * async so each + its scoped styles code-split into their own chunk, keeping
- * the chat spine light until that card type appears.
- */
 export interface RichCardEntry {
   component: Component;
 }
 
-const richRegistry: Record<string, RichCardEntry> = {
-  weather: { component: defineAsyncComponent(() => import('./WeatherCard.vue')) },
-  schedule: { component: defineAsyncComponent(() => import('./SchedulerCard.vue')) },
-  list: { component: defineAsyncComponent(() => import('./ListCard.vue')) },
-  timer: { component: defineAsyncComponent(() => import('./TimerCard.vue')) },
-  calendar: { component: defineAsyncComponent(() => import('./CalendarCard.vue')) },
-  contacts: { component: defineAsyncComponent(() => import('./ContactsCard.vue')) },
-  image_preview: {
-    component: defineAsyncComponent(() => import('./ImagePreviewCard.vue')),
-  },
+const loaders: Record<string, () => Promise<{ default: Component }>> = {
+  weather: () => import('./WeatherCard.vue'),
+  schedule: () => import('./SchedulerCard.vue'),
+  list: () => import('./ListCard.vue'),
+  timer: () => import('./TimerCard.vue'),
+  calendar: () => import('./CalendarCard.vue'),
+  contacts: () => import('./ContactsCard.vue'),
+  image_preview: () => import('./ImagePreviewCard.vue'),
+  artifact_share: () => import('./ArtifactShareCard.vue'),
 };
 
-/**
- * Resolve a card for a full tag (e.g. "image_preview_2" → ImagePreviewCard,
- * "weather_1" → WeatherCard) by stripping the trailing `_<digits>` ordinal.
- * Returns undefined for unknown bases so the caller falls back to synthesis
- * text.
- */
+const asyncCards: Record<string, Component> = Object.fromEntries(
+  Object.entries(loaders).map(([base, load]) => [base, defineAsyncComponent(load)]),
+);
+
+const loadedCards = new Map<string, Component>();
+
+function baseOf(tag: string): string {
+  return tag.replace(/_\d+$/, '');
+}
+
+export async function preloadRichCards(segments: ConversationSegment[]): Promise<void> {
+  const bases = new Set(
+    segments
+      .filter((seg) => seg.type === 'rich')
+      .map((seg) => baseOf(seg.tag ?? ''))
+      .filter((base) => base in loaders && !loadedCards.has(base)),
+  );
+  await Promise.allSettled(
+    [...bases].map(async (base) => {
+      loadedCards.set(base, (await loaders[base]()).default);
+    }),
+  );
+}
+
 export function resolveRichCard(tag: string): RichCardEntry | undefined {
-  const base = tag.replace(/_\d+$/, '');
-  return richRegistry[base];
+  const base = baseOf(tag);
+  const component = loadedCards.get(base) ?? asyncCards[base];
+  return component ? { component } : undefined;
 }

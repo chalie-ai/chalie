@@ -31,7 +31,7 @@ Every handbook says "ask the owner" at forks. The owner is whoever holds product
 |---|---|---|
 | Explore the problem | `brainstorming.md` | Decision page: problem, chosen approach + why, rejected alternatives + why, non-goals, batched questions |
 | Slice the work | `task-breakdown.md` | Ordered vertical slices, each with a one-sentence done-condition |
-| Design, build, test | `software-development.md` | Working increment: zero residue, contracts enforced, feature-tested on the real path |
+| Design, build, test | `software-development.md` | Working increment: zero residue, contracts enforced, verified live on the real path, temporary checks deleted |
 | Reality disagrees | `debugging-techniques.md` | Root cause with an evidence chain, then back to build |
 | Inspect the change | `technical-reviews.md` | Verified findings logged as tickets; explicit verdict |
 | Verify the system | `qa-principles.md` | Committed tree proven in a fresh environment |

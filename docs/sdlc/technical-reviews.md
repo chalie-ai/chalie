@@ -21,17 +21,18 @@ A review is an evidence-gathering exercise, not a reading exercise. Its output i
 - Silent exceptions: catch-and-pass, swallow-and-debug-log, sentinel returns.
 - Unwired features: built, tested, never called from anywhere real.
 - Hollow wrappers and passthroughs — unfinished migrations in disguise.
-- Untested branch sides on any threshold/size/count condition.
 - Missing data migration behind a schema change (NULL column = "my data is gone" to a user); seeders not updated.
 - Residue: dead imports, orphaned tests, commented-out code, stale config.
 - Internals leaking through error responses.
 - Two sources of truth freshly minted (a cache, a copy, an in-memory mirror).
 - Fallback parsing that masks malformed input — it hides today's bug and incubates tomorrow's silent one.
 
-5. **Chesterton's fence, enforced.** Before flagging code as removable, find out why it exists. A deliberately built feature that's causing trouble gets a ticket describing the conflict — never a quiet deletion. Intent outranks your regression graph ([Case II](../CASE-LAW.md)).
-6. **Log findings the moment you see them** — to the tracker, with file and line. Findings batched "for the summary" die with the session.
-7. **Severity honesty; fast signal beats full sweep.** On a gate-worthy finding, report immediately — don't keep polling for completeness while the owner waits. Never inflate nits into blockers or bury blockers in nits.
-8. **Never silence the instruments.** Suppressing a scanner finding, acknowledging an alert, skipping a failing check — all require explicit owner permission. Every time.
+5. **Chesterton's fence, enforced.** Before flagging code as removable, find out why it exists. A deliberately built feature that's causing trouble gets a ticket describing the conflict — never a quiet deletion. Intent outranks your regression graph ([Case II](../CASE-LAW.md)). The exception: comments and tests that break the project's policy are deleted, not ticketed.
+6. **Leave every reviewed code file comment-free.** Remove every comment and docstring the policy forbids in the fix pass, the ones that predate the change included, and prove the removal changed no code. Runtime-read docstrings move into explicit arguments instead.
+7. **Audit the tests.** Find the tests that exercise the reviewed code. Delete each one that breaks the test policy (not written for a reported bug, heavy mocking, not a replay of a real scenario, a faked third party) — never rewrite or skip it. The review cannot pass while one remains. A legacy test that replays a real bug stays and gets its marker. Missing tests are not a finding.
+8. **Log findings the moment you see them** — to the tracker, with file and line. Findings batched "for the summary" die with the session.
+9. **Severity honesty; fast signal beats full sweep.** On a gate-worthy finding, report immediately — don't keep polling for completeness while the owner waits. Never inflate nits into blockers or bury blockers in nits.
+10. **Never silence the instruments.** Suppressing a scanner finding, acknowledging an alert, skipping a failing check — all require explicit owner permission. Every time.
 
 ## Receiving Review
 
@@ -47,5 +48,5 @@ A review is an evidence-gathering exercise, not a reading exercise. Its output i
 | Style nits as the whole review | Formatting comments signal effort while the logic bug ships. |
 | Reviewing the narrative, not the code | The description is the author's hope; the diff is the fact. |
 | "Looks right to me" on untested paths | Looking is not evidence. Run it. |
-| Deleting what you don't understand | Fourth-hand cleanup of deliberate features has caused real fury here. Ticket the conflict. |
+| Deleting what you don't understand | Fourth-hand cleanup of deliberate features has caused real fury here. Ticket the conflict. (Policy-breaking comments and tests are not deliberate features: delete them.) |
 | Sitting on findings until the end | Sessions end unexpectedly; unlogged findings never existed. |

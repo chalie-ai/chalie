@@ -57,6 +57,9 @@ Platform × Level matrix (values shown are what is sent to the provider):
 │ vLLM                │'none'│ low  │med.  │xhigh  │xhigh │
 │ (reasoning_effort)  │      │      │      │       │      │
 ├─────────────────────┼──────┼───────┼──────┼───────┼──────┤
+│ Strata              │'none'│ low  │med.  │high   │max   │
+│ (reasoning_effort)  │      │      │      │       │      │
+├─────────────────────┼──────┼───────┼──────┼───────┼──────┤
 │ xAI                 │ low  │ low  │med.  │high   │xhigh │
 │ (reasoning_effort)  │      │      │      │       │      │
 ├─────────────────────┼──────┼───────┼──────┼───────┼──────┤
@@ -100,12 +103,13 @@ Notes:
     client falls back to GEMINI_NONE_FALLBACK_BUDGET (128).
   - Codex CLI accepts minimal|low|medium|high|xhigh; 'none' does not exist
     there. MAX maps to 'high' because 'xhigh' is model-dependent.
-  - vLLM is the one row here read off a server rather than a vendor doc.
-  - **Five rows spell LOW out, and they are the reason LOW cannot stay a
-    blanket "send nothing".** vLLM, xAI, DeepSeek, Z.ai and Moonshot all
-    default their reasoning effort to the *top* of their own scale, so silence
-    buys the maximum. Left absent, LOW would be the most expensive level on
-    those five and the cheapest everywhere else.
+  - vLLM is one of two rows here read off a server rather than a vendor doc.
+  - Strata's row is read off its source and a live server, like vLLM's.
+  - **Six rows spell LOW out, and they are the reason LOW cannot stay a
+    blanket "send nothing".** vLLM, Strata, xAI, DeepSeek, Z.ai and Moonshot
+    all default their reasoning effort to the *top* of their own scale, so
+    silence buys the maximum. Left absent, LOW would be the most expensive
+    level on those six and the cheapest everywhere else.
   - **Four vendors have no ``medium``.** DeepSeek, Z.ai and Moonshot run
     low|high|max, and Mistral documents only none|high. MEDIUM therefore
     collapses onto HIGH there, the same way MAX collapses onto HIGH on OpenAI.
@@ -199,6 +203,30 @@ VLLM_REASONING_EFFORTS: dict[ThinkingLevel, str] = {
     ThinkingLevel.MEDIUM: 'medium',
     ThinkingLevel.HIGH: 'xhigh',
     ThinkingLevel.MAX: 'xhigh',
+}
+
+# Strata reasoning_effort values.  Read off Strata's own source — the EFFORT
+# table in serve/frontend.py plus the per-family EFFORT sets in hy4_dialect and
+# inkling_dialect — and confirmed against a live server.  Every model family it
+# serves accepts none|low|medium|high|xhigh|max, and an unknown word is a 400
+# ("unknown reasoning effort … use none, low, medium or high").
+#
+# The ceiling depends on the model family: on Qwen 'high' and 'max' both reach
+# the chat template as its ceiling 'xhigh', while Hy4-Flash and Inkling keep
+# 'max' above 'high'.  So HIGH sends 'high' and MAX sends 'max', which every
+# family reads as its top.
+#
+# LOW is spelled out because a request naming no level gets the ceiling
+# ('xhigh') on Qwen, the same inversion vLLM's row guards against.
+#
+# Reasoning arrives in the non-standard 'reasoning_content' field alongside
+# 'completion_tokens_details.reasoning_tokens', not in the message content.
+STRATA_REASONING_EFFORTS: dict[ThinkingLevel, str] = {
+    ThinkingLevel.NONE: 'none',
+    ThinkingLevel.LOW: 'low',
+    ThinkingLevel.MEDIUM: 'medium',
+    ThinkingLevel.HIGH: 'high',
+    ThinkingLevel.MAX: 'max',
 }
 
 # xAI reasoning_effort values: low|medium|high|xhigh, default 'high', and

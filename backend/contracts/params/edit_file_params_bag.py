@@ -1,7 +1,6 @@
-"""EditFileParamsBag — the typed input contract of the ``edit_file`` ability."""
-
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Self
 
@@ -9,52 +8,73 @@ from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 
+_EDITS_HINT = (
+    "pass 'edits' as a JSON array of objects, e.g. "
+    '[{"search":"the exact old text","replace":"the new text"}] — an empty '
+    "'replace' deletes the matched text."
+)
+
+
+@dataclass(frozen=True, slots=True)
+class EditFileEdit:
+
+    search: str
+    replace: str
+
 
 @dataclass(frozen=True, slots=True)
 class EditFileParamsBag(ParamBag):
-    """``search`` — the exact literal text to find, required. ``replace_`` —
-    the replacement text, required (an empty string deletes the matched text).
-    ``path`` — required absolute path to a single file to edit.
 
-    ``search`` and ``path`` reject empty values (``""``); ``replace_`` accepts
-    them because an empty replacement is the delete operation. Both are kept
-    VERBATIM — never stripped, whitespace-only values stay valid — because
-    leading/trailing whitespace is meaningful replacement text (e.g. tabs →
-    spaces)."""
-
-    search: str
-    replace_: str
     path: str
+    edits: list[EditFileEdit]
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
         path = cls._verbatim(params, Keys.path)
         if isinstance(path, ToolResult):
             return path
-        search = cls._verbatim(params, Keys.search)
-        if isinstance(search, ToolResult):
-            return search
-        replace_ = cls._verbatim(params, Keys.replace_, allow_empty=True)
-        if isinstance(replace_, ToolResult):
-            return replace_
-        return cls(search=search, replace_=replace_, path=path)
+        edits = cls._edits(params)
+        if isinstance(edits, ToolResult):
+            return edits
+        return cls(path=path, edits=edits)
+
+    @classmethod
+    def _verbatim(cls, params: dict[str, object], key: str) -> str | ToolResult:
+        value = params.get(key)
+        if not isinstance(value, str) or not value:
+            return cls._missing(params, key)
+        return value
 
     @staticmethod
-    def _verbatim(
-        params: dict[str, object], key: str, *, allow_empty: bool = False
-    ) -> str | ToolResult:
-        """Required string returned exactly as passed — ``require_str`` would
-        strip and reject whitespace-only values, corrupting whitespace-
-        significant search/replacement text. ``allow_empty`` keeps the param
-        required but accepts ``""``; it mirrors the ability's ``ALLOW_EMPTY``,
-        which is what the dispatcher pre-gate reads."""
-        value = params.get(key)
-        if not isinstance(value, str) or (not value and not allow_empty):
-            received = "|".join(params.keys()) or "none"
+    def _edits(params: dict[str, object]) -> list[EditFileEdit] | ToolResult:
+        raw = params.get(Keys.edits)
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                pass
+        if not isinstance(raw, list) or not raw:
             return ToolResult.err(
-                f"Required parameter '{key}' is missing.",
+                f"Required parameter '{Keys.edits}' must be a non-empty array.",
                 code="missing-params",
-                hint=f"pass '{key}' (received: {received})",
-                valid=(key,),
+                hint=_EDITS_HINT,
+                valid=(Keys.edits,),
             )
-        return value
+        edits: list[EditFileEdit] = []
+        for i, item in enumerate(raw, start=1):
+            search = item.get(Keys.search) if isinstance(item, dict) else None
+            replace = item.get(Keys.replace_) if isinstance(item, dict) else None
+            if not isinstance(search, str) or not search:
+                return ToolResult.err(
+                    f"edit {i}: 'search' must be a non-empty string.",
+                    code="missing-params",
+                    hint=_EDITS_HINT,
+                )
+            if not isinstance(replace, str):
+                return ToolResult.err(
+                    f"edit {i}: 'replace' must be a string (an empty one deletes).",
+                    code="missing-params",
+                    hint=_EDITS_HINT,
+                )
+            edits.append(EditFileEdit(search=search, replace=replace))
+        return edits

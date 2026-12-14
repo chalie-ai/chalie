@@ -1,4 +1,3 @@
-"""Unit tests for image-block emission in the per-platform message converters."""
 from typing import cast
 
 import pytest
@@ -11,7 +10,7 @@ _IMG: dict[str, object] = {"data": "QkFTRTY0", "mime_type": "image/png"}
 def test_anthropic_emits_image_block() -> None:
     from services.llm_clients.anthropic import _anthropic_convert_messages
     out = _anthropic_convert_messages(
-        [{"role": "user", "content": "what is this?", "image": _IMG}]
+        [{"role": "user", "content": "what is this?", "images": [_IMG]}]
     )
     assert out == [{
         "role": "user",
@@ -25,7 +24,7 @@ def test_anthropic_emits_image_block() -> None:
 
 def test_anthropic_image_only_no_text() -> None:
     from services.llm_clients.anthropic import _anthropic_convert_messages
-    out = _anthropic_convert_messages([{"role": "user", "content": "", "image": _IMG}])
+    out = _anthropic_convert_messages([{"role": "user", "content": "", "images": [_IMG]}])
     assert out[0]["content"] == [
         {"type": "image", "source": {
             "type": "base64", "media_type": "image/png", "data": "QkFTRTY0"}},
@@ -41,7 +40,7 @@ def test_anthropic_text_only_unchanged() -> None:
 def test_openai_emits_image_url_block() -> None:
     from services.llm_clients.openai_compatible import _openai_convert_messages
     out = _openai_convert_messages(
-        [{"role": "user", "content": "describe", "image": _IMG}]
+        [{"role": "user", "content": "describe", "images": [_IMG]}]
     )
     assert out == [{
         "role": "user",
@@ -55,7 +54,7 @@ def test_openai_emits_image_url_block() -> None:
 
 def test_openai_image_only_no_text() -> None:
     from services.llm_clients.openai_compatible import _openai_convert_messages
-    out = _openai_convert_messages([{"role": "user", "content": "", "image": _IMG}])
+    out = _openai_convert_messages([{"role": "user", "content": "", "images": [_IMG]}])
     assert out[0]["content"] == [
         {"type": "image_url",
          "image_url": {"url": "data:image/png;base64,QkFTRTY0"}},
@@ -69,9 +68,6 @@ def test_openai_text_only_unchanged() -> None:
 
 
 def test_openai_assistant_tool_calls_unchanged() -> None:
-    # Guards the image branch staying in the FINAL else, after the
-    # assistant+tool_calls and tool branches — an image-less assistant
-    # tool-call message must pass through its dedicated branch untouched.
     from services.llm_clients.openai_compatible import _openai_convert_messages
     msg: dict[str, object] = {
         "role": "assistant",
@@ -87,7 +83,7 @@ def test_openai_assistant_tool_calls_unchanged() -> None:
 def test_gemini_emits_inline_data_part() -> None:
     from services.llm_clients.gemini import _gemini_convert_messages
     out = _gemini_convert_messages(
-        [{"role": "user", "content": "look", "image": _IMG}]
+        [{"role": "user", "content": "look", "images": [_IMG]}]
     )
     assert out == [{
         "role": "user",
@@ -99,11 +95,8 @@ def test_gemini_emits_inline_data_part() -> None:
 
 
 def test_gemini_image_only_keeps_empty_text_part() -> None:
-    # Deliberate divergence from Anthropic/OpenAI: Gemini always emits a
-    # leading text part (even ""), then the inline_data part. Documented in
-    # message-processing.md; Gemini tolerates the empty text part.
     from services.llm_clients.gemini import _gemini_convert_messages
-    out = _gemini_convert_messages([{"role": "user", "content": "", "image": _IMG}])
+    out = _gemini_convert_messages([{"role": "user", "content": "", "images": [_IMG]}])
     assert out == [{
         "role": "user",
         "parts": [
@@ -122,14 +115,14 @@ def test_gemini_text_only_unchanged() -> None:
 def test_ollama_emits_images_array() -> None:
     from services.llm_clients.ollama import _ollama_convert_messages
     out = _ollama_convert_messages(
-        [{"role": "user", "content": "what", "image": _IMG}]
+        [{"role": "user", "content": "what", "images": [_IMG]}]
     )
     assert out == [{"role": "user", "content": "what", "images": ["QkFTRTY0"]}]
 
 
 def test_ollama_image_only() -> None:
     from services.llm_clients.ollama import _ollama_convert_messages
-    out = _ollama_convert_messages([{"role": "user", "content": "", "image": _IMG}])
+    out = _ollama_convert_messages([{"role": "user", "content": "", "images": [_IMG]}])
     assert out == [{"role": "user", "content": "", "images": ["QkFTRTY0"]}]
 
 

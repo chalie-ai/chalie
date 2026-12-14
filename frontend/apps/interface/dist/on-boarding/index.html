@@ -4,29 +4,36 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Welcome · Chalie</title>
-    <link rel="icon" type="image/png" href="/icons/icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <meta name="theme-color" content="#0E0B10" />
     <script>
-      // Theme bootstrap — runs before paint to avoid a dark→light flash on
-      // light-mode preference. Honours saved choice; falls back to system.
       (function () {
         function pickTheme(saved) {
           if (saved === 'light' || saved === 'dark') return saved;
           return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
+        function applyThemeColor(theme) {
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'light' ? '#F5F0F7' : '#0E0B10');
+        }
         try {
           var saved = localStorage.getItem('chalie-theme');
-          document.documentElement.dataset.theme = pickTheme(saved);
+          var theme = pickTheme(saved);
+          document.documentElement.dataset.theme = theme;
+          applyThemeColor(theme);
         } catch (err) {
           console.warn('theme-persist failed', err);
           document.documentElement.dataset.theme = 'dark';
+          applyThemeColor('dark');
         }
       })();
     </script>
-    <script type="module" crossorigin src="/assets/onboarding-VUVocY5W.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/BaseTooltip.vue_vue_type_style_index_0_scoped_a6775339_lang-B1SW46V9.js">
-    <link rel="modulepreload" crossorigin href="/assets/auth-D-NiMTj3.js">
-    <link rel="stylesheet" crossorigin href="/assets/BaseTooltip-8bOxPzu4.css">
-    <link rel="stylesheet" crossorigin href="/assets/onboarding-Bf5yIFUg.css">
+    <script type="module" crossorigin src="/assets/onboarding-DrmccIIP.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/system-DUk7W2EA.js">
+    <link rel="modulepreload" crossorigin href="/assets/appHandoff-C55gDnG_.js">
+    <link rel="modulepreload" crossorigin href="/assets/_plugin-vue_export-helper-DlAUqK2U.js">
+    <link rel="stylesheet" crossorigin href="/assets/system-CHJZdTCk.css">
+    <link rel="stylesheet" crossorigin href="/assets/onboarding-DpdTjWR1.css">
   </head>
   <body>
     <div id="app"></div>

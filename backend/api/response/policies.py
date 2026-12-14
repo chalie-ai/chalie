@@ -1,5 +1,3 @@
-"""Response DTOs for the policies endpoint — migrated from the legacy namespace."""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -20,9 +18,6 @@ class PolicyResponse(Response):
 class BlockedEntryResponse(Response):
     """Read shape for one blocked-action log entry."""
 
-    # A permission name (e.g. "bash.modify_file"), not a row id: the DDL column
-    # is TEXT and PolicyBlockedLog derives its Policy link from
-    # ``action_id == permission``.
     action_id: str
     context: str
     reason: str
@@ -30,19 +25,7 @@ class BlockedEntryResponse(Response):
 
 
 class PermissionOriginResponse(Response):
-    """The interactive turn a pending permission prompt belongs to — where the
-    interface shows the card (main spine, thread panel or scheduled panel)."""
+    """Where an open ask or a browsing run's tab belongs — the thread it shows on."""
 
     type: str
-    turn_id: int
-    forked: bool
-
-
-class PermissionRequestResponse(Response):
-    """Read shape for one parked ask-gate: the fields of the ``permission_request``
-    socket frame, so a client restoring over REST gets the card it missed."""
-
-    request_id: str
-    action_id: str
-    summary: str
-    origin: PermissionOriginResponse
+    thread_id: int

@@ -1,39 +1,3 @@
-"""
-ScheduleAbility — Native innate skill for recurring scheduled tasks.
-
-A schedule is a crontab-driven prompt that wakes Chalie to *act* on a recurrence
-(produce a briefing, poll something, run a routine); it does NOT notify the user.
-Reminding the user of an appointment or a one-off errand at a time is a calendar
-event, owned by the ``pim`` delegate — not this ability.
-
-Backed by SQLite (scheduled_items table). Provides create, list, search, cancel, and update actions.
-``update`` is a thin compose: it cancels the target ``item_id`` then creates a fresh item from the
-remaining params — no bespoke UPDATE path to keep in sync with create's validation.
-All DB access via the :class:`~models.scheduled_item.ScheduledItem` model; this ability owns
-orchestration, embedding generation, and response shaping only — input validation lives in the
-:class:`~contracts.params.schedule_params_bag.ScheduleParamsBag` router, and no SQL of its own.
-
-``scheduled_items`` is a prompt-only, crontab table now: one row per schedule, forever
-(``id`` INTEGER PRIMARY KEY AUTOINCREMENT, also the thread's ``turn_id`` on the ``'schedule'``
-channel). There is no ``item_type``/notification-vs-prompt choice, no stored ``due_at``/
-``status``/``group_id`` — a stateless poller wakes every wall-clock minute and fires any enabled
-row whose ``start_at`` floor has passed and whose five crontab fields
-(``cron_minute``/``cron_hour``/``cron_dom``/``cron_month``/``cron_dow``, ``*`` = every) match the
-current LOCAL minute. Each field is a standard crontab expression — ``*``, ``5``, ``*/5``,
-``0,15,30,45``, ``9-17`` (numeric only, no ``mon``/``jan`` names). Cancel is a hard ``DELETE``; a
-cancelled id is never reissued (AUTOINCREMENT), so its thread can never be re-entered. ``start_at``
-is a plain LOCAL wall-clock ISO string (optional — defaults to local now); the model is instructed
-to copy it straight from the World State's ``local_time`` telemetry and never compute a UTC offset.
-``validate_cron`` (``services.cron_schedule``) owns the crontab shape rule; the input bag calls it
-at the seam and surfaces ``ValueError`` as ``code=invalid-cron``.
-
-Every action returns a :class:`ToolResult` built only via ``ok`` / ``err``. The
-rich scheduler card travels via ``ToolResult(rich=…)``; the dispatcher owns the
-ordinal + the single span instruction and injects the card only when the
-invoking channel broadcasts to the user. This ability never formats a wire
-envelope.
-"""
-
 import logging
 from datetime import datetime
 from typing import ClassVar, cast
@@ -60,7 +24,6 @@ from configs.enums.ability_category import AbilityCategory
 logger = logging.getLogger(__name__)
 LOG_PREFIX = "[SCHEDULER SKILL]"
 
-# ISO 8601 with offset, used by format_date() to render start_at in the user's timezone.
 _LOCAL_ISO_FMT = "%Y-%m-%dT%H:%M:%S%z"
 
 _COLS: tuple[str, ...] = (
@@ -73,12 +36,6 @@ _ACTIONS = ("create", "list", "search", "cancel", "update", "enable", "disable")
 
 
 class ScheduleAbility(Ability[ScheduleParamsBag]):
-    # Pre-gated by the dispatcher BEFORE run(): create requires a 'message';
-    # search requires a 'query'; list/cancel require nothing at this layer
-    # (cancel needs item_id OR message — an either/or the map cannot express,
-    # so the bag validates it). An unknown action → one unknown-action error
-    # whose valid= names these keys; a known action missing a required param →
-    # one missing-params error. run() never sees a malformed call.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
         "create": (Keys.message,),
         "list": (),
@@ -90,14 +47,12 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
     }
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("scheduler", "recurring task", "scheduled tasks", "cron")
 
-    # The typed input contract: the dispatch seam builds the bag via
-    # ScheduleParamsBag.from_params before run() is called.
     PARAMS: ClassVar[type[ParamBag] | None] = ScheduleParamsBag
     NAME: ClassVar[str] = "schedule"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.PRODUCTIVITY
 
     def get_summary(self) -> str:
-        from abilities.pim import PimAbility  # noqa: PLC0415
+        from abilities.pim_agent import PimAgentAbility  # noqa: PLC0415
         from abilities.timer import TimerAbility  # noqa: PLC0415
 
         return (
@@ -108,7 +63,7 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
             "day-of-month, or any combination (e.g. 'every 5 minutes', 'every weekday "
             "at 9am', 'the 1st of each month'). Disable pauses a task without deleting "
             "it; enable resumes it. To remind the user of an appointment or a one-off "
-            f"errand at a time, use the `{PimAbility.NAME}` tool (it creates a real calendar event) — "
+            f"errand at a time, use the `{PimAgentAbility.NAME}` tool (it creates a real calendar event) — "
             f"not `{self.NAME}`. For a short ephemeral countdown the user wants to watch "
             f"tick down on screen (focus blocks, kitchen timers), use the `{TimerAbility.NAME}` tool."
         )
@@ -138,7 +93,7 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
                     f"The scheduler action to perform. `{NAME}` runs a recurring "
                     "prompt that wakes Chalie to act — it does NOT notify the user. "
                     "To remind the user of an appointment or errand at a time, STOP "
-                    "— use the `pim` tool (it creates a real calendar event) instead. "
+                    "— use the `pim_agent` tool (it creates a real calendar event) instead. "
                     "For a short ephemeral countdown (e.g. 'set a 5 minute timer', "
                     "'start a 25 minute focus block'), STOP — call the `timer` tool "
                     f"instead of `{NAME}`."
@@ -157,10 +112,12 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
                 "description": (
                     "Optional for create — the Start Time: the earliest local wall-clock "
                     "moment this schedule may activate. Omit it to start from right now. "
-                    "When you do pass it, COPY IT VERBATIM from the current 'local_time' "
-                    "value in the World State block you are given each turn — never "
-                    "compute a UTC offset or convert timezones yourself, always work in "
-                    "the user's own local wall-clock time. Example: '2026-03-20T09:00:00'."
+                    "When you do pass it, take the date and time from the stamp on the "
+                    "current message — e.g. '[Fri 2026-09-04 10:12]' becomes "
+                    "'2026-09-04T10:12:00': the user's local wall clock, seconds ':00', "
+                    "no timezone suffix. Never compute a UTC offset or convert timezones "
+                    "yourself, always work in the user's own local wall-clock time. "
+                    "Example: '2026-03-20T09:00:00'."
                 ),
             },
             Keys.minute: {
@@ -251,16 +208,7 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
         if mp is None:
             raise RuntimeError("schedule.run() dispatched without a bound MessageProcessor")
 
-        # Update SUBCLASSES Create (update = cancel + create over the same
-        # validated fields), so it must be narrowed FIRST or the create branch
-        # would swallow it.
         if isinstance(params, ScheduleUpdateParams):
-            # Compose, don't duplicate: retire the target then recreate from
-            # the same fields. The bag validated the replacement at the seam —
-            # BEFORE anything here ran — so an illegal cron can never destroy
-            # the existing schedule. The cancel must still LAND before
-            # recreating, so a bad item_id surfaces the error instead of
-            # silently creating a duplicate under the guise of an update.
             cancel_result = _cancel(params.item_id, "")
             if cancel_result.status == "error":
                 return cancel_result
@@ -278,9 +226,6 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
         if isinstance(params, ScheduleDisableParams):
             return _set_enabled(params.item_id, params.message, enabled=False)
 
-        # Unreachable off the dispatch path (the router factory only yields the
-        # leaves above); kept as a self-correcting belt-and-braces error for a
-        # hand-built foreign subclass.
         return ToolResult.err(
             f"Unknown schedule params bag: {type(params).__name__}.",
             code="unknown-action",
@@ -299,9 +244,6 @@ def _format_record(
     month: str,
     weekday: str,
 ) -> dict[str, object]:
-    """The user/LLM-facing shape for a scheduled item — the five raw crontab
-    field expressions verbatim (``day`` = day-of-month, ``weekday`` =
-    day-of-week)."""
     return {
         "id": item_id,
         "message": message,
@@ -334,7 +276,7 @@ def _create(channel: str, params: ScheduleCreateParams) -> ToolResult:
             enabled=1,
             channel=channel,
             created_by_session=None,
-        )  # INSERT + 1-1 gist seed, atomic
+        )
         item_id = cast(int, item.id)
 
         try:
@@ -356,8 +298,6 @@ def _create(channel: str, params: ScheduleCreateParams) -> ToolResult:
 
 
 def _create_result(record: dict[str, object]) -> ToolResult:
-    """The dispatcher injects the ordinal + span instruction only when the
-    invoking channel broadcasts to the user."""
     body: dict[str, object] = {"status": "success", "action_performed": "create", "record": record}
     card: dict[str, object] = {"action_performed": "create", "record": record}
     return ToolResult.ok(body, rich=card, action="create")
@@ -414,8 +354,6 @@ def _list() -> ToolResult:
 
 
 def _serialise_item_row(row: dict[str, object]) -> dict[str, object]:
-    """The user/LLM-facing shape for a scheduled item row — the five raw crontab
-    field expressions (``day`` = day-of-month, ``weekday`` = day-of-week)."""
     return {
         "id": row.get("id"),
         "message": row.get("message"),
@@ -429,14 +367,6 @@ def _serialise_item_row(row: dict[str, object]) -> dict[str, object]:
 
 
 def _resolve_pending_target(item_id: str, message_query: str) -> tuple[object, ToolResult | None]:
-    """Resolve the item a mutating action targets.
-
-    ``item_id`` (exact) wins; otherwise ``message_query`` is a fuzzy ``LIKE``
-    match. The bag guarantees at least one is non-blank — a call with neither
-    was rejected at the seam as ``<verb>-target-required``. Returns
-    ``(item_id, None)`` on a unique hit, or ``(None, error)`` when nothing
-    matched or the fuzzy match was ambiguous. One resolver for every
-    id-or-message action (Law 9)."""
     if item_id:
         return item_id, None
 
@@ -460,8 +390,6 @@ def _resolve_pending_target(item_id: str, message_query: str) -> tuple[object, T
 
 
 def _fetch_item_record(item_id: object) -> dict[str, object]:
-    """Serialise a single item row for a tool result; ``{"id": item_id}`` on any
-    failure (the record is advisory — never fatal to the mutating action)."""
     try:
         item = ScheduledItem.get(item_id)
         if item is not None:
@@ -479,9 +407,6 @@ def _cancel(target_id: str, message_query: str) -> ToolResult:
 
         with Database.transaction():
             affected = ScheduledItem.filter("id", item_id).delete()
-            # rowid == id under INTEGER PRIMARY KEY, so the vec row keyed on
-            # rowid is the same id. Drop it in the same transaction to avoid
-            # orphaning the embedding when the schedule is hard-deleted.
             ScheduledItem.delete_embedding(cast(int, item_id))
 
         if affected == 0:
@@ -503,12 +428,6 @@ def _cancel(target_id: str, message_query: str) -> ToolResult:
 
 
 def _set_enabled(target_id: str, message_query: str, *, enabled: bool) -> ToolResult:
-    """Enable or disable a schedule. Disabling sets ``enabled=0`` so the poller
-    skips it; enabling flips it back to 1. There is no ``due_at`` to recompute —
-    the poller matches purely off the row's ``start_at`` floor and cron fields
-    against the current wall-clock minute, so a re-enabled series simply
-    resumes matching from the next minute a cron field lines up. A past
-    ``start_at`` never re-floors to now; it already satisfies the floor check."""
     verb = "enable" if enabled else "disable"
     try:
         item_id, err = _resolve_pending_target(target_id, message_query)

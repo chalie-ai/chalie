@@ -1,19 +1,12 @@
-/**
- * Client Context Heartbeat — periodically sends timezone, location, device,
- * battery, network, preferences, and behavioral signals to the backend so
- * services read client context without per-request overhead. Singleton; safe
- * to call useHeartbeat() outside setup().
- */
+import { invoke, isTauri } from '@tauri-apps/api/core';
 
 import { system } from '../api';
-import { webPlatformAdapter } from '@chalie/shared';
+import { AuthError, hasNativeFeature, webPlatformAdapter } from '@chalie/shared';
 import { emit } from './useEventBus';
-import type { AmbientSensorApi } from './useAmbientSensor';
-import { useAmbientSensor } from './useAmbientSensor';
 
-const HEARTBEAT_INTERVAL = 5 * 60 * 1000;
-const GEO_TIMEOUT        = 10_000;           // for requestLocationPermission
-const GEO_MAX_AGE        = 0;                // always fresh when prompting
+const HEARTBEAT_INTERVAL = 10 * 60 * 1000;
+const GEO_TIMEOUT        = 10_000;
+const GEO_MAX_AGE        = 0;
 
 const REGION_CURRENCY_MAP: Record<string, string> = {
   US: 'USD', GB: 'GBP', MT: 'EUR', DE: 'EUR', FR: 'EUR', IT: 'EUR',
@@ -29,12 +22,11 @@ const REGION_CURRENCY_MAP: Record<string, string> = {
   CL: 'CLP', CO: 'COP', PE: 'PEN',
 };
 
-/** Derive ISO 4217 currency code from the user's locale. */
 function _detectCurrency(locale: string): string {
   try {
     const region = locale.match(/[-_]([A-Z]{2})$/i)?.[1].toUpperCase();
     if (region) return REGION_CURRENCY_MAP[region] ?? 'USD';
-  } catch { /* fall through */ }
+  } catch { }
   return 'USD';
 }
 
@@ -49,20 +41,15 @@ interface NetworkInformation {
   downlink?: number;
 }
 
-/** Public API returned by useHeartbeat(). */
 export interface HeartbeatApi {
   start(): void;
   stop(): void;
-  setAmbientSensor(sensor: AmbientSensorApi): void;
   onAuthFailure(cb: () => void): void;
-  requestLocationPermission(): Promise<void>;
 }
 
 let _interval: ReturnType<typeof setInterval> | null = null;
-let _ambientSensor: AmbientSensorApi | null = null;
 let _authFailureCb: (() => void) | null = null;
 let _authFailureFired = false;
-let _onVisibilityChange: (() => void) | null = null;
 
 function _classifyDeviceClass(coarse: boolean, minDim: number): 'phone' | 'tablet' | 'desktop' {
   if (coarse && minDim < 600) return 'phone';
@@ -137,14 +124,23 @@ function _getPreferences() {
   } as const;
 }
 
-/** Read location only if permission is already granted — never prompts. */
+function _usesNativeLocation(): boolean {
+  return hasNativeFeature('location') && isTauri();
+}
+
 async function _getGrantedLocation(): Promise<{ lat: number; lon: number } | null> {
+  if (_usesNativeLocation()) {
+    return invoke<{ lat: number; lon: number }>('plugin:location|current').catch((e: unknown) => {
+      console.warn('[heartbeat] native location unavailable:', e);
+      return null;
+    });
+  }
   if (!navigator.geolocation || !navigator.permissions) return null;
   try {
     if ((await navigator.permissions.query({ name: 'geolocation' })).state !== 'granted') return null;
     const pos = await webPlatformAdapter.getCurrentPosition({
       timeout: 3_000,
-      maximumAge: 300_000,   // accept 5-min cached position
+      maximumAge: 300_000,
     });
     return { lat: pos.coords.latitude, lon: pos.coords.longitude };
   } catch (e) {
@@ -161,27 +157,17 @@ async function _buildContextPayload(): Promise<Record<string, unknown>> {
     locale: resolvedLocale,
     language: navigator.language,
     currency: _detectCurrency(resolvedLocale),
-    local_time: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
   };
 
   ctx['device'] = _detectDevice();
 
-  // Network + legacy connection field
   const network = _getNetwork();
-  if (network) {
-    ctx['network'] = network;
-    if (network.effective_type) ctx['connection'] = network.effective_type;
-  } else {
-    const conn = (navigator as Navigator & { connection?: NetworkInformation }).connection;
-    if (conn?.effectiveType) ctx['connection'] = conn.effectiveType;
-  }
+  if (network) ctx['network'] = network;
 
   const battery = await _getBattery();
   if (battery) ctx['battery'] = battery;
 
   ctx['preferences'] = _getPreferences();
-
-  ctx['behavioral'] = (_ambientSensor ?? useAmbientSensor()).snapshot();
 
   ctx['location'] = await _getGrantedLocation();
 
@@ -192,12 +178,18 @@ async function _checkAuth(): Promise<void> {
   if (_authFailureFired) return;
   try {
     const data = await system.authStatus();
-    if (data.has_master_account && !data.has_session) {
+    if (data.has_master_account && (!data.has_session || data.vault_state === 'locked')) {
       _authFailureFired = true;
       stop();
       _authFailureCb?.();
     }
   } catch (e) {
+    if (e instanceof AuthError) {
+      _authFailureFired = true;
+      stop();
+      _authFailureCb?.();
+      return;
+    }
     console.warn('[heartbeat] auth check failed:', e);
   }
 }
@@ -210,23 +202,32 @@ async function _sendContext(): Promise<void> {
     console.warn('[CLIENT HEARTBEAT] Error sending context:', err instanceof Error ? err.message : String(err));
   }
 
-  // Verify the session is still valid after every send.
   await _checkAuth();
+}
+
+async function _requestLocationPermission(): Promise<void> {
+  if (_usesNativeLocation() || !navigator.geolocation) return;
+  try {
+    await webPlatformAdapter.getCurrentPosition({
+      timeout: GEO_TIMEOUT,
+      maximumAge: GEO_MAX_AGE,
+    });
+  } catch (e) {
+    console.warn('[heartbeat] geolocation request failed:', e);
+  }
+}
+
+async function _sendOnLoad(): Promise<void> {
+  await _requestLocationPermission();
+  await _sendContext();
 }
 
 function start(): void {
   if (_interval !== null) return;
 
-  void _sendContext();
+  void _sendOnLoad();
 
   _interval = setInterval(() => { void _sendContext(); }, HEARTBEAT_INTERVAL);
-
-  _onVisibilityChange = () => {
-    if (document.visibilityState === 'visible' && !_authFailureFired) {
-      void _sendContext();
-    }
-  };
-  document.addEventListener('visibilitychange', _onVisibilityChange);
 }
 
 function stop(): void {
@@ -234,46 +235,18 @@ function stop(): void {
     clearInterval(_interval);
     _interval = null;
   }
-  if (_onVisibilityChange !== null) {
-    document.removeEventListener('visibilitychange', _onVisibilityChange);
-    _onVisibilityChange = null;
-  }
-}
-
-function setAmbientSensor(sensor: AmbientSensorApi): void {
-  _ambientSensor = sensor;
 }
 
 function onAuthFailure(cb: () => void): void {
   _authFailureCb = cb;
 }
 
-/**
- * Prompt for geolocation (call once after login) so later heartbeats capture
- * coords. Resends a fresh heartbeat immediately if granted.
- */
-async function requestLocationPermission(): Promise<void> {
-  if (!navigator.geolocation) return;
-  try {
-    await webPlatformAdapter.getCurrentPosition({
-      timeout: GEO_TIMEOUT,
-      maximumAge: GEO_MAX_AGE,
-    });
-    await _sendContext();
-  } catch (e) {
-    console.warn('[heartbeat] geolocation request failed:', e);
-  }
-}
-
 const _heartbeatApi: HeartbeatApi = {
   start,
   stop,
-  setAmbientSensor,
   onAuthFailure,
-  requestLocationPermission,
 };
 
-/** Returns the singleton heartbeat controller — safe to call outside setup(). */
 export function useHeartbeat(): HeartbeatApi {
   return _heartbeatApi;
 }

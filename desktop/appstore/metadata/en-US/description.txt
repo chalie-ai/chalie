@@ -1,0 +1,18 @@
+Chalie is an open-source personal AI that runs on your own computer or server. This app connects your iPhone to your Chalie, so you can talk to it wherever you are.
+
+You need a Chalie running on a Mac or Linux machine first. Setting one up is free and takes a few minutes: see chalie.ai/download.
+
+WHAT CHALIE DOES
+• Remembers what matters. Chalie writes and tidies its own memory, so each conversation builds on the last.
+• Gets work done. It plans a job in a live task list and hands longer work to helpers that run in the background while you keep chatting.
+• Acts only within your rules. Every action is set to Allow, Ask or Deny, and you choose which.
+• Browses the web, reads your email and calendar, and runs on schedules, all from your own machine.
+
+THE IPHONE APP
+• Finds the Chalie servers on your network, or connects to any address you type.
+• Dictation runs on your iPhone: your voice never leaves the phone.
+• Replies can be read aloud, and keep playing when the iPhone locks.
+• Every thread, plan and question from your Chalie, in a layout made for the phone.
+
+PRIVATE BY DESIGN
+The app talks only to your own Chalie. We run no servers in between, collect no data and have no analytics. Your conversations, memories and accounts stay on hardware you control.

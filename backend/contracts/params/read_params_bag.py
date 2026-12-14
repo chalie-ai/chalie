@@ -1,5 +1,3 @@
-"""ReadParamsBag — the typed input contract of the ``read`` ability."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,10 +10,8 @@ from contracts.params.param_bag import ParamBag
 
 @dataclass(frozen=True, slots=True)
 class ReadParamsBag(ParamBag):
-    """``source`` — the file path to read, required. ``start_line`` /
-    ``end_line`` — optional line window (counted from 1); each may be given
-    alone (the other defaults to the file edge), and when both are given
-    ``end_line`` must be ≥ ``start_line``."""
+    """``source`` — the file path to read. ``start_line`` / ``end_line`` —
+    optional line window, counted from 1, ``end_line`` inclusive."""
 
     source: str
     start_line: int | None

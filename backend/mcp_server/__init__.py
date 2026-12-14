@@ -6,11 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""MCP server — exposes Chalie as an MCP endpoint for external agents.
-
-Conversations are stored in per-agent channels and optionally disclosed to
-the user.
-"""
 
 from mcp_server.server import create_mcp_server, run_mcp_server
 

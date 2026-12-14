@@ -38,7 +38,7 @@ Nearly every correction on this project traces to one pattern: a shortcut that h
 
 - **P9 — Errors are loud, always.** Catch only to add context and re-raise; an error that needs archaeology equals no error. No timeouts, truncations, or silent data loss without the maintainer's explicit sign-off. *Ask: when this fails at 3 a.m., where does it show?*
 - **P10 — One source of truth.** State has one owner, usually the durable store; a second in-memory copy creates drift, then apparatus, then a shipped bug (Case III). *Ask: which query rebuilds this instead?*
-- **P11 — Tests prove what a user would feel.** Real entry point, real stack, zero mocks. A test that breaks without behavior changing asserts implementation — delete it. *Ask: if this failed, what would a user notice?*
+- **P11 — Tests prove what a user would feel.** A test exists only because a real bug was reported: real entry point, real stack, the reported steps, little or no mocking. A test that breaks without behavior changing asserts implementation — delete it. *Ask: if this failed, what would a user notice?*
 
 ### Conduct
 

@@ -1,0 +1,5 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "Allows starting and stopping on-device speech-to-text."
+permissions = ["allow-start", "allow-stop"]

@@ -10,7 +10,7 @@ The single source of truth for contributing to Chalie — vision, principles, pr
 | Brainstorming / evaluating an idea | MANIFESTO Part I + [sdlc/brainstorming.md](sdlc/brainstorming.md) |
 | Slicing approved work into tasks | [sdlc/task-breakdown.md](sdlc/task-breakdown.md) |
 | Writing code | MANIFESTO P1–P12 + [CONTRIBUTING.md](CONTRIBUTING.md) + [sdlc/software-development.md](sdlc/software-development.md) |
-| Fixing a bug | [sdlc/debugging-techniques.md](sdlc/debugging-techniques.md) + MANIFESTO P4 — a fix ships with the test that reproduces it |
+| Fixing a bug | [sdlc/debugging-techniques.md](sdlc/debugging-techniques.md) + MANIFESTO P4 — a fix ships with exactly one test that replays the reported steps |
 | Writing or changing tests | [sdlc/qa-principles.md](sdlc/qa-principles.md) + [CONTRIBUTING.md](CONTRIBUTING.md) test tiers |
 | Reviewing a change | [sdlc/technical-reviews.md](sdlc/technical-reviews.md) + MANIFESTO Part III + [CASE-LAW.md](CASE-LAW.md) — cite principles by number |
 | Judging a release as a user would | [sdlc/product-reviews.md](sdlc/product-reviews.md) |

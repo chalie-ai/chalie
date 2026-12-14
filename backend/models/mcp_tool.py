@@ -7,8 +7,8 @@ needed here (contrast :class:`~models.mcp_client_server.McpClientServer`'s
 TEXT-PK). The table lives in the dedicated ``mcp_tools.sqlite`` runtime
 file (schema owned by :mod:`services.mcp_tools_db`, not chalie.db's
 schema.sql), so :meth:`_bound_connection` is overridden to reach that file
-through :func:`~services.mcp_tools_db.get_tools_connection` — the same
-sanctioned separate-db-file exception as :class:`~models.skill.Skill`.
+through :func:`~services.mcp_tools_db.get_tools_connection` — a sanctioned
+separate-db-file exception.
 This model is the SOLE home of ``mcp_tools`` row SQL; :class:`~services.mcp_client_service.McpClientService`
 reads and writes exclusively through it. Holds no mp, calls no business
 service (Rule-3 depth).

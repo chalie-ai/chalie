@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+    <title>Chalie setup</title>
+    <meta name="theme-color" content="#0E0B10" />
+    <script>
+      (function () {
+        var light = globalThis.matchMedia('(prefers-color-scheme: light)');
+        function apply() {
+          var theme = light.matches ? 'light' : 'dark';
+          document.documentElement.dataset.theme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'light' ? '#F5F0F7' : '#0E0B10');
+        }
+        apply();
+        light.addEventListener('change', apply);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

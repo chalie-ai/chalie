@@ -1,26 +1,3 @@
-"""Rich-media segment parser.
-
-A single pure function ``parse(content, tool_calls)`` converts a sanitised
-assistant response (which may contain ``<span id='tool_N'>…</span>`` tags)
-plus the turn's ``tool_calls`` rows into an ordered list of typed segments.
-
-Segment shapes:
-    {"type": "text", "content": "<safe HTML>"}
-    {"type": "rich", "tag": "weather_1", "synthesis": "<safe HTML>", "payload": {…},
-     "created_at": "2026-05-03T14:30:00+00:00"}
-
-``created_at`` is the wall-clock moment the tool call was recorded, normalised
-to ISO-8601 UTC — generic card metadata (every card has one), NOT payload. It
-cannot travel inside ``payload``: ``DispatchService._render_rich`` REPLACES the
-model-visible tool body with the card payload, so a payload field is a field the
-LLM reads. A card needing a time anchor (the timer's countdown) takes it from
-here.
-
-The parser is called at the WS-send boundary and again on the thread-block
-refresh path (``serialize_turn`` — the REST reads + WS refetch) — both against
-persisted surfaces (``transcript.content`` + ``tool_calls.result``) so they
-produce byte-identical output.
-"""
 from __future__ import annotations
 
 import json
@@ -34,22 +11,22 @@ from services.time_utils import PARSE_SENTINEL, parse_utc
 logger = logging.getLogger(__name__)
 
 
-# Matches <span id='tool_name_N'>…</span> or <span id="tool_name_N">…</span>.
-# Any additional span attributes are tolerated and ignored (``[^>]*``) so that
-# historical persisted content — which this parser re-reads, not just fresh
-# output — still splits cleanly even if it carries an attribute from a retired
-# span variant.
-# Group 1: tool name prefix (e.g. "weather")
-# Group 2: ordinal string (e.g. "1")
-# Group 3: inner synthesis text (may span multiple lines)
 _TAG_RE = re.compile(
     r"""<span\s+id=['"]([a-z][a-z0-9_]*)_(\d+)['"][^>]*>(.*?)</span>""",
     re.DOTALL | re.IGNORECASE,
 )
 
+_SKILL_TAG_RE = re.compile(
+    r"\A\[(?P<name>\w+)\([^)\n]*\)\]\n(?P<body>.*)\n\[end:(?P=name)\]\s*\Z",
+    re.DOTALL,
+)
 
-def parse(content: str, tool_calls: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Convert sanitised assistant text + tool_calls rows to a segment list."""
+
+def tags(content: str) -> list[str]:
+    return list(dict.fromkeys(f"{m.group(1)}_{m.group(2)}" for m in _TAG_RE.finditer(content)))
+
+
+def parse(content: str, calls: dict[str, tuple[int, str]]) -> list[dict[str, object]]:
     if not content:
         return []
 
@@ -58,7 +35,7 @@ def parse(content: str, tool_calls: list[dict[str, object]]) -> list[dict[str, o
 
     for match in _TAG_RE.finditer(content):
         _append_leading_prose(content, cursor, match.start(), segments)
-        _append_tag_segment(match, tool_calls, segments)
+        _append_tag_segment(match, calls, segments)
         cursor = match.end()
 
     tail = content[cursor:].strip()
@@ -71,6 +48,15 @@ def parse(content: str, tool_calls: list[dict[str, object]]) -> list[dict[str, o
     return segments
 
 
+def card(tool_name: str, result: str | None) -> object | None:
+    if not result or "\n\n" not in result:
+        return None
+    trailer = result.split("\n\n", 1)[1]
+    if f"<span id='{tool_name}_" not in trailer and f'<span id="{tool_name}_' not in trailer:
+        return None
+    return _enrich_payload(tool_name, _extract_data(_unwrap_skill_tag(result).split("\n\n", 1)[0]))
+
+
 def _append_leading_prose(content: str, cursor: int, match_start: int, segments: list[dict[str, object]]) -> None:
     if match_start > cursor:
         head = content[cursor:match_start].strip()
@@ -78,21 +64,21 @@ def _append_leading_prose(content: str, cursor: int, match_start: int, segments:
             segments.append({"type": "text", "content": head})
 
 
-def _append_tag_segment(match: re.Match[str], tool_calls: list[dict[str, object]], segments: list[dict[str, object]]) -> None:
-    tool_name = match.group(1)
-    ordinal = match.group(2)
-    tag = f"{tool_name}_{ordinal}"
+def _append_tag_segment(
+    match: re.Match[str], calls: dict[str, tuple[int, str]], segments: list[dict[str, object]],
+) -> None:
+    tag = f"{match.group(1)}_{match.group(2)}"
     synthesis = match.group(3).strip()
 
-    matched = _find_payload(tag, tool_calls)
-    if matched is not None:
-        payload, row = matched
+    found = calls.get(tag)
+    if found is not None:
+        call_id, created_at = found
         segments.append({
             "type": "rich",
             "tag": tag,
             "synthesis": synthesis,
-            "payload": _enrich_payload(tool_name, payload),
-            "created_at": _segment_anchor(row),
+            "tool_call_id": call_id,
+            "created_at": _segment_anchor(created_at),
         })
     else:
         logger.warning("rich_media: orphan tag %s — no matching tool_call result found", tag)
@@ -100,26 +86,14 @@ def _append_tag_segment(match: re.Match[str], tool_calls: list[dict[str, object]
             segments.append({"type": "text", "content": synthesis})
 
 
-def _segment_anchor(row: dict[str, object]) -> "str | None":
-    """The tool call's wall-clock moment as an ISO-8601 UTC string, or None.
-
-    ``parse_utc`` returns the ``datetime.min`` sentinel on garbage rather than
-    raising; that sentinel is rejected here so a card can never anchor on year
-    0001 (a countdown would instantly fire). A card treats None as "no anchor".
-    """
-    raw = row.get("created_at")
-    if not isinstance(raw, (str, datetime)) or not raw:
+def _segment_anchor(raw: str | datetime | None) -> str | None:
+    if not raw:
         return None
     parsed = parse_utc(raw)
     return None if parsed == PARSE_SENTINEL else parsed.isoformat()
 
 
 def _enrich_payload(tool_name: str, payload: object) -> object:
-    """Hand the payload to the matching ability so it can resolve runtime state.
-
-    A non-dict payload (i.e. JSON parse failed and ``_extract_data`` returned
-    the raw string) is passed through unchanged — there is nothing to enrich.
-    """
     if not isinstance(payload, dict):
         return payload
     try:
@@ -139,68 +113,13 @@ def _enrich_payload(tool_name: str, payload: object) -> object:
         return payload
 
 
-_SKILL_TAG_RE = re.compile(
-    r"\A\[(?P<name>\w+)\([^)\n]*\)\]\n(?P<body>.*)\n\[end:(?P=name)\]\s*\Z",
-    re.DOTALL,
-)
-
-
 def _unwrap_skill_tag(result: str) -> str:
-    """Strip a ``[name(...)]\\n…\\n[end:name]`` outer wrapper if present.
-
-    The list ability wraps its rich-media trailer in the canonical skill-output
-    block so every list result has the same on-the-wire shape (plain and
-    rich-media alike). The parser must see the inner ``{json}\\n\\n{instruction}``
-    payload, so this strips the wrapper before splitting on the blank line.
-    Other rich-media abilities don't wrap — for them this is a no-op.
-    """
-    if not isinstance(result, str):
-        return result
     match = _SKILL_TAG_RE.match(result)
     return match.group("body") if match else result
 
 
-def _find_payload(tag: str, tool_calls: list[dict[str, object]]) -> tuple[object, dict[str, object]] | None:
-    """Scan tool_calls for the row whose rich-media trailer references this tag."""
-    needle_single = f"<span id='{tag}'>"
-    needle_double = f'<span id="{tag}">'
-
-    for row in tool_calls:
-        result = row.get("result") or ""
-        if not isinstance(result, str):
-            continue
-        body = _unwrap_skill_tag(result)
-        # Anchor to the trailer section — everything after the first blank line.
-        # A span tag present only in the JSON payload body (before \n\n) must
-        # not match; only trailer-section occurrences qualify.
-        parts = body.split("\n\n", 1)
-        if len(parts) < 2:
-            continue
-        trailer = parts[1]
-        if needle_single in trailer or needle_double in trailer:
-            return _extract_data(result), row
-
-    return None
-
-
-def _extract_data(result: str) -> object:
-    """Extract the structured data portion from a tool result string.
-
-    The tool serialises its payload as JSON, then appends ``\\n\\n`` followed
-    by the rich-media instruction trailer.  We split on the first blank line
-    and parse the head as JSON.
-
-    Args:
-        result: Full tool result string (data + trailer).
-
-    Returns:
-        Parsed JSON dict, or the raw head string if JSON parsing fails.
-    """
-    # Split on first double-newline to separate data from instruction trailer.
-    # First strip any [name(...)]\n…\n[end:name] outer wrapper (list ability).
-    body = _unwrap_skill_tag(result)
-    head = body.split("\n\n", 1)[0].strip()
+def _extract_data(head: str) -> object:
     try:
-        return cast(object, json.loads(head))
+        return cast(object, json.loads(head.strip()))
     except ValueError:
-        return head
+        return head.strip()

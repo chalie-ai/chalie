@@ -1,0 +1,17 @@
+Chalie is a client for a self-hosted server: each user runs their own Chalie on a Mac or Linux machine, and this app connects to it. We have set up a review server with an account for you; its username and password are in the sign-in fields of this submission, and its address is at the end of these notes.
+
+How to sign in:
+1. Open the app. It searches the local network for a Chalie first and will find none on yours.
+2. Tap "Connect to my Chalie" and enter the review server address.
+3. Sign in with the username and password provided.
+
+What to try:
+• Start a new thread and ask something, for example "What's the weather like here?" or "Plan a weekend trip to Lisbon and keep a task list."
+• Tap the microphone and speak. Speech is turned into text on the iPhone with Apple's on-device speech recognition; no audio leaves the phone.
+• Under a reply, tap the "Read this message aloud" button, then lock the iPhone: playback continues, with controls on the lock screen. This is why the app declares the audio background mode.
+
+Permissions and data:
+• Local network: used only to find Chalie servers on the user's own network.
+• Microphone and speech recognition: dictation, processed on the device.
+• Location: your approximate location goes only to the Chalie server you connect to, so answers about local weather, places and time can use it.
+Nothing the app handles is sent to us or to any third party: it talks only to the server the user chooses. That is why the privacy label is "Data Not Collected".

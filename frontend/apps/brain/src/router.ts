@@ -8,10 +8,8 @@ import SchedulerView from './views/SchedulerView.vue';
 import ListsView from './views/ListsView.vue';
 import CapabilitiesView from './views/CapabilitiesView.vue';
 import PoliciesView from './views/PoliciesView.vue';
-import SkillsView from './views/SkillsView.vue';
 import McpView from './views/McpView.vue';
 import ImportExportView from './views/ImportExportView.vue';
-import LinkDeviceView from './views/LinkDeviceView.vue';
 import SystemView from './views/SystemView.vue';
 
 import MemorySub from './views/cognition/MemorySub.vue';
@@ -20,7 +18,6 @@ import WorldSub from './views/cognition/WorldSub.vue';
 import PersonalitySub from './views/cognition/PersonalitySub.vue';
 import ErrorsSub from './views/cognition/ErrorsSub.vue';
 import UsageSub from './views/cognition/UsageSub.vue';
-import CompactionSub from './views/cognition/CompactionSub.vue';
 import PoliciesChatSub from './views/policies/ChatSub.vue';
 import PoliciesBackgroundSub from './views/policies/BackgroundSub.vue';
 import PoliciesExternalSub from './views/policies/ExternalSub.vue';
@@ -44,8 +41,6 @@ export const router = createRouter({
         { path: 'personality', name: 'cognition-personality', component: PersonalitySub },
         { path: 'errors', name: 'cognition-errors', component: ErrorsSub },
         { path: 'usage', name: 'cognition-usage', component: UsageSub },
-        // Legacy omitted 'compaction', coercing it to memory; registered so it resolves.
-        { path: 'compaction', name: 'cognition-compaction', component: CompactionSub },
       ],
     },
 
@@ -67,18 +62,14 @@ export const router = createRouter({
       ],
     },
 
-    { path: '/skills', name: 'skills', component: SkillsView },
     { path: '/mcp', name: 'mcp', component: McpView },
     { path: '/import-export', name: 'import-export', component: ImportExportView },
-    { path: '/link-device', name: 'link-device', component: LinkDeviceView },
     { path: '/system', name: 'system', component: SystemView },
 
-    // Catch-all → providers.
     { path: '/:pathMatch(.*)*', redirect: '/providers' },
   ],
 });
 
-// True if the gate hard-redirected on initial nav; main.ts reads it to skip the mount.
 let _gateRedirected = false;
 export function authGateRedirected(): boolean {
   return _gateRedirected;
@@ -90,11 +81,12 @@ function hardRedirect(to: string): false {
   return false;
 }
 
-/**
- * Brain auth gate: !account → /on-boarding; !session → /login; !providers →
- * providersOnly LOCK (stay mounted, force Providers panel, NOT a hard redirect).
- * Network failure → stay; the real API endpoints guard themselves.
- */
+function redirectToLogin(): false {
+  return hardRedirect(
+    '/login/?next=' + encodeURIComponent(window.location.pathname + window.location.search),
+  );
+}
+
 router.beforeEach(async (to) => {
   const { useShellStore } = await import('./stores/shell');
   const shell = useShellStore();
@@ -103,40 +95,29 @@ router.beforeEach(async (to) => {
   try {
     status = await system.authStatus();
   } catch (err) {
-    if (err instanceof HttpError || err instanceof AuthError) {
-      // Server responded not-ok — treat as all-false → onboarding.
+    if (err instanceof AuthError) {
+      return redirectToLogin();
+    }
+    if (err instanceof HttpError) {
       return hardRedirect('/on-boarding/');
     }
-    // Server unreachable — stay; real endpoints still guard.
     return true;
   }
 
-  const { has_master_account, has_session, has_providers, internal_dev } = status;
-  shell.internalDev = internal_dev;
+  const { has_master_account, has_session, has_providers, vault_state } = status;
 
   if (!has_master_account) {
     return hardRedirect('/on-boarding/');
   }
-  if (!has_session) {
-    return hardRedirect(
-      '/login/?next=' + encodeURIComponent(window.location.pathname + window.location.search),
-    );
+  if (!has_session || vault_state === 'locked') {
+    return redirectToLogin();
   }
 
   if (!has_providers) {
     shell.providersOnly = true;
-    // Compare the TARGET route, not currentRoute: during the initial navigation
-    // currentRoute is still START_LOCATION (name undefined), so checking it makes
-    // this redirect retarget itself forever — the app never mounts and the guard
-    // hammers /auth/status once per loop iteration.
     if (to.name !== 'providers') {
       return { name: 'providers' };
     }
-  }
-
-  // Link-device is an in-development feature; divert direct navigation when off.
-  if (!internal_dev && to.name === 'link-device') {
-    return { name: 'providers' };
   }
 
   return true;

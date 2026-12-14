@@ -1,0 +1,1 @@
+ai,assistant,self-hosted,private,local,llm,chat,memory,agent,homelab,voice,open source,server

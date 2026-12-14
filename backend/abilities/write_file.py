@@ -1,22 +1,3 @@
-"""WriteFileAbility — write content to a file at a caller-supplied absolute path.
-
-Act-trail guard: if the target file already exists, the shared
-:func:`abilities._read_guard.read_guard` must clear the overwrite first — the
-model's most recent ``read`` of the path has to be newer than the most recent
-successful change to it on this turn, so an overwrite is never blind. This tool
-opts into the extra ``partial-read`` refusal: a full overwrite would drop the
-lines a windowed (``start_line``/``end_line``) read never showed the model.
-
-Returns a sealed :class:`abilities._result.ToolResult` (never a wire envelope):
-
-* Success → ``{"path": <abs>, "bytes": <int>, "created": <bool>}`` with
-  ``created`` True when the file did not exist before the write. An empty
-  ``contents`` is VALID user data: a 0-byte file is written and echoed with
-  ``bytes: 0`` (touch / .gitkeep / truncate).
-* Bad inputs → ``err()`` with a stable kebab ``code`` (``missing-params`` /
-  ``invalid-param`` / ``invalid-path`` / ``permission-denied`` /
-  ``read-required`` / ``partial-read``) — errors never masquerade as success.
-"""
 
 from typing import ClassVar
 
@@ -32,35 +13,20 @@ from configs.enums.ability_category import AbilityCategory
 
 
 class WriteFileAbility(Ability[WriteFileParamsBag]):
-    #: Action-less tool — the ``""`` key drives the dispatcher's ACTION_REQUIRED
-    #: pre-gate to reject a missing/blank ``path`` with ``code=missing-params``
-    #: BEFORE run(). ``contents`` is deliberately NOT listed: the pre-gate check
-    #: is truthiness-based, so an empty-string ``contents`` (valid user data)
-    #: would be falsely rejected there. The bag's from_params guards a MISSING
-    #: contents key by presence.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.path,)}
 
-    #: ``contents`` is the file body, written byte for byte — the leading indent
-    #: and the trailing newline are the model's choice, not noise to tidy away.
-    #: ``path`` is still scrubbed.
     VERBATIM: ClassVar[tuple[str, ...]] = (Keys.contents,)
 
     NAME: ClassVar[str] = "write_file"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.FILE_OPERATIONS
 
-    # The typed input contract: the dispatch seam builds the bag via
-    # WriteFileParamsBag.from_params before run() is called.
     PARAMS: ClassVar[type[ParamBag] | None] = WriteFileParamsBag
 
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("write file", "create file", "save file")
 
-
     def get_summary(self) -> str:
         from abilities.read import ReadAbility  # noqa: PLC0415
 
-        # At build/introspection time (mp is None) return the bare base text so
-        # the search index + SHA map stay machine-independent. On a live request
-        # append the docs-placement steer with the resolved path.
         base = f"Write content to a file. You MUST call the '{ReadAbility.NAME}' tool on the target path before writing."
         if self.mp is None:
             return base
@@ -113,15 +79,12 @@ class WriteFileAbility(Ability[WriteFileParamsBag]):
 
         existed = target.exists()
         if existed:
-            refusal = read_guard(self.mp, target, refuse_partial=True)
+            refusal = read_guard(self.mp, target)
             if refusal is not None:
                 return refusal
 
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            # newline="": the model owns the whole content — write the bytes as
-            # sent, not the host OS's os.linesep (the default open() rewrites
-            # every \n to the local convention, silently changing the file).
             with open(target, "w", encoding="utf-8", newline="") as f:
                 f.write(contents)
             bytes_written = target.stat().st_size

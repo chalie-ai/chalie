@@ -42,6 +42,10 @@ class ProviderResponse(Serializable):
     decode_ms: Optional[float] = None
     thinking_block: Optional[str] = None
     response_code: Optional[int] = None
+    # The assistant message exactly as the provider sent it, so a later
+    # request in the same execution can send it back byte for byte and the
+    # provider's cached prefix stays reusable.
+    native: Optional[dict[str, object]] = None
 
     @property
     def context_tokens(self) -> Optional[int]:
@@ -59,8 +63,9 @@ class ProviderResponse(Serializable):
         :meth:`LlmLogService._summarize` computes its cache-hit rate from
         (``tokens_input + tokens_cache_read``) and what its daily total sums, so
         this is the codebase's existing meaning of these columns, stated once
-        here for the two places that need occupancy rather than a breakdown:
-        the context gate and the usage meter.
+        here for the two places that need occupancy rather than a breakdown: the
+        MessageProcessor's between-step context checks, which act on the answer it
+        just kept, and the usage meter.
 
         ``None`` when the provider reported no input count at all — absent is
         not zero, and a fabricated 0 would read as a real, empty context.

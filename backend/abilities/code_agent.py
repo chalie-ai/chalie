@@ -6,30 +6,11 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""CodeAgentAbility — delegate a coding task to a focused agent with a scratch workspace.
-
-Mirrors WebSearchAbility/PimAbility structure-for-structure: an ability that
-builds its OWN ``ProcessorConfig`` subclass (``CodeAgentConfig``) inside
-``run()`` and calls ``MessageProcessor.process()``. The delegate works in a
-scratch workspace (the conventional code_agent location — not a containment
-boundary) and can execute a written ``.ts`` file through ``run_script`` with
-full permissions — replacing the deleted ``code_eval`` one-shot stdin sandbox
-with a real, persistent, multi-step coding loop.
-
-Toolset: read, search_files, write_file, make_dir, delete, set_permissions,
-move, edit_file, run_script.
-
-The hand-off contract — what the delegate's final answer must contain (script
-paths, parameters, expected output) — is a prompt instruction in
-``CodeAgentConfig.system_prompt``, so the delegate's own text is the whole
-result; ``run()`` passes it through unchanged.
-"""
-
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
-from abilities._delegate import DelegateAbility, delegate_result
+from abilities._delegate import DelegateAbility
 from abilities._result import ToolResult
 from configs.channels.code_agent import CodeAgentConfig
 from configs.enums.param_key import Keys
@@ -39,18 +20,15 @@ from services.file_mapper_service import FileMapperService
 from configs.enums.ability_category import AbilityCategory
 
 
+if TYPE_CHECKING:
+    from services.processor_config import ProcessorConfig
+
+
 class CodeAgentAbility(DelegateAbility[DelegateParamsBag]):
-    # An action-less delegate: the dispatcher's ACTION_REQUIRED pre-gate (the
-    # ``""`` key covers action-less tools) rejects a missing/empty ``instructions``
-    # with ``code=missing-params`` BEFORE the policy gate and BEFORE run() — so an
-    # empty instruction never spawns an expensive delegate on an empty goal.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.instructions,)}
     NAME: ClassVar[str] = "code_agent"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
 
-    # The typed input contract: the dispatch seam builds the bag via
-    # The dispatch seam builds the shared delegate bag via
-    # DelegateParamsBag.from_params before run() is called.
     PARAMS: ClassVar[type[ParamBag] | None] = DelegateParamsBag
 
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("coding agent", "code assistant", "coding task", "write code")
@@ -99,26 +77,15 @@ class CodeAgentAbility(DelegateAbility[DelegateParamsBag]):
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
 
+    @classmethod
+    def child_config(cls, caller: "ProcessorConfig") -> CodeAgentConfig:
+        return CodeAgentConfig(caller.policy_channel)
+
     def run(self, params: DelegateParamsBag) -> ToolResult:
-        from controllers.message_processor import MessageProcessor  # noqa: PLC0415
-
-        mp = self.mp
-        if mp is None:
-            raise RuntimeError("code_agent.run() dispatched without a bound MessageProcessor")
-
-        # Ensure the scratch workspace exists before the delegate runs.
         FileMapperService.get_code_agent_workspace_path().mkdir(
             parents=True, exist_ok=True
         )
-
-        # A gated tool inside the delegate prompts on the CALLER's turn — the
-        # delegate's own turn has no surface a human could answer from.
-        agent_mp = MessageProcessor.process(
-            CodeAgentConfig(mp.config.policy_channel),
-            raw_input=params.instructions,
-            metadata={"origin": mp.origin},
-        )
-        return delegate_result(
-            agent_mp.result(),
+        return self.delegate(
+            params.instructions,
             hint="Break the task into smaller steps or clarify the requirements, then retry.",
         )

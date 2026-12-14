@@ -1,0 +1,5 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "Allows reading the device's current location."
+permissions = ["allow-current"]

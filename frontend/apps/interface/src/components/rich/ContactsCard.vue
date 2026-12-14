@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
-import { Mail, Phone } from '@lucide/vue';
 
 export interface ContactPhone {
   value?: string;
@@ -20,7 +20,6 @@ export interface Contact {
   uid?: string;
   phones?: ContactPhone[];
   emails?: ContactEmail[];
-  /** Legacy flat fallbacks (some contacts carry { email, name } instead of arrays). */
   email?: string;
   name?: string;
   org?: string;
@@ -36,14 +35,9 @@ export interface ContactsPayload {
 
 const props = defineProps<{
   payload: ContactsPayload;
-  // synthesis satisfies the shared rich-card prop contract; not rendered here.
   synthesis?: string;
 }>();
 
-/**
- * Display initials, by priority: given+family first chars; else first+last
- * word of fn/name; else first char; else '?'. Always uppercased.
- */
 function initials(contact: Contact): string {
   const g: string = (contact.given_name ?? '').charAt(0);
   const f: string = (contact.family_name ?? '').charAt(0);
@@ -63,7 +57,6 @@ function primaryValue(arr: Array<{ value?: string }> | undefined): string | null
   return arr?.[0]?.value ?? null;
 }
 
-// payload.contact or a 1-item contacts list → single; ≥2 items → list.
 const singleContact = computed<Contact | null>(() => {
   if (props.payload.contact) return props.payload.contact;
   const cs = props.payload.contacts;
@@ -104,7 +97,7 @@ const listContacts = computed<Contact[]>(() => {
           class="ct__field"
           :href="`tel:${p.value}`"
         >
-          <Phone :size="11" />
+          <Icon name="phone" :size="16" />
           <span>{{ p.value }}</span>
         </a>
 
@@ -114,7 +107,7 @@ const listContacts = computed<Contact[]>(() => {
           class="ct__field"
           :href="`mailto:${e.value}`"
         >
-          <Mail :size="11" />
+          <Icon name="mail" :size="16" />
           <span>{{ e.value }}</span>
         </a>
 
@@ -123,7 +116,7 @@ const listContacts = computed<Contact[]>(() => {
           class="ct__field"
           :href="`mailto:${singleContact.email}`"
         >
-          <Mail :size="11" />
+          <Icon name="mail" :size="16" />
           <span>{{ singleContact.email }}</span>
         </a>
       </div>
@@ -137,7 +130,7 @@ const listContacts = computed<Contact[]>(() => {
       <span class="ct__row-name">{{ c.fn ?? c.name ?? '' }}</span>
 
       <a v-if="primaryValue(c.phones)" class="ct__field" :href="`tel:${primaryValue(c.phones)}`">
-        <Phone :size="11" />
+        <Icon name="phone" :size="16" />
         <span>{{ primaryValue(c.phones) }}</span>
       </a>
 
@@ -146,7 +139,7 @@ const listContacts = computed<Contact[]>(() => {
         class="ct__field"
         :href="`mailto:${primaryValue(c.emails) ?? c.email}`"
       >
-        <Mail :size="11" />
+        <Icon name="mail" :size="16" />
         <span>{{ primaryValue(c.emails) ?? c.email }}</span>
       </a>
     </div>
@@ -154,7 +147,6 @@ const listContacts = computed<Contact[]>(() => {
 </template>
 
 <style scoped lang="scss">
-/* .ct-namespaced rules only; base .rich-card chrome lives globally in base_card.css. */
 
 .rich-card.ct {
   max-width: 620px;
@@ -170,10 +162,8 @@ const listContacts = computed<Contact[]>(() => {
 .ct__avatar {
   width: 56px;
   height: 56px;
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--violet) 18%, var(--bg-2));
-  border: 1px solid color-mix(in oklab, var(--violet) 35%, transparent);
-  color: var(--violet);
+  background: var(--cell);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -188,13 +178,12 @@ const listContacts = computed<Contact[]>(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 50%;
 }
 
 .ct__avatar--sm {
   width: 30px;
   height: 30px;
-  font-size: 0.7rem;
+  font-size: var(--fs-mono);
   letter-spacing: -0.01em;
 }
 
@@ -203,16 +192,16 @@ const listContacts = computed<Contact[]>(() => {
 }
 
 .ct__name {
-  font-size: 1.15rem;
+  font-size: var(--fs-title);
   font-weight: 600;
   letter-spacing: -0.01em;
   margin: 0 0 8px;
-  color: var(--text-primary);
+  color: var(--text);
 }
 
 .ct__subtitle {
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
+  font-size: var(--fs-body);
+  color: var(--muted);
   margin: -4px 0 8px;
 }
 
@@ -226,24 +215,28 @@ const listContacts = computed<Contact[]>(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-input);
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  color: var(--text-secondary);
+  background: var(--surface-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-mono);
+  color: var(--muted);
   text-decoration: none;
   letter-spacing: 0.02em;
-  transition: all 160ms ease;
 
   &:hover {
-    border-color: var(--border-strong);
-    color: var(--text-primary);
+    background: var(--cell);
+    color: var(--text);
   }
 
-  svg {
-    color: var(--text-tertiary);
+  &:active {
+    translate: 0 1px;
+  }
+
+  .icon {
+    color: var(--muted);
     flex-shrink: 0;
   }
 }
@@ -259,11 +252,6 @@ const listContacts = computed<Contact[]>(() => {
   align-items: center;
   gap: 12px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-
-  &:last-child {
-    border-bottom: none;
-  }
 }
 
 .ct__row-name {
@@ -272,8 +260,8 @@ const listContacts = computed<Contact[]>(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.88rem;
+  font-size: var(--fs-body);
   font-weight: 500;
-  color: var(--text-primary);
+  color: var(--text);
 }
 </style>

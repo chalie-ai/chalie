@@ -3,8 +3,8 @@ vault-sealed.
 
 Active-record row-model (Rule 5 / §4.1). ``key`` is the natural identifier
 callers reach through (``get_value``/``set``/``delete_key`` take a ``key``, not
-the ``id`` PK), so — like :class:`~models.thread_gist.ThreadGist` and its
-``for_turn`` — the read/write verbs are bespoke, distinctly-named
+the ``id`` PK), so — like :class:`~models.thread.Thread` and its
+``summaries`` — the read/write verbs are bespoke, distinctly-named
 ``@classmethod``\\ s rather than shadowing the base's id-centric
 ``get``/``save``/``delete`` (which would violate LSP), ported verbatim from the
 dissolved ``SettingsService`` (owner ruling: settings need no service).
@@ -12,8 +12,7 @@ dissolved ``SettingsService`` (owner ruling: settings need no service).
 Sensitive settings (``is_sensitive = 1``) are sealed through the vault
 (AES-256-GCM) as a base64 blob in ``encrypted_value``; non-sensitive settings
 are plain text in ``value``. This is the one owner-sanctioned model that
-imports :mod:`services.vault_service` directly (mirrors the ``Database``/
-``FileMapperService`` carve-out on :class:`~models.skill.Skill`) — a locked
+imports :mod:`services.vault_service` directly — a locked
 vault must fail exactly as loudly here as it did through the service:
 :meth:`get_value`/:meth:`set` propagate
 :exc:`~services.vault_service.VaultLockedError` unchanged.
@@ -50,6 +49,9 @@ class Setting(Model):
     # consumers (REST CORS, the TLS serving path, and the session-cookie Secure flag).
     SSL_ENABLED: ClassVar[str] = "ssl_enabled"
     DEPLOYMENT_DOMAIN: ClassVar[str] = "deployment_domain"
+    # Days a thread stays idle before the auto-archive sweep archives it. The
+    # row's ABSENCE is the off state — no sentinel value is ever stored.
+    AUTO_ARCHIVE_DAYS: ClassVar[str] = "auto_archive_days"
     _BOOL_TRUE: ClassVar[str] = "true"
     _BOOL_FALSE: ClassVar[str] = "false"
 

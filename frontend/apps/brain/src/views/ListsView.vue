@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed, reactive, ref } from 'vue';
 import type { List, ListItem } from '../api/lists';
 import { lists as listsApi } from '../api/lists';
@@ -7,8 +8,7 @@ import { useBrainAction } from '../composables/useBrainAction';
 import { useConfirm } from '../composables/useConfirm';
 import { useBrainResource } from '../composables/useBrainResource';
 import BrainModal from '../ui/BrainModal.vue';
-import { ChevronDown, ChevronRight, List as ListIcon, Plus, X } from '@lucide/vue';
-import { HttpError } from '@chalie/shared';
+import { HttpError, LoadingSkeleton } from '@chalie/shared';
 
 const { show: showToast } = useToast();
 const { run } = useBrainAction();
@@ -31,15 +31,13 @@ const showRename = ref(false);
 const renameName = ref('');
 const renameId = ref<string | number | null>(null);
 
-function counts(list: List): { done: number; total: number; pct: number } {
+function counts(list: List): { done: number; total: number } {
   const items = list.items ?? [];
   const done = list.items ? items.filter((i) => i.checked).length : (list.checked_count ?? 0);
   const total = list.items ? items.length : (list.item_count ?? 0);
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-  return { done, total, pct };
+  return { done, total };
 }
 
-// Reuses the same `list` reference from listsData so toggle/fetchListDetail mutations still apply.
 const decoratedLists = computed(() => listsData.value.map((list) => ({ list, c: counts(list) })));
 
 async function fetchListDetail(list: List): Promise<void> {
@@ -53,7 +51,7 @@ async function fetchListDetail(list: List): Promise<void> {
 function toggle(list: List): void {
   const id = String(list.id);
   expanded[id] = !expanded[id];
-  if (expanded[id]) fetchListDetail(list);
+  if (expanded[id]) void fetchListDetail(list);
 }
 
 async function toggleItem(list: List, item: ListItem, checked: boolean): Promise<void> {
@@ -68,7 +66,7 @@ function onAddKey(e: KeyboardEvent, list: List): void {
   const input = e.target as HTMLInputElement;
   const value = input.value.trim();
   if (value) {
-    addItem(list, value);
+    void addItem(list, value);
     input.value = '';
   }
 }
@@ -78,7 +76,6 @@ async function addItem(list: List, text: string): Promise<void> {
     await listsApi.addItem(list.id, text);
     await fetchListDetail(list);
   } catch (e) {
-    // silent on non-ok; toast only on network error
     if (!(e instanceof HttpError)) showToast('Failed to add item', 'error');
   }
 }
@@ -133,21 +130,24 @@ async function deleteList(list: List): Promise<void> {
   <div class="panel-header">
     <h2>Lists</h2>
     <button
-      class="btn btn-primary"
+      type="button"
+      class="add-btn"
+      aria-label="Add list"
+      title="Add list"
       @click="
         showNew = true;
         newListName = '';
       "
     >
-      <Plus :size="14" /> New List
+      <Icon name="plus" :size="16" />
     </button>
   </div>
 
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else-if="listsData.length === 0" class="empty-state">
     <div class="empty-icon">
-      <ListIcon :size="40" />
+      <Icon name="list" :size="40" />
     </div>
     <h3>No lists</h3>
     <p>Create your first list to get started.</p>
@@ -155,22 +155,39 @@ async function deleteList(list: List): Promise<void> {
 
   <template v-else>
     <div v-for="{ list, c } in decoratedLists" :key="list.id" class="list-card">
-      <div class="list-card-header" @click="toggle(list)">
-        <div class="list-card-title">
+      <div class="list-card-header">
+        <button
+          type="button"
+          class="list-card-title"
+          :aria-expanded="!!expanded[String(list.id)]"
+          @click="toggle(list)"
+        >
           <span class="list-chev">
-            <component :is="expanded[String(list.id)] ? ChevronDown : ChevronRight" :size="14" />
+            <Icon :name="expanded[String(list.id)] ? 'chevron-down' : 'chevron-right'" :size="16" />
           </span>
           <span>{{ list.name }}</span>
           <span class="list-count">{{ c.done }}/{{ c.total }}</span>
+        </button>
+        <div class="list-card-actions row-actions">
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Rename"
+            title="Rename"
+            @click="openRename(list)"
+          >
+            <Icon name="pencil" :size="16" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn icon-btn--danger"
+            aria-label="Delete"
+            title="Delete"
+            @click="deleteList(list)"
+          >
+            <Icon name="trash-2" :size="16" />
+          </button>
         </div>
-        <div class="list-card-actions">
-          <button class="btn btn-sm btn-secondary" @click.stop="openRename(list)">Rename</button>
-          <button class="btn btn-sm btn-danger" @click.stop="deleteList(list)">Delete</button>
-        </div>
-      </div>
-
-      <div v-if="c.total > 0" class="progress-bar">
-        <div class="progress-fill" :style="{ '--fill': c.pct + '%' }"></div>
       </div>
 
       <div v-if="expanded[String(list.id)]" class="list-items">
@@ -200,7 +217,7 @@ async function deleteList(list: List): Promise<void> {
     <div class="modal-header">
       <h3>New List</h3>
       <button class="btn-close" @click="showNew = false">
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
     <form @submit.prevent="createList">
@@ -216,7 +233,7 @@ async function deleteList(list: List): Promise<void> {
         />
       </div>
       <div class="form-actions">
-        <button type="button" class="btn btn-secondary" @click="showNew = false">Cancel</button>
+        <button type="button" class="btn" @click="showNew = false">Cancel</button>
         <button type="submit" class="btn btn-primary">Create</button>
       </div>
     </form>
@@ -226,7 +243,7 @@ async function deleteList(list: List): Promise<void> {
     <div class="modal-header">
       <h3>Rename List</h3>
       <button class="btn-close" @click="showRename = false">
-        <X :size="16" />
+        <Icon name="x" :size="16" />
       </button>
     </div>
     <form @submit.prevent="renameList">
@@ -235,7 +252,7 @@ async function deleteList(list: List): Promise<void> {
         <input id="renameInput" v-model="renameName" type="text" maxlength="200" required />
       </div>
       <div class="form-actions">
-        <button type="button" class="btn btn-secondary" @click="showRename = false">Cancel</button>
+        <button type="button" class="btn" @click="showRename = false">Cancel</button>
         <button type="submit" class="btn btn-primary">Rename</button>
       </div>
     </form>

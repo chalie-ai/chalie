@@ -1,12 +1,3 @@
-"""MCP server test action — nested resource under /api/mcp-clients/test.
-
-Covers:
-- POST /api/mcp-clients/test/<id>  → post (ping + sync one server on demand)
-
-The base auto-documents 404 for get/delete handlers but not for post, so this
-class declares it explicitly via ``extras`` to keep swagger truthful.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, cast
@@ -25,7 +16,7 @@ class McpTest(Action):
     """Action for pinging + syncing a single outbound MCP server on demand."""
 
     id_type: ClassVar[type[int] | type[str]] = str
-    cookie_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     response_dto = {
         "post": DocumentedResponse(McpTestResult, extras=((404, "Server not found"),)),
     }

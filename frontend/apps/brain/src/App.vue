@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted } from 'vue';
 import { RouterView } from 'vue-router';
-import { useTheme } from '@chalie/shared';
+import { AskRow, getWebSocket, useAsksStore, useTheme, useWaitClock } from '@chalie/shared';
 import { useShellStore } from './stores/shell';
 import { useHeartbeat } from './composables/useHeartbeat';
 import BrainSidebar from './ui/BrainSidebar.vue';
@@ -13,31 +13,41 @@ import ToastHost from './ui/ToastHost.vue';
 const { init: initTheme } = useTheme();
 const shell = useShellStore();
 const heartbeat = useHeartbeat();
+const asks = useAsksStore();
+const now = useWaitClock(() => asks.queue.length);
 
-// Shell starts at opacity:0 (brain.scss); flip ready on mount so the fade-in runs.
-const ready = ref(false);
+function openChat(): void {
+  globalThis.location.assign('/');
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || e.defaultPrevented || !shell.mobileOpen) return;
+  shell.closeMobileSidebar();
+}
 
 onMounted(() => {
   initTheme();
   heartbeat.start();
-  ready.value = true;
+  document.addEventListener('keydown', onKeydown);
+  const ws = getWebSocket();
+  ws.onConnect(() => void asks.refreshOpen());
+  ws.onDrift((frame) => asks.route(frame));
+  ws.connect();
 });
 
 onBeforeUnmount(() => {
   heartbeat.stop();
+  document.removeEventListener('keydown', onKeydown);
 });
 </script>
 
 <template>
-  <div class="grain"></div>
-
   <div
     id="appShell"
     class="app-shell"
     :data-collapsed="shell.sidebarCollapsed || undefined"
     :data-mobile-open="shell.mobileOpen || undefined"
     :data-providers-only="shell.providersOnly || undefined"
-    :data-ready="ready || undefined"
   >
     <div id="mobileScrim" class="scrim" @click="shell.mobileOpen = false"></div>
 
@@ -49,12 +59,15 @@ onBeforeUnmount(() => {
         <RouterView />
       </div>
     </main>
+
+    <div class="ask-dock" aria-live="polite">
+      <AskRow v-for="ask in asks.rows" :key="ask.ask_id" :ask="ask" :now="now" @open="openChat" />
+    </div>
   </div>
 
   <ToastHost id="toastHost" />
 
   <CommandPalette id="cpOverlay" />
 
-  <!-- Singleton, always mounted so useConfirm() resolves -->
   <ConfirmDialog />
 </template>

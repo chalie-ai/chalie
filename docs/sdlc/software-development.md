@@ -14,7 +14,7 @@ Code is a liability that occasionally pays rent. The craft is threefold: underst
 No edit before you can answer these five questions with evidence:
 
 1. **What is the current runtime behavior?** Trace the behavioral path — what executes, in what order, with what data. Import graphs and greps are not behavior.
-2. **What exercises this path?** Which tests, which flows, which users. If nothing does, that's a finding.
+2. **What exercises this path?** Which flows, which users, which existing tests. If no test does, that's the default, not a finding.
 3. **What breaks for old data and upgrade paths?** Code meets databases written by every previous version of itself.
 4. **What surprises a maintainer three months out?** Adjacent services, implicit contracts, timing assumptions.
 5. **What are the silent side effects?** The write you didn't know fired, the cache you didn't know existed.
@@ -40,13 +40,14 @@ Also read the graveyard: has this approach been tried and deliberately removed? 
 
 ## Test
 
-- **Feature tests on the real hot path, zero mocks.** Regressions live *between* steps; mocks amputate exactly the seams where bugs breed. Mock only what you genuinely cannot run.
-- **Proportionality.** Major rework earns feature tests; a one-line relocation doesn't. Test-line inflation that offsets production-line reduction is bloat with a green badge.
-- Full testing doctrine — threshold branches, schema sources, which tests to delete — lives in `qa-principles.md`.
+- **Verify on the real path, then delete the checks.** Regressions live *between* steps; mocks amputate exactly the seams where bugs breed. Exercise the change end to end with temporary tests or scripts, and delete them before you commit.
+- **Tests wait for a reported bug.** Then exactly one test replays the reported steps (see `qa-principles.md`). Test-line inflation that offsets production-line reduction is bloat with a green badge.
+- Full testing doctrine — schema sources, which tests to delete — lives in `qa-principles.md`.
+- **No comments.** No code comments or docstrings, except a one-line `Invoked by <where>` note on code a framework or orchestrator calls, one class doc of at most two lines, and tool directives. A docstring a framework reads at runtime becomes an explicit argument, never a deletion. Leave every file you touch comment-free.
 
 ## Definition of Done
 
-Committed tree (not working tree) verified: runs end-to-end, feature-tested, both branch sides covered, zero residue, migrations + seeders shipped, docs updated, reviewed. Anything less is "in progress."
+Committed tree (not working tree) verified: runs end-to-end, verified live on the real path with temporary tests deleted, zero residue, touched files comment-free, migrations + seeders shipped, docs updated, reviewed. Anything less is "in progress."
 
 ## Red Flags — Stop and Retrace
 

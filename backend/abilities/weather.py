@@ -1,23 +1,3 @@
-"""
-WeatherAbility — Open-Meteo (primary) with wttr.in fallback.
-
-Open-Meteo: free, no key, returns only requested fields (~1KB vs ~30KB for j1).
-wttr.in: fallback for city-name lookups and when Open-Meteo fails.
-
-Routing:
-  - Coords available (from telemetry): Open-Meteo -> wttr.in fallback
-  - City name in params: wttr.in directly (Open-Meteo needs coordinates)
-
-Class-level cache per location key, 10-min TTL.
-
-Rich-media rendering:
-  A successful weather lookup returns ``ToolResult.ok(payload, rich=payload)`` —
-  the weather dict is both the structured body the model reads AND the card
-  payload. The dispatcher (``ToolDispatcher._render``) owns ordinal assignment +
-  the span-tag instruction, and injects the card ONLY when the invoking channel
-  broadcasts to the user. Error lookups return ``ToolResult.err`` with no card.
-"""
-
 import logging
 import time
 from typing import ClassVar, cast
@@ -29,12 +9,12 @@ from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.weather_params_bag import WeatherParamsBag
+from services.telemetry_service import TelemetryService
 from services.time_utils import utc_now
 from configs.enums.ability_category import AbilityCategory
 
 logger = logging.getLogger(__name__)
 
-# WMO weather interpretation codes (Open-Meteo)
 _WMO = {
     0: "Clear sky",
     1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
@@ -51,10 +31,6 @@ _WMO = {
 _RAIN_WORDS = ("rain", "drizzle", "shower")
 _CLEAR_WORDS = ("clear", "sunny", "mainly clear")
 
-# Provider base URLs as module constants (not hardcoded inside the fetchers) so
-# the request endpoints are a single, overridable point of configuration. Offline
-# tests neutralise the module's OWN config by pointing these at a dead host —
-# forcing deterministic provider failure without mocking the requests collaborator.
 _OPEN_METEO_BASE = "https://api.open-meteo.com"
 _WTTR_BASE = "https://wttr.in"
 
@@ -100,16 +76,12 @@ class WeatherAbility(Ability[WeatherParamsBag]):
         return self._PARAMETERS
 
     _cache: ClassVar[dict[str, tuple[dict[str, object], float]]] = {}
-    _CACHE_TTL: ClassVar[int] = 600  # 10 minutes
+    _CACHE_TTL: ClassVar[int] = 600
 
     def run(self, params: WeatherParamsBag) -> ToolResult:
         location_param = params.location
-        lat, lon, location_name = _extract_location(self.telemetry)
+        lat, lon, location_name = _extract_location()
 
-        # Guardrail: with no device coordinates AND no location param there is no
-        # place to look up. The fallback chain would contact NO provider yet still
-        # report code=provider-unreachable — a lie. Reject loudly before any cache
-        # lookup or fetch so the model names a city instead of retrying a dead end.
         if not location_param and (lat is None or lon is None):
             return ToolResult.err(
                 "No location available: no device coordinates and no location parameter.",
@@ -137,22 +109,19 @@ class WeatherAbility(Ability[WeatherParamsBag]):
                 hint="try again shortly or name a specific city.",
                 details=cast(str, payload.get("details", "")),
             )
-        # Stale-but-real cached data — still a usable card, but mark it loudly so
-        # the model can distinguish degraded data from a fresh observation
-        # (loudness precedent: search fallback=ddg, programming_docs_search
-        # degraded=true). The fresh-cache hit above is NOT a degradation — unmarked.
         return ToolResult.ok(payload, rich=payload, stale=True)
 
 
-def _extract_location(telemetry: dict[str, object] | None) -> tuple[float | None, float | None, str | None]:
-    if not telemetry:
-        return None, None, None
-    lat = telemetry.get("lat")
-    lon = telemetry.get("lon")
-    city = telemetry.get("city", "")
-    country = telemetry.get("country", "")
-    location_name: str | None = f"{city}, {country}" if city and country else cast(str | None, city or country or None)
-    return cast(float | None, lat), cast(float | None, lon), location_name
+def _extract_location() -> tuple[float | None, float | None, str | None]:
+    telemetry = TelemetryService.read()
+    location = telemetry.location or {}
+    lat = location.get("lat")
+    lon = location.get("lon")
+    return (
+        lat if isinstance(lat, (int, float)) else None,
+        lon if isinstance(lon, (int, float)) else None,
+        telemetry.location_name,
+    )
 
 
 def _build_cache_key(location_param: str, lat: float | None, lon: float | None, location_name: str | None) -> str:
@@ -173,17 +142,6 @@ def _get_fresh_cache(cache_key: str) -> dict[str, object] | None:
 
 
 def _fetch_with_fallback(location_param: str, lat: float | None, lon: float | None, location_name: str | None, cache_key: str) -> tuple[dict[str, object] | None, str, str]:
-    """Routing:
-      - No location_param: prefer Open-Meteo with telemetry coords.
-      - location_param matches telemetry city/country: prefer Open-Meteo with
-        telemetry coords (LLM is just naming the user's home turf).
-      - location_param is a different place: use wttr.in directly (Open-Meteo
-        needs coords we don't have for foreign queries).
-
-    wttr.in is also used as a fallback when Open-Meteo fails. In all wttr.in
-    paths, when we have a clean Nominatim location_name AND the query refers
-    to that same place, we override wttr's mojibake-prone location field.
-    """
     result = None
     open_meteo_err = ""
     wttr_err = ""
@@ -211,10 +169,6 @@ def _fetch_with_fallback(location_param: str, lat: float | None, lon: float | No
 
 
 def _matches_telemetry(location_param: str, location_name: str | None) -> bool:
-    """Case-insensitive substring match in either direction so 'Żabbar' matches
-    'Iż-Żabbar, Malta' and 'malta' matches the country half. Diacritics are
-    not normalised — a partial English/Maltese collision is acceptable.
-    """
     if not location_param or not location_name:
         return False
     p = location_param.strip().lower()
@@ -268,7 +222,6 @@ def _fetch_open_meteo(lat: float, lon: float, location_name: str, timeout: int =
         temp_c = float(cc.get("temperature_2m", 0))
         feels_like_c = float(cc.get("apparent_temperature", temp_c))
 
-        # Extract tomorrow's forecast from daily data (index 1 = tomorrow)
         daily = data.get("daily", {})
         tomorrow_condition = None
         tomorrow_precip_chance = None
@@ -321,11 +274,6 @@ def _fetch_open_meteo(lat: float, lon: float, location_name: str, timeout: int =
             "hourly": hourly_strip,
         }, ""
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
-        # The degradation set: transport failures (RequestException) and parse /
-        # shape surprises (ValueError covers JSON decode + float/int casts;
-        # KeyError/IndexError/TypeError cover unexpected provider-JSON shapes).
-        # These route to the fallback chain; a real bug (e.g. AttributeError) is
-        # NOT caught here and propagates so it is never misreported as a provider error.
         logger.warning(f"[WEATHER] Open-Meteo failed for ({lat},{lon}): {e}")
         return None, str(e)
 
@@ -335,8 +283,6 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
         url = f"{_WTTR_BASE}/{location}?format=j1"
         resp = requests.get(url, timeout=timeout, headers={"User-Agent": "Chalie/1.0 cognitive-agent"})
         resp.raise_for_status()
-        # wttr.in serves JSON without a charset header; requests guesses Latin-1
-        # and mojibakes UTF-8 place names ('Żabbar' → 'Il-AÅ¦Ofra'). Force UTF-8.
         resp.encoding = "utf-8"
         data = resp.json()
 
@@ -347,7 +293,6 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
         if not cc or not isinstance(cc, dict):
             return None, "Invalid current_condition format"
 
-        # Resolve location name from nearest_area
         nearest = data.get("nearest_area", [])
         if nearest and isinstance(nearest, list):
             area = nearest[0]
@@ -363,7 +308,6 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
         feels_like_c = float(cc.get("FeelsLikeC", temp_c))
         obs_time = cc.get("localObsDateTime", "")
 
-        # Extract tomorrow's forecast from weather array (index 1 = tomorrow)
         weather_days = data.get("weather", [])
         tomorrow_condition = None
         tomorrow_precip_chance = None
@@ -376,7 +320,6 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
             if tmrw_hourly:
                 tomorrow_precip_chance = max(int(h.get("chanceofrain", 0)) for h in tmrw_hourly)
                 tomorrow_precip_mm = round(sum(float(h.get("precipMM", 0)) for h in tmrw_hourly), 1)
-                # Use midday slot (index 4 = noon) for condition description
                 noon = tmrw_hourly[4] if len(tmrw_hourly) > 4 else tmrw_hourly[-1]
                 tomorrow_condition = (noon.get("weatherDesc") or [{}])[0].get("value", "") or None
             tomorrow_max_c = float(tmrw.get("maxTempC", 0)) if tmrw.get("maxTempC") is not None else None
@@ -411,21 +354,11 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
             "hourly": [],
         }, ""
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
-        # Same degradation set as Open-Meteo: transport + parse/shape failures route
-        # to the fallback; programming bugs propagate rather than masquerade as a
-        # provider outage.
         logger.warning(f"[WEATHER] wttr.in failed for '{location}': {e}")
         return None, str(e)
 
 
 def _extract_hourly_strip(hourly: dict[str, object], current_iso: str) -> list[dict[str, object]]:
-    """Pick the next 8 hourly readings starting from the slot containing current_iso.
-
-    Open-Meteo returns ``hourly.time`` as ``["2026-05-03T09:00", ...]`` aligned
-    with the location's local timezone (``timezone=auto``).  The current time
-    is also a local ISO string with no offset, so simple prefix-match against
-    the ``YYYY-MM-DDTHH`` portion locates the first slot — no parsing needed.
-    """
     if not hourly:
         return []
     times = cast(list[object], hourly.get("time", []))
@@ -436,7 +369,7 @@ def _extract_hourly_strip(hourly: dict[str, object], current_iso: str) -> list[d
 
     start_idx = 0
     if current_iso:
-        prefix = current_iso[:13]  # "YYYY-MM-DDTHH"
+        prefix = current_iso[:13]
         for i, t in enumerate(times):
             if cast(str, t).startswith(prefix):
                 start_idx = i
@@ -483,7 +416,5 @@ def _estimate_daylight(obs_time: str) -> bool:
                         hour = 0
                 return 6 <= hour <= 20
     except (ValueError, IndexError):
-        # Unparseable time string → fall through to the UTC-hour heuristic; a real
-        # bug is not swallowed.
         pass
     return 6 <= utc_now().hour <= 20

@@ -1,25 +1,3 @@
-"""Websocket — the single fire-and-forget fan-out facade for the Chalie
-frontend channel.
-
-Chalie is single-user, but that one user may have the chat UI open on several
-tabs/devices at once. This class encapsulates the ENTIRE websocket channel: the
-live-connection registry, the connect/disconnect lifecycle, and the one public
-broadcast operation. Everything connection-related lives here, in one class, as
-private members — business code never touches connection state; it simply does
-``Websocket.broadcast(instance)`` and is done.
-
-The API handshake handler (:mod:`api.websocket`) is the sole caller of the
-private ``_connect`` / ``_disconnect`` lifecycle hooks (it owns the socket
-handshake and ping loop — application concerns that stay out of this class).
-Everywhere else reaches only for :meth:`broadcast`.
-
-There are no reply channels, no feedback loops, no raw dicts on the wire —
-every frame is a :class:`~contracts.json_serializable.JsonSerializable`
-instance serialized once via ``.to_json()``. Sockets that fail to send
-(closed/half-open) are pruned so a stale connection cannot accumulate or block
-delivery to healthy clients.
-"""
-
 from __future__ import annotations
 
 import json
@@ -32,73 +10,93 @@ from contracts.json_serializable import JsonSerializable
 logger = logging.getLogger(__name__)
 
 
+def _thread_id(instance: JsonSerializable) -> object:
+    for name in ("thread_id", "turn_id"):
+        value: object = getattr(instance, name, None)
+        if value is not None:
+            return value
+    return None
+
+
 class _WebSocket(Protocol):
-    """Structural type for a WebSocket connection that can send a string."""
+    """Structural type for a WebSocket connection that can send a string and close."""
 
     def send(self, data: str) -> None: ...
 
+    def close(self) -> None: ...
+
 
 class Websocket:
-    """The Chalie frontend websocket channel — registry, lifecycle, broadcast.
+    """The Chalie frontend websocket channel: registry, lifecycle, broadcast."""
 
-    All connection state and lifecycle is private to this class; ``broadcast``
-    is the one public operation. Process-global by construction (the registry
-    is a class attribute), so a broadcast from any turn thread reaches every
-    open tab/device.
-    """
-
-    _connections: set[_WebSocket] = set()
+    _connections: dict[_WebSocket, threading.Lock] = {}
     _lock = threading.Lock()
 
     @classmethod
     def _connect(cls, ws: _WebSocket) -> None:
-        """Register a live socket (called only by the API handshake handler)."""
         with cls._lock:
-            cls._connections.add(ws)
+            cls._connections[ws] = threading.Lock()
 
     @classmethod
     def _disconnect(cls, ws: _WebSocket) -> None:
-        """Drop a socket when it closes, leaving every other open tab/device
-        receiving broadcasts (called only by the API handshake handler)."""
         with cls._lock:
-            cls._connections.discard(ws)
+            cls._connections.pop(ws, None)
 
     @staticmethod
-    def broadcast(instance: JsonSerializable | None) -> None:
-        """Serialize ``instance`` once via ``.to_json()`` and push the string to
-        every live socket. ``None`` is a no-op — a caller may hand a nullable
-        model (e.g. one forwarded through ``mp.push_websocket``) without an extra
-        guard at the call site. No-op too if nobody is listening. Sockets that fail to send
-        (closed/half-open) are pruned so a stale connection cannot accumulate
-        or block delivery to healthy clients.
-
-        Turn-scoped frames are enriched with the shared DOM-contract keys
-        ``turn_id`` / ``type`` / ``transcript_row_id`` here and only here —
-        models never hand-write these keys into their own WS serialization."""
-        if instance is None:
-            return
-        with Websocket._lock:
-            targets = list(Websocket._connections)
-        if not targets:
-            return
+    def _payload(instance: JsonSerializable, channel: str | None) -> str:
         payload_dict = json.loads(instance.to_json())
-        turn_id = getattr(instance, "turn_id", None)
-        if turn_id is not None:
-            payload_dict.setdefault("turn_id", turn_id)
+        thread_id = _thread_id(instance)
+        if getattr(instance, "thread_id", None) is None:
+            payload_dict.pop("turn_id", None)
+        if "input_id" in payload_dict:
+            payload_dict["turn_id"] = payload_dict.pop("input_id")
+        if thread_id is not None:
+            payload_dict["thread_id"] = thread_id
             type_val = getattr(instance, "type", None)
             if type_val is not None:
                 payload_dict.setdefault("type", type_val)
             row_ref = getattr(instance, "transcript_id", None)
             if row_ref is not None:
                 payload_dict.setdefault("transcript_row_id", row_ref)
-        payload = json.dumps(payload_dict)
+        if channel is not None:
+            payload_dict.pop("type", None)
+            payload_dict["channel"] = channel
+        return json.dumps(payload_dict)
+
+    @staticmethod
+    def _deliver(targets: list[tuple[_WebSocket, threading.Lock]], payload: str) -> None:
         dead: list[_WebSocket] = []
-        for ws in targets:
+        for ws, send_lock in targets:
             try:
-                ws.send(payload)
-            except Exception as exc:  # noqa: BLE001 — a dead surface is pruned, not raised
-                logger.debug("[WS] send failed (connection likely closed): %s", exc)
+                with send_lock:
+                    ws.send(payload)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[WS] send failed, closing the connection so the client reconnects: %s", exc)
                 dead.append(ws)
         if dead:
             with Websocket._lock:
-                Websocket._connections.difference_update(dead)
+                for ws in dead:
+                    Websocket._connections.pop(ws, None)
+            for ws in dead:
+                try:
+                    ws.close()
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("[WS] close after failed send: %s", exc)
+
+    @staticmethod
+    def send_to(ws: _WebSocket, instance: JsonSerializable) -> None:
+        with Websocket._lock:
+            send_lock = Websocket._connections.get(ws)
+        if send_lock is None:
+            return
+        Websocket._deliver([(ws, send_lock)], Websocket._payload(instance, None))
+
+    @staticmethod
+    def broadcast(instance: JsonSerializable | None, channel: str | None = None) -> None:
+        if instance is None:
+            return
+        with Websocket._lock:
+            targets = list(Websocket._connections.items())
+        if not targets:
+            return
+        Websocket._deliver(targets, Websocket._payload(instance, channel))

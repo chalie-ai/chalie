@@ -3,14 +3,21 @@ import { computed, onMounted, ref } from 'vue';
 import type { BlockedEntry, PolicyRow } from '../../api/policies';
 import { policies } from '../../api/policies';
 import { capitalize, formatDate } from '../../utils/format';
-import { HttpError } from '@chalie/shared';
+import { HttpError, Icon, LoadingSkeleton, type IconName } from '@chalie/shared';
 import { useToast } from '../../composables/useToast';
+import InfoTip from '../../ui/InfoTip.vue';
 
 const props = defineProps<{ channel: 'chat' | 'subconscious' | 'external_agent' }>();
 
 const { show: showToast } = useToast();
 
 const SETTINGS = ['allow', 'ask', 'deny'] as const;
+
+const SETTING_ICONS: Record<(typeof SETTINGS)[number], IconName> = {
+  allow: 'check',
+  ask: 'circle-question-mark',
+  deny: 'circle-slash',
+};
 
 const rows = ref<PolicyRow[]>([]);
 const blocked = ref<BlockedEntry[]>([]);
@@ -19,6 +26,7 @@ const blockedOpen = ref(false);
 
 interface PolicyCategory {
   cat: string;
+  title: string;
   isMcp: boolean;
   rows: { r: PolicyRow; label: string }[];
 }
@@ -28,7 +36,12 @@ const categories = computed<PolicyCategory[]>(() => {
   for (const r of rows.value) {
     if (r.channel !== props.channel) continue;
     const cat = r.group || r.permission.split('.')[0];
-    (byCat[cat] ??= { cat, isMcp: !!r.group, rows: [] }).rows.push({
+    (byCat[cat] ??= {
+      cat,
+      title: r.group || capitalize(cat.replace(/_/g, ' ')),
+      isMcp: !!r.group,
+      rows: [],
+    }).rows.push({
       r,
       label: r.label || r.permission,
     });
@@ -51,12 +64,12 @@ async function load(): Promise<void> {
   }
 }
 
-async function setPermission(r: PolicyRow, value: string): Promise<void> {
+async function setPermission(r: PolicyRow, value: string, name: string): Promise<void> {
   const previous = r.setting;
   r.setting = value;
   try {
     await policies.update({ channel: props.channel, permission: r.permission, setting: value });
-    showToast(`${r.permission} → ${value}`, 'success');
+    showToast(`${name}: ${capitalize(value)}`, 'success');
   } catch (e) {
     r.setting = previous;
     showToast(e instanceof HttpError ? 'Failed to update policy' : 'Network error', 'error');
@@ -66,7 +79,7 @@ async function setPermission(r: PolicyRow, value: string): Promise<void> {
 async function setAll(setting: string): Promise<void> {
   const targets = rows.value.filter((r) => r.channel === props.channel && r.setting !== setting);
   if (targets.length === 0) {
-    showToast(`All already ${setting}`, 'success');
+    showToast(`All already ${capitalize(setting)}`, 'success');
     return;
   }
   const results = await Promise.all(
@@ -81,7 +94,7 @@ async function setAll(setting: string): Promise<void> {
     if (results[i]) r.setting = setting;
   });
   const ok = results.filter(Boolean).length;
-  if (ok === targets.length) showToast(`All ${props.channel} → ${setting} (${ok})`, 'success');
+  if (ok === targets.length) showToast(`All ${ok} set to ${capitalize(setting)}`, 'success');
   else showToast(`Updated ${ok}/${targets.length} — some failed`, 'error');
 }
 
@@ -90,40 +103,52 @@ onMounted(load);
 
 <template>
   <div class="panel-header">
-    <h2>Policies</h2>
+    <h2>
+      <span class="panel-header-title">Policies</span>
+      <InfoTip
+        v-if="channel !== 'chat'"
+        text="Nobody answers prompts on this channel — Ask denies the call and tells the model to request access from you."
+      />
+    </h2>
     <div class="panel-header-actions">
-      <div class="segmented policy-bulk" title="Set every permission in this channel">
-        <button v-for="v in SETTINGS" :key="v" class="seg-btn" @click="setAll(v)">
-          {{ capitalize(v) }}
+      <div class="policy-bulk" role="group" title="Set every permission in this channel">
+        <button
+          v-for="v in SETTINGS"
+          :key="v"
+          class="policy-seg-btn"
+          :title="capitalize(v)"
+          :aria-label="capitalize(v)"
+          @click="setAll(v)"
+        >
+          <Icon :name="SETTING_ICONS[v]" :size="16" />
         </button>
       </div>
     </div>
   </div>
 
-  <p v-if="channel !== 'chat'" class="panel-desc">
-    Nobody answers prompts on this channel — Ask denies the call and tells the model to request
-    access from you.
-  </p>
-
-  <div v-if="loading" class="loading">Loading…</div>
+  <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <div v-else class="policies-grid">
-    <div v-for="c in categories" :key="c.cat" class="policy-category">
-      <h4 class="section-head">
-        <span v-if="c.isMcp" class="badge badge-cyan">MCP</span>
-        {{ c.cat }}
+    <div v-for="c in categories" :key="c.cat" class="policy-card">
+      <h4 class="section-head policy-card-title">
+        <span v-if="c.isMcp" class="badge">MCP</span>
+        {{ c.title }}
       </h4>
-      <div v-for="{ r, label } in c.rows" :key="r.permission" class="policy-rule">
+      <div v-for="{ r, label } in c.rows" :key="r.permission" class="policy-row">
         <span class="policy-label">{{ label }}</span>
-        <div class="segmented" :data-permission="r.permission">
+        <div class="policy-seg" role="group" :aria-label="label" :data-permission="r.permission">
           <button
             v-for="v in SETTINGS"
             :key="v"
-            class="seg-btn"
+            class="policy-seg-btn"
             :class="{ active: v === r.setting }"
-            @click="setPermission(r, v)"
+            :data-val="v"
+            :title="capitalize(v)"
+            :aria-label="capitalize(v)"
+            :aria-pressed="v === r.setting"
+            @click="setPermission(r, v, `${c.title} › ${label}`)"
           >
-            {{ capitalize(v) }}
+            <Icon :name="SETTING_ICONS[v]" :size="16" />
           </button>
         </div>
       </div>
@@ -144,3 +169,94 @@ onMounted(load);
     </div>
   </div>
 </template>
+
+<style scoped>
+.policies-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.policy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.policy-card-title {
+  margin: 0;
+}
+
+.policy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--control-h);
+}
+
+.policy-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-body);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.policy-bulk,
+.policy-seg {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.policy-bulk {
+  padding: 2px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.policy-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+}
+
+.policy-seg-btn:hover {
+  color: var(--text);
+}
+
+.policy-bulk .policy-seg-btn:hover {
+  background: var(--cell);
+}
+
+.policy-seg-btn.active[data-val='allow'] {
+  color: var(--allow-text);
+  background: color-mix(in srgb, var(--allow) 22%, transparent);
+}
+
+.policy-seg-btn.active[data-val='ask'] {
+  color: var(--ask-text);
+  background: color-mix(in srgb, var(--ask) 22%, transparent);
+}
+
+.policy-seg-btn.active[data-val='deny'] {
+  color: var(--deny-text);
+  background: color-mix(in srgb, var(--deny) 22%, transparent);
+}
+
+@media (max-width: 900px) {
+  .panel-header-title {
+    display: none;
+  }
+}
+</style>

@@ -24,20 +24,12 @@ class WrapperAuthService:
     """Wrapper (external bearer) token CRUD — reaches the DB through the
     static :class:`~services.database.Database` gateway, no instance state."""
 
-    # ------------------------------------------------------------------
-    # Token creation
-    # ------------------------------------------------------------------
-
     def create_token(
         self,
         name: str,
         metadata: Optional[dict[str, object]] = None,
         wrapper_id_override: Optional[str] = None,
     ) -> tuple[str, str]:
-        """Create a new wrapper token and persist its hash.
-
-        The raw bearer token is **not** stored server-side and cannot be recovered later.
-        """
         raw_token = secrets.token_urlsafe(48)
         token_hash = _hash_token(raw_token)
         wrapper_id = wrapper_id_override if wrapper_id_override else f"wrp_{uuid.uuid4().hex}"
@@ -66,15 +58,7 @@ class WrapperAuthService:
         logger.info("[WrapperAuth] Created wrapper token: id=%s name=%r", wrapper_id, name)
         return raw_token, wrapper_id
 
-    # ------------------------------------------------------------------
-    # Token validation
-    # ------------------------------------------------------------------
-
     def validate_bearer(self, request: "flask.Request") -> Optional[str]:
-        """Validate the ``Authorization: Bearer <token>`` header on a Flask request.
-
-        On success, slides ``last_seen_at`` to the current UTC time.
-        """
         auth_header = request.headers.get("Authorization", "")
         if not auth_header.startswith("Bearer "):
             return None
@@ -101,17 +85,12 @@ class WrapperAuthService:
 
             wrapper_id = cast(str, row[0])
 
-            # Slide last_seen_at
             conn.execute(
                 "UPDATE wrapper_tokens SET last_seen_at = ? WHERE wrapper_id = ?",
                 (now, wrapper_id),
             )
 
         return wrapper_id
-
-    # ------------------------------------------------------------------
-    # Revocation
-    # ------------------------------------------------------------------
 
     def revoke(self, wrapper_id: str) -> bool:
         now = utc_now().isoformat()
@@ -131,10 +110,6 @@ class WrapperAuthService:
         if affected:
             logger.info("[WrapperAuth] Revoked wrapper: %s", safe(wrapper_id))
         return affected > 0
-
-    # ------------------------------------------------------------------
-    # Listing / retrieval
-    # ------------------------------------------------------------------
 
     def list_wrappers(self) -> list[dict[str, object]]:
         conn = Database.conn()
@@ -165,9 +140,6 @@ class WrapperAuthService:
             return None
         return self._row_to_dict(row)
 
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> dict[str, object]:

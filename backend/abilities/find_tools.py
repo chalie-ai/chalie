@@ -1,18 +1,6 @@
-"""Discover and activate tools for the current ACT turn.
-
-``query`` is an array of tool names — one name per entry. Each entry is
-normalized (lowercased, non-alphanumeric runs collapsed to a single space,
-edges stripped) and looked up in the registry's alias map (canonical names and
-declared ``SEARCHABLE_AS`` aliases). A hit activates the tool and returns it in
-``injected`` with its tooltip; a miss is returned in ``not_found`` with a
-pointer back to the tool list.
-
-No fuzzy search, no external tool surface — this tool is a precise menu.
-"""
-
 import logging
 import re
-from typing import ClassVar, cast
+from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
@@ -25,17 +13,13 @@ logger = logging.getLogger(__name__)
 
 
 class FindToolsAbility(Ability):
-    """Exact-match tool menu — one name per array entry.
-
-    Describing an action does not work. Each entry must be the canonical tool
-    name (or a declared ``SEARCHABLE_AS`` alias) — normalized and looked up
-    against the registry's alias map.
-    """
+    """Exact-match tool menu — one name per array entry, looked up against the
+    registry's alias map."""
 
     PARAMS: ClassVar[type[ParamBag] | None] = FindToolsParamsBag
     NAME: ClassVar[str] = "find_tools"
 
-    DISCOVERABLE: ClassVar[bool] = False  # the discovery entry point itself; pinned, never discovered
+    DISCOVERABLE: ClassVar[bool] = False
 
     _PARAMETERS: ClassVar[dict[str, object]] = {
         "type": "object",
@@ -52,9 +36,6 @@ class FindToolsAbility(Ability):
         "required": [Keys.query],
     }
 
-
-    # The two standing lines above the menu. Static: they describe how to call
-    # find_tools, which never varies by request — only the menu below them does.
     _INTRO: ClassVar[str] = (
         "Use this tool (`find_tools`) to load more tools into context so that you "
         "can perform more actions.\n"
@@ -62,31 +43,22 @@ class FindToolsAbility(Ability):
         "from the list below in the `query` parameter."
     )
 
-    # Shown instead of the menu once every discoverable tool is already loaded.
-    # An empty "**Available Tools**" heading would read as "no tools exist"; this
-    # says the opposite — they are all here, call one directly.
-    _NOTHING_LEFT: ClassVar[str] = (
-        "Every available tool is already loaded in context — there is nothing "
-        "left to load. Call the tool you need directly."
-    )
-
     def get_summary(self) -> str:
-        menu = self._build_tools_index()
-        if not menu:
-            return f"{self._INTRO}\n\n{self._NOTHING_LEFT}"
-        return f"{self._INTRO}\n\n**Available Tools**\n{menu}"
+        return f"{self._INTRO}\n\n**Available Tools**\n{self.tools_index()}"
 
     def get_examples(self) -> list[str]:
+        from abilities.pim_agent import PimAgentAbility  # noqa: PLC0415
         from abilities.read import ReadAbility  # noqa: PLC0415
+        from abilities.web_agent import WebAgentAbility  # noqa: PLC0415
         from abilities.web_fetch import WebFetchAbility  # noqa: PLC0415
 
         return [
             'Check the weather — query ["weather"]',
-            'Search the web — query ["web_search"]',
+            f'Search the web — query ["{WebAgentAbility.NAME}"]',
             'Work with files — query ["write_file", "make_dir", "delete"]',
             f'Read a file — query ["{ReadAbility.NAME}"]',
             f'Fetch a web page — query ["{WebFetchAbility.NAME}"]',
-            'Email or calendar — query ["pim"]',
+            f'Email or calendar — query ["{PimAgentAbility.NAME}"]',
             'Set a timer — query ["timer"]',
             'Run a shell command — query ["bash"]',
             'How Chalie works — query ["chalie_docs"]',
@@ -96,7 +68,6 @@ class FindToolsAbility(Ability):
         return "discover available tools"
 
     def get_follow_up(self, tr: ToolResult) -> str:
-        """Announce the freshly-activated tools by name — live for this turn."""
         injected = tr.body.get("injected") if isinstance(tr.body, dict) else None
         rows = injected if isinstance(injected, list) else []
         names = [n["name"] for n in rows]
@@ -110,20 +81,11 @@ class FindToolsAbility(Ability):
         return self._PARAMETERS
 
     def run(self, params: FindToolsParamsBag) -> ToolResult:
-        """Run each query entry through exact-match lookup and inject what wins.
-
-        The success body is ``{"injected": [{"name", "summary"}, …], "not_found":
-        [...]}`` with ``injected``/``not_found`` counts in the meta, so a weak
-        model can always tell what it actually got. ``not_found`` lists entries
-        that did not match any canonical name or alias, with guidance to pick
-        from the tool list. When every entry misses (``injected`` empty) this
-        returns a loud ``code=no-results`` error instead of a quiet zero-row
-        success; a partial hit (some names matched) stays a success."""
         rows = params.query
 
         from abilities._registry import AbilityRegistry
 
-        aliases = AbilityRegistry.discovery_aliases()
+        aliases = AbilityRegistry.discovery_aliases(self._spawns_subagents())
         not_found: list[str] = []
         injected: list[str] = []
 
@@ -156,12 +118,9 @@ class FindToolsAbility(Ability):
 
     @staticmethod
     def _normalize(entry: str) -> str:
-        """Lowercase, collapse every non-[a-z0-9] run to a single space, strip edges."""
         return re.sub(r"[^a-z0-9]+", " ", entry.lower()).strip()
 
     def _summary_for(self, name: str) -> str:
-        """Never raises — returns an empty string on any failure so the caller can
-        always produce a body."""
         try:
             from abilities._registry import AbilityRegistry
             ability = AbilityRegistry.get(name)
@@ -170,33 +129,20 @@ class FindToolsAbility(Ability):
             logger.warning("FIND_TOOLS Summary lookup failed for %r: %s", name, exc)
             return ""
 
-    def _build_tools_index(self) -> str:
-        """The discoverable roster grouped under its category headings, minus
-        whatever is already loaded.
+    def _spawns_subagents(self) -> bool:
+        return False if self.mp is None else self.mp.config.spawns_subagents
 
-        A tool the model can already call is noise in a menu whose only purpose is
-        loading tools it cannot — so anything in ``mp.active_tools`` is dropped,
-        and a category left with no tools disappears with it rather than rendering
-        an empty heading. Categories come out in ``AbilityCategory`` declaration
-        order, tools alphabetically inside each.
-
-        Off-spine (``mp is None`` — introspection, index build) nothing is loaded,
-        so the full roster renders and the text stays deterministic.
-        """
+    def tools_index(self) -> str:
         from abilities._registry import AbilityRegistry
 
-        loaded = set(cast("list[str]", getattr(self.mp, "active_tools", None) or []))
-
         grouped: dict[AbilityCategory, list[str]] = {}
-        for name in sorted(AbilityRegistry.discoverable_names()):
-            if name in loaded:
-                continue
+        for name in sorted(AbilityRegistry.discoverable_names(self._spawns_subagents())):
             try:
                 ability = AbilityRegistry.get(name)
             except KeyError:
                 continue
             category = ability.CATEGORY
-            if category is None:  # unreachable — the registry rejects it at load
+            if category is None:
                 continue
             tooltip = ability.get_search_tooltip() or ability.get_summary()
             grouped.setdefault(category, []).append(f"- `{name}`: {tooltip}")

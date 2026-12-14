@@ -31,7 +31,7 @@ export function useToast() {
       onAction: opts.onAction,
       duration,
     });
-    setTimeout(() => dismiss(id), duration + 300); // +300 for fade-out
+    setTimeout(() => dismiss(id), duration);
   }
 
   function dismiss(id: number): void {

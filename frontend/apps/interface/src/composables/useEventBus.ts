@@ -5,7 +5,9 @@
 
 export interface ChalieEventMap {
   'chalie:theme-changed': { theme: 'dark' | 'light' };
-  'chalie:speak-message': { transcriptId: number };
+  // `dockScope` carries the `data-dock-scope` of the row the speaker button was
+  // pressed in (null for the main feed): it names the input dock to open in.
+  'chalie:speak-message': { transcriptId: number; dockScope: number | null };
   'chalie:voice-transcript': { text: string };
   'chalie:attention': Record<string, unknown>;
 }

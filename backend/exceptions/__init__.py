@@ -1,15 +1,7 @@
-"""Single import surface for every Chalie custom exception.
-
-Import from the package directly::
-
-    from exceptions import ChalieException, NotFoundError, RateLimitError
-
-Every name lives canonically in :mod:`exceptions.exception`; this module
-only re-exports so callers never depend on the internal file layout.
-"""
-
 from exceptions.chalie_exception import ChalieException
 from exceptions.exception import (
+    AskReplyInvalid,
+    CompactionFailed,
     ConflictError,
     DownloadTooLarge,
     EmptyCompletionLoop,
@@ -31,14 +23,20 @@ from exceptions.exception import (
     ContextLimit,
     RunAwayLoop,
     SnapshotError,
+    StepCapExceeded,
     SourceIsImage,
     SystemPathBlocked,
+    TelegramApiError,
+    ThreadArchived,
+    UnifiCallFailed,
     UnroutedPromptChannel,
     VaultLockedError,
 )
 
 __all__ = [
+    "AskReplyInvalid",
     "ChalieException",
+    "CompactionFailed",
     "ConflictError",
     "DownloadTooLarge",
     "EmptyCompletionLoop",
@@ -60,8 +58,12 @@ __all__ = [
     "ContextLimit",
     "RunAwayLoop",
     "SnapshotError",
+    "StepCapExceeded",
     "SourceIsImage",
     "SystemPathBlocked",
+    "TelegramApiError",
+    "ThreadArchived",
+    "UnifiCallFailed",
     "UnroutedPromptChannel",
     "VaultLockedError",
 ]

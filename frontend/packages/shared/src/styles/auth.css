@@ -1,0 +1,55 @@
+#app {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-lg);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  padding: var(--space-xl) 2rem;
+  background: var(--surface);
+}
+
+.login-card h1 {
+  font-size: var(--fs-title);
+  font-weight: 500;
+  margin-bottom: var(--space-xs);
+}
+
+.login-card p {
+  color: var(--muted);
+  font-size: var(--fs-body);
+  margin-bottom: var(--space-lg);
+}
+
+.login-card label {
+  display: block;
+  font-size: var(--fs-body);
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+}
+
+.login-card input {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--space-md);
+}
+
+.login-card input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.login-card button[type='submit'] {
+  width: 100%;
+}
+
+.login-card .login-error {
+  color: var(--deny-text);
+  font-size: var(--fs-body);
+  margin-top: 0.75rem;
+  min-height: 1.2em;
+}
