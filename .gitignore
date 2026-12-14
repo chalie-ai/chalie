@@ -40,7 +40,6 @@ CLAUDE.md
 node_modules/
 frontend/_interfaces
 
-docker-compose.yml
 .aider*
 
 # LLM request logs (verbatim, one file per request, never committed)
