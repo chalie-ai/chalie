@@ -272,7 +272,7 @@ pub(crate) fn navigate_to_server(window: &WebviewWindow, address: &ServerAddress
     let url = address.base_url()?;
     allow_server_device_features(window.app_handle(), &url);
     log::info!("navigating main window to {url}");
-    window.navigate(url).map_err(|e| AppError::Webview {
+    windows::replace_page(window, &url).map_err(|e| AppError::Webview {
         message: format!("the navigation was refused: {e}"),
     })
 }

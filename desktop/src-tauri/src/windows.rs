@@ -244,12 +244,20 @@ fn guarded<'a>(
         })
 }
 
+pub(crate) fn replace_page(window: &WebviewWindow, url: &Url) -> tauri::Result<()> {
+    let script = format!(
+        "window.location.replace({})",
+        serde_json::to_string(url.as_str())?
+    );
+    window.eval(&script)
+}
+
 fn new_window(app: &AppHandle, url: &Url) -> NewWindowResponse<Wry> {
     match verdict(app, url) {
         Verdict::Server => match app.get_webview_window(MAIN_WINDOW) {
             Some(window) => {
                 session::allow_server_device_features(app, url);
-                if let Err(problem) = window.navigate(url.clone()) {
+                if let Err(problem) = replace_page(&window, url) {
                     log::warn!("{url} could not be shown in the {MAIN_WINDOW} window: {problem}");
                 }
             }
@@ -311,7 +319,7 @@ pub(crate) fn show_server_update(window: &WebviewWindow) -> AppResult<()> {
         return Ok(());
     }
     log::info!("showing the server update notice at {page}");
-    window.navigate(page).map_err(|problem| AppError::Webview {
+    replace_page(window, &page).map_err(|problem| AppError::Webview {
         message: format!("the server update notice was not shown: {problem}"),
     })
 }
@@ -425,7 +433,7 @@ fn show_change_server(app: &AppHandle) {
     if window.url().ok().as_ref() == Some(&page) {
         return;
     }
-    if let Err(problem) = window.navigate(page) {
+    if let Err(problem) = replace_page(&window, &page) {
         log::warn!("the change-server wizard could not be opened: {problem}");
     }
 }
