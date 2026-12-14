@@ -87,8 +87,7 @@ function onTurnUpserted(): void {
   refreshHasRows();
 }
 
-async function fetchPage(): Promise<void> {
-  const offset = rowsRef.value?.children.length ?? 0;
+async function _fetchAndUpsert(offset: number): Promise<boolean> {
   const { threads, has_more } = await convoApi.threads(
     PAGE_SIZE,
     offset,
@@ -97,18 +96,29 @@ async function fetchPage(): Promise<void> {
     props.archived,
     props.projectId ?? 'none',
   );
-  if (disposed) return;
-  hasMore.value = has_more;
+  if (disposed) return has_more;
 
   const ids = threads.map((t) => t.thread_id).filter((id): id is number => id != null);
   if (ids.length) {
     const ticket = nextTicket();
     const { blocks } = await convoApi.batch(ids, ConfigType.USER);
-    if (disposed) return;
+    if (disposed) return has_more;
     for (const block of blocks) {
       upsertTurnToSurfaces(block, ConfigType.USER, { ticket });
     }
   }
+  return has_more;
+}
+
+async function fetchPage(): Promise<void> {
+  const offset = rowsRef.value?.children.length ?? 0;
+  hasMore.value = await _fetchAndUpsert(offset);
+  refreshHasRows();
+}
+
+async function refresh(): Promise<void> {
+  await firstPage;
+  await _fetchAndUpsert(0);
   refreshHasRows();
 }
 
@@ -126,7 +136,7 @@ function ready(): Promise<void> {
   return firstPage;
 }
 
-defineExpose({ ready });
+defineExpose({ ready, refresh });
 
 const dragSource = computed(() => threadDragSource());
 

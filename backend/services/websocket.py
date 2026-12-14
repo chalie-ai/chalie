@@ -29,27 +29,21 @@ class _WebSocket(Protocol):
 class Websocket:
     """The Chalie frontend websocket channel: registry, lifecycle, broadcast."""
 
-    _connections: set[_WebSocket] = set()
+    _connections: dict[_WebSocket, threading.Lock] = {}
     _lock = threading.Lock()
 
     @classmethod
     def _connect(cls, ws: _WebSocket) -> None:
         with cls._lock:
-            cls._connections.add(ws)
+            cls._connections[ws] = threading.Lock()
 
     @classmethod
     def _disconnect(cls, ws: _WebSocket) -> None:
         with cls._lock:
-            cls._connections.discard(ws)
+            cls._connections.pop(ws, None)
 
     @staticmethod
-    def broadcast(instance: JsonSerializable | None, channel: str | None = None) -> None:
-        if instance is None:
-            return
-        with Websocket._lock:
-            targets = list(Websocket._connections)
-        if not targets:
-            return
+    def _payload(instance: JsonSerializable, channel: str | None) -> str:
         payload_dict = json.loads(instance.to_json())
         thread_id = _thread_id(instance)
         if getattr(instance, "thread_id", None) is None:
@@ -67,19 +61,42 @@ class Websocket:
         if channel is not None:
             payload_dict.pop("type", None)
             payload_dict["channel"] = channel
-        payload = json.dumps(payload_dict)
+        return json.dumps(payload_dict)
+
+    @staticmethod
+    def _deliver(targets: list[tuple[_WebSocket, threading.Lock]], payload: str) -> None:
         dead: list[_WebSocket] = []
-        for ws in targets:
+        for ws, send_lock in targets:
             try:
-                ws.send(payload)
+                with send_lock:
+                    ws.send(payload)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("[WS] send failed, closing the connection so the client reconnects: %s", exc)
                 dead.append(ws)
         if dead:
             with Websocket._lock:
-                Websocket._connections.difference_update(dead)
+                for ws in dead:
+                    Websocket._connections.pop(ws, None)
             for ws in dead:
                 try:
                     ws.close()
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("[WS] close after failed send: %s", exc)
+
+    @staticmethod
+    def send_to(ws: _WebSocket, instance: JsonSerializable) -> None:
+        with Websocket._lock:
+            send_lock = Websocket._connections.get(ws)
+        if send_lock is None:
+            return
+        Websocket._deliver([(ws, send_lock)], Websocket._payload(instance, None))
+
+    @staticmethod
+    def broadcast(instance: JsonSerializable | None, channel: str | None = None) -> None:
+        if instance is None:
+            return
+        with Websocket._lock:
+            targets = list(Websocket._connections.items())
+        if not targets:
+            return
+        Websocket._deliver(targets, Websocket._payload(instance, channel))

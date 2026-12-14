@@ -145,7 +145,7 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
         return true;
       }
       if (reloadShownTurn(changed, type)) return true;
-      void _refetchAndUpsert(turnId, type);
+      void refetchThread(turnId, type);
       return true;
     }
     case 'deleted': {
@@ -230,7 +230,7 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
 
   if (exec.state === 'working') {
     setTurnWorking(exec.thread_id, type, true);
-    void _refetchAndUpsert(exec.thread_id, type);
+    void refetchThread(exec.thread_id, type);
     return true;
   }
 
@@ -242,7 +242,7 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   setTurnWorking(exec.thread_id, type, false);
   clearLiveTurn(type, exec.thread_id);
   reloadShownTurn(exec.turn_id, type);
-  void _refetchAndUpsert(exec.thread_id, type, { force: true }).catch((err: unknown) => {
+  void refetchThread(exec.thread_id, type, { force: true }).catch((err: unknown) => {
     console.warn('[driftDispatcher] settle refetch failed for turn', exec.thread_id, type, err);
   });
   if (exec.state === 'crashed') {
@@ -289,7 +289,7 @@ export async function refetchDelegate(
   }
 }
 
-async function _refetchAndUpsert(
+export async function refetchThread(
   turnId: number,
   type: string,
   options: { force?: boolean } = {},

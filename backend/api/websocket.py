@@ -75,7 +75,7 @@ def _ws_handler(ws: object) -> None:
         while True:
             raw = ws_typed.receive(timeout=60)
             if raw is None:
-                Websocket.broadcast(WsMessage(type="ping"))
+                Websocket.send_to(socket, WsMessage(type="ping"))
                 continue
     except Exception as exc:
         logger.debug("[WS] Connection closed: %s", exc)

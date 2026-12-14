@@ -1,11 +1,3 @@
-"""Feature test: a connection the broadcast cannot write to is closed, not just forgotten.
-
-Dropping it from the registry alone leaves it open but deaf — the browser keeps
-waiting on a socket that will never deliver another frame instead of reconnecting
-and catching up. Real registry, real broadcast; the subscribers implement the
-registry's socket Protocol.
-"""
-
 import json
 from collections.abc import Iterator
 
@@ -18,8 +10,6 @@ pytestmark = pytest.mark.unit
 
 
 class _HalfOpenClient:
-    """A connection whose writes fail, as a half-open TCP socket's do."""
-
     def __init__(self) -> None:
         self.closed = False
 
@@ -38,7 +28,7 @@ class _HealthyClient:
         self.frames.append(json.loads(data))
 
     def close(self) -> None:
-        """Nothing to release."""
+        pass
 
 
 @pytest.fixture
@@ -51,6 +41,7 @@ def clients() -> Iterator[tuple[_HalfOpenClient, _HealthyClient]]:
     Websocket._disconnect(healthy)
 
 
+# Bug reported on 2026-11-07: a socket whose send fails stays open, so its browser never reconnects and stops updating
 def test_a_failed_send_closes_that_connection_and_keeps_serving_the_rest(
     clients: tuple[_HalfOpenClient, _HealthyClient],
 ) -> None:

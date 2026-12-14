@@ -97,6 +97,15 @@ watch(
   },
 );
 
+watch(
+  () => session.reconnectTick,
+  async () => {
+    await projects.load();
+    await nextTick();
+    await Promise.all(groupRefs.value.map((group) => group.refresh()));
+  },
+);
+
 function onTurnUpserted(): void {
   const c = groupsRef.value;
   if (!c) return;

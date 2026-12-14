@@ -3,7 +3,7 @@ import type { DelegateRef, WsPushEvent } from '@chalie/shared';
 import { AuthError, ConfigType, getWebSocket, HttpError, useAsksStore } from '@chalie/shared';
 import { extractText } from '../composables/useMarkup';
 import { conversation as convoApi } from '../api/conversation';
-import { dispatchDrift, refetchDelegate, registerSessionHooks } from '../utils/driftDispatcher';
+import { dispatchDrift, refetchDelegate, refetchThread, registerSessionHooks } from '../utils/driftDispatcher';
 import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
 import { turnSpeechText } from '../utils/speech';
@@ -28,6 +28,7 @@ import { useCompactionStore } from './compaction';
 import { useAgentsStore } from './agents';
 
 let _initialized = false;
+let _connectedOnce = false;
 
 const FILE_PLACEHOLDER = '[File attached]';
 
@@ -54,6 +55,7 @@ export const useSessionStore = defineStore('session', {
     listArchived: false,
     archivedCount: 0,
     renameTick: 0,
+    reconnectTick: 0,
     searchOpen: false,
     schedulerDockOpen: false,
     _onAuthFailure: null as (() => void) | null,
@@ -91,6 +93,15 @@ export const useSessionStore = defineStore('session', {
           .then(() => useBrowserStore().refresh());
         const delegate = this.panelDelegate;
         if (delegate) void refetchDelegate(delegate.thread_id, delegate.channel);
+        if (_connectedOnce) {
+          this.reconnectTick += 1;
+          if (this.panelThreadId != null && this.panelThreadId !== NEW_THREAD_ID) {
+            void refetchThread(this.panelThreadId, this.panelType).catch((err: unknown) =>
+              console.warn('[Session] Open thread re-read after reconnect failed:', err),
+            );
+          }
+        }
+        _connectedOnce = true;
       });
 
       ws.onDisconnect(() => {
