@@ -8,20 +8,26 @@
     />
     <title>Chalie</title>
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <meta name="theme-color" content="#1B1620" />
     <script>
-      // Theme bootstrap — runs before paint to avoid a dark→light flash on
-      // light-mode preference. Honours saved choice; falls back to system.
       (function () {
         function pickTheme(saved) {
           if (saved === 'light' || saved === 'dark') return saved;
           return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
+        function applyThemeColor(theme) {
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#1B1620');
+        }
         try {
           var saved = localStorage.getItem('chalie-theme');
-          document.documentElement.dataset.theme = pickTheme(saved);
+          var theme = pickTheme(saved);
+          document.documentElement.dataset.theme = theme;
+          applyThemeColor(theme);
         } catch (err) {
           console.warn('theme-persist failed', err);
           document.documentElement.dataset.theme = 'dark';
+          applyThemeColor('dark');
         }
       })();
     </script>

@@ -61,6 +61,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "NSOperation",
   "NSValue",
   "NSGeometry",
+  "NSKeyValueObserving",
 ] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
   "std",
@@ -70,6 +71,9 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
   "UIResponder",
   "UIScrollView",
   "UIWindow",
+  "NSLayoutAnchor",
+  "NSLayoutConstraint",
+  "UILayoutGuide",
 ] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = [
   "std",
