@@ -50,7 +50,7 @@ const label = computed(() => {
       </template>
       <AskCodeEntry v-else-if="ask.kind === 'code'" :ask="ask" />
       <span v-else-if="ask.kind === 'handoff'" class="activity__ask">Browser</span>
-      <button v-if="ask.kind === 'handoff' || ask.data.origin" type="button" class="activity__stop" @click="emit('open')">Open</button>
+      <button v-if="ask.kind === 'handoff'" type="button" class="activity__stop" @click="emit('open')">Open</button>
     </span>
   </div>
 </template>

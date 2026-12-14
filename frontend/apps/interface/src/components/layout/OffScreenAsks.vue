@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { AskRow, useAsksStore, useWaitClock, type InlineAsk } from '@chalie/shared';
+import { AskRow, useAsksStore, useWaitClock } from '@chalie/shared';
 import { useSessionStore } from '../../stores/session';
 import { useBrowserStore } from '../../stores/browser';
 
@@ -12,10 +12,6 @@ const browserAway = computed(() =>
 );
 
 const now = useWaitClock(() => asks.offScreen.length + browserAway.value.length);
-
-function openTurn(ask: InlineAsk): void {
-  if (ask.data.origin) session.openThreadPanel(ask.data.origin.thread_id, ask.data.origin.type);
-}
 </script>
 
 <template>
@@ -25,7 +21,6 @@ function openTurn(ask: InlineAsk): void {
       :key="ask.ask_id"
       :ask="ask"
       :now="now"
-      @open="openTurn(ask)"
     />
     <AskRow
       v-for="ask in session.historyLoading ? [] : browserAway"
