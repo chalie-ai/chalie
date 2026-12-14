@@ -9,11 +9,13 @@ from models.compaction import Compaction
 from models.message_queue import MessageQueue
 from models.model import Model
 from models.query import Query
+from models.scheduled_item import ScheduledItem
 from models.thread import Thread
 from models.transcript import Transcript
 from models.tool_call import ToolCall
 from models.turn_execution import TurnExecution
 from services.database import Database
+from services.scheduler_service import delete_scheduled_item
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,8 @@ class ThreadDeleteService:
             for lane_channel, lane_turn in lanes:
                 ThreadDeleteService._purge(lane_channel, lane_turn)
             Transcript.retire_turn_id(channel, turn_id)
+            if channel == ScheduledItem.SCHEDULE_CHANNEL:
+                delete_scheduled_item(turn_id)
         logger.info("[THREAD DELETE] channel=%s turn=%d removed lanes=%d", channel, turn_id, len(lanes))
 
     @staticmethod

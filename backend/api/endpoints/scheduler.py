@@ -12,8 +12,8 @@ from api.request import Request
 from api.request.scheduler_item import SchedulerItemRequest
 from api.response.scheduler_item import SchedulerItem
 from models.scheduled_item import ScheduledItem
-from services.database import Database
 from services.locale_service import parse_local
+from services.scheduler_service import delete_scheduled_item
 from services.time_utils import utc_now
 
 logger = logging.getLogger(__name__)
@@ -65,9 +65,7 @@ class Scheduler(Endpoint):
         item = ScheduledItem.get(item_id)
         if item is None:
             raise NotFoundError(_ITEM_NOT_FOUND)
-        with Database.transaction():
-            item.delete()
-            ScheduledItem.delete_embedding(item_id)
+        delete_scheduled_item(item_id)
         return "", 204
 
     def _create(self, dto: SchedulerItemRequest) -> ResponseReturnValue:
