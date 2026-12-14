@@ -24,7 +24,7 @@ class ThreadsArchive(Action):
     response_dto = {
         "post": DocumentedResponse(
             ThreadArchive,
-            extras=((404, "Thread not found"), (409, "Thread is still working")),
+            extras=((404, "Thread not found"), (409, "Thread is still working or belongs to a schedule")),
         ),
     }
 
@@ -33,7 +33,7 @@ class ThreadsArchive(Action):
         change = cast("ThreadArchiveChange", data)
         turn_id = cast("int", id)
         if change.archived:
-            reason = ThreadArchiveService.refusal(channel, turn_id)
+            reason = ThreadArchiveService.archive_refusal(channel, turn_id)
             if reason is not None:
                 raise ConflictError(reason)
         if not Thread.set_archived(channel, turn_id, change.archived):

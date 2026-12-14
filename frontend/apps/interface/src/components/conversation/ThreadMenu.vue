@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IconName } from '@chalie/shared';
-import { Icon } from '@chalie/shared';
+import { ConfigType, Icon } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useSessionStore } from '../../stores/session';
 import { useProjectsStore } from '../../stores/projects';
@@ -230,6 +230,7 @@ onBeforeUnmount(() => {
           <span class="thread-menu__key" aria-hidden="true">R</span>
         </button>
         <button
+          v-if="archived || type !== ConfigType.SCHEDULED"
           type="button"
           class="menu-item thread-menu__item"
           role="menuitem"

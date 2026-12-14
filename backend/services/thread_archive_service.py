@@ -7,6 +7,7 @@ from typing import ClassVar
 
 from abilities.message_subagent import awaits_reply
 from configs.channels import config_for
+from configs.enums.channels import Channel
 from configs.enums.config_type import ConfigTypeEnum
 from models.setting import Setting
 from models.thread import Thread
@@ -33,6 +34,7 @@ class ThreadArchiveService:
 
     WORKING: ClassVar[str] = "This thread is still working. {verb} it once it finishes."
     SUBAGENT: ClassVar[str] = "A subagent in this thread is still working. {verb} it once it finishes."
+    SCHEDULE: ClassVar[str] = "A schedule's thread can't be archived. Delete the schedule to stop it."
 
     @staticmethod
     def refusal(channel: str, turn_id: int, verb: str = "Archive") -> str | None:
@@ -41,6 +43,12 @@ class ThreadArchiveService:
         if awaits_reply(channel, turn_id):
             return ThreadArchiveService.SUBAGENT.format(verb=verb)
         return None
+
+    @staticmethod
+    def archive_refusal(channel: str, turn_id: int) -> str | None:
+        if channel == Channel.SCHEDULE.value:
+            return ThreadArchiveService.SCHEDULE
+        return ThreadArchiveService.refusal(channel, turn_id)
 
     @staticmethod
     def idle_days() -> int | None:
@@ -69,7 +77,7 @@ class ThreadArchiveService:
             return AutoArchiveResult(days=None, archived=0)
         archived = 0
         for channel, turn_id in Thread.idle_candidates(timedelta(days=days), thread_list_channels()):
-            if self.refusal(channel, turn_id) is not None:
+            if self.archive_refusal(channel, turn_id) is not None:
                 continue
             if Thread.set_archived(channel, turn_id, True):
                 archived += 1
