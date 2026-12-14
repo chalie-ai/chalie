@@ -686,8 +686,6 @@ class MessageProcessor:
                 round(_STEP_COMPACTION_AT * 100),
             )
             self._context_occupied = None
-            if self._swap_oversized_tool_result():
-                return
             self._recover_context(ContextLimit(
                 f"Context at {occupied} of the {window}-token window, at or over "
                 f"{_STEP_COMPACTION_AT:.0%} of it",
@@ -706,8 +704,6 @@ class MessageProcessor:
             self.turn_id, occupied, window, round(occupied * 100 / window), growth,
         )
         self._context_occupied = None
-        if self._swap_oversized_tool_result():
-            return
         self._recover_context(ContextLimit(
             f"Context at {occupied} of the {window}-token window, growing {growth} tokens a step",
             self, window=window, measured=occupied,
@@ -837,6 +833,10 @@ class MessageProcessor:
                 self._context_limit_hits += 1
                 if self._context_limit_hits > _CONTEXT_LIMIT_RECOVERY_LIMIT:
                     raise
+                if self._context_limit_hits == 1:
+                    self._recover_context(limit)
+                    self._context_occupied = None
+                    continue
                 if self._swap_oversized_tool_result():
                     self._context_occupied = None
                     continue
