@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 
 import { system } from '../api';
-import { hasNativeFeature, webPlatformAdapter } from '@chalie/shared';
+import { AuthError, hasNativeFeature, webPlatformAdapter } from '@chalie/shared';
 import { emit } from './useEventBus';
 
 const HEARTBEAT_INTERVAL = 10 * 60 * 1000;
@@ -184,6 +184,12 @@ async function _checkAuth(): Promise<void> {
       _authFailureCb?.();
     }
   } catch (e) {
+    if (e instanceof AuthError) {
+      _authFailureFired = true;
+      stop();
+      _authFailureCb?.();
+      return;
+    }
     console.warn('[heartbeat] auth check failed:', e);
   }
 }

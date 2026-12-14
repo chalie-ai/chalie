@@ -29,6 +29,20 @@ def has_valid_user_token(raw: str | None = None) -> bool:
     return _validate_user_token(raw if raw is not None else _bearer_token())
 
 
+def _wrapper_id() -> str | None:
+    try:
+        from services.wrapper_auth_service import WrapperAuthService
+        return WrapperAuthService().validate_bearer(request)
+    except Exception as e:
+        logger.debug("[Auth] Bearer token validation failed: %s", e)
+        return None
+
+
+def bearer_rejected() -> bool:
+    raw = _bearer_token()
+    return bool(raw) and not _validate_user_token(raw) and not _wrapper_id()
+
+
 def _guard(
     f: Callable[..., "ResponseReturnValue"], *, url_token: bool
 ) -> Callable[..., "ResponseReturnValue"]:
@@ -45,14 +59,10 @@ def _guard(
             g.wrapper_id = None
             return f(*args, **kwargs)
 
-        try:
-            from services.wrapper_auth_service import WrapperAuthService
-            wrapper_id = WrapperAuthService().validate_bearer(request)
-            if wrapper_id:
-                g.wrapper_id = wrapper_id
-                return f(*args, **kwargs)
-        except Exception as e:
-            logger.debug("[Auth] Bearer token validation failed: %s", e)
+        wrapper_id = _wrapper_id()
+        if wrapper_id:
+            g.wrapper_id = wrapper_id
+            return f(*args, **kwargs)
 
         return {"error": "invalid_token"}, 401
 

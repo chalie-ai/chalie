@@ -81,6 +81,12 @@ function hardRedirect(to: string): false {
   return false;
 }
 
+function redirectToLogin(): false {
+  return hardRedirect(
+    '/login/?next=' + encodeURIComponent(window.location.pathname + window.location.search),
+  );
+}
+
 router.beforeEach(async (to) => {
   const { useShellStore } = await import('./stores/shell');
   const shell = useShellStore();
@@ -89,7 +95,10 @@ router.beforeEach(async (to) => {
   try {
     status = await system.authStatus();
   } catch (err) {
-    if (err instanceof HttpError || err instanceof AuthError) {
+    if (err instanceof AuthError) {
+      return redirectToLogin();
+    }
+    if (err instanceof HttpError) {
       return hardRedirect('/on-boarding/');
     }
     return true;
@@ -101,9 +110,7 @@ router.beforeEach(async (to) => {
     return hardRedirect('/on-boarding/');
   }
   if (!has_session || vault_state === 'locked') {
-    return hardRedirect(
-      '/login/?next=' + encodeURIComponent(window.location.pathname + window.location.search),
-    );
+    return redirectToLogin();
   }
 
   if (!has_providers) {

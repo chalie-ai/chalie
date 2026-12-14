@@ -10,7 +10,7 @@ from werkzeug.security import generate_password_hash
 from services.auth_service import AuthService
 from contracts.constants.auth import LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_SECONDS
 from services.auth_token_service import AuthTokenService
-from .auth import has_valid_user_token
+from .auth import bearer_rejected, has_valid_user_token
 from .dto import Error, expects, responds, register_dto
 from .dto.auth import (
     AuthStatus,
@@ -50,9 +50,12 @@ _APP_REDIRECT_URI = "chalie://auth"
 class AuthStatusResource(Resource):
     @user_auth_ns.doc(description="Check whether master account exists, providers are configured, and the caller holds a valid bearer token; returns vault_state.")
     @user_auth_ns.response(200, "Auth status", _m["AuthStatus"])
+    @user_auth_ns.response(401, "Invalid bearer token", _m["Error"])
     @user_auth_ns.response(500, "Failed to check auth status", _m["Error"])
     @responds(AuthStatus)
     def get(self) -> AuthStatus | ResponseReturnValue:
+        if bearer_rejected():
+            return {"error": "invalid_token"}, 401
         try:
             from services.database import Database
 

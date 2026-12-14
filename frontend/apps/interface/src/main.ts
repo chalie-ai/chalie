@@ -25,7 +25,11 @@ async function signInGate(): Promise<boolean> {
   try {
     status = await system.authStatus();
   } catch (err) {
-    if (!(err instanceof HttpError || err instanceof AuthError)) return true;
+    if (err instanceof AuthError) {
+      redirectToLogin();
+      return false;
+    }
+    if (!(err instanceof HttpError)) return true;
     window.location.replace('/on-boarding/');
     return false;
   }
