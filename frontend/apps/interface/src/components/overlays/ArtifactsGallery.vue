@@ -8,6 +8,7 @@ const artifacts = useArtifactsStore();
 const query = ref('');
 const panelRef = ref<HTMLElement | null>(null);
 const bodyRef = ref<HTMLElement | null>(null);
+const scrimRef = ref<HTMLElement | null>(null);
 
 const rows = computed(() => {
   const needle = query.value.trim().toLowerCase();
@@ -28,11 +29,16 @@ function onKeydown(e: KeyboardEvent): void {
   close();
 }
 
+function onClick(e: MouseEvent): void {
+  if (e.target === scrimRef.value) close();
+}
+
 watch(
   () => artifacts.galleryOpen,
   async (open) => {
     if (!open) {
       window.removeEventListener('keydown', onKeydown, true);
+      window.removeEventListener('click', onClick, true);
       query.value = '';
       if (!artifacts.previewName && opener?.isConnected) opener.focus();
       opener = null;
@@ -41,6 +47,7 @@ watch(
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     void artifacts.load();
     window.addEventListener('keydown', onKeydown, true);
+    window.addEventListener('click', onClick, true);
     await nextTick();
     panelRef.value?.focus();
   },
@@ -48,12 +55,13 @@ watch(
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown, true);
+  window.removeEventListener('click', onClick, true);
 });
 </script>
 
 <template>
   <template v-if="artifacts.galleryOpen">
-    <div class="artifacts-gallery__scrim" aria-hidden="true" @click="close()"></div>
+    <div ref="scrimRef" class="artifacts-gallery__scrim" aria-hidden="true"></div>
 
     <section
       ref="panelRef"

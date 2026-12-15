@@ -45,7 +45,7 @@ onBeforeUnmount(() => {
 
 <template>
   <article ref="cardRef" class="artifact-card">
-    <div class="artifact-card__preview" aria-hidden="true" @click="artifacts.openPreview(item.name)">
+    <div class="artifact-card__preview" aria-hidden="true">
       <iframe
         v-if="frameSrc"
         class="artifact-card__frame"
@@ -104,6 +104,7 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .artifact-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -157,6 +158,17 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    aspect-ratio: 1.618 / 1;
+    z-index: 1;
+    cursor: pointer;
+  }
 }
 
 .artifact-card__footer {
