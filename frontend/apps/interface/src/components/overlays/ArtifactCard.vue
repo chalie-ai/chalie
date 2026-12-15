@@ -45,12 +45,7 @@ onBeforeUnmount(() => {
 
 <template>
   <article ref="cardRef" class="artifact-card">
-    <button
-      type="button"
-      class="artifact-card__preview"
-      :aria-label="`Open preview of ${item.name}`"
-      @click="artifacts.openPreview(item.name)"
-    >
+    <div class="artifact-card__preview" aria-hidden="true" @click="artifacts.openPreview(item.name)">
       <iframe
         v-if="frameSrc"
         class="artifact-card__frame"
@@ -59,7 +54,7 @@ onBeforeUnmount(() => {
         sandbox="allow-scripts"
         tabindex="-1"
       />
-    </button>
+    </div>
 
     <div class="artifact-card__body">
       <button
@@ -131,10 +126,6 @@ onBeforeUnmount(() => {
   overflow: hidden;
   background: var(--cell);
   cursor: pointer;
-}
-
-.artifact-card__preview:focus-visible {
-  outline-offset: -2px;
 }
 
 .artifact-card__frame {

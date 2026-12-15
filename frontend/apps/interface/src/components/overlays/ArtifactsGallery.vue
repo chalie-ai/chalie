@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useArtifactsStore } from '../../stores/artifacts';
 import ArtifactCard from './ArtifactCard.vue';
 
@@ -15,29 +15,39 @@ const rows = computed(() => {
   return artifacts.items.filter((item) => item.name.toLowerCase().includes(needle));
 });
 
+let opener: HTMLElement | null = null;
+
 function close(): void {
   artifacts.closeGallery();
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && artifacts.galleryOpen) close();
+  if (e.key !== 'Escape' || !artifacts.galleryOpen) return;
+  e.preventDefault();
+  e.stopPropagation();
+  close();
 }
 
 watch(
   () => artifacts.galleryOpen,
   async (open) => {
-    if (!open) return;
+    if (!open) {
+      window.removeEventListener('keydown', onKeydown, true);
+      query.value = '';
+      if (!artifacts.previewName && opener?.isConnected) opener.focus();
+      opener = null;
+      return;
+    }
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     void artifacts.load();
+    window.addEventListener('keydown', onKeydown, true);
     await nextTick();
     panelRef.value?.focus();
   },
 );
 
-onMounted(() => {
-  document.addEventListener('keydown', onKeydown);
-});
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keydown', onKeydown, true);
 });
 </script>
 
