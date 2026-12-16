@@ -11,7 +11,7 @@ export interface WsPingEvent {
   type: 'ping';
 }
 
-export type WsTurnStatus = 'updated' | 'deleted' | 'provider_retry' | 'context_size';
+export type WsTurnStatus = 'updated' | 'deleted' | 'context_size';
 export interface WsTurnSignal {
   status: WsTurnStatus;
   type?: string | null;
@@ -384,14 +384,14 @@ export class WebSocketService {
 
   send(
     text: string,
-    onSendFailure: (message: string) => void = () => {
+    onSendFailure: () => void = () => {
     },
     files: File[] = [],
     threadId: number | null = null,
     type: string = ConfigType.USER,
   ): Promise<TurnSendResult | null> {
     if (!this.isConnected) {
-      onSendFailure('Not connected. Please wait...');
+      onSendFailure();
       return Promise.resolve(null);
     }
     return this.postChat(text, files, threadId, onSendFailure, type);
@@ -401,7 +401,7 @@ export class WebSocketService {
     text: string,
     files: File[],
     threadId: number | null,
-    onSendFailure: (message: string) => void,
+    onSendFailure: () => void,
     type: string = ConfigType.USER,
   ): Promise<TurnSendResult | null> {
     const form = new FormData();
@@ -413,7 +413,7 @@ export class WebSocketService {
       .upload<{ result: TurnSendResult }>(path, form)
       .then((body) => body.result)
       .catch(() => {
-        onSendFailure('Chat request failed.');
+        onSendFailure();
         return null;
       });
   }

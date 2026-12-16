@@ -3,14 +3,12 @@ import { Icon } from '@chalie/shared';
 import { computed, reactive, ref } from 'vue';
 import type { List, ListItem } from '../api/lists';
 import { lists as listsApi } from '../api/lists';
-import { useToast } from '../composables/useToast';
 import { useBrainAction } from '../composables/useBrainAction';
 import { useConfirm } from '../composables/useConfirm';
 import { useBrainResource } from '../composables/useBrainResource';
 import BrainModal from '../ui/BrainModal.vue';
 import { HttpError, LoadingSkeleton } from '@chalie/shared';
 
-const { show: showToast } = useToast();
 const { run } = useBrainAction();
 const { confirm } = useConfirm();
 
@@ -44,7 +42,7 @@ async function fetchListDetail(list: List): Promise<void> {
   try {
     list.items = await listsApi.items(list.id);
   } catch {
-    showToast('Failed to load list items', 'error');
+    console.warn('[ListsView] Failed to load list items');
   }
 }
 
@@ -57,7 +55,6 @@ function toggle(list: List): void {
 async function toggleItem(list: List, item: ListItem, checked: boolean): Promise<void> {
   const { ok } = await run(() => listsApi.toggleItem(list.id, item.id, checked), {
     failMsg: 'Failed to update item',
-    networkMsg: 'Failed to update item',
   });
   if (ok) item.checked = checked;
 }
@@ -76,7 +73,7 @@ async function addItem(list: List, text: string): Promise<void> {
     await listsApi.addItem(list.id, text);
     await fetchListDetail(list);
   } catch (e) {
-    if (!(e instanceof HttpError)) showToast('Failed to add item', 'error');
+    if (!(e instanceof HttpError)) console.warn('[ListsView] Failed to add item', e);
   }
 }
 
@@ -88,7 +85,6 @@ function openRename(list: List): void {
 
 async function createList(): Promise<void> {
   const { ok } = await run(() => listsApi.create(newListName.value.trim()), {
-    success: 'List created',
     failMsg: 'Failed to create list',
   });
   if (ok) {
@@ -101,7 +97,6 @@ async function renameList(): Promise<void> {
   const id = renameId.value;
   if (id == null) return;
   const { ok } = await run(() => listsApi.rename(id, renameName.value.trim()), {
-    success: 'List renamed',
     failMsg: 'Failed to rename',
   });
   if (ok) {
@@ -119,7 +114,6 @@ async function deleteList(list: List): Promise<void> {
   });
   if (!ok) return;
   const { ok: done } = await run(() => listsApi.delete(list.id), {
-    success: 'List deleted',
     failMsg: 'Delete failed',
   });
   if (done) await load();

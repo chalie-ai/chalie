@@ -5,11 +5,8 @@ import type { Capability, CapabilityField, CapabilityStatus, SetupFailureReason 
 import { capabilities } from '../api/capabilities';
 import { apiErrorMessage } from '../api/http';
 import { HttpError, LoadingSkeleton } from '@chalie/shared';
-import { useToast } from '../composables/useToast';
 import { useBrainResource } from '../composables/useBrainResource';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
-
-const { show: showToast } = useToast();
 
 const {
   data: caps,
@@ -158,7 +155,6 @@ async function followSetup(cap: Capability): Promise<void> {
   waitingNote.value = null;
   waitingCode.value = null;
   if (s.connected) {
-    showToast(formConnected.value ? 'Settings saved' : 'Capability connected', 'success');
     viewMode.value = 'list';
     await load();
     return;
@@ -172,7 +168,12 @@ async function cancelSetup(c: Capability): Promise<void> {
   try {
     await capabilities.disconnect(c.id);
   } catch (e) {
-    showToast(e instanceof HttpError ? 'Failed to cancel the setup' : 'Network error', 'error');
+    console.warn(
+      e instanceof HttpError
+        ? '[CapabilitiesView] Failed to cancel the setup'
+        : '[CapabilitiesView] Network error',
+      e,
+    );
   }
   viewMode.value = 'list';
   await load();
@@ -181,10 +182,14 @@ async function cancelSetup(c: Capability): Promise<void> {
 async function disconnect(c: Capability): Promise<void> {
   try {
     await capabilities.disconnect(c.id);
-    showToast('Capability disconnected', 'success');
     await load();
   } catch (e) {
-    showToast(e instanceof HttpError ? 'Failed to disconnect' : 'Network error', 'error');
+    console.warn(
+      e instanceof HttpError
+        ? '[CapabilitiesView] Failed to disconnect'
+        : '[CapabilitiesView] Network error',
+      e,
+    );
   }
 }
 </script>
