@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { LoadingSkeleton } from '@chalie/shared';
+import { Icon, LoadingSkeleton } from '@chalie/shared';
 import type { ThreadBlock } from '../../api/conversation';
 import { useSessionStore } from '../../stores/session';
 import { useProjectsStore } from '../../stores/projects';
@@ -150,6 +150,9 @@ onBeforeUnmount(() => {
     tabindex="-1"
   >
     <div class="thread-list__head">
+      <button v-if="sidebar.showing" type="button" class="btn btn-primary thread-list__new" @click="session.openNewThread(null)">
+        <Icon name="plus" :size="16" />New thread
+      </button>
       <div class="thread-list__tabs" role="group" aria-label="Show">
         <button type="button" :aria-pressed="!session.listArchived" @click="session.showList(false)">Active</button>
         <button type="button" :aria-pressed="session.listArchived" @click="session.showList(true)">
@@ -191,8 +194,14 @@ onBeforeUnmount(() => {
 
 .thread-list__head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   margin-bottom: var(--space-md);
+}
+
+.thread-list__new {
+  margin-bottom: var(--space-lg);
+  font-size: var(--fs-mono);
 }
 
 .thread-list__tabs {
