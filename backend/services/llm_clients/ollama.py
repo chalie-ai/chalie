@@ -13,6 +13,7 @@ import requests
 from configs.enums.thinking_level import ThinkingLevel
 from contracts.provider_client import ProviderClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import OLLAMA_THINK
 from exceptions import (
@@ -221,14 +222,17 @@ class OllamaClient(ProviderClient):
 
     def _handle_http_error(self, exc: httpx.HTTPStatusError) -> None:
         status = exc.response.status_code
+        retry_after = retry_after_from_exc(exc)
         if status == 429:
-            raise RateLimitError(str(exc), provider='ollama') from exc
+            raise RateLimitError(str(exc), provider='ollama', retry_after_s=retry_after) from exc
         if status == 413:
             raise ContextLimit(
                 f"Ollama rejected payload with HTTP 413 (model={self.model})",
                 provider='ollama',
             ) from exc
-        raise ProviderResponseError(str(exc), response_code=status, provider='ollama') from exc
+        raise ProviderResponseError(
+            str(exc), response_code=status, provider='ollama', retry_after_s=retry_after,
+        ) from exc
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         url = f"{self.host}/api/chat"

@@ -54,10 +54,12 @@ class ContextLimit(ProviderError):
 
 class ProviderResponseError(ProviderError):
 
-    def __init__(self, message: str, response_code: int = 0, provider: str = "") -> None:
+    def __init__(self, message: str, response_code: int = 0, provider: str = "",
+                 *, retry_after_s: float | None = None) -> None:
         super().__init__(message)
         self.response_code = response_code
         self.provider = provider
+        self.retry_after_s = retry_after_s
 
 
 class ProviderTimeoutError(ProviderResponseError):
@@ -65,10 +67,11 @@ class ProviderTimeoutError(ProviderResponseError):
 
 
 class RateLimitError(ProviderResponseError):
-    """HTTP 429 — rate limit. A typed provider error; not retried at this layer."""
+    """HTTP 429 from a provider; may carry the wait the provider asked for."""
 
-    def __init__(self, message: str, provider: str = "") -> None:
-        super().__init__(message, response_code=429, provider=provider)
+    def __init__(self, message: str, provider: str = "",
+                 *, retry_after_s: float | None = None) -> None:
+        super().__init__(message, response_code=429, provider=provider, retry_after_s=retry_after_s)
 
 
 class ProviderRetriesExhaustedError(ProviderResponseError):
