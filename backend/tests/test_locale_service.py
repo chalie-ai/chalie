@@ -3,10 +3,13 @@ from datetime import datetime, timezone
 
 import pytest
 
+from contracts.constants.auth import MASTER_USER_ID
+
 
 def _seed_telemetry(db: sqlite3.Connection, **kwargs: object) -> None:
+    from contracts.constants.auth import MASTER_USER_ID
     from services.telemetry_service import TelemetryService
-    TelemetryService.write(dict(kwargs))
+    TelemetryService.write(MASTER_USER_ID, dict(kwargs))
 
 
 @pytest.mark.unit
@@ -14,16 +17,16 @@ class TestLocaleServiceReads:
     def test_reads_stored_values(self, db: sqlite3.Connection) -> None:
         _seed_telemetry(db, timezone="Europe/Malta")
         from services.locale_service import get_timezone
-        assert get_timezone().key == "Europe/Malta"
+        assert get_timezone(MASTER_USER_ID).key == "Europe/Malta"
 
     def test_defaults_when_empty(self, db: sqlite3.Connection) -> None:
         from services.locale_service import get_timezone
-        assert get_timezone().key == "UTC"
+        assert get_timezone(MASTER_USER_ID).key == "UTC"
 
     def test_invalid_timezone_falls_back_to_utc(self, db: sqlite3.Connection) -> None:
         _seed_telemetry(db, timezone="Not/A/Zone")
         from services.locale_service import get_timezone
-        assert get_timezone().key == "UTC"
+        assert get_timezone(MASTER_USER_ID).key == "UTC"
 
 
 @pytest.mark.unit

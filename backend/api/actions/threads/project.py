@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -37,13 +38,14 @@ class ThreadsProject(Action):
         channel = ThreadScope.from_query().channel
         change = cast("ThreadProjectChange", data)
         turn_id = cast("int", id)
-        thread = Thread.of(channel, turn_id)
+        user_id = cast(int, g.user_id)
+        thread = Thread.owned(channel, turn_id, user_id)
         if thread is None:
             raise NotFoundError("Thread not found")
         if thread.archived:
             raise ThreadArchived(channel, turn_id)
-        if change.project_id is not None and Project.get(change.project_id) is None:
-            return ThreadProject.failure(_PROJECT_MISSING), 422
+        if change.project_id is not None and Project.owned(change.project_id, user_id) is None:
+            raise NotFoundError(_PROJECT_MISSING)
         if not Thread.set_project(channel, turn_id, change.project_id):
             raise NotFoundError("Thread not found")
         return ThreadProject(thread_id=turn_id, project_id=change.project_id).single()

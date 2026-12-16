@@ -130,7 +130,8 @@ class TranscriptService:
     ) -> int:
         row = Transcript(
             channel=self.mp.channel, role=role, content=content,
-            turn_id=self.mp.turn_id, thread_id=Thread.ensure(self.mp.channel, self.mp.turn_id),
+            turn_id=self.mp.turn_id,
+            thread_id=Thread.ensure(self.mp.channel, self.mp.turn_id, self.mp.config.user_id),
             settled=settled, xml_migrated=1,
             deliberation_score=0.0,
             tool_call_id=tool_call_id, joined=int(joined),

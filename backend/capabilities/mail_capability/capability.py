@@ -54,11 +54,11 @@ _K_WATERMARK = _K_IMAP_WATERMARK
 
 class MailCapability(AbstractCapability):
 
-    def __init__(self) -> None:
-        super().__init__(_MANIFEST_PATH)
-        self._imap_handler = ImapHandler()
-        self._caldav_handler = CaldavHandler()
-        self._carddav_handler = CarddavHandler()
+    def __init__(self, user_id: int) -> None:
+        super().__init__(_MANIFEST_PATH, user_id)
+        self._imap_handler = ImapHandler(user_id)
+        self._caldav_handler = CaldavHandler(user_id)
+        self._carddav_handler = CarddavHandler(user_id)
         self._imap_ok: bool = False
         self._caldav_ok: bool = False
         self._carddav_ok: bool = False

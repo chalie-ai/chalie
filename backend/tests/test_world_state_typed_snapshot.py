@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
+from contracts.constants.auth import MASTER_USER_ID
 from services.world_state import WorldState, Signal
 
 
@@ -18,7 +19,7 @@ class TestWorldStateTypedSnapshot:
         with patch('services.memory_store.get_shared_store', return_value=cold_cache), \
              patch('services.memory_client.MemoryClientService.create_connection',
                    return_value=cold_cache):
-            yield WorldState()
+            yield WorldState(MASTER_USER_ID)
 
     def test_absorb_user_message_updates_snapshot(self, ws: WorldState) -> None:
         sig = Signal(source="ws", kind="user_message", payload={"text": "hello"})

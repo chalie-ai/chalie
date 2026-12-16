@@ -26,8 +26,9 @@ class ArtifactAgentConfig(CodeAgentConfig):
     """The coding agent confined to one artifact file, whose path it reads back
     from the tool call that spawned it."""
 
-    def __init__(self, policy_channel: "PolicyChannel") -> None:
+    def __init__(self, user_id: int, policy_channel: "PolicyChannel") -> None:
         super().__init__(
+            user_id,
             policy_channel,
             channel=Channel.DELEGATE_ARTIFACT_AGENT.value,
             role="artifact_agent",

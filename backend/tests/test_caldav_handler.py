@@ -1,26 +1,4 @@
 # mypy: disable-error-code=no-untyped-call
-"""
-Feature tests for :class:`capabilities.mail_capability.caldav_handler.CaldavHandler`.
-
-The CalDAV-to-``scheduled_items`` mirror was ripped out entirely (the
-dumb-cron rewrite made ``scheduled_items`` a prompt-only table with zero
-CalDAV columns). Calendar reads (``list_events`` / ``get_event``) have since
-been re-homed onto direct, live CalDAV queries — their behavioral proof runs
-against a live CalDAV server in the feature-test slice, not here.
-``find_free_slots`` and ``get_attendees`` computed over the removed mirror and
-have no live replacement in scope; they stay registered but return one honest
-"unsupported" error.
-
-Coverage (parsing + error-shape units; no network):
-    1.  ``parse_event`` — timed event fields are populated correctly.
-    2.  ``parse_event`` — DURATION used when DTEND absent.
-    3.  ``find_free_slots`` — returns the unsupported-operation error.
-    4.  ``get_attendees`` — returns the same unsupported-operation error.
-    5.  ``create_event`` — returns error when summary missing.
-    6.  ``open_client`` — raises RuntimeError when caldav unavailable.
-
-All tests are marked ``@pytest.mark.unit``.
-"""
 
 from __future__ import annotations
 
@@ -36,14 +14,10 @@ if TYPE_CHECKING:
 _UTC = datetime.timezone.utc
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _make_handler() -> "CaldavHandler":
     from capabilities.mail_capability.caldav_handler import CaldavHandler
-    return CaldavHandler()
+    from contracts.constants.auth import MASTER_USER_ID
+    return CaldavHandler(MASTER_USER_ID)
 
 
 def _dt(year: int, month: int, day: int, hour: int = 0, minute: int = 0) -> datetime.datetime:
@@ -57,7 +31,6 @@ def _build_ical_resource(
     dtend: datetime.datetime | None = None,
     attendees: list[str] | None = None,
 ) -> MagicMock:
-    """Build a mock caldav resource wrapping a real icalendar object."""
     import icalendar
 
     cal = icalendar.Calendar()
@@ -83,7 +56,6 @@ def _build_duration_resource(
     dtstart: datetime.datetime,
     duration: datetime.timedelta,
 ) -> MagicMock:
-    """Build a mock resource with DURATION instead of DTEND."""
     import icalendar
 
     cal = icalendar.Calendar()
@@ -97,11 +69,6 @@ def _build_duration_resource(
     resource = MagicMock()
     resource.icalendar_instance = cal
     return resource
-
-
-# ---------------------------------------------------------------------------
-# parse_event tests
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
@@ -137,11 +104,6 @@ class TestParseEvent:
 
 
 
-# ---------------------------------------------------------------------------
-# find_free_slots / get_attendees — out-of-scope stubs (no live replacement)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.unit
 class TestUnsupportedOps:
     def test_find_free_slots_returns_unsupported_error(self) -> None:
@@ -169,11 +131,6 @@ class TestUnsupportedOps:
         assert result.get("error") == _ERR_OP_UNSUPPORTED
 
 
-# ---------------------------------------------------------------------------
-# create_event validation tests (no real server)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.unit
 class TestCreateEvent:
     def test_returns_error_when_summary_missing(self) -> None:
@@ -189,11 +146,6 @@ class TestCreateEvent:
 
 
 
-# ---------------------------------------------------------------------------
-# open_client test
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.unit
 class TestOpenClient:
     def test_raises_when_caldav_unavailable(self) -> None:
@@ -204,10 +156,6 @@ class TestOpenClient:
             with pytest.raises(RuntimeError, match="caldav"):
                 handler.open_client("https://example.com", "user", "pass")
 
-
-# ---------------------------------------------------------------------------
-# _resolve_window — list window bounds (whole-day upper bound + inversion guard)
-# ---------------------------------------------------------------------------
 
 _NOW = _dt(2026, 7, 12, 12, 0)
 
@@ -224,8 +172,6 @@ class TestResolveWindow:
             return handler._resolve_window(params)
 
     def test_date_only_upper_bound_covers_whole_day(self) -> None:
-        # CalendarAbility resolves a bare date / day-name to midnight; the window
-        # must extend through the whole day, else that day's afternoon is missed.
         _start, end = self._window({"date_to": "2026-08-01T00:00:00+00:00"})
         assert end == _dt(2026, 8, 2, 0, 0)
 
@@ -234,11 +180,9 @@ class TestResolveWindow:
         assert end == _dt(2026, 8, 1, 15, 30)
 
     def test_lone_past_upper_bound_is_swapped_not_inverted(self) -> None:
-        # Only date_to, in the past → start defaults to now; the window would
-        # invert and be handed to date_search. It must be swapped to stay valid.
         start, end = self._window({"date_to": "2026-06-01T00:00:00+00:00"})
         assert start < end
-        assert start == _dt(2026, 6, 2, 0, 0)  # whole-day applied before the swap
+        assert start == _dt(2026, 6, 2, 0, 0)
         assert end == _NOW
 
     def test_default_window_is_now_plus_seven_days(self) -> None:
@@ -247,32 +191,21 @@ class TestResolveWindow:
         assert end == _NOW + datetime.timedelta(days=7)
 
     def test_non_utc_user_same_day_window_extended(self) -> None:
-        # Non-UTC user: bare date '2026-07-19' in Europe/Malta (+02:00) parses to
-        # 2026-07-18T22:00:00Z. Local-midnight must still trigger the extension so
-        # the window covers the whole local day.
         with patch(
             "services.locale_service.get_timezone_name", return_value="Europe/Malta"
         ):
             _start, end = self._window(
                 {"date_from": "2026-07-18T22:00:00+00:00", "date_to": "2026-07-18T22:00:00+00:00"},
             )
-        # '2026-07-18T22:00:00Z' is 2026-07-19 00:00 in Europe/Malta → extended by 1 day
         expected_end = _dt(2026, 7, 19, 22, 0)
         assert end == expected_end
 
     def test_non_utc_non_midnight_not_extended(self) -> None:
-        # Non-midnight explicit time (08:30 UTC) must NOT be extended, even for a
-        # non-UTC user — the user explicitly set a time of day.
         with patch(
             "services.locale_service.get_timezone_name", return_value="Europe/Malta"
         ):
             _start, end = self._window({"date_to": "2026-07-19T08:30:00+00:00"})
         assert end == _dt(2026, 7, 19, 8, 30)
-
-# ---------------------------------------------------------------------------
-# _representative_per_uid — recurrence occurrences collapse to one occurrence
-# ---------------------------------------------------------------------------
-
 
 @pytest.mark.unit
 class TestRepresentativePerUid:
@@ -280,9 +213,9 @@ class TestRepresentativePerUid:
         handler = _make_handler()
         soon = _dt(2026, 7, 13, 9, 0)
         events = [
-            _ev("series", "Standup", _dt(2026, 7, 2, 9, 0)),   # past occurrence
-            _ev("series", "Standup", soon),                    # soonest upcoming
-            _ev("series", "Standup", _dt(2026, 7, 20, 9, 0)),  # later upcoming
+            _ev("series", "Standup", _dt(2026, 7, 2, 9, 0)),
+            _ev("series", "Standup", soon),
+            _ev("series", "Standup", _dt(2026, 7, 20, 9, 0)),
         ]
         result = handler._representative_per_uid(events, _NOW)
         assert len(result) == 1
@@ -316,11 +249,6 @@ class TestRepresentativePerUid:
         ]
         result = handler._representative_per_uid(events, _NOW)
         assert len(result) == 2
-
-
-# ---------------------------------------------------------------------------
-# _ambiguous_title_error — the message carries every candidate uid
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit

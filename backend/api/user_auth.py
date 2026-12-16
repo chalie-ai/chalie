@@ -98,17 +98,14 @@ class AuthStatusResource(Resource):
 
             account = None
             if token_user_id is not None:
-                row = conn.execute(
-                    "SELECT id, username, name, avatar FROM users WHERE id = ?",
-                    (token_user_id,),
-                ).fetchone()
-                if row is not None:
+                user = User.get(token_user_id)
+                if user is not None:
                     account = AuthAccount(
-                        id=int(cast(int, row[0])),
-                        username=str(row[1]),
-                        name=str(row[2]) if row[2] is not None else None,
-                        avatar=str(row[3]),
-                        is_master=token_user_id == MASTER_USER_ID,
+                        id=cast(int, user.id),
+                        username=user.username,
+                        name=user.name,
+                        avatar=user.avatar,
+                        is_master=user.is_master,
                     )
 
             return AuthStatus(
@@ -150,12 +147,10 @@ class RegisterResource(Resource):
                     return {"error": "Master account already exists"}, 409
 
                 password_hash = generate_password_hash(password)
-                cursor = conn.execute(
-                    "INSERT INTO users (username, password_hash, avatar) "
-                    "VALUES (?, ?, ?)",
-                    (username, password_hash, User.random_avatar()),
-                )
-                user_id = int(cursor.lastrowid or 0)
+                user_id = User.create(username, password_hash, None, User.random_avatar())
+
+            from services.policy_manager import PolicyManager
+            PolicyManager().seed_account(user_id)
 
             vault = get_vault_service()
             try:

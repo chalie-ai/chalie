@@ -57,12 +57,14 @@ class CodeAgentConfig(ProcessorConfig):
 
     def __init__(
         self,
+        user_id: int,
         policy_channel: "PolicyChannel",
         *,
         channel: str = Channel.DELEGATE_CODE_AGENT.value,
         role: str = "code_agent",
     ) -> None:
         super().__init__(
+            user_id=user_id,
             channel=channel,
             role=role,
             policy_channel=policy_channel,
@@ -75,8 +77,6 @@ class CodeAgentConfig(ProcessorConfig):
             suppress_history=False,
             memory_seed=True,
         )
-        # The spawning turn rebinds ``channel`` to the subagent's own; the
-        # prompt is chosen by the kind's bare channel.
         object.__setattr__(self, "prompt_channel", Channel.DELEGATE_CODE_AGENT.value)
 
     @property

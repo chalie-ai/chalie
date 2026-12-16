@@ -4,12 +4,14 @@ import os
 import sqlite3
 from typing import TYPE_CHECKING, cast
 
-from flask import request
+from flask import g, request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
+from contracts.constants.auth import MASTER_USER_ID
 from models.memory import MemoryRow
 from models.tool_call import ToolCall
+from models.user import User
 from services.turn_compaction_service import COMPACTIONS
 from services.file_mapper_service import FileMapperService
 from services.llm_log_service import LlmLogService, VALID_WINDOWS
@@ -77,9 +79,9 @@ def _health() -> Health:
     return Health(status="ok", version=APP_VERSION)
 
 
-def _persist_heartbeat(data: dict[str, object]) -> None:
+def _persist_heartbeat(data: dict[str, object], user_id: int) -> None:
     from services.client_context_service import ClientContextService
-    ClientContextService().save(data)
+    ClientContextService().save(data, user_id)
 
 
 @health_ns.route("/health")
@@ -100,7 +102,7 @@ class HealthResource(Resource):
         data = dto.model_dump(mode="json")
         try:
             if data:
-                _persist_heartbeat(data)
+                _persist_heartbeat(data, cast(int, g.user_id))
         except Exception as e:
             logger.warning(f"[HEALTH] Failed to save client context: {e}")
         return _health()
@@ -163,7 +165,7 @@ class SystemStatusResource(Resource):
                 memory_store_error = str(e)
 
             try:
-                storage["memories"] = MemoryRow.count()
+                storage["memories"] = MemoryRow.count(cast(int, g.user_id))
             except sqlite3.OperationalError as e:
                 logger.warning(f"[SYSTEM] Count query failed for 'memories': {e}")
                 storage["memories"] = -1
@@ -206,7 +208,9 @@ class ObservabilityRecordsResource(Resource):
 
             q = (request.args.get("q", "") or "").strip()[:200] or None
 
-            records, has_more = MemoryRow.records_page(offset, _RECORDS_LIMIT, q)
+            records, has_more = MemoryRow.records_page(
+                cast(int, g.user_id), offset, _RECORDS_LIMIT, q
+            )
             rows: list[dict[str, object]] = [
                 {
                     "id": record.id,
@@ -268,6 +272,7 @@ class ObservabilityToolsResource(Resource):
 class ObservabilityTokenUsageResource(Resource):
     @require_auth
     @system_ns.param("window", "hour | day | week | month | lifetime (default day)", _in="query")
+    @system_ns.param("account", "user id or 'all' — master only; defaults to the master's own usage", _in="query")
     @system_ns.response(200, "Token usage (opaque service-owned body)")
     @system_ns.response(422, "Invalid window", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve token usage data", model=_S["Error"])
@@ -277,8 +282,23 @@ class ObservabilityTokenUsageResource(Resource):
         window = request.args.get("window", "day")
         if window not in VALID_WINDOWS:
             return error(f"Invalid window '{window}'. Use: {', '.join(sorted(VALID_WINDOWS))}", 422)
+        caller_id = cast(int, g.user_id)
+        user_id: int | None = caller_id
+        all_accounts = False
+        if caller_id == MASTER_USER_ID:
+            account = (request.args.get("account") or "").strip()
+            if account == "all":
+                user_id, all_accounts = None, True
+            elif account:
+                try:
+                    chosen = int(account)
+                except ValueError:
+                    return error("Unknown account", 404)
+                if User.get(chosen) is None:
+                    return error("Unknown account", 404)
+                user_id = chosen
         try:
-            return LlmLogService.token_usage(window=window)
+            return LlmLogService.token_usage(window=window, user_id=user_id, all_accounts=all_accounts)
         except Exception as e:
             logger.exception(f"[REST API] observability/token-usage error: {e}")
             return error("Failed to retrieve token usage data", 500)
@@ -296,11 +316,12 @@ class ObservabilityWorldStateResource(Resource):
             from services.prompt_service import PromptService
             from services.telemetry_service import TelemetryService
 
+            user_id = cast(int, g.user_id)
             return {
                 "inputs": {
-                    "telemetry": TelemetryService.read().as_dict(),
+                    "telemetry": TelemetryService.read(user_id).as_dict(),
                 },
-                "rendered": PromptService.locale_line(),
+                "rendered": PromptService.locale_line(user_id),
             }
         except Exception:
             logger.exception("[REST API] observability/world-state error")

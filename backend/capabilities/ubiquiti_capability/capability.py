@@ -25,8 +25,8 @@ _K_SESSION = "ubiquiti:session"
 
 class UbiquitiCapability(AbstractCapability):
 
-    def __init__(self) -> None:
-        super().__init__(_MANIFEST_PATH)
+    def __init__(self, user_id: int) -> None:
+        super().__init__(_MANIFEST_PATH, user_id)
         self._url: str = ""
         self._username: str = ""
         self._password: str = ""

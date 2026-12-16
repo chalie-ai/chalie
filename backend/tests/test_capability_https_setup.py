@@ -1,22 +1,3 @@
-"""Feature tests: setting up a capability against a server that serves HTTPS.
-
-The UniFi console is a real server on loopback that answers the UniFi OS
-sign-in the way a console does for a UI.com account: the right username and
-password get a session cookie and a CSRF token, or, for an account with 2FA
-on, a 499 and a half-made sign-in that only the account's current code
-finishes; any other pair gets 403 with the console's own "invalid username or
-password" body, and the API answers only a request that carries a session it
-handed out. A test can set the code the account wants, force a refusal, and
-have the console refuse a session it still knows. The Home Assistant server
-answers its API only for the right access token. Both present a certificate
-this machine does not trust unless a test says it does, and both record the
-method, path and status of every request they answer, nothing more.
-
-The setup, status and detail endpoints, the vault and the database are the real
-ones, so each test drives the same path the Brain's capability form does:
-save the settings, then read them back to draw the form again.
-"""
-
 from __future__ import annotations
 
 import json
@@ -36,6 +17,7 @@ from werkzeug.test import TestResponse
 
 import capabilities
 import services.vault_service as vault_module
+from contracts.constants.auth import MASTER_USER_ID
 from services.memory_store import MemoryStore
 from services.vault_service import _vault_state, get_vault_service
 
@@ -44,11 +26,9 @@ pytestmark = pytest.mark.unit
 _VAULT_PASSWORD = "test-password"
 
 USERNAME = "chalie-local"
-# The spaces at its ends are part of the password: the console takes it only exactly as typed.
 PASSWORD = "  correct horse battery staple "
 LOGIN_PATH = "/api/auth/login"
 DEVICES_PATH = "/proxy/network/api/s/default/stat/device"
-# The half-made sign-in a console hands back with its 499, as the cookie that finishes it.
 MFA_COOKIE = "UBIC_2FA=half-made-sign-in-5Qv8ZtR2"
 DEVICE = {
     "mac": "f4:92:bf:00:00:01",
@@ -77,14 +57,7 @@ _HA_TOKEN = "home-assistant-long-lived-token"
 
 @dataclass
 class Console:
-    """A running server, how it answers, and every request it has answered.
-
-    For UniFi: ``code`` is the 2FA code the UI.com account wants with its
-    password ("" for an account without 2FA); ``sign_in_status`` and
-    ``code_status`` force the answer to the password sign-in and to the code
-    sign-in; ``refuse_next`` is how many coming data calls are answered as
-    signed out whatever session they carry.
-    """
+    """A running server, how it answers, and every request it has answered."""
 
     url: str = ""
     code: str = ""
@@ -96,7 +69,6 @@ class Console:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def requests(self) -> list[tuple[str, str, int]]:
-        """Every request answered so far, oldest first, as (method, path, status)."""
         with self.lock:
             return list(self.seen)
 
@@ -206,7 +178,6 @@ class _HomeAssistantHandler(_Handler):
 def serve(
     handler: type[_Handler], certificate: tuple[Path, Path] | None
 ) -> Iterator[Console]:
-    """Serve ``handler`` over HTTPS with ``certificate``, or over plain HTTP without one."""
     console = Console()
     bound = cast("type[_Handler]", type("Bound", (handler,), {"console": console}))
     server = ThreadingHTTPServer(("127.0.0.1", 0), bound)
@@ -228,7 +199,6 @@ def serve(
 
 
 def first_sync_done(cap_id: str) -> None:
-    """Wait out the first sync a setup starts on its own thread."""
     for first_sync in [
         t for t in threading.enumerate() if t.name == f"cap-init-{cap_id}"
     ]:
@@ -236,12 +206,8 @@ def first_sync_done(cap_id: str) -> None:
         assert not first_sync.is_alive(), f"the first sync of {cap_id} did not end"
 
 
-# ── Fixtures ─────────────────────────────────────────────────────────────────
-
-
 @pytest.fixture(scope="module")
 def certificate(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    """A self-signed certificate for 127.0.0.1 and its key."""
     folder = tmp_path_factory.mktemp("console-certificate")
     cert, key = folder / "cert.pem", folder / "key.pem"
     subprocess.run(  # noqa: S603 — fixed arguments
@@ -283,7 +249,6 @@ def home_assistant(certificate: tuple[Path, Path]) -> Iterator[Console]:
 
 @pytest.fixture()
 def trusted(certificate: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
-    """This machine trusts the servers' certificate, as if its owner installed it."""
     monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(certificate[0]))
 
 
@@ -291,23 +256,20 @@ def trusted(certificate: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> 
 def client(
     authed_client: tuple[FlaskClient, object, MemoryStore],
 ) -> Iterator[FlaskClient]:
-    """The real app with an unlocked vault and a capability registry of its own."""
     _vault_state.dek = None
     vault_module._vault_service_instance = None
     vault = get_vault_service()
-    vault.initialize(_VAULT_PASSWORD)
-    vault.unlock(_VAULT_PASSWORD)
-    saved_registry = capabilities._capabilities_cache
-    capabilities._capabilities_cache = None
+    vault.initialize(MASTER_USER_ID, _VAULT_PASSWORD)
+    vault.unlock(MASTER_USER_ID, _VAULT_PASSWORD)
+    saved_registry = dict(capabilities._capabilities_cache)
+    capabilities._capabilities_cache.clear()
     try:
         yield authed_client[0]
     finally:
-        capabilities._capabilities_cache = saved_registry
+        capabilities._capabilities_cache.clear()
+        capabilities._capabilities_cache.update(saved_registry)
         _vault_state.dek = None
         vault_module._vault_service_instance = None
-
-
-# ── Helpers ──────────────────────────────────────────────────────────────────
 
 
 def set_up_unifi(
@@ -317,7 +279,6 @@ def set_up_unifi(
     verify_ssl: bool = False,
     username: str = USERNAME,
 ) -> TestResponse:
-    """Save the UniFi form as the Brain does, and wait out the first sync it starts."""
     resp = client.post(
         "/api/capabilities/setup/ubiquiti",
         json={
@@ -346,7 +307,6 @@ def _set_up_home(
 
 
 def _refusal(resp: TestResponse) -> object:
-    """The plain reason a refused setup gives, which the Brain words for the reader."""
     assert resp.status_code == 422
     return cast("dict[str, object]", resp.get_json()).get("reason")
 
@@ -361,15 +321,11 @@ def _connected(client: FlaskClient, cap_id: str) -> bool:
 
 
 def _saved_settings(client: FlaskClient, cap_id: str) -> dict[str, object]:
-    """The settings the Brain reads back to draw the capability's form."""
     resp = client.get(f"/api/capabilities/{cap_id}")
     assert resp.status_code == 200
     return cast("dict[str, dict[str, dict[str, object]]]", resp.get_json())["result"][
         "config"
     ]
-
-
-# ── UniFi setup ──────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("checked", [False, True])
@@ -378,18 +334,14 @@ def test_unifi_is_set_up_and_reconnected_without_reaching_the_console(
     unifi: Console,
     checked: bool,
 ) -> None:
-    # A sign-in may wait on the user's 2FA code, so saving the form must not sign in.
     unifi.code = "048217"
     assert set_up_unifi(client, unifi.url, verify_ssl=checked).status_code == 204
     assert _connected(client, "ubiquiti")
     assert _saved_settings(client, "ubiquiti")["verify_ssl"] is checked
 
-    capabilities._capabilities_cache = None  # as after a restart
-    assert capabilities.load_capabilities()["ubiquiti"].connect()
+    capabilities._capabilities_cache.clear()
+    assert capabilities.load_capabilities(MASTER_USER_ID)["ubiquiti"].connect()
     assert unifi.requests() == []
-
-
-# ── The certificate check reads back as it was saved ────────────────────────
 
 
 @pytest.mark.usefixtures("trusted")
@@ -403,9 +355,6 @@ def test_home_certificate_check_reads_back_as_saved(
         _set_up_home(client, home_assistant.url, verify_ssl=checked).status_code == 204
     )
     assert _saved_settings(client, "home")["verify_ssl"] is checked
-
-
-# ── Home Assistant sign-in ───────────────────────────────────────────────────
 
 
 @pytest.mark.usefixtures("trusted")

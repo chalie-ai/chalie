@@ -86,17 +86,13 @@ class AuthService:
 
     def _reconnect_capabilities(self) -> None:
         try:
-            from capabilities import load_capabilities
+            from capabilities import connect_all_accounts
 
-            capabilities = load_capabilities()
-            reconnected = 0
-            for cap in capabilities.values():
-                if cap.connect():
-                    reconnected += 1
+            connected, total = connect_all_accounts()
             logger.info(
                 "[Auth] Post-unlock capability reconnect: %d/%d capabilities active",
-                reconnected,
-                len(capabilities),
+                connected,
+                total,
             )
         except Exception as exc:
             logger.warning("[Auth] Post-unlock capability reconnect failed: %s", exc)

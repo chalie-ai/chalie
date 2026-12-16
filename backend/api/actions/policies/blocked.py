@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from typing import ClassVar
-
 from flask import request
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
 from api.endpoint import DocumentedResponse
+from api.endpoints.policies import resolve_account_id
 from exceptions import EndpointError
 from api.response.policies import BlockedEntryResponse
 from api.response.response import Response
@@ -16,8 +15,6 @@ from services.time_utils import parse_utc
 
 class BlockedAction(Action):
     """Action to read or clear the blocked-action log."""
-
-    master_only: ClassVar[bool] = True
 
     response_dto = {
         "get": DocumentedResponse(BlockedEntryResponse, listing=True, not_found=False),
@@ -35,7 +32,7 @@ class BlockedAction(Action):
             raise EndpointError("Invalid limit parameter")
         limit = max(1, min(limit, 500))
 
-        entries = self._service().get_blocked_log(limit=limit)
+        entries = self._service().get_blocked_log(resolve_account_id(), limit=limit)
         dtos = [
             BlockedEntryResponse(
                 action_id=entry["action_id"],
@@ -49,5 +46,5 @@ class BlockedAction(Action):
         return Response.listing(dtos, page=1, limit=max(total, 1), total=total)
 
     def delete(self, id: int | str) -> ResponseReturnValue:
-        self._service().clear_blocked_log()
+        self._service().clear_blocked_log(resolve_account_id())
         return "", 204

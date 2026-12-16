@@ -378,6 +378,7 @@ CREATE INDEX IF NOT EXISTS idx_turn_executions_open
 
 CREATE TABLE IF NOT EXISTS message_queue (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     channel      TEXT    NOT NULL,
     role         TEXT    NOT NULL,
     thread_id    INTEGER NOT NULL DEFAULT 0,

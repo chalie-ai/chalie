@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -34,7 +35,7 @@ class ThreadsRename(Action):
         channel = ThreadScope.from_query().channel
         change = cast("ThreadRenameChange", data)
         turn_id = cast("int", id)
-        thread = Thread.of(channel, turn_id)
+        thread = Thread.owned(channel, turn_id, cast(int, g.user_id))
         if thread is not None and thread.archived:
             raise ThreadArchived(channel, turn_id)
         if not Thread.set_summary(channel, turn_id, change.name):

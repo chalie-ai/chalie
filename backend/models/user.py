@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import secrets
+from datetime import date
 from typing import ClassVar
 
 from contracts.constants.auth import MASTER_USER_ID
@@ -35,6 +36,10 @@ class User(Model):
     personality: str | None
     created_at: str | None
 
+    @property
+    def is_master(self) -> bool:
+        return self.id == MASTER_USER_ID
+
     @classmethod
     def random_avatar(cls) -> str:
         return secrets.choice(cls._AVATAR_PRESETS)
@@ -54,7 +59,7 @@ class User(Model):
         return [cls.hydrate(row) for row in rows]
 
     @classmethod
-    def create(cls, username: str, password_hash: str, name: str, avatar: str) -> int:
+    def create(cls, username: str, password_hash: str, name: str | None, avatar: str) -> int:
         cursor = cls._bound_connection().execute(
             "INSERT INTO users (username, password_hash, name, avatar) VALUES (?, ?, ?, ?)",
             (username, password_hash, name, avatar),
@@ -91,3 +96,32 @@ class User(Model):
             "DELETE FROM users WHERE id = ?", (user_id,)
         )
         return cursor.rowcount
+
+    @classmethod
+    def introduction(cls, user_id: int) -> str | None:
+        user = cls.get(user_id)
+        if user is None:
+            return None
+        name = (user.name or "").strip()
+        age = user._age()
+        pronoun = {"female": "she", "male": "he"}.get(user.gender or "")
+        if name and age is not None:
+            tail = f"and {pronoun} is {age} years old." if pronoun else f"and is {age} years old."
+            return f"The user is called {name} {tail}"
+        if name:
+            return f"The user is called {name}."
+        if age is not None:
+            if pronoun:
+                return f"{pronoun.capitalize()} is {age} years old."
+            return f"The user is {age} years old."
+        return None
+
+    def _age(self) -> int | None:
+        if not self.dob:
+            return None
+        try:
+            born = date.fromisoformat(self.dob)
+        except ValueError:
+            return None
+        today = date.today()
+        return today.year - born.year - ((today.month, today.day) < (born.month, born.day))

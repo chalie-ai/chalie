@@ -6,13 +6,14 @@ import pytest
 from flask.testing import FlaskClient
 
 import services.vault_service as _vault_mod
+from contracts.constants.auth import MASTER_USER_ID
 from services.vault_service import _vault_state, get_vault_service
 
 
 def _unlock_vault(password: str = "test-password") -> None:
     vault = get_vault_service()
-    vault.initialize(password)
-    vault.unlock(password)
+    vault.initialize(MASTER_USER_ID, password)
+    vault.unlock(MASTER_USER_ID, password)
 
 
 def _unwrap_error(body: "dict[str, object]") -> str:

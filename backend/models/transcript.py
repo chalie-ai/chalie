@@ -174,21 +174,51 @@ class Transcript(Model):
         ).fetchall()
         return [cast("str", r[0]) for r in rows]
 
+    _OWNER_FILTER: ClassVar[str] = " AND thread_id IN (SELECT id FROM threads WHERE user_id = ?)"
+
     @classmethod
-    def count_turns(cls, channel: str, *, exclude_roles: tuple[str, ...] = (),
+    def newest_of_role(cls, role: str, user_id: int) -> Self | None:
+        row = cls._bound_connection().execute(
+            f"SELECT * FROM {cls.get_table()} WHERE role = ?{cls._OWNER_FILTER} ORDER BY id DESC LIMIT 1",
+            (role, user_id),
+        ).fetchone()
+        return cls.hydrate(row) if row is not None else None
+
+    @classmethod
+    def owned(cls, transcript_id: int, user_id: int) -> bool:
+        row = cls._bound_connection().execute(
+            f"SELECT 1 FROM {cls.get_table()} t JOIN threads th ON t.thread_id = th.id "
+            "WHERE t.id = ? AND th.user_id = ?",
+            (transcript_id, user_id),
+        ).fetchone()
+        return row is not None
+
+    @classmethod
+    def oldest_in_channel(cls, channel: str, user_id: int) -> Self | None:
+        row = cls._bound_connection().execute(
+            f"SELECT * FROM {cls.get_table()} WHERE channel = ?{cls._OWNER_FILTER} "
+            "ORDER BY created_at ASC, id ASC LIMIT 1",
+            (channel, user_id),
+        ).fetchone()
+        return cls.hydrate(row) if row is not None else None
+
+    @classmethod
+    def count_turns(cls, channel: str, *, user_id: int,
+                    exclude_roles: tuple[str, ...] = (),
                     query: str = "", archived: bool | None = None,
                     project: int | str | None = None) -> int:
         role_filter = "".join(" AND role != ?" for _ in exclude_roles)
         having, having_params = cls._thread_query_filter(query, archived=archived, project=project)
         row = cls._bound_connection().execute(
             f"SELECT COUNT(*) FROM (SELECT 1 FROM transcript "
-            f"WHERE channel = ?{role_filter} GROUP BY {cls._TURN_KEY}{having})",
-            (channel, *exclude_roles, *having_params),
+            f"WHERE channel = ?{role_filter}{cls._OWNER_FILTER} GROUP BY {cls._TURN_KEY}{having})",
+            (channel, user_id, *exclude_roles, *having_params),
         ).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
 
     @classmethod
-    def recent_threads(cls, channel: str, *, exclude_roles: tuple[str, ...] = (),
+    def recent_threads(cls, channel: str, *, user_id: int,
+                       exclude_roles: tuple[str, ...] = (),
                        limit: int = 20, offset: int = 0, query: str = "",
                        archived: bool | None = None,
                        project: int | str | None = None,
@@ -199,9 +229,9 @@ class Transcript(Model):
         page_keys = [
             int(r[0]) for r in conn.execute(
                 f"SELECT {cls._TURN_KEY} AS k FROM transcript "
-                f"WHERE channel = ?{role_filter} "
+                f"WHERE channel = ?{role_filter}{cls._OWNER_FILTER} "
                 f"GROUP BY k{having} ORDER BY MAX(id) DESC LIMIT ? OFFSET ?",
-                (channel, *exclude_roles, *having_params, limit, offset),
+                (channel, user_id, *exclude_roles, *having_params, limit, offset),
             ).fetchall()
         ]
         if not page_keys:
@@ -212,15 +242,15 @@ class Transcript(Model):
             f"SELECT {cls._TURN_KEY} AS k, MAX(id) AS last_id, MAX(created_at) AS last_ts, "
             f"COUNT(*) AS cnt "
             f"FROM transcript "
-            f"WHERE channel = ?{role_filter} AND {cls._TURN_KEY} IN ({placeholders}) "
+            f"WHERE channel = ?{role_filter}{cls._OWNER_FILTER} AND {cls._TURN_KEY} IN ({placeholders}) "
             f"GROUP BY k",
-            (channel, *exclude_roles, *page_keys),
+            (channel, user_id, *exclude_roles, *page_keys),
         ).fetchall()
         first_rows = conn.execute(
             f"SELECT {cls._TURN_KEY} AS k, content FROM transcript "
-            f"WHERE channel = ?{role_filter} AND {cls._TURN_KEY} IN ({placeholders}) "
+            f"WHERE channel = ?{role_filter}{cls._OWNER_FILTER} AND {cls._TURN_KEY} IN ({placeholders}) "
             f"GROUP BY k ORDER BY MIN(id) ASC",
-            (channel, *exclude_roles, *page_keys),
+            (channel, user_id, *exclude_roles, *page_keys),
         ).fetchall()
 
         meta: dict[int, dict[str, object]] = {}

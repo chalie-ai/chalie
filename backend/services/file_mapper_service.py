@@ -53,8 +53,8 @@ class FileMapperService:
         return version if version else None
 
     @classmethod
-    def get_telemetry_json_path(cls) -> Path:
-        return cls._DATA_DIR / "telemetry.json"
+    def get_telemetry_json_path(cls, user_id: int) -> Path:
+        return cls._DATA_DIR / "telemetry" / f"{user_id}.json"
 
     @classmethod
     def get_secure_dir(cls) -> Path:
@@ -207,6 +207,10 @@ class FileMapperService:
     def get_artifacts_path(cls, *parts: str) -> Path:
         base = cls._DATA_DIR / "artifacts"
         return base.joinpath(*parts) if parts else base
+
+    @classmethod
+    def get_avatar_path(cls, user_id: int) -> Path:
+        return cls._DATA_DIR / "avatars" / f"{user_id}.png"
 
     @classmethod
     def validate_document_path(cls, full_path: str) -> bool:

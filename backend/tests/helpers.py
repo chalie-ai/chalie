@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import cast
 
 from configs.channels.thread_gist import ThreadGistConfig
+from contracts.constants.auth import MASTER_USER_ID
 from models.provider_request import ProviderRequest
 from models.provider_response import ProviderResponse
 from services.provider_api import ProviderApiRequest
@@ -77,7 +78,7 @@ def ocrable_png_bytes(word: str = "INVOICE") -> bytes:
 
 SCRIPTED_LABEL = ProviderResponse(text="Scripted label", model="scripted-label", tool_calls=None)
 
-_LABEL_HEAD = ThreadGistConfig().system_prompt.splitlines()[0]
+_LABEL_HEAD = ThreadGistConfig(MASTER_USER_ID).system_prompt.splitlines()[0]
 
 
 def is_label_request(request: object) -> bool:

@@ -80,6 +80,15 @@ class ToolCall(Model):
         return [cls.hydrate(row) for row in cursor.fetchall()]
 
     @classmethod
+    def owned(cls, call_id: int, user_id: int) -> bool:
+        row = cls._bound_connection().execute(
+            "SELECT 1 FROM tool_calls tc JOIN transcript t ON tc.transcript_id = t.id "
+            "JOIN threads th ON t.thread_id = th.id WHERE tc.id = ? AND th.user_id = ?",
+            (call_id, user_id),
+        ).fetchone()
+        return row is not None
+
+    @classmethod
     def by_transcript(cls, transcript_id: int) -> list[Self]:
         return cls.filter("transcript_id", transcript_id).order_by("id").get()
 

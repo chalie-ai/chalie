@@ -1,22 +1,9 @@
-"""List items action — nested resource under /api/lists/items.
-
-Covers:
-- GET    /api/lists/items/<list_id>     → get (list items)
-- POST   /api/lists/items/<list_id>     → post (add item)
-- POST   /api/lists/items/<list_id>:<item_id>  → update item (composite id)
-- DELETE /api/lists/items/<list_id>:<item_id>  → delete item (composite id)
-
-Composite id convention: when the route segment contains a colon it is
-interpreted as ``<list_id>:<item_id>`` and split on the FIRST colon only, so
-list_id and item_id are free to contain colons themselves. When there is no
-colon the segment is treated as a plain list_id (the create/add path).
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -29,15 +16,10 @@ from services.list_service import ListService
 
 
 class ListItems(Action):
-    """Action for list-item operations.
-
-    Add-item uses the plain ``<list_id>`` segment; update and delete use the
-    composite ``<list_id>:<item_id>`` form documented in the module docstring.
-    """
+    """Action for list-item operations: add on the plain ``<list_id>`` segment,
+    update and delete on the composite ``<list_id>:<item_id>`` form."""
 
     request_dto = ItemRequest
-    # Unlike most Action verbs, add-item creates a resource (the new list
-    # item), so its POST genuinely returns 201.
     _post_may_create: ClassVar[bool] = True
     response_dto = {
         "get": DocumentedResponse(ListItemResponse, listing=True),
@@ -45,7 +27,7 @@ class ListItems(Action):
     }
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        items = ListService().get_items(cast(str, id))
+        items = ListService().get_items(cast(int, g.user_id), cast(str, id))
         if items is None:
             raise NotFoundError("Not found")
         response_items = [self._to_response(it) for it in items]
@@ -59,7 +41,7 @@ class ListItems(Action):
             return self._update(str(id), dto)
         if dto.content is None:
             raise EndpointError("content is required")
-        item = ListService().add_item(cast(str, id), dto.content)
+        item = ListService().add_item(cast(int, g.user_id), cast(str, id), dto.content)
         if item is None:
             raise NotFoundError("Not found")
         return self._to_response(item).single(), 201
@@ -69,14 +51,14 @@ class ListItems(Action):
         if ":" not in id_str:
             raise EndpointError("Composite id must be <list_id>:<item_id>")
         list_id, item_id = id_str.split(":", 1)
-        if not ListService().delete_item(list_id, item_id):
+        if not ListService().delete_item(cast(int, g.user_id), list_id, item_id):
             raise NotFoundError("Not found")
         return "", 204
 
     def _update(self, composite_id: str, dto: ItemRequest) -> ResponseReturnValue:
-        """Handle update via composite id path (POST /lists/items/<list_id>:<item_id>)."""
         list_id, item_id = composite_id.split(":", 1)
         item = ListService().update_item(
+            cast(int, g.user_id),
             list_id,
             item_id,
             content=dto.content,

@@ -23,8 +23,9 @@ class VisionConfig(ProcessorConfig):
     uses_vision_provider: ClassVar[bool] = True
     caches_prefix: ClassVar[bool] = False
 
-    def __init__(self, policy_channel: "PolicyChannel") -> None:
+    def __init__(self, user_id: int, policy_channel: "PolicyChannel") -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.DELEGATE_VISION.value,
             role="vision",
             policy_channel=policy_channel,

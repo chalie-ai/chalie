@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from flask import request
+from typing import cast
+
+from flask import g, request
 
 from configs.channels import ProcessorConfig, config_for
 from configs.enums.channels import delegate_type
@@ -13,9 +15,9 @@ class ThreadScope:
 
     DEFAULT = "user"
 
-    def __init__(self, config_type: str) -> None:
+    def __init__(self, config_type: str, user_id: int) -> None:
         try:
-            self.config: ProcessorConfig = config_for(config_type)
+            self.config: ProcessorConfig = config_for(config_type, user_id)
         except ValueError as exc:
             raise EndpointError("Invalid type") from exc
         self.type = config_type
@@ -25,13 +27,13 @@ class ThreadScope:
     def from_query(cls) -> ThreadScope:
         if "channel" in request.args:
             raise EndpointError("Only a single-turn read or stop is addressed by channel")
-        return cls(request.args.get("type") or cls.DEFAULT)
+        return cls(request.args.get("type") or cls.DEFAULT, cast("int", g.user_id))
 
     @classmethod
     def from_form(cls) -> ThreadScope:
         if "channel" in request.values:
             raise EndpointError("A send is addressed by type, not channel")
-        return cls(request.form.get("type") or cls.DEFAULT)
+        return cls(request.form.get("type") or cls.DEFAULT, cast("int", g.user_id))
 
     @classmethod
     def turn_target(cls) -> tuple[str, str | None]:

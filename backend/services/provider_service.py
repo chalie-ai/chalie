@@ -52,7 +52,10 @@ class ProviderService:
         window = _window_of(config)
         request.context_window = window
         try:
-            api_reply = ProviderService.call(config, cast("ProviderApiRequest", request), stop=self._stop_requested)
+            api_reply = ProviderService.call(
+                config, cast("ProviderApiRequest", request), stop=self._stop_requested,
+                user_id=self.mp.config.user_id,
+            )
         except ContextLimit as limit:
             limit.mp = self.mp
             limit.window = limit.window or window
@@ -62,9 +65,10 @@ class ProviderService:
     @staticmethod
     def call(
         config: dict[str, object], dto: ProviderApiRequest, stop: Callable[[], bool] | None = None,
+        *, user_id: int | None,
     ) -> ProviderApiResponse:
         reply = ProviderService.run(config, lambda client: client.send(dto), stop)
-        LlmLogService.record(reply)
+        LlmLogService.record(reply, user_id=user_id)
         return reply
 
     @staticmethod

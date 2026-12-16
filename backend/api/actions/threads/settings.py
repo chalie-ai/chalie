@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -29,9 +30,10 @@ class ThreadsSettings(Action):
     def get(self, id: int | str) -> ResponseReturnValue:
         channel = ThreadScope.from_query().channel
         turn_id = cast("int", id)
+        user_id = cast(int, g.user_id)
         if self.is_create(turn_id):
-            return self._body(Thread.latest(channel))
-        thread = Thread.of(channel, turn_id)
+            return self._body(self._latest(channel, user_id))
+        thread = Thread.owned(channel, turn_id, user_id)
         if thread is None:
             raise NotFoundError("Thread not found")
         return self._body(thread)
@@ -40,14 +42,22 @@ class ThreadsSettings(Action):
         channel = ThreadScope.from_query().channel
         change = cast("ThreadSettingsChange", data)
         turn_id = cast("int", id)
+        user_id = cast(int, g.user_id)
+        thread: Thread | None = None
         if self.is_create(turn_id):
-            latest = Thread.latest(channel)
-            if latest is None:
+            thread = self._latest(channel, user_id)
+            if thread is None:
                 raise NotFoundError("Thread not found")
-            turn_id = latest.turn_id
+            turn_id = thread.turn_id
+        elif Thread.owned(channel, turn_id, user_id) is None:
+            raise NotFoundError("Thread not found")
         if not Thread.set_settings(channel, turn_id, change.provider_id, change.thinking_level):
             raise NotFoundError("Thread not found")
-        return self._body(Thread.of(channel, turn_id))
+        return self._body(thread)
+
+    @staticmethod
+    def _latest(channel: str, user_id: int) -> Thread | None:
+        return Thread.filter("channel", channel).filter("user_id", user_id).order_by("turn_id DESC").first()
 
     @staticmethod
     def _body(thread: Thread | None) -> ResponseReturnValue:

@@ -1,0 +1,22 @@
+from __future__ import annotations
+
+from .response import Response
+
+
+class ProfileDetailsResponse(Response):
+    """The signed-in account's own profile as seen by its owner."""
+
+    id: int
+    username: str
+    name: str | None
+    gender: str | None
+    dob: str | None
+    avatar: str
+    is_master: bool
+    introduction: str | None
+
+
+class ProfileAvatarResponse(Response):
+    """The freshly stored avatar token after an upload."""
+
+    avatar: str

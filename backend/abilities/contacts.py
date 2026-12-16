@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
@@ -14,6 +14,9 @@ from contracts.params.contacts_params_bag import (
 )
 from contracts.params.param_bag import ParamBag
 from models.contact import ContactRow
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 
 class ContactsAbility(Ability[ContactsParamsBag]):
@@ -96,15 +99,20 @@ class ContactsAbility(Ability[ContactsParamsBag]):
     def _list(self, params: ContactsListParams) -> ToolResult:
         from capabilities.contact_resolver import _parse_contact_row, resolve
 
+        not_connected = self._not_connected("list")
+        if not_connected is not None:
+            return not_connected
+
+        mp = cast("MessageProcessor", self.mp)
         limit = params.limit
         query = params.query
 
         if query:
-            contacts = resolve(query, limit=limit)
+            contacts = resolve(mp.config.user_id, query, limit=limit)
         else:
             rows = [
                 r.to_dict()
-                for r in ContactRow.live().order_by("key ASC").limit(limit).get()
+                for r in ContactRow.live(mp.config.user_id).order_by("key ASC").limit(limit).get()
             ]
             contacts = [
                 c
@@ -116,9 +124,6 @@ class ContactsAbility(Ability[ContactsParamsBag]):
             ]
 
         if not contacts:
-            not_connected = self._not_connected("list")
-            if not_connected is not None:
-                return not_connected
             return ToolResult.no_results(action="list")
 
         body = {
@@ -136,13 +141,15 @@ class ContactsAbility(Ability[ContactsParamsBag]):
     def _get(self, params: ContactsGetParams) -> ToolResult:
         from capabilities.contact_resolver import resolve
 
+        not_connected = self._not_connected("get")
+        if not_connected is not None:
+            return not_connected
+
+        mp = cast("MessageProcessor", self.mp)
         identifier = params.identifier
-        candidates = resolve(identifier, limit=5)
+        candidates = resolve(mp.config.user_id, identifier, limit=5)
 
         if not candidates:
-            not_connected = self._not_connected("get")
-            if not_connected is not None:
-                return not_connected
             return ToolResult.err(
                 f"No contact matching {identifier!r} was found.",
                 code="not-found",
@@ -176,7 +183,8 @@ class ContactsAbility(Ability[ContactsParamsBag]):
     def _not_connected(self, action: str) -> "ToolResult | None":
         from capabilities import load_capabilities
 
-        cap = load_capabilities().get(self.CAPABILITY_KEY)
+        mp = self.mp
+        cap = load_capabilities(mp.config.user_id).get(self.CAPABILITY_KEY) if mp is not None else None
         if cap is None or not cap.is_connected():
             return ToolResult.err(
                 f"{self.NAME.capitalize()} capability not connected.",
