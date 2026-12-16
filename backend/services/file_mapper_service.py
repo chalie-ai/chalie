@@ -65,14 +65,21 @@ class FileMapperService:
         return cls._DATA_DIR / "vault.key"
 
     @classmethod
-    def get_vault_backup_path(cls, stamp: str) -> Path:
-        return cls._SECURE_DIR / f"vault_backup_{stamp}.json"
+    def get_vault_backup_path(cls, user_id: int, stamp: str) -> Path:
+        return cls._SECURE_DIR / f"vault_backup_u{user_id}_{stamp}.json"
 
     @classmethod
-    def list_vault_backups(cls) -> list[Path]:
+    def list_vault_backups(cls, user_id: int | None = None) -> list[Path]:
         if not cls._SECURE_DIR.is_dir():
             return []
-        return sorted(cls._SECURE_DIR.glob("vault_backup_*.json"), reverse=True)
+        if user_id is None:
+            return sorted(cls._SECURE_DIR.glob("vault_backup_*.json"), reverse=True)
+        own = cls._SECURE_DIR.glob(f"vault_backup_u{user_id}_*.json")
+        legacy = [
+            path for path in cls._SECURE_DIR.glob("vault_backup_*.json")
+            if user_id == 1 and not path.name.startswith("vault_backup_u")
+        ]
+        return sorted([*own, *legacy], reverse=True)
 
     @classmethod
     def get_ssl_cert_path(cls) -> Path:

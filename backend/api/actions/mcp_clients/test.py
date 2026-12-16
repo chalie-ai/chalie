@@ -17,6 +17,7 @@ class McpTest(Action):
 
     id_type: ClassVar[type[int] | type[str]] = str
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    master_only: ClassVar[bool] = True
     response_dto = {
         "post": DocumentedResponse(McpTestResult, extras=((404, "Server not found"),)),
     }

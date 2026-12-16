@@ -18,6 +18,7 @@ class ProviderListModels(Action):
     """Action fetching the live model list for a platform+credentials pair."""
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = ListModelsRequest
     response_dto = {"post": DocumentedResponse(ListModelsResult)}
 

@@ -19,6 +19,7 @@ class ProviderDelegate(Action):
     """Action for reading/pinning the delegate (subagent) provider role."""
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = NullableProviderRef
     response_dto = {
         "get": DocumentedResponse(ProviderRole),

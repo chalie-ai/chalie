@@ -16,7 +16,7 @@ from services.llm_log_service import LlmLogService, VALID_WINDOWS
 from services.time_utils import utc_now
 from services.update_service import UpdateService
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH
-from .auth import require_auth
+from .auth import require_auth, require_master
 from .dto import Error, expects, register_dto, responds
 from .dto.boundary import error
 from .dto.health import ClientTelemetry, Health
@@ -122,9 +122,10 @@ class ReadinessResource(Resource):
 
 @health_ns.route("/metrics")
 class MetricsResource(Resource):
-    @require_auth
+    @require_master
     @health_ns.doc(description="Metrics dashboard — raw passthrough of the service-owned shape.")
     @health_ns.response(200, "Metrics dashboard (opaque service-owned body)")
+    @health_ns.response(403, "Master account required", model=_H["Error"])
     @health_ns.response(500, "Failed to retrieve metrics", model=_H["Error"])
     @responds(code=200)
     def get(self) -> ResponseReturnValue:
@@ -308,8 +309,9 @@ class ObservabilityWorldStateResource(Resource):
 
 @system_ns.route("/observability/write-queue")
 class ObservabilityWriteQueueResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(200, "Write queue stats", model=_S["WriteQueueStats"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve write queue stats", model=_S["Error"])
     @system_ns.doc(description="Write queue runtime statistics: backlog, completed writes, error count.")
     @responds(WriteQueueStats, code=200)
@@ -357,8 +359,9 @@ def _tail_error_lines() -> list[dict[str, object]]:
 
 @system_ns.route("/observability/errors")
 class ObservabilityErrorsResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(200, "Recent error log lines", model=_S["ErrorsList"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve error log", model=_S["Error"])
     @system_ns.doc(description="Recent ERROR and CRITICAL log lines, newest first.")
     @responds(ErrorsList, code=200)
@@ -382,8 +385,9 @@ class ObservabilityErrorsResource(Resource):
 @system_ns.route("/settings/<key>")
 @system_ns.param("key", "Setting key", _in="path")
 class SettingsResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(200, "Setting value", model=_S["Setting"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(500, "Failed to get setting", model=_S["Error"])
     @system_ns.doc(description="Read an opaque setting by key.")
     @responds(Setting, code=200)
@@ -395,8 +399,9 @@ class SettingsResource(Resource):
             logger.exception(f"[REST API] get setting error: {e}")
             return error("Failed to get setting", 500)
 
-    @require_auth
+    @require_master
     @system_ns.expect(_S["SettingWrite"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(200, "Setting written (value or null on delete)", model=_S["Setting"])
     @system_ns.response(500, "Failed to save setting", model=_S["Error"])
     @responds(Setting, code=200)
@@ -446,8 +451,9 @@ def _store_tls_material(cert: "FileStorage", key: "FileStorage") -> bool:
 
 @system_ns.route("/network")
 class NetworkResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(200, "Current deployment domain + TLS state", model=_S["NetworkState"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(500, "Failed to read network settings", model=_S["Error"])
     @system_ns.doc(description="Current deployment domain + TLS state for the System page.")
     @responds(NetworkState, code=200)
@@ -463,8 +469,9 @@ class NetworkResource(Resource):
             logger.exception("[REST API] network state error")
             return error("Failed to read network settings", 500)
 
-    @require_auth
+    @require_master
     @system_ns.expect(_S["NetworkUpdate"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(200, "Saved — restarting to apply", model=_S["NetworkUpdateResult"])
     @system_ns.response(422, "Invalid certificate/key, or SSL enabled without one", model=_S["Error"])
     @system_ns.response(500, "Failed to save network settings", model=_S["Error"])
@@ -498,8 +505,9 @@ class NetworkResource(Resource):
 
 @system_ns.route("/update")
 class UpdateResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(202, "Update started — the server restarts itself", model=_S["UpdateResult"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(409, "No chalie command installed", model=_S["UpdateResult"])
     @system_ns.response(500, "Failed to start the update", model=_S["Error"])
     @responds(UpdateResult, code=202)

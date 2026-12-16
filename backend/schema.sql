@@ -5,14 +5,17 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
     family TEXT NOT NULL,
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
-    rotated_at TEXT
+    rotated_at TEXT,
+    user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_family ON auth_tokens(family);
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
 
 CREATE TABLE IF NOT EXISTS vault_config (
-    id              INTEGER PRIMARY KEY CHECK (id = 1),
+    id              INTEGER PRIMARY KEY,
+    user_id         INTEGER NOT NULL DEFAULT 1 UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     kdf_salt        BLOB    NOT NULL,
     kdf_algorithm   TEXT    NOT NULL DEFAULT 'pbkdf2_sha256',
     kdf_iterations  INTEGER NOT NULL DEFAULT 600000,
@@ -37,12 +40,13 @@ CREATE INDEX IF NOT EXISTS idx_vault_secrets_scope_ref ON vault_secrets(scope, s
 
 CREATE TABLE IF NOT EXISTS tool_configs (
     id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     tool_name TEXT NOT NULL,
     config_key TEXT NOT NULL,
     config_value TEXT NOT NULL,
     created_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now')),
-    UNIQUE(tool_name, config_key)
+    UNIQUE(user_id, tool_name, config_key)
 );
 
 CREATE INDEX IF NOT EXISTS idx_tool_configs_tool ON tool_configs(tool_name);
@@ -92,15 +96,22 @@ VALUES ('deployment_domain', '', 'string', 'Public domain this deployment is ser
 INSERT OR IGNORE INTO settings (key, value, value_type, description, is_sensitive)
 VALUES ('ssl_enabled', 'false', 'boolean', 'Serve HTTPS using the uploaded certificate in the secure dir; also drives Secure session cookies', 0);
 
-CREATE TABLE IF NOT EXISTS master_account (
+CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT UNIQUE NOT NULL,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    name TEXT,
+    gender TEXT CHECK (gender IS NULL OR gender IN ('male','female')),
+    dob TEXT,
+    avatar TEXT NOT NULL DEFAULT 'a0',
+    personality TEXT,
     created_at TEXT DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS scheduled_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     message TEXT NOT NULL,
     start_at TEXT NOT NULL,
     cron_minute TEXT NOT NULL DEFAULT '*',
@@ -114,10 +125,12 @@ CREATE TABLE IF NOT EXISTS scheduled_items (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_scheduled_items_enabled ON scheduled_items(enabled, start_at);
+CREATE INDEX IF NOT EXISTS idx_scheduled_items_user ON scheduled_items(user_id);
 
 
 CREATE TABLE IF NOT EXISTS lists (
     id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     name TEXT NOT NULL,
     list_type TEXT NOT NULL DEFAULT 'checklist',
     metadata TEXT NOT NULL DEFAULT '{}',
@@ -127,10 +140,11 @@ CREATE TABLE IF NOT EXISTS lists (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_lists_name_unique
-    ON lists(name COLLATE NOCASE)
+    ON lists(user_id, name COLLATE NOCASE)
     WHERE deleted_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_lists_active ON lists(created_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_lists_user ON lists(user_id);
 
 CREATE TABLE IF NOT EXISTS list_items (
     id TEXT PRIMARY KEY,
@@ -187,6 +201,7 @@ CREATE INDEX IF NOT EXISTS idx_wrapper_tokens_hash
 
 CREATE TABLE IF NOT EXISTS llm_call_log (
     id INTEGER PRIMARY KEY,
+    user_id INTEGER DEFAULT 1 REFERENCES users(id) ON DELETE SET NULL,
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     tokens_input INTEGER NOT NULL DEFAULT 0,
@@ -197,6 +212,8 @@ CREATE TABLE IF NOT EXISTS llm_call_log (
 
 CREATE INDEX IF NOT EXISTS idx_llm_call_log_created
     ON llm_call_log (created_at);
+
+CREATE INDEX IF NOT EXISTS idx_llm_call_log_user ON llm_call_log (user_id);
 
 CREATE TABLE IF NOT EXISTS mcp_client_servers (
     id            TEXT PRIMARY KEY,
@@ -212,13 +229,16 @@ CREATE INDEX IF NOT EXISTS idx_mcp_client_servers_enabled
     ON mcp_client_servers(enabled);
 
 CREATE TABLE IF NOT EXISTS projects (
-    id     INTEGER PRIMARY KEY AUTOINCREMENT,
-    name   TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    colour TEXT NOT NULL
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
+    name    TEXT NOT NULL COLLATE NOCASE,
+    colour  TEXT NOT NULL,
+    UNIQUE(user_id, name)
 );
 
 CREATE TABLE IF NOT EXISTS threads (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id  INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     channel  TEXT NOT NULL,
     turn_id  INTEGER NOT NULL,
     summary  TEXT,
@@ -231,6 +251,8 @@ CREATE TABLE IF NOT EXISTS threads (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_threads_channel_turn ON threads(channel, turn_id);
+
+CREATE INDEX IF NOT EXISTS idx_threads_user ON threads(user_id);
 
 CREATE TABLE IF NOT EXISTS transcript (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -283,6 +305,7 @@ CREATE INDEX IF NOT EXISTS ix_compactions_scope ON compactions(channel, opening_
 
 CREATE TABLE IF NOT EXISTS user_synthesis (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     version    INTEGER NOT NULL,
     content    TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -369,6 +392,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_message_queue_key ON message_queue(channel
 
 CREATE TABLE IF NOT EXISTS data_graph (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id           INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     kind              TEXT NOT NULL,
     key               TEXT NOT NULL,
     value             TEXT,
@@ -387,6 +411,7 @@ CREATE TABLE IF NOT EXISTS data_graph (
     valid_to          TEXT
 );
 
+CREATE INDEX IF NOT EXISTS idx_data_graph_user         ON data_graph(user_id);
 CREATE INDEX IF NOT EXISTS idx_data_graph_kind         ON data_graph(kind);
 CREATE INDEX IF NOT EXISTS idx_data_graph_key          ON data_graph(key);
 CREATE INDEX IF NOT EXISTS idx_data_graph_retrieval    ON data_graph(retrieval_weight DESC);
@@ -416,12 +441,15 @@ CREATE INDEX IF NOT EXISTS idx_data_graph_edges_to   ON data_graph_edges(to_id, 
 
 CREATE TABLE IF NOT EXISTS memories (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     happened_on TEXT NOT NULL,
     line        TEXT NOT NULL,
     body        TEXT NOT NULL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id);
 
 CREATE TABLE IF NOT EXISTS memory_keywords (
     memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
@@ -441,14 +469,16 @@ CREATE INDEX IF NOT EXISTS idx_memory_links_to ON memory_links(to_id);
 
 CREATE TABLE IF NOT EXISTS policy (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     channel    TEXT NOT NULL,
     permission TEXT NOT NULL,
     setting    TEXT NOT NULL CHECK (setting IN ('internal', 'allow', 'ask', 'deny')),
-    UNIQUE (channel, permission)
+    UNIQUE (user_id, channel, permission)
 );
 
 CREATE TABLE IF NOT EXISTS policy_blocked_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
     action_id TEXT NOT NULL,
     context TEXT NOT NULL,
     reason TEXT NOT NULL,
