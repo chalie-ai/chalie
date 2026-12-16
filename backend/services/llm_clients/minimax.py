@@ -1,24 +1,38 @@
-"""
-MiniMax — api.minimax.io.
-
-MiniMax documents no context-window field on any endpoint: the figure appears
-only in prose on its model pages. The listing is therefore skipped and the
-probe pings, which proves the host and model are live and sizes them at the
-default rather than at a number nobody published.
-https://platform.minimax.io/docs/api-reference/text-chatcompletion-v2
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
+from urllib.parse import urlsplit
 
-from services.llm_clients.openai_compatible import OpenAICompatibleClient
+from configs.enums.thinking_level import ThinkingLevel
+from services.llm_clients.anthropic import AnthropicClient
+from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.thinking_map import ANTHROPIC_EFFORTS
 
 
-class MiniMaxClient(OpenAICompatibleClient):
+class MiniMaxClient(AnthropicClient):
+    """MiniMax over its Anthropic-compatible endpoint."""
+
     PLATFORM: ClassVar[str] = 'minimax'
     LABEL: ClassVar[str] = 'MiniMax'
-    DEFAULT_BASE_URL: ClassVar[str] = 'https://api.minimax.io/v1'
+    DEFAULT_BASE_URL: ClassVar[str] = 'https://api.minimax.io/anthropic'
+    REQUIRES_KEY: ClassVar[bool] = True
+    REQUIRES_HOST: ClassVar[bool] = True
 
-    #: Ping only — a listing with no size field is not worth the round trip.
-    WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()
+    @classmethod
+    def fetch_models(
+        cls, host: str, api_key: str,
+    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+        from services.provider_probe import fetch_openai_compatible_models  # noqa: PLC0415
+        origin = urlsplit(host or cls.DEFAULT_BASE_URL)
+        return fetch_openai_compatible_models(f"{origin.scheme}://{origin.netloc}/v1", api_key)
+
+    def _thinking_native(self, level: ThinkingLevel, max_tokens: int) -> dict[str, object]:
+        if level == ThinkingLevel.NONE:
+            return {'thinking': {'type': 'disabled'}}
+        return {
+            'thinking': {'type': 'adaptive'},
+            'output_config': {'effort': ANTHROPIC_EFFORTS[level]},
+        }
+
+    def get_context_limit(self) -> int | None:
+        return DEFAULT_WINDOW

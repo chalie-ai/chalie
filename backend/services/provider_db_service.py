@@ -19,7 +19,7 @@ PROVIDER_IN_USE_MSG = (
 def missing_host_msg(platform: str) -> str:
     return (
         f"{platform} provider requires 'host' field "
-        "(base URL, e.g. 'https://api.minimax.io/v1')"
+        "(base URL, e.g. 'https://api.minimax.io/anthropic')"
     )
 
 

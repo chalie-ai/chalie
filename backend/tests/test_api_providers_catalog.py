@@ -68,7 +68,7 @@ class TestProviderCatalog:
         for entry in catalog:
             assert entry['platform'] == entry['id']
 
-        assert by_id['minimax']['host'] == 'https://api.minimax.io/v1'
+        assert by_id['minimax']['host'] == 'https://api.minimax.io/anthropic'
         assert by_id['minimax']['needs_key'] is True
         assert by_id['minimax']['needs_host'] is True
 
