@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon, LoadingSkeleton } from '@chalie/shared';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { CatalogEntry, CatalogRegion, Provider } from '../api/providers';
 import { providers } from '../api/providers';
 import { system } from '../api';
@@ -41,9 +41,30 @@ const preset = computed<CatalogEntry | null>(() => {
 const presetRegion = ref<CatalogRegion | null>(null);
 const editing = ref<Provider | null>(null);
 
+const narrow = ref(false);
+const narrowQuery = window.matchMedia('(max-width: 860px)');
+function syncNarrow(): void {
+  narrow.value = narrowQuery.matches;
+}
+
 onMounted(() => {
+  syncNarrow();
+  narrowQuery.addEventListener('change', syncNarrow);
   void load();
 });
+
+onBeforeUnmount(() => {
+  narrowQuery.removeEventListener('change', syncNarrow);
+});
+
+const backToPicker = computed(() => narrow.value && picked.value != null);
+function onBack(): void {
+  if (backToPicker.value) {
+    clearPick();
+    return;
+  }
+  backToList();
+}
 
 async function load(): Promise<void> {
   loadError.value = '';
@@ -243,18 +264,9 @@ function backToList(): void {
 
   <div v-else-if="mode === 'connect'" class="pv-page">
     <div class="panel-header">
-      <button type="button" class="btn pv-back pv-back--wide" @click="backToList">
+      <button type="button" class="btn pv-back" @click="onBack">
         <Icon name="chevron-left" :size="16" />
-        Providers
-      </button>
-      <button
-        v-if="preset"
-        type="button"
-        class="btn pv-back pv-back--narrow"
-        @click="clearPick"
-      >
-        <Icon name="chevron-left" :size="16" />
-        Providers list
+        {{ backToPicker ? 'Providers list' : 'Providers' }}
       </button>
       <h2>Connect a provider</h2>
     </div>
@@ -360,10 +372,6 @@ function backToList(): void {
   color: var(--text);
 }
 
-.pv-back--narrow {
-  display: none;
-}
-
 .pv-connect {
   display: grid;
   grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
@@ -417,14 +425,6 @@ function backToList(): void {
 
   .pv-connect:not(.has-pick) .pv-form-side {
     display: none;
-  }
-
-  .pv-connect.has-pick .pv-back--wide {
-    display: none;
-  }
-
-  .pv-back--narrow {
-    display: inline-flex;
   }
 }
 </style>
