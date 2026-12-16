@@ -4,10 +4,10 @@ name: Install Verification
 # (see installer/verify/), then proves the installed instance actually works:
 # /ready green, the interface served, Chromium driving a live page, a Kokoro →
 # Moonshine voice round trip, and Deno executing a script. A row passes only if
-# every one of those does. Rows whose host has no python3 3.11+ additionally
-# require the venv to come from the uv-managed CPython the installer provisions
-# there. Guards the install experience against both our own regressions and
-# upstream drift (a stock-Python bump, a wheel disappearing).
+# every one of those does, and every row also requires the venv to come from the
+# uv-managed CPython the installer provisions — the host's own python3 is never
+# the interpreter. Guards the install experience against both our own regressions
+# and upstream drift (a stock-Python bump, a wheel disappearing).
 
 on:
   workflow_dispatch:
@@ -65,8 +65,8 @@ jobs:
   # same verify-inside.sh directly on a real Apple-Silicon runner. INSTALLER_PATH
   # points the script at the checked-out installer instead of the container mount.
   macos:
-    name: macos-14
-    runs-on: macos-14
+    name: macos-latest
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - name: Checkout
@@ -76,14 +76,13 @@ jobs:
         env:
           CHALIE_BRANCH: ${{ env.REF }}
           INSTALLER_PATH: ${{ github.workspace }}/installer/install.sh
-          ROW_NAME: macos-14
-          ROW_EXPECT: pass
+          ROW_NAME: macos-latest
         run: |
           set -o pipefail
-          bash installer/verify/verify-inside.sh 2>&1 | tee macos-14.log
+          bash installer/verify/verify-inside.sh 2>&1 | tee macos-latest.log
           # verify-inside.sh never exits non-zero (it observes failures); gate the
           # CI step on the parsed verdict, exactly as run-matrix.sh does for Linux.
-          verdict="$(grep -oE 'VERDICT=[A-Z-]+' macos-14.log | tail -1 | cut -d= -f2)"
+          verdict="$(grep -oE 'VERDICT=[A-Z-]+' macos-latest.log | tail -1 | cut -d= -f2)"
           echo "verdict=$verdict"
           case "$verdict" in
             PASS) ;;
@@ -94,6 +93,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: install-log-macos-14
-          path: macos-14.log
+          name: install-log-macos-latest
+          path: macos-latest.log
           retention-days: 14
