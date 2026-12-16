@@ -74,6 +74,7 @@ export const router = createRouter({
       name: 'policies',
       component: PoliciesView,
       redirect: '/policies/chat',
+      meta: { masterOnly: true },
       children: [
         { path: 'chat', name: 'policies-chat', component: PoliciesChatSub },
         { path: 'background', name: 'policies-background', component: PoliciesBackgroundSub },

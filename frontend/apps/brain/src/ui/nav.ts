@@ -40,6 +40,7 @@ export const NAV: NavItem[] = [
     label: 'Policies',
     icon: 'shield-check',
     group: 'system',
+    masterOnly: true,
     sub: [
       { id: 'chat', label: 'Chat' },
       { id: 'background', label: 'Background' },

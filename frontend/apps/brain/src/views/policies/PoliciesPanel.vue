@@ -16,9 +16,7 @@ const scope = usePolicyAccountStore();
 
 const accountOptions = ref<Account[]>([]);
 
-const showAccountPicker = computed(
-  (): boolean => accountStore.isMaster && props.channel !== 'external_agent',
-);
+const showAccountPicker = computed((): boolean => props.channel !== 'external_agent');
 
 function scopeAccount(): number | undefined {
   if (!showAccountPicker.value || scope.selected == null) return undefined;
@@ -131,7 +129,7 @@ function selectAccount(id: string): void {
 }
 
 onMounted(async () => {
-  if (accountStore.isMaster) await initAccountScope();
+  await initAccountScope();
   await load();
 });
 </script>

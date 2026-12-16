@@ -25,6 +25,7 @@ class PoliciesEndpoint(Endpoint):
     """REST endpoints for per-action permission control."""
 
     id_type: ClassVar[type[str]] = str
+    master_only: ClassVar[bool] = True
     request_dto = PolicyUpsertRequest
     response_dto = {"get_all": DocumentedResponse(PolicyResponse, listing=True)}
 

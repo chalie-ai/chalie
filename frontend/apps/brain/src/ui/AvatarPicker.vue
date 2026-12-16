@@ -70,7 +70,7 @@ async function onFileChange(event: Event): Promise<void> {
         <Avatar :user-id="userId ?? 0" :avatar="id" :size="40" />
       </button>
     </div>
-    <input ref="fileInput" type="file" accept="image/*" class="avatar-picker__file" @change="onFileChange" />
+    <input ref="fileInput" type="file" accept="image/*" class="avatar-picker__file" aria-label="Upload picture" @change="onFileChange" />
   </div>
 </template>
 

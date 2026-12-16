@@ -1,4 +1,4 @@
-from typing import cast
+from typing import ClassVar, cast
 
 from api.action import Action
 from api.auth import requested_account
@@ -10,6 +10,8 @@ from services.policy_manager import PolicyManager
 
 class ResetAction(Action):
     """Action to reset all policies to their default values."""
+
+    master_only: ClassVar[bool] = True
 
     def _service(self) -> PolicyManager:
         return PolicyManager()

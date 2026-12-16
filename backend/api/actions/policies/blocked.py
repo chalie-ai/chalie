@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import cast
+from typing import ClassVar, cast
 
 from flask import request
 from flask.typing import ResponseReturnValue
@@ -17,6 +17,8 @@ from services.time_utils import parse_utc
 
 class BlockedAction(Action):
     """Action to read or clear the blocked-action log."""
+
+    master_only: ClassVar[bool] = True
 
     response_dto = {
         "get": DocumentedResponse(BlockedEntryResponse, listing=True, not_found=False),
