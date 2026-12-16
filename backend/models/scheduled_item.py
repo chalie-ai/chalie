@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import ClassVar, Self
+from typing import ClassVar, Self, cast
 
 from models.model import Model
+from models.thread import Thread
 from services._vec_upsert import vec0_upsert
 from services.database import Database
 
@@ -100,7 +101,9 @@ class ScheduledItem(Model):
     @classmethod
     def create(cls, user_id: int, **fields: object) -> Self:
         item = cls(user_id=user_id, **fields)
-        item.save()
+        with Database.transaction():
+            item.save()
+            Thread.ensure(cls.SCHEDULE_CHANNEL, cast(int, item.id), user_id)
         return item
 
     @classmethod

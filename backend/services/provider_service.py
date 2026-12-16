@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, TypeVar, cast
 from configs.enums.provider_type import ProviderType
 from exceptions import ContextLimit, ProviderError, ProviderTimeoutError
 from models.provider_response import ProviderResponse
-from models.turn_signal import TurnSignal
 from services.llm_clients.call_watch import CallWatch
 from services.llm_clients.factory import build_client
 from services.llm_log_service import LlmLogService
@@ -126,12 +125,6 @@ class ProviderService:
         if isinstance(value, dict):
             return {k: self.sanitize_args(v) for k, v in value.items()}
         return value
-
-    def emit_retry(self, attempt: int, max_attempts: int, message: str) -> None:
-        signal = TurnSignal.provider_retry(
-            self.mp.turn_id, self.mp.config.type_value(), attempt, max_attempts, message,
-        )
-        self.mp.push_websocket(signal)
 
     def _select(self, provider_type: ProviderType) -> dict[str, object]:
         from services.provider_db_service import ProviderDbService  # noqa: PLC0415

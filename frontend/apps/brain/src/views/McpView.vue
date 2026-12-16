@@ -4,12 +4,10 @@ import type { McpClient, McpServerConfig } from '../api/mcp';
 import { mcp } from '../api/mcp';
 import { useBrainAction } from '../composables/useBrainAction';
 import { HttpError, Icon, LoadingSkeleton } from '@chalie/shared';
-import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
 import { type HeaderRow, addHeaderRow, removeHeaderRow, collectHeaders } from './mcpHeaders';
 import InfoTip from '../ui/InfoTip.vue';
 
-const { show: showToast } = useToast();
 const { run } = useBrainAction();
 const { confirm } = useConfirm();
 
@@ -37,7 +35,7 @@ async function loadInbound(): Promise<void> {
     inConfig.value = data;
     inPort.value = (data.port as number) || 8462;
   } catch {
-    showToast('Failed to load MCP inbound settings', 'error');
+    console.warn('[McpView] Failed to load MCP inbound settings');
   } finally {
     loadingInbound.value = false;
   }
@@ -45,7 +43,6 @@ async function loadInbound(): Promise<void> {
 
 async function saveInbound(updates: Partial<McpServerConfig>): Promise<void> {
   const { ok } = await run(() => mcp.updateServerConfig(updates), {
-    success: 'Settings saved',
     failMsg: 'Save failed',
   });
   if (ok) await loadInbound();
@@ -66,7 +63,7 @@ async function loadOutbound(): Promise<void> {
   try {
     outServers.value = await mcp.listClients();
   } catch {
-    showToast('Failed to load MCP outbound servers', 'error');
+    console.warn('[McpView] Failed to load MCP outbound servers');
     outServers.value = [];
   } finally {
     loadingOutbound.value = false;
@@ -79,17 +76,17 @@ async function addServer(): Promise<void> {
   const headers = collectHeaders(addHeaders.value);
 
   if (!name) {
-    showToast('Name is required', 'error');
+    console.warn('[McpView] Name is required');
     return;
   }
   if (!host) {
-    showToast('Host is required', 'error');
+    console.warn('[McpView] Host is required');
     return;
   }
 
   const { ok } = await run(
     () => mcp.createClient({ name, host, headers, enabled: addEnabled.value }),
-    { success: `Server "${name}" added`, failMsg: 'Failed to add server' },
+    { failMsg: 'Failed to add server' },
   );
   if (ok) {
     addName.value = '';
@@ -121,17 +118,17 @@ async function saveEdit(id: string | number): Promise<void> {
   const headers = collectHeaders(editHeaders.value);
 
   if (!name) {
-    showToast('Name is required', 'error');
+    console.warn('[McpView] Name is required');
     return;
   }
   if (!host) {
-    showToast('Host is required', 'error');
+    console.warn('[McpView] Host is required');
     return;
   }
 
   const { ok } = await run(
     () => mcp.updateClient(id, { name, host, headers, enabled: editEnabled.value }),
-    { success: `Server "${name}" updated`, failMsg: 'Failed to update server' },
+    { failMsg: 'Failed to update server' },
   );
   if (ok) {
     editingId.value = null;
@@ -142,15 +139,15 @@ async function saveEdit(id: string | number): Promise<void> {
 async function testServer(id: string | number, silent = false): Promise<void> {
   try {
     const data = await mcp.testClient(id);
-    if (!silent) {
-      const msg = data.connected
-        ? `Connected — ${data.tool_count} tool(s) synced`
-        : data.error ? `Offline — ${data.error}` : 'Offline';
-      showToast(msg, data.connected ? 'success' : 'error');
+    if (!silent && !data.connected) {
+      console.warn(data.error ? `[McpView] Offline — ${data.error}` : '[McpView] Offline', data);
     }
   } catch (e) {
     if (!silent)
-      showToast(e instanceof HttpError ? 'Test request failed' : 'Network error', 'error');
+      console.warn(
+        e instanceof HttpError ? '[McpView] Test request failed' : '[McpView] Network error',
+        e,
+      );
   } finally {
     await loadOutbound();
   }
@@ -159,7 +156,6 @@ async function testServer(id: string | number, silent = false): Promise<void> {
 async function toggleServer(server: McpClient): Promise<void> {
   const enabled = !server.enabled;
   const { ok } = await run(() => mcp.updateClient(server.id, { enabled }), {
-    success: enabled ? 'Server enabled' : 'Server disabled',
     failMsg: 'Update failed',
   });
   if (ok) await loadOutbound();
@@ -174,7 +170,6 @@ async function deleteServer(server: McpClient): Promise<void> {
   });
   if (!ok) return;
   const { ok: deleted } = await run(() => mcp.deleteClient(server.id), {
-    success: 'Server deleted',
     failMsg: 'Delete failed',
   });
   if (deleted) await loadOutbound();

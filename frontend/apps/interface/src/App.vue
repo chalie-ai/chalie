@@ -16,7 +16,7 @@ import InputDock from './components/layout/InputDock.vue';
 import LoadingOverlay from './components/layout/LoadingOverlay.vue';
 import AgentsDrawer from './components/overlays/AgentsDrawer.vue';
 import SchedulerDock from './components/overlays/SchedulerDock.vue';
-import ArtifactsDrawer from './components/overlays/ArtifactsDrawer.vue';
+import ArtifactsGallery from './components/overlays/ArtifactsGallery.vue';
 import ArtifactPreview from './components/overlays/ArtifactPreview.vue';
 
 const { init: initTheme } = useTheme();
@@ -93,5 +93,5 @@ onBeforeUnmount(() => {
 
   <AgentsDrawer />
   <SchedulerDock />
-  <ArtifactsDrawer />
+  <ArtifactsGallery />
 </template>

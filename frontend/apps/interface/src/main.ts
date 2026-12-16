@@ -5,18 +5,16 @@ import './styles/conversation.scss';
 import './styles/rich-card-base.scss';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import { AuthError, HttpError, redirectToLogin, registerReplyFailureReporter } from '@chalie/shared';
+import { AuthError, HttpError, redirectToLogin } from '@chalie/shared';
 import App from './App.vue';
 import { system } from './api/system';
 import type { AuthStatus } from './api/system';
 import { useAccountStore } from '@chalie/shared';
 import { registerAppContext } from './utils/turnDom';
-import { showToast } from './utils/toast';
 
 const pinia = createPinia();
 const app = createApp(App).use(pinia);
 registerAppContext(app);
-registerReplyFailureReporter((message) => showToast(message));
 
 for (const gesture of ['gesturestart', 'gesturechange']) {
   document.addEventListener(gesture, (event: Event) => event.preventDefault(), { passive: false });

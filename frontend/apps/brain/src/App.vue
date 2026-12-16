@@ -9,7 +9,6 @@ import BrainSidebar from './ui/BrainSidebar.vue';
 import BrainTopbar from './ui/BrainTopbar.vue';
 import CommandPalette from './ui/CommandPalette.vue';
 import ConfirmDialog from './ui/ConfirmDialog.vue';
-import ToastHost from './ui/ToastHost.vue';
 
 const { init: initTheme } = useTheme();
 const shell = useShellStore();
@@ -68,8 +67,6 @@ onBeforeUnmount(() => {
       <AskRow v-for="ask in asks.rows" :key="ask.ask_id" :ask="ask" :now="now" @open="openChat" />
     </div>
   </div>
-
-  <ToastHost id="toastHost" />
 
   <CommandPalette id="cpOverlay" />
 

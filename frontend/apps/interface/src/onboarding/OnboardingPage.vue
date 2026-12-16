@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
 import { auth, HttpError } from '../api/auth';
 import { getNextDest } from '../login/nextDest';
 import { appAuthParams, handoffToApp } from '../login/appHandoff';
@@ -9,35 +9,48 @@ const password = ref('');
 const confirmPassword = ref('');
 const pending = ref(false);
 
-interface Toast {
-  id: number;
-  message: string;
-  type: 'success' | 'error' | 'info';
-}
-let nextId = 0;
-const toasts = ref<Toast[]>([]);
+const fieldErrors = reactive<{ username: string; password: string; confirm: string }>({
+  username: '',
+  password: '',
+  confirm: '',
+});
+const formError = ref('');
 
-const TOAST_VISIBLE_MS = 3000;
+const usernameInput = ref<HTMLInputElement | null>(null);
+const passwordInput = ref<HTMLInputElement | null>(null);
+const confirmInput = ref<HTMLInputElement | null>(null);
 
-function showToast(message: string, type: Toast['type'] = 'info'): void {
-  const id = ++nextId;
-  toasts.value.push({ id, message, type });
-  setTimeout(() => {
-    toasts.value = toasts.value.filter((t) => t.id !== id);
-  }, TOAST_VISIBLE_MS);
+function clearError(field: 'username' | 'password' | 'confirm'): void {
+  fieldErrors[field] = '';
+  formError.value = '';
 }
 
 async function handleAccountSubmit(): Promise<void> {
+  formError.value = '';
+  fieldErrors.username = '';
+  fieldErrors.password = '';
+  fieldErrors.confirm = '';
+
+  let firstInvalid: HTMLInputElement | null = null;
+
   if (!username.value.trim()) {
-    showToast('Username required', 'error');
-    return;
+    console.warn('[Onboarding] Username required');
+    fieldErrors.username = 'Enter a username.';
+    firstInvalid ??= usernameInput.value;
   }
   if (password.value.length < 8) {
-    showToast('Password must be at least 8 characters', 'error');
-    return;
+    console.warn('[Onboarding] Password must be at least 8 characters');
+    fieldErrors.password = 'Use at least 8 characters.';
+    firstInvalid ??= passwordInput.value;
   }
   if (password.value !== confirmPassword.value) {
-    showToast('Passwords do not match', 'error');
+    console.warn('[Onboarding] Passwords do not match');
+    fieldErrors.confirm = 'Passwords do not match.';
+    firstInvalid ??= confirmInput.value;
+  }
+
+  if (fieldErrors.username || fieldErrors.password || fieldErrors.confirm) {
+    firstInvalid?.focus();
     return;
   }
 
@@ -53,11 +66,17 @@ async function handleAccountSubmit(): Promise<void> {
     window.location.replace(next === '/' ? '/brain/' : next);
   } catch (err) {
     if (err instanceof HttpError && err.status === 409) {
-      showToast('Account already exists', 'error');
+      console.warn('[Onboarding] Account already exists', err);
+      formError.value = 'An account already exists. Sign in instead.';
     } else if (err instanceof HttpError) {
-      showToast(err.error ?? `Failed to create account (HTTP ${err.status})`, 'error');
+      console.warn(
+        `[Onboarding] ${err.error ?? `Failed to create account (HTTP ${err.status})`}`,
+        err,
+      );
+      formError.value = err.error ?? `Couldn't create the account (HTTP ${err.status}).`;
     } else {
-      showToast('Network error', 'error');
+      console.warn('[Onboarding] Network error', err);
+      formError.value = "Couldn't reach Chalie. Check your connection and try again.";
     }
   } finally {
     pending.value = false;
@@ -86,50 +105,70 @@ async function handleAccountSubmit(): Promise<void> {
         <p>Write your credentials down and store them somewhere safe before continuing.</p>
       </div>
 
-      <form @submit.prevent="handleAccountSubmit">
+      <form novalidate @submit.prevent="handleAccountSubmit">
         <div class="form-group">
           <label for="accountUsername">Username</label>
           <input
             id="accountUsername"
+            ref="usernameInput"
             v-model="username"
             type="text"
             autocomplete="username"
             required
             :disabled="pending"
+            :aria-invalid="fieldErrors.username ? 'true' : undefined"
+            :aria-describedby="fieldErrors.username ? 'accountUsernameError' : undefined"
+            @input="clearError('username')"
           />
+          <p v-if="fieldErrors.username" id="accountUsernameError" class="field-error text-error">
+            {{ fieldErrors.username }}
+          </p>
         </div>
         <div class="form-group">
           <label for="accountPassword">Password</label>
           <input
             id="accountPassword"
+            ref="passwordInput"
             v-model="password"
             type="password"
             required
             :disabled="pending"
+            :aria-invalid="fieldErrors.password ? 'true' : undefined"
+            :aria-describedby="fieldErrors.password ? 'accountPasswordError' : undefined"
+            @input="clearError('password')"
           />
+          <p v-if="fieldErrors.password" id="accountPasswordError" class="field-error text-error">
+            {{ fieldErrors.password }}
+          </p>
         </div>
         <div class="form-group">
           <label for="accountConfirmPassword">Confirm Password</label>
           <input
             id="accountConfirmPassword"
+            ref="confirmInput"
             v-model="confirmPassword"
             type="password"
             required
             :disabled="pending"
+            :aria-invalid="fieldErrors.confirm ? 'true' : undefined"
+            :aria-describedby="fieldErrors.confirm ? 'accountConfirmPasswordError' : undefined"
+            @input="clearError('confirm')"
           />
+          <p
+            v-if="fieldErrors.confirm"
+            id="accountConfirmPasswordError"
+            class="field-error text-error"
+          >
+            {{ fieldErrors.confirm }}
+          </p>
         </div>
         <div class="form-actions">
           <button type="submit" class="btn btn-primary" :disabled="pending">
             {{ pending ? 'Creating...' : 'Create Account' }}
           </button>
         </div>
+        <p v-if="formError" class="form-error text-error" role="alert">{{ formError }}</p>
       </form>
-    </div>
-  </div>
-
-  <div class="toast-container">
-    <div v-for="toast in toasts" :key="toast.id" class="toast" :class="`toast-${toast.type}`">
-      {{ toast.message }}
     </div>
   </div>
 </template>
@@ -210,6 +249,14 @@ async function handleAccountSubmit(): Promise<void> {
   }
 }
 
+.field-error {
+  margin: var(--space-xs) 0 0;
+}
+
+.form-error {
+  margin: var(--space-sm) 0 0;
+}
+
 .form-actions {
   display: flex;
   gap: 12px;
@@ -220,44 +267,9 @@ async function handleAccountSubmit(): Promise<void> {
   flex: 1;
 }
 
-.toast-container {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  z-index: 10000;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  pointer-events: none;
-}
-
-.toast {
-  background: var(--surface-2);
-  padding: 12px 16px;
-  font-size: var(--fs-body);
-  font-weight: 500;
-  pointer-events: auto;
-
-  &.toast-success {
-    color: var(--allow-text);
-  }
-  &.toast-error {
-    color: var(--deny-text);
-  }
-  &.toast-info {
-    color: var(--pink-text);
-  }
-}
-
 @media (max-width: 600px) {
   .ob-card {
     padding: 24px;
-  }
-
-  .toast-container {
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
   }
 }
 </style>

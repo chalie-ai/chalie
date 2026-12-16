@@ -12,7 +12,7 @@
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e 'backend[dev]'           # all runtime deps, voice (TTS/STT/VAD) included, plus pytest and mypy
+pip install -c backend/requirements.lock -e 'backend[dev]'   # all runtime deps, voice (TTS/STT/VAD) included, plus pytest and mypy
 python backend/run.py                   # SQLite auto-initializes; no external services required
 ```
 
@@ -28,7 +28,7 @@ This manual flow syncs Python dependencies only. The headless browser and the on
 cp -R ~/.chalie/app/resources .         # from the repo root, after running the installer once
 ```
 
-`run.py` will not start with a dependency missing. Before any heavy import it checks every entry in `backend/pyproject.toml` against the installed distributions; if one is absent it names it on stderr, serves a terminal error page on the public port instead of the starting page, and exits non-zero. A backend that boots without its dependencies silently takes the degraded branch of some `except ImportError` and lies about its own state. So after a pull that changes `pyproject.toml`, re-run `pip install -e 'backend[dev]'`.
+`run.py` will not start with a dependency missing. Before any heavy import it checks every entry in `backend/pyproject.toml` against the installed distributions; if one is absent it names it on stderr, serves a terminal error page on the public port instead of the starting page, and exits non-zero. A backend that boots without its dependencies silently takes the degraded branch of some `except ImportError` and lies about its own state. So after a pull that changes `pyproject.toml`, re-run `pip install -c backend/requirements.lock -e 'backend[dev]'`. The lock itself is regenerated with `uv pip compile backend/pyproject.toml --universal --all-extras --no-header --no-annotate -o backend/requirements.lock`.
 
 Frontend:
 

@@ -30,6 +30,12 @@ _VEC0_MODULE = "vec0"
 
 _PROVIDERS_TABLE = "providers"
 _PROVIDERS_ACTIVE_COLUMN = "is_active"
+_MINIMAX_PLATFORM = "minimax"
+_MINIMAX_HOST_REPOINT = (
+    f"UPDATE main.{_PROVIDERS_TABLE} SET host = "
+    "substr(rtrim(host, '/'), 1, length(rtrim(host, '/')) - 3) || '/anthropic' "
+    f"WHERE platform = '{_MINIMAX_PLATFORM}' AND rtrim(host, '/') LIKE '%/v1'"
+)
 
 _SOURCE_SCHEMA = "src"
 
@@ -263,6 +269,7 @@ class VersionedDatabaseService:
                     self._backfill_table(conn, table, backfill, source)
                 elif not self._copy_table(conn, table):
                     failed.append(table)
+            self._repoint_minimax_hosts(conn)
             if "transcript" in source_tables and _THREAD_LINK_COLUMN not in self._columns(
                 conn, _SOURCE_SCHEMA, "transcript"
             ):
@@ -287,6 +294,16 @@ class VersionedDatabaseService:
             return failed
         finally:
             conn.execute(f"DETACH DATABASE {_SOURCE_SCHEMA}")
+
+    def _repoint_minimax_hosts(self, conn: sqlite3.Connection) -> None:
+        if _PROVIDERS_TABLE not in self._table_names(conn, "main"):
+            return
+        if _PROVIDERS_TABLE not in self._table_names(conn, _SOURCE_SCHEMA):
+            return
+        try:
+            conn.execute(_MINIMAX_HOST_REPOINT)
+        except sqlite3.Error as exc:
+            logger.warning(f"{_LOG} minimax hosts left at the old address — {exc}")
 
     def _copy_table(self, conn: sqlite3.Connection, table: str) -> bool:
         columns = self._shared_columns(conn, table)

@@ -4,7 +4,6 @@ import type { BlockedEntry, PolicyRow } from '../../api/policies';
 import { policies } from '../../api/policies';
 import { capitalize, formatDate } from '../../utils/format';
 import { HttpError, Icon, LoadingSkeleton, type IconName } from '@chalie/shared';
-import { useToast } from '../../composables/useToast';
 import { useAccountStore } from '@chalie/shared';
 import { usePolicyAccountStore } from '../../stores/policyAccount';
 import { accounts, type Account } from '../../api/accounts';
@@ -12,7 +11,6 @@ import InfoTip from '../../ui/InfoTip.vue';
 
 const props = defineProps<{ channel: 'chat' | 'subconscious' | 'external_agent' }>();
 
-const { show: showToast } = useToast();
 const accountStore = useAccountStore();
 const scope = usePolicyAccountStore();
 
@@ -78,13 +76,13 @@ async function load(): Promise<void> {
     const networkFailure = [polRes, blockRes].some(
       (r) => r.status === 'rejected' && !(r.reason instanceof HttpError),
     );
-    if (networkFailure) showToast('Failed to load policies', 'error');
+    if (networkFailure) console.warn('[PoliciesPanel] Failed to load policies');
   } finally {
     loading.value = false;
   }
 }
 
-async function setPermission(r: PolicyRow, value: string, name: string): Promise<void> {
+async function setPermission(r: PolicyRow, value: string): Promise<void> {
   const previous = r.setting;
   r.setting = value;
   try {
@@ -92,19 +90,18 @@ async function setPermission(r: PolicyRow, value: string, name: string): Promise
       { channel: props.channel, permission: r.permission, setting: value },
       scopeAccount(),
     );
-    showToast(`${name}: ${capitalize(value)}`, 'success');
   } catch (e) {
     r.setting = previous;
-    showToast(e instanceof HttpError ? 'Failed to update policy' : 'Network error', 'error');
+    console.warn(
+      `[PoliciesPanel] ${e instanceof HttpError ? 'Failed to update policy' : 'Network error'}`,
+      e,
+    );
   }
 }
 
 async function setAll(setting: string): Promise<void> {
   const targets = rows.value.filter((r) => r.channel === props.channel && r.setting !== setting);
-  if (targets.length === 0) {
-    showToast(`All already ${capitalize(setting)}`, 'success');
-    return;
-  }
+  if (targets.length === 0) return;
   const results = await Promise.all(
     targets.map((r) =>
       policies
@@ -117,8 +114,8 @@ async function setAll(setting: string): Promise<void> {
     if (results[i]) r.setting = setting;
   });
   const ok = results.filter(Boolean).length;
-  if (ok === targets.length) showToast(`All ${ok} set to ${capitalize(setting)}`, 'success');
-  else showToast(`Updated ${ok}/${targets.length} — some failed`, 'error');
+  if (ok !== targets.length)
+    console.warn(`[PoliciesPanel] Updated ${ok}/${targets.length} — some failed`);
 }
 
 async function initAccountScope(): Promise<void> {
@@ -197,7 +194,7 @@ onMounted(async () => {
             :title="capitalize(v)"
             :aria-label="capitalize(v)"
             :aria-pressed="v === r.setting"
-            @click="setPermission(r, v, `${c.title} › ${label}`)"
+            @click="setPermission(r, v)"
           >
             <Icon :name="SETTING_ICONS[v]" :size="16" />
           </button>

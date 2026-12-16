@@ -35,7 +35,7 @@ export { logout } from './services/logout';
 export { useAccountStore } from './stores/account';
 export { useThemeStore } from './stores/theme';
 export type { Theme } from './stores/theme';
-export { useAsksStore, readOrigin, registerReplyFailureReporter } from './stores/asks';
+export { useAsksStore, readOrigin } from './stores/asks';
 export type {
   Ask,
   AskOrigin,

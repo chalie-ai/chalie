@@ -84,10 +84,10 @@ onBeforeUnmount(() => {
       <button
         id="artifactsBtn"
         class="btn-icon"
-        :aria-expanded="artifacts.drawerOpen"
+        :aria-expanded="artifacts.galleryOpen"
         aria-label="Artifacts"
         title="Artifacts"
-        @click="artifacts.toggleDrawer()"
+        @click="artifacts.toggleGallery()"
       >
         <Icon name="file-code" :size="16" />
       </button>

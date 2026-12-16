@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { reactive } from 'vue';
 import { cognition } from '../../api/cognition';
-import { useToast } from '../../composables/useToast';
 import { HttpError, useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 import InfoTip from '../../ui/InfoTip.vue';
-
-const { show: showToast } = useToast();
 
 const personality = reactive<{
   warmth: number;
@@ -47,9 +44,11 @@ async function save() {
   ];
   try {
     await cognition.setPersonality({ tuple });
-    showToast('Personality saved', 'success');
   } catch (e: unknown) {
-    showToast(e instanceof HttpError ? 'Failed to save' : 'Network error', 'error');
+    console.warn(
+      `[PersonalitySub] ${e instanceof HttpError ? 'Failed to save' : 'Network error'}`,
+      e,
+    );
   }
 }
 </script>
