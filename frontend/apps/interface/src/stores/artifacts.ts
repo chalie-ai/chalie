@@ -4,24 +4,28 @@ import { deleteArtifact, listArtifacts, setArtifactVisibility } from '../api/art
 import type { Artifact, ArtifactVisibility } from '../api/artifacts';
 import { showToast } from '../utils/toast';
 
+function artifactLink(name: string): string {
+  return `${window.location.origin}/artifacts/${encodeURIComponent(name)}`;
+}
+
 function reason(action: string, err: unknown): string {
   return err instanceof HttpError && err.error ? err.error : `Couldn't ${action}`;
 }
 
 export const useArtifactsStore = defineStore('artifacts', {
   state: () => ({
-    drawerOpen: false,
+    galleryOpen: false,
     previewName: null as string | null,
     items: [] as Artifact[],
   }),
 
   actions: {
-    closeDrawer(): void {
-      this.drawerOpen = false;
+    closeGallery(): void {
+      this.galleryOpen = false;
     },
 
-    toggleDrawer(): void {
-      this.drawerOpen = !this.drawerOpen;
+    toggleGallery(): void {
+      this.galleryOpen = !this.galleryOpen;
     },
 
     async load(): Promise<void> {
@@ -34,11 +38,27 @@ export const useArtifactsStore = defineStore('artifacts', {
 
     openPreview(name: string): void {
       this.previewName = name;
-      this.closeDrawer();
+      this.closeGallery();
     },
 
     closePreview(): void {
       this.previewName = null;
+    },
+
+    async copyLink(name: string): Promise<void> {
+      const link = artifactLink(name);
+      if (!navigator.clipboard) {
+        showToast("Couldn't copy that link");
+        return;
+      }
+      await navigator.clipboard.writeText(link).then(
+        () => showToast('Link copied'),
+        () => showToast("Couldn't copy that link"),
+      );
+    },
+
+    openInTab(name: string): void {
+      window.open(artifactLink(name), '_blank', 'noopener');
     },
 
     async setVisibility(name: string, visibility: ArtifactVisibility): Promise<void> {

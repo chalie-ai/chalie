@@ -8,6 +8,7 @@ GITHUB_API="https://api.github.com/repos/$CHALIE_REPO/releases/latest"
 
 _BRANCH=""
 _TAG=""
+_NO_START=""
 
 _reset="\033[0m"
 _bold="\033[1m"
@@ -39,6 +40,7 @@ _parse_args() {
       --tag=*)                 _TAG="${arg#--tag=}"; shift ;;
       --tag)                   _TAG="$2"; shift 2 ;;
       --disable-default-tools) shift ;;
+      --no-start)              _NO_START=1; shift ;;
       *) shift ;;
     esac
   done
@@ -518,7 +520,7 @@ case "$_cmd" in
     ;;
   update)
     "$0" stop || exit 1
-    curl -fsSL https://chalie.ai/install | bash
+    curl -fsSL https://chalie.ai/install | bash -s -- --no-start
     "$0" --port="$_port" --host="$_host"
     ;;
   status)
@@ -642,13 +644,8 @@ main() {
   _install_cli
   _print_success
 
-  if [[ -t 0 ]]; then
-    printf "\n"
-    read -r -p "  Start Chalie now? [Y/n] " _start_reply
-    printf "\n"
-    if [[ "${_start_reply,,}" != "n" ]]; then
-      "$(_cli_bin_dir)/chalie" start
-    fi
+  if [[ -z "$_NO_START" ]]; then
+    "$(_cli_bin_dir)/chalie" start
   fi
 }
 

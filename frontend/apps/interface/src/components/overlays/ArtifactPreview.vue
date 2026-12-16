@@ -4,7 +4,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useArtifactsStore } from '../../stores/artifacts';
 import { useSessionStore } from '../../stores/session';
 import type { ArtifactVisibility } from '../../api/artifacts';
-import { showToast } from '../../utils/toast';
 
 const artifacts = useArtifactsStore();
 const session = useSessionStore();
@@ -15,9 +14,6 @@ const shareOpen = ref(false);
 
 const name = computed(() => artifacts.previewName ?? '');
 const frameSrc = ref('');
-const link = computed(
-  () => `${window.location.origin}/artifacts/${encodeURIComponent(name.value)}`,
-);
 
 function captureFrameSrc(): void {
   frameSrc.value = withAccessToken(`/artifacts/${encodeURIComponent(name.value)}`);
@@ -25,21 +21,6 @@ function captureFrameSrc(): void {
 const visibility = computed<ArtifactVisibility>(
   () => artifacts.items.find((item) => item.name === name.value)?.visibility ?? 'private',
 );
-
-async function copyLink(): Promise<void> {
-  if (!navigator.clipboard) {
-    showToast("Couldn't copy that link");
-    return;
-  }
-  await navigator.clipboard.writeText(link.value).then(
-    () => showToast('Link copied'),
-    () => showToast("Couldn't copy that link"),
-  );
-}
-
-function openTab(): void {
-  window.open(link.value, '_blank', 'noopener');
-}
 
 async function removeArtifact(): Promise<void> {
   const target = name.value;
@@ -126,7 +107,7 @@ onBeforeUnmount(() => {
           type="button"
           class="btn artifact-preview__action"
           aria-label="Copy link"
-          @click="copyLink"
+          @click="artifacts.copyLink(name)"
         >
           <Icon name="copy" :size="16" />
           <span class="artifact-preview__label">Copy link</span>
@@ -135,7 +116,7 @@ onBeforeUnmount(() => {
           type="button"
           class="btn artifact-preview__action"
           aria-label="Open"
-          @click="openTab"
+          @click="artifacts.openInTab(name)"
         >
           <Icon name="external-link" :size="16" />
           <span class="artifact-preview__label">Open</span>
