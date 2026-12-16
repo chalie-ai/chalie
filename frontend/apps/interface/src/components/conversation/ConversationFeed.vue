@@ -149,10 +149,10 @@ onBeforeUnmount(() => {
     :class="{ 'thread-list--docked': sidebar.docked, 'thread-list--overlay': sidebar.overlay }"
     tabindex="-1"
   >
-    <button type="button" class="btn thread-list__new" @click="session.openNewThread(null)">
-      <Icon name="plus" :size="16" />New thread
-    </button>
     <div class="thread-list__head">
+      <button type="button" class="btn btn-primary thread-list__new" @click="session.openNewThread(null)">
+        <Icon name="plus" :size="16" />New thread
+      </button>
       <div class="thread-list__tabs" role="group" aria-label="Show">
         <button type="button" :aria-pressed="!session.listArchived" @click="session.showList(false)">Active</button>
         <button type="button" :aria-pressed="session.listArchived" @click="session.showList(true)">
@@ -186,7 +186,6 @@ onBeforeUnmount(() => {
 .thread-list__head,
 .thread-list__groups,
 .thread-list__empty,
-.thread-list__new,
 .history-loader {
   width: 100%;
   max-width: min(92%, 760px);
@@ -195,12 +194,14 @@ onBeforeUnmount(() => {
 
 .thread-list__head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   margin-bottom: var(--space-md);
 }
 
 .thread-list__new {
-  margin-bottom: var(--space-sm);
+  margin-bottom: var(--space-md);
+  font-size: var(--fs-mono);
 }
 
 .thread-list__tabs {
