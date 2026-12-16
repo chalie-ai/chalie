@@ -1,7 +1,6 @@
 import type { DelegateRef, TurnExecutionState, WsPushEvent, WsTurnExecutionEvent } from '@chalie/shared';
 import { useAsksStore } from '@chalie/shared';
 import { conversation as convoApi } from '../api/conversation';
-import { showToast } from './toast';
 import { clearLiveTurn, finishLiveTool, setDelegateState, setLiveToolDelegate, startLiveTool } from './liveActTrail';
 import { reconcileCancelledTurn } from './cancelReconcile';
 import { isDelegateChannel } from './delegateChannel';
@@ -27,7 +26,6 @@ import type { Agent } from '../api/agents';
 export interface SessionHooks {
   getPanelThreadId(): number | null;
   getPanelType(): string;
-  setErrorMessage(message: string): void;
   finishTurn(turnId: number, type: string): Promise<void>;
   closePanel?(): void;
   refreshArchivedCount?(): void;
@@ -157,9 +155,6 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
       hooks().refreshArchivedCount?.();
       return true;
     }
-    case 'provider_retry':
-      showToast((data as { message?: string }).message ?? 'The AI provider had a problem — retrying…');
-      return true;
     case 'context_size': {
       if (turnId == null) return true;
       if (channel != null) return true;
@@ -245,9 +240,6 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   void refetchThread(exec.thread_id, type, { force: true }).catch((err: unknown) => {
     console.warn('[driftDispatcher] settle refetch failed for turn', exec.thread_id, type, err);
   });
-  if (exec.state === 'crashed') {
-    h.setErrorMessage('Turn failed unexpectedly');
-  }
   if (!isOpenPanelTurn(exec.thread_id, type)) {
     setTurnDone(exec.thread_id, type, true);
   } else {
@@ -306,7 +298,9 @@ export async function refetchThread(
 }
 
 function _dispatchCancelled(turnId: number, type: string): void {
-  void reconcileCancelledTurn(turnId, type);
+  void reconcileCancelledTurn(turnId, type).then((removed) => {
+    if (removed && isOpenPanelTurn(turnId, type)) hooks().closePanel?.();
+  });
 }
 
 function _dispatchSimpleEvent(data: WsPushEvent): boolean {

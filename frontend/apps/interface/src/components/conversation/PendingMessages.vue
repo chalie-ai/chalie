@@ -8,7 +8,6 @@ import {
 } from '../../api/conversation';
 import { usePendingStore } from '../../stores/pending';
 import { ECHO_ROW_STYLE } from '../../utils/sendEcho';
-import { showToast } from '../../utils/toast';
 import UserBubble from './UserBubble.vue';
 
 const props = defineProps<{
@@ -17,8 +16,6 @@ const props = defineProps<{
 }>();
 
 const pending = usePendingStore();
-
-const STARTED = 'It already started, so it can\'t be edited';
 
 interface WaitingRow {
   key: string;
@@ -79,10 +76,8 @@ async function save(): Promise<void> {
   } catch (err) {
     if (err instanceof HttpError && err.status === 409) {
       editing.value = null;
-      showToast(STARTED);
-    } else {
-      showToast(err instanceof Error && err.message ? err.message : "The edit couldn't be saved");
     }
+    console.warn('[PendingMessages] Edit failed', err);
   } finally {
     saving = false;
     await pending.refresh(props.type);

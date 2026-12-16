@@ -37,7 +37,6 @@ import {
   type QuoteBlockEventDetail,
 } from '../../utils/quoteBlocks';
 import OffScreenAsks from './OffScreenAsks.vue';
-import DockError from './DockError.vue';
 import ProgressRing from '../shared/ProgressRing.vue';
 import VoicePlayerDialog from '../voice/VoicePlayerDialog.vue';
 import DictationOverlay from '../voice/DictationOverlay.vue';
@@ -215,8 +214,8 @@ async function loadSettings(): Promise<void> {
 async function loadModels(): Promise<void> {
   try {
     models.value = await providers.all();
-  } catch {
-    session.errorMessage = 'Could not load the models';
+  } catch (err) {
+    console.warn('[InputDock] model list failed to load', err);
   }
 }
 
@@ -276,11 +275,11 @@ async function selectLevel(next: Level): Promise<void> {
   if (!model) return;
   const saved = await system
     .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: next })
-    .catch(() => null);
-  if (!saved) {
-    session.errorMessage = 'Could not change the model or thinking level';
-    return;
-  }
+    .catch((err: unknown) => {
+      console.warn('[InputDock] model or thinking level save failed', err);
+      return null;
+    });
+  if (!saved) return;
   providerId.value = saved.provider_id;
   level.value = asLevel(saved.thinking_level);
 }
@@ -403,8 +402,6 @@ onBeforeUnmount(() => {
     @focusin="markActive"
     @pointerdown="markActive"
   >
-    <DockError />
-
     <QuestionCard
       v-if="turnId != null"
       :questions="questions"
