@@ -6,7 +6,7 @@ import ImagePreviewModal from '../overlays/ImagePreviewModal.vue';
 import { imageBasename, visionImageSrc, type VisionCall } from '../../utils/visionCalls';
 import { subagentKind } from '../../utils/delegateChannel';
 import { parseQuoteBlocks } from '../../utils/quoteBlocks';
-import { splitSkillTokens } from '../../utils/skillTokens';
+import { hasSkillCandidate, splitSkillTokens } from '../../utils/skillTokens';
 import { useSkillsStore } from '../../stores/skills';
 import QuoteBlocks from './QuoteBlocks.vue';
 
@@ -23,7 +23,7 @@ const props = withDefaults(
 const parsed = computed(() => parseQuoteBlocks(props.message.content));
 
 const skills = useSkillsStore();
-void skills.load();
+if (hasSkillCandidate(parsed.value.text)) void skills.ensureLoaded();
 
 const skillTokens = computed(() => splitSkillTokens(parsed.value.text, skills.names));
 

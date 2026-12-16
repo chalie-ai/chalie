@@ -1,10 +1,12 @@
+const SKILL_TOKEN_PATTERN_SOURCE = '(^|\\W)(\\/[a-z0-9-]+)(?![\\w-])';
+
 export interface TextPart {
   text: string;
   skill: boolean;
 }
 
 export function splitSkillTokens(text: string, names: ReadonlySet<string>): TextPart[] {
-  const pattern = /(^|\W)(\/[a-z0-9-]+)(?![\w-])/gi;
+  const pattern = new RegExp(SKILL_TOKEN_PATTERN_SOURCE, 'gi');
   const parts: TextPart[] = [];
   let plain = '';
 
@@ -28,4 +30,9 @@ export function splitSkillTokens(text: string, names: ReadonlySet<string>): Text
   plain += text.slice(at);
   flush();
   return parts;
+}
+
+export function hasSkillCandidate(text: string): boolean {
+  const pattern = new RegExp(SKILL_TOKEN_PATTERN_SOURCE, 'i');
+  return pattern.test(text);
 }
