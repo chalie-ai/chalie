@@ -7,10 +7,13 @@ import threading
 import time
 from datetime import datetime, timezone
 from typing import cast
+from unittest.mock import patch
 
 from configs.channels.thread_gist import ThreadGistConfig
+from flask.testing import FlaskClient
 from models.provider_request import ProviderRequest
 from models.provider_response import ProviderResponse
+from models.scheduled_item import ScheduledItem
 from services.provider_api import ProviderApiRequest
 
 
@@ -103,3 +106,33 @@ def drain_background_turns() -> None:
             )
         for t in pending:
             t.join(timeout=max(0.0, deadline - time.monotonic()))
+
+
+def join_named(prefix: str) -> None:
+    for thread in [t for t in threading.enumerate() if t.name.startswith(prefix)]:
+        thread.join()
+
+
+def create_schedule(client: FlaskClient) -> int:
+    with patch("services.scheduler_service.embed_scheduled_item"):
+        resp = client.post(
+            "/api/scheduler/-1",
+            json={
+                "message": "say hi",
+                "minute": "*",
+                "hour": "*",
+                "day": "*",
+                "month": "*",
+                "weekday": "*",
+                "enabled": True,
+                "channel": ScheduledItem.SCHEDULE_CHANNEL,
+            },
+        )
+        assert resp.status_code == 201
+        body = resp.get_json()
+        assert isinstance(body, dict)
+        result = body["result"]
+        assert isinstance(result, dict)
+        item_id = int(result["id"])
+        join_named("scheduler-embed")
+    return item_id
