@@ -5,13 +5,10 @@ import { describeCron, LoadingSkeleton } from '@chalie/shared';
 import type { ScheduleInput, ScheduleItem } from '../../api/scheduler';
 import { scheduler } from '../../api/scheduler';
 import { formatDate } from '../../utils/format';
-import { apiErrorMessage } from '../../api/http';
-import { useToast } from '../../composables/useToast';
 import { useConfirm } from '../../composables/useConfirm';
 import { useBrainResource } from '../../composables/useBrainResource';
 import ToggleSwitch from '../../ui/ToggleSwitch.vue';
 
-const { show: showToast } = useToast();
 const { confirm } = useConfirm();
 
 const {
@@ -76,11 +73,10 @@ async function save(): Promise<void> {
     } else {
       await scheduler.create(body);
     }
-    showToast(editingId.value != null ? 'Schedule updated' : 'Schedule created', 'success');
     formMode.value = 'list';
     await load();
   } catch (e) {
-    showToast(apiErrorMessage(e, 'Save failed'), 'error');
+    console.warn('[SchedulerPanel] Save failed', e);
   }
 }
 
@@ -95,10 +91,9 @@ async function toggleEnabled(s: ScheduleItem, next: boolean): Promise<void> {
       weekday: s.weekday,
       enabled: next,
     });
-    showToast(next ? 'Schedule enabled' : 'Schedule disabled', 'success');
     await load();
   } catch (e) {
-    showToast(apiErrorMessage(e, 'Toggle failed'), 'error');
+    console.warn('[SchedulerPanel] Toggle failed', e);
   }
 }
 
@@ -112,10 +107,9 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
   if (!ok) return;
   try {
     await scheduler.delete(s.id);
-    showToast('Schedule deleted', 'success');
     await load();
   } catch (e) {
-    showToast(apiErrorMessage(e, 'Delete failed'), 'error');
+    console.warn('[SchedulerPanel] Delete failed', e);
   }
 }
 </script>

@@ -3,7 +3,6 @@ import { HttpError, ConfigType, readOrigin, useAsksStore } from '@chalie/shared'
 import type { AskOrigin, HandoffAsk } from '@chalie/shared';
 import { browser as browserApi } from '../api';
 import type { BrowserHistoryAction, BrowserTab } from '../api/browser';
-import { showToast } from '../utils/toast';
 
 export interface PanelView {
   turnId: number | null;
@@ -34,8 +33,7 @@ export function registerPanelView(read: () => PanelView): void {
 }
 
 function reportFailure(action: string, err: unknown): void {
-  console.warn(`[browser] ${action} failed:`, err);
-  showToast(err instanceof HttpError && err.error ? err.error : `Couldn't ${action}`);
+  console.warn(`[Browser] Couldn't ${action}`, err);
 }
 
 function alreadyGone(err: unknown): boolean {

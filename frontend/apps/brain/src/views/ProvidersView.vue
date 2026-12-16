@@ -6,13 +6,11 @@ import type { CatalogEntry, Provider } from '../api/providers';
 import { providers } from '../api/providers';
 import { system } from '../api';
 import { apiErrorMessage } from '../api/http';
-import { useToast } from '../composables/useToast';
 import { useBrainAction } from '../composables/useBrainAction';
 import { useConfirm } from '../composables/useConfirm';
 import { useShellStore } from '../stores/shell';
 import InfoTip from '../ui/InfoTip.vue';
 
-const { show: showToast } = useToast();
 const { run } = useBrainAction();
 const { confirm } = useConfirm();
 const shell = useShellStore();
@@ -118,7 +116,7 @@ async function load(): Promise<void> {
     delegateId.value = delRes.provider ? delRes.provider.id : null;
     delegateSource.value = delRes.source || 'none';
   } catch {
-    showToast('Failed to connect to backend', 'error');
+    console.warn('[ProvidersView] Failed to connect to backend');
   }
   loading.value = false;
 }
@@ -140,9 +138,7 @@ const delegateSelectValue = computed(() =>
 async function setVision(value: string): Promise<void> {
   const pid = value === '' ? null : Number(value);
   const { ok, data: res } = await run(() => providers.setVision(pid), {
-    success: 'Vision provider updated',
     failMsg: 'Failed',
-    networkMsg: 'Failed to set vision provider',
   });
   if (ok && res) {
     visionId.value = res.provider ? res.provider.id : null;
@@ -153,9 +149,7 @@ async function setVision(value: string): Promise<void> {
 async function setDelegate(value: string): Promise<void> {
   const pid = value === '' ? null : Number(value);
   const { ok, data: res } = await run(() => providers.setDelegate(pid), {
-    success: 'Delegate provider updated',
     failMsg: 'Failed',
-    networkMsg: 'Failed to set delegate provider',
   });
   if (ok && res) {
     delegateId.value = res.provider ? res.provider.id : null;
@@ -165,9 +159,7 @@ async function setDelegate(value: string): Promise<void> {
 
 async function selectProvider(id: number): Promise<void> {
   const { ok } = await run(() => providers.setSelected(id), {
-    success: 'Provider selected',
     failMsg: 'Failed',
-    networkMsg: 'Failed to select provider',
   });
   if (ok) {
     selectedId.value = id;
@@ -193,7 +185,6 @@ async function confirmDelete(id: number): Promise<void> {
   });
   if (!confirmed) return;
   const { ok } = await run(() => providers.delete(id), {
-    success: 'Provider deleted',
     failMsg: 'Delete failed',
   });
   if (ok) {
@@ -251,7 +242,7 @@ async function revealApiKey(): Promise<void> {
     formKey.value = await providers.getApiKey(id);
     keyRevealed.value = true;
   } catch (e: unknown) {
-    showToast(apiErrorMessage(e, 'Could not load the API key'), 'error');
+    console.warn('[ProvidersView] Could not load the API key', e);
   } finally {
     revealingKey.value = false;
   }
@@ -278,7 +269,7 @@ async function ensureCatalog(): Promise<void> {
     catalogLoaded.value = true;
   } catch {
     catalog.value = [];
-    showToast('Could not load provider catalog', 'error');
+    console.warn('[ProvidersView] Could not load provider catalog');
   }
 }
 
@@ -387,12 +378,8 @@ async function testConnection(): Promise<void> {
   const { ok, data } = await run(() => providers.test(body), {
     failMsg: 'Test failed',
   });
-  if (ok && data) {
-    if (data.success) {
-      showToast(data.message || 'Connection successful', 'success');
-    } else {
-      showToast(data.error || 'Test failed', 'error');
-    }
+  if (ok && data && !data.success) {
+    console.warn('[ProvidersView] Test failed', data);
   }
   testing.value = false;
 }
@@ -400,7 +387,7 @@ async function testConnection(): Promise<void> {
 async function saveProvider(): Promise<void> {
   if (saving.value) return;
   if (!preset.value || !formModel.value) {
-    showToast('Select a model first', 'error');
+    console.warn('[ProvidersView] Select a model first');
     return;
   }
 
@@ -429,7 +416,6 @@ async function saveProvider(): Promise<void> {
     const { ok } = await run(
       () => (id !== null ? providers.update(id, body) : providers.create(body)),
       {
-        success: id !== null ? 'Provider updated' : 'Provider added',
         failMsg: 'Save failed',
       },
     );

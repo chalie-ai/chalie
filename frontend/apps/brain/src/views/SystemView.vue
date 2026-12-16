@@ -4,13 +4,11 @@ import { computed, ref } from 'vue';
 import { nativeApp, useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
 import InfoTip from '../ui/InfoTip.vue';
-import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
 import { useBrainAction } from '../composables/useBrainAction';
 import type { NetworkConfig } from '../api/system';
 import { system } from '../api/system';
 
-const { show: showToast } = useToast();
 const { confirm } = useConfirm();
 const { run } = useBrainAction();
 
@@ -55,7 +53,10 @@ const { loading } = useAsyncResource(
     sslCertPresent.value = cfg.ssl_cert_present;
     idleDays.value = await system.getAutoArchive();
   },
-  { initial: undefined, onError: () => showToast('Failed to load system settings', 'error') },
+  {
+    initial: undefined,
+    onError: () => console.warn('[SystemView] Failed to load system settings'),
+  },
 );
 
 function changeServer(): void {
@@ -73,9 +74,7 @@ function onKeyChosen(e: Event): void {
 async function setIdleWindow(value: string): Promise<void> {
   const days = value === '' ? null : Number(value);
   const { ok, data } = await run(() => system.setAutoArchive(days), {
-    success: 'Idle-thread archiving updated',
     failMsg: 'Failed to set idle-thread archiving',
-    networkMsg: 'Failed to set idle-thread archiving',
   });
   if (ok) idleDays.value = data;
 }
@@ -101,7 +100,6 @@ async function save(): Promise<void> {
       ssl_cert: sslCertFile.value ?? undefined,
       ssl_key: sslKeyFile.value ?? undefined,
     });
-    showToast('Chalie is restarting… reconnecting', 'success', { duration: 15000 });
     setTimeout(() => {
       if (result.ssl_enabled) {
         window.location.href = 'https://' + window.location.host + window.location.pathname;
@@ -111,7 +109,7 @@ async function save(): Promise<void> {
     }, 4000);
   } catch (e) {
     restarting.value = false;
-    showToast(e instanceof Error ? e.message : 'Save failed', 'error');
+    console.warn('[SystemView] Save failed', e);
   }
 }
 </script>
