@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon, LoadingSkeleton } from '@chalie/shared';
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import type { CatalogEntry, CatalogRegion, Provider } from '../api/providers';
 import { providers } from '../api/providers';
 import { system } from '../api';
@@ -29,7 +29,15 @@ const catalogLoaded = ref(false);
 const catalogError = ref('');
 
 const mode = ref<'list' | 'connect' | 'edit'>('list');
-const preset = ref<CatalogEntry | null>(null);
+const picked = ref<CatalogEntry | null>(null);
+const preset = computed<CatalogEntry | null>(() => {
+  if (mode.value === 'connect') return picked.value;
+  if (mode.value === 'edit') {
+    const p = editing.value;
+    return p ? presetFor(p) : null;
+  }
+  return null;
+});
 const presetRegion = ref<CatalogRegion | null>(null);
 const editing = ref<Provider | null>(null);
 
@@ -115,7 +123,7 @@ async function onSetDelegate(value: string): Promise<void> {
 }
 
 async function startConnect(): Promise<void> {
-  preset.value = null;
+  picked.value = null;
   presetRegion.value = null;
   editing.value = null;
   mode.value = 'connect';
@@ -123,12 +131,12 @@ async function startConnect(): Promise<void> {
 }
 
 function onPick(entry: CatalogEntry, region: CatalogRegion | null): void {
-  preset.value = { ...entry };
+  picked.value = { ...entry };
   presetRegion.value = region;
 }
 
 function clearPick(): void {
-  preset.value = null;
+  picked.value = null;
   presetRegion.value = null;
 }
 
@@ -143,7 +151,7 @@ function presetFor(provider: Provider): CatalogEntry {
     description: '',
     aliases: [],
     host: provider.host || '',
-    needs_key: true,
+    needs_key: false,
     needs_host: !!provider.host,
     regions: [],
   };
@@ -154,7 +162,6 @@ async function openEdit(id: number): Promise<void> {
   const p = providerList.value.find((x) => x.id === id);
   if (!p) return;
   editing.value = p;
-  preset.value = presetFor(p);
   presetRegion.value = null;
   mode.value = 'edit';
 }
@@ -177,7 +184,7 @@ async function onDeleted(): Promise<void> {
 
 function backToList(): void {
   mode.value = 'list';
-  preset.value = null;
+  picked.value = null;
   presetRegion.value = null;
   editing.value = null;
 }
@@ -299,7 +306,7 @@ function backToList(): void {
     </p>
     <ProviderForm
       v-if="editing && preset"
-      :key="`edit-${editing.id}`"
+      :key="`edit-${editing.id}-${catalogLoaded ? 'catalog' : 'unknown'}`"
       :preset="preset"
       :initial-region="presetRegion"
       :editing="editing"

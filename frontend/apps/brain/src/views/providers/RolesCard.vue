@@ -32,12 +32,22 @@ const delegateSelectValue = computed(() =>
   props.delegateSource === 'explicit' && props.delegateId != null ? String(props.delegateId) : '',
 );
 
-function onSubRoleChange(event: Event, kind: 'vision' | 'delegate'): void {
+const mainSelectValue = computed(() =>
+  props.selectedId != null ? String(props.selectedId) : '',
+);
+
+function onRoleChange(event: Event, kind: 'main' | 'vision' | 'delegate'): void {
   const el = event.target as HTMLSelectElement;
-  if (kind === 'vision') emit('setVision', el.value);
+  if (kind === 'main') emit('setMain', el.value);
+  else if (kind === 'vision') emit('setVision', el.value);
   else emit('setDelegate', el.value);
   void nextTick(() => {
-    el.value = kind === 'vision' ? visionSelectValue.value : delegateSelectValue.value;
+    el.value =
+      kind === 'main'
+        ? mainSelectValue.value
+        : kind === 'vision'
+          ? visionSelectValue.value
+          : delegateSelectValue.value;
   });
 }
 </script>
@@ -50,8 +60,8 @@ function onSubRoleChange(event: Event, kind: 'vision' | 'delegate'): void {
       <div class="pv-role-sub">Answers your chats.</div>
       <select
         aria-label="Main provider"
-        :value="selectedId != null ? String(selectedId) : ''"
-        @change="emit('setMain', ($event.target as HTMLSelectElement).value)"
+        :value="mainSelectValue"
+        @change="onRoleChange($event, 'main')"
       >
         <option v-if="selectedId == null" value="" disabled>Select a provider</option>
         <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
@@ -63,7 +73,7 @@ function onSubRoleChange(event: Event, kind: 'vision' | 'delegate'): void {
       <select
         aria-label="Vision provider"
         :value="visionSelectValue"
-        @change="onSubRoleChange($event, 'vision')"
+        @change="onRoleChange($event, 'vision')"
       >
         <option value="">Use main provider</option>
         <option v-for="p in visionCapable" :key="p.id" :value="p.id">{{ p.name }}</option>
@@ -75,7 +85,7 @@ function onSubRoleChange(event: Event, kind: 'vision' | 'delegate'): void {
       <select
         aria-label="Delegate provider"
         :value="delegateSelectValue"
-        @change="onSubRoleChange($event, 'delegate')"
+        @change="onRoleChange($event, 'delegate')"
       >
         <option value="">Use main provider</option>
         <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>

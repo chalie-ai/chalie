@@ -43,12 +43,12 @@ const formContextWindow = ref<number | null>(props.editing?.context_window ?? nu
 const regionValue = ref(
   props.initialRegion?.label ??
     props.preset.regions.find((r) => r.host === (props.editing?.host ?? ''))?.label ??
-    props.preset.regions[0]?.label ??
-    '',
+    (isEdit.value && props.editing?.host ? '' : (props.preset.regions[0]?.label ?? '')),
 );
 const formHost = ref(
   hasRegions.value
-    ? (props.preset.regions.find((r) => r.label === regionValue.value)?.host ?? '')
+    ? (props.preset.regions.find((r) => r.label === regionValue.value)?.host ??
+        (props.editing?.host ?? ''))
     : (props.editing?.host ?? props.preset.host ?? ''),
 );
 
@@ -65,6 +65,7 @@ const modelsFetchInFlight = ref(false);
 const modelState = ref<'idle' | 'loading' | 'ok' | 'error'>('idle');
 const modelError = ref('');
 let modelFetchTimer: ReturnType<typeof setTimeout> | null = null;
+let modelFetchSeq = 0;
 
 const testing = ref(false);
 const testOutcome = ref<{ ok: boolean; message: string } | null>(null);
@@ -150,6 +151,7 @@ function onRegionChange(event: Event): void {
   const label = (event.target as HTMLSelectElement).value;
   const region = props.preset.regions.find((r) => r.label === label);
   if (!region) return;
+  regionValue.value = label;
   formHost.value = region.host;
   void fetchModels();
 }
@@ -170,12 +172,13 @@ async function revealApiKey(): Promise<void> {
 }
 
 async function fetchModels(): Promise<void> {
-  if (modelsFetchInFlight.value || !canFetch.value) return;
+  if (!canFetch.value) return;
   if (modelFetchTimer !== null) {
     clearTimeout(modelFetchTimer);
     modelFetchTimer = null;
   }
 
+  const seq = ++modelFetchSeq;
   const creds: { host?: string; api_key?: string; provider_id?: number } = {};
   if (needsHost.value) creds.host = formHost.value.trim();
   if (needsKey.value && formKey.value.trim()) creds.api_key = formKey.value.trim();
@@ -184,9 +187,11 @@ async function fetchModels(): Promise<void> {
   modelsFetchInFlight.value = true;
   modelState.value = 'loading';
   modelError.value = '';
+  keyError.value = false;
 
   try {
     const data = await providers.listModels({ platform: props.preset.platform, ...creds });
+    if (seq !== modelFetchSeq) return;
     const fetched = (data.models ?? []).filter((m) => m && m.id);
     models.value = fetched;
 
@@ -194,10 +199,8 @@ async function fetchModels(): Promise<void> {
     if (editModel && !models.value.some((m) => m.id === editModel)) {
       models.value = [...models.value, { id: editModel, display_name: null }];
     }
-    if (editModel && models.value.some((m) => m.id === editModel)) {
+    if (!(formModel.value && models.value.some((m) => m.id === formModel.value))) {
       formModel.value = editModel;
-    } else if (formModel.value && !models.value.some((m) => m.id === formModel.value)) {
-      formModel.value = '';
     }
 
     if (data.error) {
@@ -208,12 +211,13 @@ async function fetchModels(): Promise<void> {
       modelState.value = 'ok';
     }
   } catch (e: unknown) {
+    if (seq !== modelFetchSeq) return;
     const msg = apiErrorMessage(e, 'Failed to fetch models');
     modelError.value = msg;
     modelState.value = 'error';
     if (isAuthError(e, msg)) keyError.value = true;
   } finally {
-    modelsFetchInFlight.value = false;
+    if (seq === modelFetchSeq) modelsFetchInFlight.value = false;
   }
 }
 
@@ -338,6 +342,7 @@ async function doDelete(): Promise<void> {
     <div v-if="hasRegions" class="pv-field">
       <label for="pvRegion">Region or plan</label>
       <select id="pvRegion" :value="regionValue" @change="onRegionChange">
+        <option v-if="regionValue === ''" value="" disabled>Saved address</option>
         <option v-for="r in preset.regions" :key="r.label" :value="r.label">{{ r.label }}</option>
       </select>
       <p class="pv-msg pv-msg--help">Chalie fills in the right address for this choice.</p>
