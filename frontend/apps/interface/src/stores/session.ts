@@ -3,7 +3,13 @@ import type { DelegateRef, WsPushEvent } from '@chalie/shared';
 import { AuthError, ConfigType, getWebSocket, useAsksStore } from '@chalie/shared';
 import { extractText } from '../composables/useMarkup';
 import { conversation as convoApi } from '../api/conversation';
-import { dispatchDrift, refetchDelegate, refetchThread, registerSessionHooks } from '../utils/driftDispatcher';
+import {
+  dispatchDrift,
+  isOpenPanelTurn,
+  refetchDelegate,
+  refetchThread,
+  registerSessionHooks,
+} from '../utils/driftDispatcher';
 import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
 import { turnSpeechText } from '../utils/speech';
@@ -254,7 +260,8 @@ export const useSessionStore = defineStore('session', {
       if (dockScope != null) clearSendEcho(dockScope, type);
 
       if (stopId != null) {
-        await reconcileCancelledTurn(stopId, type);
+        const removed = await reconcileCancelledTurn(stopId, type);
+        if (removed && isOpenPanelTurn(stopId, type)) this.closeThreadPanel();
       }
     },
 

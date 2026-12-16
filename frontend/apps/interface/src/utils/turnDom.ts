@@ -114,11 +114,16 @@ export function unregisterSurface(id: string): void {
 }
 
 function dropTurn(turnId: number, type: string, container: HTMLElement): void {
-  const host = getTurnEl(turnId, type, container)?.parentElement;
-  if (!host) return;
+  if (!unmountHost(getTurnEl(turnId, type, container)?.parentElement)) return;
+  notifyUpserted({ turnId, type });
+}
+
+function unmountHost(host: HTMLElement | null | undefined): boolean {
+  if (!host || !_mounted.has(host)) return false;
   render(null, host);
   host.remove();
-  notifyUpserted({ turnId, type });
+  _mounted.delete(host);
+  return true;
 }
 
 export function clearSurfaceContainer(container: HTMLElement): void {
@@ -378,11 +383,7 @@ function readTurnId(el: Element): number | null {
 export function removeTurn(turnId: number, type: string, ticket?: number): void {
   if (!admitTicket(workingKey(turnId, type), ticket)) return;
   for (const el of getAllTurnEls(turnId, type)) {
-    const host = el.parentElement;
-    if (host) {
-      render(null, host);
-      host.remove();
-    }
+    unmountHost(el.parentElement);
   }
   notifyUpserted({ turnId, type });
   _liveDone.delete(workingKey(turnId, type));

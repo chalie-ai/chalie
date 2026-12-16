@@ -298,7 +298,9 @@ export async function refetchThread(
 }
 
 function _dispatchCancelled(turnId: number, type: string): void {
-  void reconcileCancelledTurn(turnId, type);
+  void reconcileCancelledTurn(turnId, type).then((removed) => {
+    if (removed && isOpenPanelTurn(turnId, type)) hooks().closePanel?.();
+  });
 }
 
 function _dispatchSimpleEvent(data: WsPushEvent): boolean {
