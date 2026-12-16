@@ -31,11 +31,14 @@ def retry_after_from_exc(exc: BaseException) -> float | None:
     response = getattr(exc, 'response', None)
     headers = getattr(response, 'headers', None)
     body = getattr(exc, 'body', None)
-    if body is None:
-        body = getattr(exc, 'details', None)
-    if body is None:
-        body = _response_json(response)
-    return retry_after_seconds(headers, body)
+    value = retry_after_seconds(headers, body)
+    if value is not None:
+        return value
+    details = getattr(exc, 'details', None)
+    value = retry_after_seconds(None, details)
+    if value is not None:
+        return value
+    return retry_after_seconds(None, _response_json(response))
 
 
 def _response_json(response: object) -> object:
