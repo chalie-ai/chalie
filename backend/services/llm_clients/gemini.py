@@ -70,6 +70,7 @@ from exceptions import (
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
     GEMINI_3_PRO_THINKING_LEVELS,
@@ -370,12 +371,15 @@ class GeminiClient(ProviderClient):
         exc_status = getattr(exc, 'status', None) or ''
         exc_str = str(exc).lower()
 
+        retry_after = retry_after_from_exc(exc)
+
         if exc_code == 429 or exc_status == 'RESOURCE_EXHAUSTED' or '429' in str(exc):
-            raise RateLimitError(str(exc), provider='gemini') from exc
+            raise RateLimitError(str(exc), provider='gemini', retry_after_s=retry_after) from exc
 
         if exc_code is not None and exc_code >= 500:
             raise ProviderResponseError(
                 f"Gemini server error: {exc}", response_code=exc_code, provider='gemini',
+                retry_after_s=retry_after,
             ) from exc
 
         if (
@@ -419,6 +423,7 @@ class GeminiClient(ProviderClient):
             )
             raise ProviderResponseError(
                 f"Gemini 400 INVALID_ARGUMENT: {exc}", response_code=400, provider='gemini',
+                retry_after_s=retry_after,
             ) from exc
 
         return False, None, None
