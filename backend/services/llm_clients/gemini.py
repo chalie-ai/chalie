@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import TYPE_CHECKING, ClassVar, Optional, cast
 from uuid import uuid4
@@ -70,7 +71,13 @@ from exceptions import (
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.socket_abort import SocketAbort
-from services.llm_clients.thinking_map import GEMINI_NONE_FALLBACK_BUDGET, GEMINI_THINKING_BUDGETS
+from services.llm_clients.thinking_map import (
+    GEMINI_3_PRO_THINKING_LEVELS,
+    GEMINI_3_THINKING_LEVELS,
+    GEMINI_NONE_FALLBACK_BUDGET,
+    GEMINI_RETRYABLE_THINKING_LEVELS,
+    GEMINI_THINKING_BUDGETS,
+)
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -158,6 +165,96 @@ def _native_content(response: "_GenResponse") -> Optional[dict[str, object]]:
     }
 
 
+GEMINI_STRING_FORMATS: frozenset[str] = frozenset({'enum', 'date-time'})
+
+GEMINI_NUMBER_FORMATS: frozenset[str] = frozenset({'int32', 'int64', 'float', 'double'})
+
+
+def _gemini_clean_schema(schema: object, root: object = None, expanding: tuple[str, ...] = ()) -> dict[str, object]:
+    if not isinstance(schema, dict) or not schema:
+        return {} if root is not None else {'type': 'object', 'properties': {}}
+    if root is None:
+        root = schema
+    ref = schema.get('$ref')
+    if isinstance(ref, str):
+        for prefix, defs_key in (('#/$defs/', '$defs'), ('#/definitions/', 'definitions')):
+            if ref.startswith(prefix):
+                defs = root.get(defs_key) if isinstance(root, dict) else None
+                defn = defs.get(ref[len(prefix):]) if isinstance(defs, dict) else None
+                if isinstance(defn, dict) and ref not in expanding:
+                    return _gemini_clean_schema(defn, root, expanding + (ref,))
+                break
+        return {'type': 'object'}
+    alloff = schema.get('allOf')
+    if isinstance(alloff, list) and len(alloff) == 1 and isinstance(alloff[0], dict):
+        merged = dict(alloff[0])
+        merged.update(schema)
+        del merged['allOf']
+        return _gemini_clean_schema(merged, root, expanding)
+    if 'allOf' in schema:
+        schema = {k: v for k, v in schema.items() if k != 'allOf'}
+    one_of = schema.get('oneOf')
+    if isinstance(one_of, list) and 'anyOf' not in schema:
+        schema = {**schema, 'anyOf': one_of}
+    type_value = schema.get('type')
+    if isinstance(type_value, list):
+        types = [t for t in type_value if t != 'null']
+        if types:
+            schema = {**schema, 'type': types[0], 'nullable': True}
+        else:
+            schema = {k: v for k, v in schema.items() if k != 'type'}
+    const = schema.get('const')
+    if isinstance(const, str) and 'enum' not in schema:
+        schema = {**schema, 'enum': [const]}
+    out: dict[str, object] = {
+        key: schema[key]
+        for key in ('type', 'format', 'title', 'description', 'nullable', 'minItems', 'maxItems',
+                    'minProperties', 'maxProperties', 'minimum', 'maximum', 'minLength', 'maxLength',
+                    'pattern', 'propertyOrdering', 'default', 'example')
+        if key in schema
+    }
+    out_type = out.get('type')
+    if out_type == 'string':
+        allowed_formats: frozenset[str] = GEMINI_STRING_FORMATS
+    elif out_type in ('number', 'integer'):
+        allowed_formats = GEMINI_NUMBER_FORMATS
+    else:
+        allowed_formats = frozenset()
+    if out.get('format') not in allowed_formats:
+        out.pop('format', None)
+    enum_values = schema.get('enum')
+    if isinstance(enum_values, list):
+        out['enum'] = [str(value) for value in enum_values]
+    items = schema.get('items')
+    if isinstance(items, dict):
+        out['items'] = _gemini_clean_schema(items, root, expanding)
+    properties = schema.get('properties')
+    if isinstance(properties, dict):
+        out['properties'] = {
+            name: _gemini_clean_schema(prop, root, expanding)
+            for name, prop in properties.items()
+            if isinstance(prop, dict)
+        }
+    required = schema.get('required')
+    out_properties = out.get('properties')
+    if isinstance(required, list) and isinstance(out_properties, dict):
+        filtered = [name for name in required if isinstance(name, str) and name in out_properties]
+        if filtered:
+            out['required'] = filtered
+    any_of = schema.get('anyOf')
+    if isinstance(any_of, list):
+        members = [
+            cleaned for cleaned in
+            (_gemini_clean_schema(member, root, expanding) for member in any_of)
+            if cleaned
+        ]
+        if members:
+            out['anyOf'] = members
+    if 'type' not in out and 'properties' in out:
+        out['type'] = 'object'
+    return out
+
+
 class GeminiClient(ProviderClient):
     """Google Gemini API thin client."""
 
@@ -201,7 +298,23 @@ class GeminiClient(ProviderClient):
             http_options={"headers": {"User-Agent": _app_user_agent()}, "httpx_client": http},
         )
 
+    def _uses_thinking_levels(self) -> bool:
+        match = re.search(r'gemini-(\d+)', self.model)
+        return match is not None and int(match.group(1)) >= 3
+
     def _thinking_native(self, genai: "_Genai", level: ThinkingLevel, cfg: "_GenCfg") -> None:
+        if self._uses_thinking_levels():
+            levels = GEMINI_3_PRO_THINKING_LEVELS if '-pro' in self.model else GEMINI_3_THINKING_LEVELS
+            native_level = levels.get(level)
+            if native_level is not None:
+                cfg['thinking_config'] = genai.types.ThinkingConfig(
+                    thinking_level=native_level, include_thoughts=True,
+                )
+                logger.info(
+                    "[THINKING] native flag passed: provider=gemini mode=%s model=%s thinking_level=%s",
+                    level.value, self.model, native_level,
+                )
+            return
         if level == ThinkingLevel.LOW:
             cfg['thinking_config'] = genai.types.ThinkingConfig(include_thoughts=True)
             logger.info(
@@ -232,7 +345,7 @@ class GeminiClient(ProviderClient):
                     genai.types.FunctionDeclaration(
                         name=cast(str, t['name']),
                         description=cast(str, t.get('description', '')),
-                        parameters=t.get('input_schema'),
+                        parameters=_gemini_clean_schema(t.get('input_schema')),
                     )
                     for t in tools
                 ])
@@ -252,7 +365,7 @@ class GeminiClient(ProviderClient):
         thinking_block = '\n'.join(thinking_parts) or None
         return '\n'.join(text_parts), tool_calls or None, finish_reason, thinking_block
 
-    def _classify_and_raise(self, exc: Exception, gen_cfg: "_GenCfg") -> tuple[bool, Optional[int]]:
+    def _classify_and_raise(self, exc: Exception, gen_cfg: "_GenCfg") -> tuple[bool, Optional[int], Optional[str]]:
         exc_code = getattr(exc, 'code', None)
         exc_status = getattr(exc, 'status', None) or ''
         exc_str = str(exc).lower()
@@ -265,12 +378,39 @@ class GeminiClient(ProviderClient):
                 f"Gemini server error: {exc}", response_code=exc_code, provider='gemini',
             ) from exc
 
+        if (
+            exc_code == 400 and exc_status == 'INVALID_ARGUMENT'
+            and is_token_limit_message(getattr(exc, 'message', None))
+        ):
+            raise ContextLimit(
+                f"Gemini rejected payload (token limit): {exc}",
+                provider='gemini',
+            ) from exc
+
+        if 'thinking_config' in gen_cfg and (
+            'thinking' in exc_str or 'unsupported' in exc_str
+        ):
+            thinking_config = gen_cfg['thinking_config']
+            native_level = getattr(thinking_config, 'thinking_level', None)
+            if isinstance(native_level, str) and native_level:
+                sent_level = str(getattr(native_level, 'value', native_level)).lower()
+                logger.info(
+                    "[THINKING] native flag rejected by provider=gemini model=%s thinking_level=%s",
+                    self.model, sent_level,
+                )
+                if sent_level in GEMINI_RETRYABLE_THINKING_LEVELS:
+                    return True, None, 'low'
+                return True, None, None
+            budget = int(getattr(thinking_config, 'thinking_budget', 0) or 0)
+            logger.info(
+                "[THINKING] native flag rejected by provider=gemini model=%s budget=%d",
+                self.model, budget,
+            )
+            if budget == 0:
+                return True, GEMINI_NONE_FALLBACK_BUDGET, None
+            return True, None, None
+
         if exc_code == 400 and exc_status == 'INVALID_ARGUMENT':
-            if is_token_limit_message(getattr(exc, 'message', None)):
-                raise ContextLimit(
-                    f"Gemini rejected payload (token limit): {exc}",
-                    provider='gemini',
-                ) from exc
             logger.warning(
                 "[GeminiClient] 400 INVALID_ARGUMENT not matched as token-limit "
                 "(msg=%r); propagating. Add matching string to TOKEN_LIMIT_STRINGS "
@@ -281,18 +421,7 @@ class GeminiClient(ProviderClient):
                 f"Gemini 400 INVALID_ARGUMENT: {exc}", response_code=400, provider='gemini',
             ) from exc
 
-        if 'thinking_config' in gen_cfg and (
-            'thinking' in exc_str or 'unsupported' in exc_str
-        ):
-            budget = int(getattr(gen_cfg['thinking_config'], 'thinking_budget', 0) or 0)
-            logger.info(
-                "[THINKING] native flag rejected by provider=gemini model=%s budget=%d",
-                self.model, budget,
-            )
-            if budget == 0:
-                return True, GEMINI_NONE_FALLBACK_BUDGET
-            return True, None
-        return False, None
+        return False, None, None
 
     def _generate_with_fallback(self, client: "_GenaiClient", genai: "_Genai", contents: object, gen_cfg: "_GenCfg") -> object:
         try:
@@ -302,18 +431,27 @@ class GeminiClient(ProviderClient):
                 config=genai.types.GenerateContentConfig(**gen_cfg),
             )
         except Exception as exc:
-            do_retry, retry_budget = self._classify_and_raise(exc, gen_cfg)
+            do_retry, retry_budget, retry_level = self._classify_and_raise(exc, gen_cfg)
             if not do_retry:
                 raise
-            if retry_budget is not None:
+            if retry_budget is not None or retry_level is not None:
                 retry_cfg = dict(gen_cfg)
-                retry_cfg['thinking_config'] = genai.types.ThinkingConfig(
-                    thinking_budget=retry_budget, include_thoughts=True,
-                )
-                logger.info(
-                    "[THINKING] provider=gemini model=%s — retried with budget=%d",
-                    self.model, retry_budget,
-                )
+                if retry_budget is not None:
+                    retry_cfg['thinking_config'] = genai.types.ThinkingConfig(
+                        thinking_budget=retry_budget, include_thoughts=True,
+                    )
+                    logger.info(
+                        "[THINKING] provider=gemini model=%s — retried with budget=%d",
+                        self.model, retry_budget,
+                    )
+                else:
+                    retry_cfg['thinking_config'] = genai.types.ThinkingConfig(
+                        thinking_level=retry_level, include_thoughts=True,
+                    )
+                    logger.info(
+                        "[THINKING] provider=gemini model=%s — retried with thinking_level=%s",
+                        self.model, retry_level,
+                    )
                 try:
                     return client.models.generate_content(
                         model=self.model,
@@ -325,7 +463,7 @@ class GeminiClient(ProviderClient):
                     if 'thinking' not in retry_str and 'unsupported' not in retry_str:
                         raise
                     logger.info(
-                        "[THINKING] floor budget rejected by provider=gemini model=%s — retried without",
+                        "[THINKING] fallback thinking config rejected by provider=gemini model=%s — retried without",
                         self.model,
                     )
             fallback = {k: v for k, v in gen_cfg.items() if k != 'thinking_config'}
