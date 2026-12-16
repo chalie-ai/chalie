@@ -263,6 +263,9 @@ class GeminiClient(ProviderClient):
 
     PLATFORM: ClassVar[str] = 'gemini'
     LABEL: ClassVar[str] = 'Google Gemini'
+    GROUP: ClassVar[str] = 'frontier'
+    DESCRIPTION: ClassVar[str] = 'API key'
+    ALIASES: ClassVar[tuple[str, ...]] = ('google',)
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
     REQUIRES_KEY: ClassVar[bool] = True
@@ -271,7 +274,7 @@ class GeminiClient(ProviderClient):
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_gemini_models  # noqa: PLC0415
         return fetch_gemini_models(api_key)
 

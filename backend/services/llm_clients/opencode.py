@@ -20,6 +20,9 @@ def _chat_completions_entry(entry: dict[str, object]) -> bool:
 class OpenCodeClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'opencode'
     LABEL: ClassVar[str] = 'OpenCode'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
+    ALIASES: ClassVar[tuple[str, ...]] = ('zen', 'go')
     DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
@@ -28,10 +31,11 @@ class OpenCodeClient(OpenAICompatibleClient):
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_openai_compatible_models  # noqa: PLC0415
         return fetch_openai_compatible_models(
             host or cls.DEFAULT_BASE_URL, api_key, keep=_chat_completions_entry,
+            window_fields=cls.WINDOW_FIELDS,
         )
 
     def _extra_create_kwargs(self, system: str) -> dict[str, object]:

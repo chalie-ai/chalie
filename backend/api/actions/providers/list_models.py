@@ -44,7 +44,11 @@ class ProviderListModels(Action):
             return ListModelsResult(models=[], error=err).single()
         return ListModelsResult(
             models=[
-                ModelInfo(id=cast(str, m['id']), display_name=m.get('display_name'))
+                ModelInfo(
+                    id=cast(str, m['id']),
+                    display_name=cast(str | None, m.get('display_name')),
+                    context_window=cast(int | None, m.get('context_window')),
+                )
                 for m in (models or [])
             ],
         ).single()

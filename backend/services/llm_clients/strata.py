@@ -10,6 +10,8 @@ from services.llm_clients.thinking_map import STRATA_REASONING_EFFORTS
 class StrataClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'strata'
     LABEL: ClassVar[str] = 'Strata (self-hosted)'
+    GROUP: ClassVar[str] = 'local'
+    DESCRIPTION: ClassVar[str] = 'Your own server'
     DEFAULT_BASE_URL: ClassVar[str] = 'http://localhost:8080/v1'
     REQUIRES_KEY: ClassVar[bool] = False
 

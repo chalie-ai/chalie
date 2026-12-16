@@ -178,6 +178,8 @@ class OpenAICompatibleClient(ProviderClient):
     PLATFORM: ClassVar[str] = 'openai_compatible'
 
     LABEL: ClassVar[str] = 'OpenAI-compatible (custom host)'
+    GROUP: ClassVar[str] = 'other'
+    DESCRIPTION: ClassVar[str] = 'Any OpenAI-style server'
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
 
@@ -206,9 +208,11 @@ class OpenAICompatibleClient(ProviderClient):
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_openai_compatible_models  # noqa: PLC0415
-        return fetch_openai_compatible_models(host or cls.DEFAULT_BASE_URL, api_key)
+        return fetch_openai_compatible_models(
+            host or cls.DEFAULT_BASE_URL, api_key, window_fields=cls.WINDOW_FIELDS,
+        )
 
     def __init__(self, config: dict[str, object]) -> None:
         self._config = config

@@ -17,6 +17,9 @@ _REGIONS: tuple[tuple[str, str], ...] = (
 class MoonshotClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'moonshot'
     LABEL: ClassVar[str] = 'Moonshot AI (Kimi)'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
+    ALIASES: ClassVar[tuple[str, ...]] = ('kimi', 'kimi code', 'china', 'global')
     DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 

@@ -6,7 +6,7 @@ from models.provider import Provider as ProviderModel
 from models.setting import Setting
 from services.database import Database
 from services.log_utils import safe
-from services.provider_api import MAX_CONTEXT_WINDOW
+from services.provider_api import DEFAULT_WINDOW_CAP, MAX_CONTEXT_WINDOW
 
 logger = logging.getLogger(__name__)
 
@@ -311,7 +311,7 @@ class ProviderDbService:
                 platform, model,
             )
             return None
-        return min(window, MAX_CONTEXT_WINDOW)
+        return min(window, DEFAULT_WINDOW_CAP)
 
     @staticmethod
     def _validate_context_window(value: object) -> int:

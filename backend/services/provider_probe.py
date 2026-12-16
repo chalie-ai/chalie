@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import socket
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Callable, cast
 from urllib.parse import urlparse
@@ -11,6 +12,11 @@ import requests as req
 
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
+from services.llm_clients.openai_compatible import (
+    OpenAICompatibleClient,
+    _positive_int,
+    _resolve_path,
+)
 from services.provider_db_service import (
     PROVIDER_IN_USE_MSG,
     missing_host_msg,
@@ -102,7 +108,17 @@ _OPENAI_DENY_SUBSTR = (
 )
 
 
-def fetch_ollama_models(host: str) -> tuple[list[dict[str, str | None]] | None, str | None]:
+def _window_from_entry(
+    entry: dict[str, object], window_fields: Sequence[str],
+) -> int | None:
+    for path in window_fields:
+        window = _positive_int(_resolve_path(entry, path))
+        if window is not None:
+            return window
+    return None
+
+
+def fetch_ollama_models(host: str) -> tuple[list[dict[str, object]] | None, str | None]:
     safe_host, err = validate_ollama_host(host)
     if err is not None:
         return None, err
@@ -114,7 +130,7 @@ def fetch_ollama_models(host: str) -> tuple[list[dict[str, str | None]] | None, 
         for m in (models_data.get('models') or []):
             name = m.get('name') or m.get('model', '')
             if name:
-                models.append({"id": name, "display_name": None})
+                models.append({"id": name, "display_name": None, "context_window": None})
         return models, None
     except req.exceptions.ConnectionError:
         return None, f"Cannot connect to {safe_host} — is the service running?"
@@ -125,7 +141,7 @@ def fetch_ollama_models(host: str) -> tuple[list[dict[str, str | None]] | None, 
         return None, "Failed to fetch Ollama models"
 
 
-def fetch_openai_models(api_key: str) -> tuple[list[dict[str, str | None]] | None, str | None]:
+def fetch_openai_models(api_key: str) -> tuple[list[dict[str, object]] | None, str | None]:
     if not api_key:
         return None, "API key is required"
     try:
@@ -150,7 +166,7 @@ def fetch_openai_models(api_key: str) -> tuple[list[dict[str, str | None]] | Non
                 continue
             kept.append(m)
         kept.sort(key=lambda m: m.get('created') or 0, reverse=True)
-        return [{"id": m['id'], "display_name": None} for m in kept], None
+        return [{"id": m['id'], "display_name": None, "context_window": None} for m in kept], None
     except req.exceptions.ConnectionError:
         return None, "Cannot connect to OpenAI API"
     except req.exceptions.Timeout:
@@ -160,7 +176,7 @@ def fetch_openai_models(api_key: str) -> tuple[list[dict[str, str | None]] | Non
         return None, "OpenAI API request failed"
 
 
-def fetch_anthropic_models(api_key: str) -> tuple[list[dict[str, str | None]] | None, str | None]:
+def fetch_anthropic_models(api_key: str) -> tuple[list[dict[str, object]] | None, str | None]:
     if not api_key:
         return None, "API key is required"
     try:
@@ -188,6 +204,7 @@ def fetch_anthropic_models(api_key: str) -> tuple[list[dict[str, str | None]] | 
             models.append({
                 "id": mid,
                 "display_name": m.get('display_name'),
+                "context_window": _positive_int(m.get('max_input_tokens')),
             })
         return models, None
     except req.exceptions.ConnectionError:
@@ -203,7 +220,7 @@ _GEMINI_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
 _GEMINI_MAX_PAGES = 10
 
 
-def fetch_gemini_models(api_key: str) -> tuple[list[dict[str, str | None]] | None, str | None]:
+def fetch_gemini_models(api_key: str) -> tuple[list[dict[str, object]] | None, str | None]:
     if not api_key:
         return None, "API key is required"
     try:
@@ -232,7 +249,11 @@ def fetch_gemini_models(api_key: str) -> tuple[list[dict[str, str | None]] | Non
                 mid = name[len('models/'):] if name.startswith('models/') else name
                 if not mid:
                     continue
-                models.append({"id": mid, "display_name": m.get('displayName')})
+                models.append({
+                    "id": mid,
+                    "display_name": m.get('displayName'),
+                    "context_window": _positive_int(m.get('input_token_limit')),
+                })
             page_token = data.get('nextPageToken')
             if not page_token:
                 break
@@ -249,7 +270,8 @@ def fetch_gemini_models(api_key: str) -> tuple[list[dict[str, str | None]] | Non
 def fetch_openai_compatible_models(
     host: str, api_key: str,
     keep: Callable[[dict[str, object]], bool] | None = None,
-) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    window_fields: Sequence[str] = OpenAICompatibleClient.WINDOW_FIELDS,
+) -> tuple[list[dict[str, object]] | None, str | None]:
     if not host:
         return None, "Host URL is required"
     safe_host, err = validate_ollama_host(host)
@@ -271,17 +293,21 @@ def fetch_openai_compatible_models(
         items = data.get('data') or []
         if isinstance(data, list):
             items = data
-        models = []
+        models: list[dict[str, object]] = []
         for m in items:
             if isinstance(m, str):
-                models.append({"id": m, "display_name": None})
+                models.append({"id": m, "display_name": None, "context_window": None})
                 continue
             if keep is not None and not keep(m):
                 continue
             mid = m.get('id') or m.get('name') or ''
             if not mid:
                 continue
-            models.append({"id": mid, "display_name": m.get('display_name')})
+            models.append({
+                "id": mid,
+                "display_name": m.get('display_name'),
+                "context_window": _window_from_entry(m, window_fields),
+            })
         models.sort(key=lambda m: cast(str, m['id']))
         return models, None
     except req.exceptions.ConnectionError:
@@ -293,7 +319,7 @@ def fetch_openai_compatible_models(
         return None, "Failed to fetch models"
 
 
-def fetch_codex_models() -> tuple[list[dict[str, str | None]] | None, str | None]:
+def fetch_codex_models() -> tuple[list[dict[str, object]] | None, str | None]:
     from services.llm_clients.codex_cli import list_codex_models  # noqa: PLC0415
     models = list_codex_models()
     if not models:
