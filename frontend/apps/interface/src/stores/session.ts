@@ -1,14 +1,19 @@
 import { defineStore } from 'pinia';
 import type { DelegateRef, WsPushEvent } from '@chalie/shared';
-import { AuthError, ConfigType, getWebSocket, HttpError, useAsksStore } from '@chalie/shared';
+import { AuthError, ConfigType, getWebSocket, useAsksStore } from '@chalie/shared';
 import { extractText } from '../composables/useMarkup';
 import { conversation as convoApi } from '../api/conversation';
-import { dispatchDrift, refetchDelegate, refetchThread, registerSessionHooks } from '../utils/driftDispatcher';
+import {
+  dispatchDrift,
+  isOpenPanelTurn,
+  refetchDelegate,
+  refetchThread,
+  registerSessionHooks,
+} from '../utils/driftDispatcher';
 import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
 import { turnSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
-import { showToast } from '../utils/toast';
 import {
   getTurnEl,
   isTurnWorking,
@@ -34,16 +39,10 @@ const FILE_PLACEHOLDER = '[File attached]';
 
 export const NEW_THREAD_ID = -1;
 
-const RENAME_FAILED = "Couldn't rename the thread.";
-const RENAME_REFUSED = 'That name is too long. Try a shorter one.';
-
-let _changeRefusal = '';
-
 export const useSessionStore = defineStore('session', {
   state: () => ({
     _offlineWorking: new Set<string>(),
     _offlineSubtaskTurns: new Set<string>(),
-    errorMessage: null as string | null,
     historyLoading: false,
     threadExpanding: false,
     panelThreadId: null as number | null,
@@ -76,7 +75,6 @@ export const useSessionStore = defineStore('session', {
       registerSessionHooks({
         getPanelThreadId: () => this.panelThreadId,
         getPanelType: () => this.panelType,
-        setErrorMessage: (message) => { this.errorMessage = message; },
         finishTurn: (turnId, type) => this._finishTurn(turnId, type),
         closePanel: () => this.closeThreadPanel(),
         refreshArchivedCount: () => void this.refreshArchivedCount(),
@@ -188,7 +186,7 @@ export const useSessionStore = defineStore('session', {
       if (!text && !files.length) return;
       const body = text || FILE_PLACEHOLDER;
       if (threadId != null) mountSendEcho(body, threadId, type, files);
-      const onFailure = (m: string): void => this._onSendFailure(m, threadId, type);
+      const onFailure = (): void => this._onSendFailure(threadId, type);
       const projectId = this.newThreadProject;
       const result = await getWebSocket().send(body, onFailure, files, threadId, type);
       if (threadId === NEW_THREAD_ID) clearSendEcho(threadId, type);
@@ -201,7 +199,6 @@ export const useSessionStore = defineStore('session', {
       if (threadId == null || threadId === NEW_THREAD_ID) {
         if (!result) return;
         this.listArchived = false;
-        showToast('New thread started.');
         return;
       }
       if (result?.queued) {
@@ -210,9 +207,9 @@ export const useSessionStore = defineStore('session', {
       }
     },
 
-    _onSendFailure(message: string, threadId: number | null, type: string): void {
+    _onSendFailure(threadId: number | null, type: string): void {
+      console.warn('[Session] Send failed:', threadId, type);
       if (threadId != null) clearSendEcho(threadId, type);
-      this.errorMessage = message;
     },
 
     async _finishTurn(turnId: number, type: string = ConfigType.USER): Promise<void> {
@@ -234,7 +231,7 @@ export const useSessionStore = defineStore('session', {
       restoreText: string = '',
     ): Promise<void> {
       if (target != null && typeof target === 'object') {
-        if (!(await this._stop(target, type, "Couldn't stop the subagent. Try again."))) return;
+        if (!(await this._stop(target, type))) return;
         clearLiveTurn(target.channel, target.thread_id);
         await refetchDelegate(target.thread_id, target.channel, { force: true });
         return;
@@ -246,7 +243,7 @@ export const useSessionStore = defineStore('session', {
       const copy = target != null && dock ? getTurnEl(target, type, dock) : null;
       const handBack = copy == null || copy.querySelector('[data-dropped-on-cancel]') != null;
 
-      if (stopId != null && !(await this._stop(stopId, type, "Couldn't stop and undo. Try again."))) return;
+      if (stopId != null && !(await this._stop(stopId, type))) return;
 
       const text = restoreText === FILE_PLACEHOLDER ? '' : restoreText;
 
@@ -263,21 +260,18 @@ export const useSessionStore = defineStore('session', {
       if (dockScope != null) clearSendEcho(dockScope, type);
 
       if (stopId != null) {
-        await reconcileCancelledTurn(stopId, type);
+        const removed = await reconcileCancelledTurn(stopId, type);
+        if (removed && isOpenPanelTurn(stopId, type)) this.closeThreadPanel();
       }
     },
 
-    async _stop(target: number | DelegateRef, type: string, failure: string): Promise<boolean> {
+    async _stop(target: number | DelegateRef, type: string): Promise<boolean> {
       try {
         await convoApi.stop(target, type);
       } catch (err) {
         console.error('[Session] Stop failed:', err);
-        if (!(await this._stoppedAnyway(target, type))) {
-          this.errorMessage = failure;
-          return false;
-        }
+        if (!(await this._stoppedAnyway(target, type))) return false;
       }
-      if (this.errorMessage === failure) this.errorMessage = null;
       return true;
     },
 
@@ -364,65 +358,48 @@ export const useSessionStore = defineStore('session', {
 
     async setThreadArchived(turnId: number, type: string, archived: boolean): Promise<void> {
       if (!(await this._fileThread(turnId, type, archived))) return;
-      if (!archived) {
-        showToast('Restored to your threads.', undefined, 4500);
-        return;
-      }
+      if (!archived) return;
       if (turnId === this.panelThreadId && type === this.panelType) {
         this.closeThreadPanel();
         this.listArchived = false;
       }
-      showToast('Thread archived.', () => void this._fileThread(turnId, type, false), 4500);
     },
 
     async _fileThread(turnId: number, type: string, archived: boolean): Promise<boolean> {
-      const failure = archived ? "Couldn't archive the thread." : "Couldn't restore the thread.";
       try {
         await convoApi.archive(turnId, archived, type);
       } catch (err) {
         console.error('[Session] Archive change failed:', err);
-        _changeRefusal = err instanceof HttpError && err.status === 409 && err.error ? err.error : failure;
-        this.errorMessage = _changeRefusal;
         return false;
       }
-      if (this.errorMessage === _changeRefusal) this.errorMessage = null;
       void this.refreshArchivedCount();
       await this._rereadThread(turnId, type);
       return true;
     },
 
     async deleteThread(turnId: number, type: string): Promise<boolean> {
-      const failure = "Couldn't delete the thread.";
       try {
         await convoApi.deleteThread(turnId, type);
       } catch (err) {
         console.error('[Session] Delete failed:', err);
-        _changeRefusal = err instanceof HttpError && err.error ? err.error : failure;
-        this.errorMessage = _changeRefusal;
         return false;
       }
-      if (this.errorMessage === _changeRefusal) this.errorMessage = null;
       removeTurn(turnId, type);
       if (turnId === this.panelThreadId && type === this.panelType) {
         this.closeThreadPanel();
       }
       void this.refreshArchivedCount();
-      showToast('Thread deleted.', undefined, 4500);
       return true;
     },
 
     async forkThread(turnId: number, type: string): Promise<number | null> {
-      const failure = "Couldn't fork the thread.";
       let forked: { id: number; turn_id: number; type: string };
       try {
         forked = await convoApi.forkThread(turnId, type);
       } catch (err) {
         console.error('[Session] Fork failed:', err);
-        _changeRefusal = err instanceof HttpError && err.error ? err.error : failure;
-        this.errorMessage = _changeRefusal;
         return null;
       }
-      if (this.errorMessage === _changeRefusal) this.errorMessage = null;
       this.listArchived = false;
       await this.loadRecentConversation();
       this.openThreadPanel(forked.turn_id, forked.type || type);
@@ -434,16 +411,12 @@ export const useSessionStore = defineStore('session', {
     },
 
     async setThreadProject(turnId: number, type: string, projectId: number | null): Promise<boolean> {
-      const failure = "Couldn't move the thread.";
       try {
         await convoApi.setProject(turnId, projectId, type);
       } catch (err) {
         console.error('[Session] Project change failed:', err);
-        _changeRefusal = err instanceof HttpError && err.error ? err.error : failure;
-        this.errorMessage = _changeRefusal;
         return false;
       }
-      if (this.errorMessage === _changeRefusal) this.errorMessage = null;
       await this._rereadThread(turnId, type);
       return true;
     },
@@ -453,16 +426,10 @@ export const useSessionStore = defineStore('session', {
         await convoApi.rename(turnId, name, type);
       } catch (err) {
         console.error('[Session] Rename failed:', err);
-        this.errorMessage = err instanceof HttpError && err.status === 422 ? RENAME_REFUSED : RENAME_FAILED;
         return false;
       }
-      if (this.errorMessage === RENAME_FAILED || this.errorMessage === RENAME_REFUSED) this.errorMessage = null;
       await this._rereadThread(turnId, type);
       return true;
-    },
-
-    dismissRenameError(): void {
-      if (this.errorMessage === RENAME_FAILED || this.errorMessage === RENAME_REFUSED) this.errorMessage = null;
     },
 
     async _rereadThread(turnId: number, type: string): Promise<void> {
