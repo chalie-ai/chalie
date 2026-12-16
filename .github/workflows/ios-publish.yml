@@ -3,6 +3,7 @@ name: Publish iOS App
 on:
   push:
     branches: ['rc-*']
+    paths: ['desktop/**']
     tags: ['app-v*.*.*']
 
 permissions:
@@ -13,7 +14,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.guard.outputs.changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check for desktop changes
+        id: guard
+        run: |
+          if [[ $GITHUB_REF_TYPE != tag ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          current=$(git rev-parse HEAD)
+          prev=""
+          while read -r tag; do
+            [[ $tag == "$GITHUB_REF_NAME" ]] && continue
+            if git merge-base --is-ancestor "refs/tags/$tag" "$current"; then
+              prev="$tag"
+              break
+            fi
+          done < <(git tag --list 'app-v*' --sort=-v:refname)
+          if [[ -z $prev ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --quiet "refs/tags/$prev" HEAD -- desktop/; then
+            echo "app code is unchanged since $prev, skipping the build"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   testflight:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     env:
