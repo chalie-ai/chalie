@@ -67,7 +67,7 @@ are absent by design — the installer refuses them rather than producing an
 instance that looks healthy but whose browser cannot start.
 
 macOS (Apple Silicon) cannot run as a container — Docker cannot host macOS — so
-the CI workflow covers it with a dedicated `macos-14` job that runs the same
+the CI workflow covers it with a dedicated `macos-26` job that runs the same
 `verify-inside.sh` directly on a real Apple-Silicon runner (`INSTALLER_PATH`
 points the script at the checked-out installer instead of a container mount). The
 container matrix here covers Linux; the same script runs unchanged on any Mac.
