@@ -72,6 +72,7 @@ echo "venv-version=$venv_ver"
 if [[ "$venv_py" == "$uv_root/"* ]]; then
   case "$venv_ver" in
     "$MANAGED_SERIES".*) managed_ok=1 ;;
+    *) ;;
   esac
 fi
 result "managed_python=$([[ "$managed_ok" = "1" ]] && echo ok || echo fail)"

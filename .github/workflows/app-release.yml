@@ -10,9 +10,7 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
-  actions: read
+permissions: {}
 
 concurrency:
   group: app-release
@@ -24,6 +22,8 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       qualifying: ${{ steps.detect.outputs.qualifying }}
       mac: ${{ steps.detect.outputs.mac }}
@@ -78,6 +78,7 @@ jobs:
               mac:false) echo "Mac app unchanged since $sha: not uploading it" ;;
               ios:true) echo "iPhone app changed since $sha: sending it for review" ;;
               ios:false) echo "iPhone app unchanged since $sha: not sending it for review" ;;
+              *) echo "unexpected value: $app:$value" >&2; exit 1 ;;
             esac
           done
 
@@ -86,6 +87,9 @@ jobs:
     if: needs.plan.outputs.qualifying == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -125,6 +129,9 @@ jobs:
     if: needs.plan.outputs.ios == 'true'
     runs-on: macos-26
     timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
     env:
       APPLE_API_KEY: ${{ secrets.APPSTORE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
