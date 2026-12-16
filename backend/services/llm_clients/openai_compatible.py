@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from typing import Protocol
 
     import openai as _openai_mod
+    from openai.types.chat import ChatCompletion as _ChatCompletion
 
     _Msg = dict[str, object]
 
@@ -285,13 +286,33 @@ class OpenAICompatibleClient(ProviderClient):
                 fallback['extra_body'] = remaining
         return fallback
 
-    def _invoke_create(self, client: "_openai_mod.OpenAI", create_kwargs: dict[str, object]) -> "_openai_mod.types.chat.ChatCompletion":
-        import openai as openai_mod  # noqa: PLC0415
+    def _create_callable(self, client: "_openai_mod.OpenAI") -> "Callable[..., object]":
+        return cast("Callable[..., object]", client.chat.completions.create)
+
+    def _rate_limit_provider(self) -> str:
+        return 'openai'
+
+    @staticmethod
+    def _effort_of(create_kwargs: dict[str, object]) -> object | None:
+        return create_kwargs.get('reasoning_effort')
+
+    @staticmethod
+    def _with_effort(create_kwargs: dict[str, object], effort: object) -> dict[str, object]:
+        create_kwargs['reasoning_effort'] = effort
+        return create_kwargs
+
+    @staticmethod
+    def _thinking_rejected(exc: BaseException, create_kwargs: dict[str, object]) -> bool:
         from services.llm_service import _is_thinking_rejection  # noqa: PLC0415
+        return _is_thinking_rejection(exc, create_kwargs)
+
+    def _invoke_create(self, client: "_openai_mod.OpenAI", create_kwargs: dict[str, object]) -> object:
+        import openai as openai_mod  # noqa: PLC0415
+        create = self._create_callable(client)
         try:
-            return cast("Callable[..., _openai_mod.types.chat.ChatCompletion]", client.chat.completions.create)(**create_kwargs)
+            return create(**create_kwargs)
         except openai_mod.RateLimitError as exc:
-            raise RateLimitError(str(exc), provider='openai') from exc
+            raise RateLimitError(str(exc), provider=self._rate_limit_provider()) from exc
         except (openai_mod.BadRequestError, openai_mod.APIError) as exc:
             err_body = getattr(exc, 'body', None) or {}
             err_code = (err_body.get('error') or {}).get('code', '') if isinstance(err_body, dict) else ''
@@ -305,33 +326,35 @@ class OpenAICompatibleClient(ProviderClient):
                     provider=cast(str, self._config.get('platform') or 'openai'),
                     model=self.model,
                 ) from exc
-            if _is_thinking_rejection(exc, create_kwargs):
-                if create_kwargs.get('reasoning_effort') == 'none':
+            if self._thinking_rejected(exc, create_kwargs):
+                effort = self._effort_of(create_kwargs)
+                if effort == 'none':
                     logger.info(
                         "[THINKING] native flag %r rejected by provider=%s model=%s — retried with minimal",
-                        create_kwargs.get('reasoning_effort'), self.PLATFORM, self.model,
+                        effort, self.PLATFORM, self.model,
                     )
-                    fallback1 = self._without_thinking_keys(create_kwargs)
-                    fallback1['reasoning_effort'] = OPENAI_NONE_FALLBACK_EFFORT
+                    fallback1 = self._with_effort(
+                        self._without_thinking_keys(create_kwargs), OPENAI_NONE_FALLBACK_EFFORT,
+                    )
                     try:
-                        return cast("Callable[..., _openai_mod.types.chat.ChatCompletion]", client.chat.completions.create)(**fallback1)
+                        return create(**fallback1)
                     except Exception as retry_exc:
-                        if _is_thinking_rejection(retry_exc, fallback1):
+                        if self._thinking_rejected(retry_exc, fallback1):
                             logger.info(
                                 "[THINKING] native flag %r rejected by provider=%s model=%s — retried without",
                                 OPENAI_NONE_FALLBACK_EFFORT, self.PLATFORM, self.model,
                             )
                             fallback2 = self._without_thinking_keys(create_kwargs)
-                            return cast("Callable[..., _openai_mod.types.chat.ChatCompletion]", client.chat.completions.create)(**fallback2)
+                            return create(**fallback2)
                         raise
                 else:
                     logger.warning(
                         "[THINKING] native flag %r rejected by provider=%s model=%s — "
                         "retried without, so this call ran at the vendor default",
-                        create_kwargs.get('reasoning_effort'), self.PLATFORM, self.model,
+                        effort, self.PLATFORM, self.model,
                     )
                     fallback = self._without_thinking_keys(create_kwargs)
-                    return cast("Callable[..., _openai_mod.types.chat.ChatCompletion]", client.chat.completions.create)(**fallback)
+                    return create(**fallback)
             status = getattr(exc, 'status_code', 0)
             raise ProviderResponseError(str(exc), response_code=status, provider=self.PLATFORM) from exc
 
@@ -361,7 +384,7 @@ class OpenAICompatibleClient(ProviderClient):
             create_kwargs['extra_body'] = extra_body
 
         with self._get_client() as client:
-            response = self._invoke_create(client, create_kwargs)
+            response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
         latency_ms = int((time.time() - start) * 1000)
 
         msg = response.choices[0].message
