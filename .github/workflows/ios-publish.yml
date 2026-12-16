@@ -37,6 +37,21 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "FINAL=$final" >> "$GITHUB_ENV"
 
+      - name: Check the App Review secrets
+        if: env.FINAL == 'true'
+        env:
+          APPSTORE_REVIEW_SERVER: ${{ secrets.APPSTORE_REVIEW_SERVER }}
+          APPSTORE_REVIEW_USER: ${{ secrets.APPSTORE_REVIEW_USER }}
+          APPSTORE_REVIEW_PASSWORD: ${{ secrets.APPSTORE_REVIEW_PASSWORD }}
+          APPSTORE_REVIEW_FIRST_NAME: ${{ secrets.APPSTORE_REVIEW_FIRST_NAME }}
+          APPSTORE_REVIEW_LAST_NAME: ${{ secrets.APPSTORE_REVIEW_LAST_NAME }}
+          APPSTORE_REVIEW_EMAIL: ${{ secrets.APPSTORE_REVIEW_EMAIL }}
+          APPSTORE_REVIEW_PHONE: ${{ secrets.APPSTORE_REVIEW_PHONE }}
+        run: |
+          for name in APPSTORE_REVIEW_SERVER APPSTORE_REVIEW_USER APPSTORE_REVIEW_PASSWORD APPSTORE_REVIEW_FIRST_NAME APPSTORE_REVIEW_LAST_NAME APPSTORE_REVIEW_EMAIL APPSTORE_REVIEW_PHONE; do
+            [ -n "${!name}" ] || { echo "$name is not set"; exit 1; }
+          done
+
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
@@ -97,9 +112,10 @@ jobs:
       - name: Build and sign the app
         working-directory: desktop
         run: |
+          build_number=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))
           env -u APPLE_API_KEY -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH \
             pnpm tauri ios build --ci --export-method app-store-connect \
-              --build-number "$GITHUB_RUN_NUMBER" \
+              --build-number "$build_number" \
               --config "{\"version\":\"$VERSION\"}"
 
       - name: Find the app package
@@ -124,16 +140,24 @@ jobs:
           REVIEW_SERVER: ${{ secrets.APPSTORE_REVIEW_SERVER }}
           REVIEW_USER: ${{ secrets.APPSTORE_REVIEW_USER }}
           REVIEW_PASSWORD: ${{ secrets.APPSTORE_REVIEW_PASSWORD }}
+          APPSTORE_REVIEW_FIRST_NAME: ${{ secrets.APPSTORE_REVIEW_FIRST_NAME }}
+          APPSTORE_REVIEW_LAST_NAME: ${{ secrets.APPSTORE_REVIEW_LAST_NAME }}
+          APPSTORE_REVIEW_EMAIL: ${{ secrets.APPSTORE_REVIEW_EMAIL }}
+          APPSTORE_REVIEW_PHONE: ${{ secrets.APPSTORE_REVIEW_PHONE }}
         run: |
-          [ -n "$REVIEW_SERVER" ] && [ -n "$REVIEW_USER" ] && [ -n "$REVIEW_PASSWORD" ] || { echo "the review server secrets are not set"; exit 1; }
           umask 077
           metadata="$RUNNER_TEMP/appstore-metadata"
           cp -R desktop/appstore/metadata "$metadata"
+          printf '%s' "$APPSTORE_REVIEW_FIRST_NAME" > "$metadata/review_information/first_name.txt"
+          printf '%s' "$APPSTORE_REVIEW_LAST_NAME" > "$metadata/review_information/last_name.txt"
+          printf '%s' "$APPSTORE_REVIEW_EMAIL" > "$metadata/review_information/email_address.txt"
+          printf '%s' "$APPSTORE_REVIEW_PHONE" > "$metadata/review_information/phone_number.txt"
           printf '%s' "$REVIEW_USER" > "$metadata/review_information/demo_user.txt"
           printf '%s' "$REVIEW_PASSWORD" > "$metadata/review_information/demo_password.txt"
           printf '\n\nReview server address: %s\n' "$REVIEW_SERVER" >> "$metadata/review_information/notes.txt"
           fastlane deliver --api_key_path "$RUNNER_TEMP/asc-key.json" --app_identifier ai.chalie.app \
             --ipa "$IPA" --app_version "$VERSION" \
+            --app_rating_config_path desktop/appstore/age_rating.json \
             --metadata_path "$metadata" --screenshots_path desktop/appstore/screenshots --overwrite_screenshots true \
             --submit_for_review true --automatic_release true --force true --run_precheck_before_submit false \
-            --submission_information '{"export_compliance_uses_encryption": false, "add_id_info_uses_idfa": false}'
+            --submission_information '{"export_compliance_uses_encryption": false, "add_id_info_uses_idfa": false, "content_rights_contains_third_party_content": true}'
