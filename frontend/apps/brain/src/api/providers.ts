@@ -15,13 +15,24 @@ export interface Provider {
   context_window: number | null;
 }
 
+export interface CatalogRegion {
+  label: string;
+  host: string;
+}
+
+export type CatalogGroup = 'frontier' | 'hosted' | 'local' | 'other';
+
 export interface CatalogEntry {
   id: string;
   name: string;
   platform: string;
+  group: CatalogGroup;
+  description: string;
+  aliases: string[];
   host: string;
   needs_key: boolean;
   needs_host: boolean;
+  regions: CatalogRegion[];
 }
 
 export interface ProviderRole {
@@ -32,6 +43,7 @@ export interface ProviderRole {
 export interface ModelInfo {
   id: string;
   display_name: string | null;
+  context_window?: number | null;
 }
 
 export interface ProviderInput {
@@ -43,8 +55,6 @@ export interface ProviderInput {
   context_window?: number | null;
 }
 
-// The connectivity test never uses `name` (it probes platform+model+creds), and
-// the backend DTO forbids unknown fields — so `name` is omitted, not just optional.
 export interface TestInput extends Omit<ProviderInput, 'name'> {
   provider_id?: number;
 }
