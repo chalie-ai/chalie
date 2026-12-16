@@ -63,7 +63,26 @@ class AccountService:
         return "-".join(groups)
 
     @staticmethod
-    def create(username: str, name: str | None = None) -> tuple[User, str]:
+    def _validate_profile(gender: str | None, dob: str | None, avatar: str | None) -> None:
+        if gender is not None and gender not in ("male", "female"):
+            raise ValueError(f"invalid gender '{gender}'")
+        if dob is not None and date.fromisoformat(dob) > date.today():
+            raise ValueError("dob cannot be in the future")
+        if avatar is not None and not (
+            AccountService._PRESET_AVATAR.fullmatch(avatar)
+            or AccountService._UPLOADED_AVATAR.fullmatch(avatar)
+        ):
+            raise ValueError(f"invalid avatar '{avatar}'")
+
+    @staticmethod
+    def create(
+        username: str,
+        name: str | None = None,
+        gender: str | None = None,
+        dob: str | None = None,
+        avatar: str | None = None,
+    ) -> tuple[User, str]:
+        AccountService._validate_profile(gender, dob, avatar)
         username = username.strip()
         if not username:
             raise ValueError("username is required")
@@ -72,7 +91,10 @@ class AccountService:
         password = AccountService.generate_password()
         password_hash = generate_password_hash(password)
         cleaned_name = name.strip() if name else None
-        user_id = User.create(username, password_hash, cleaned_name, User.random_avatar())
+        user_id = User.create(
+            username, password_hash, cleaned_name, avatar or User.random_avatar()
+        )
+        User.update(user_id, gender=gender, dob=dob)
         user = User.get(user_id)
         if user is None:
             raise RuntimeError(f"User {user_id} vanished right after create")
@@ -90,15 +112,7 @@ class AccountService:
         dob: str | None,
         avatar: str,
     ) -> None:
-        if gender is not None and gender not in ("male", "female"):
-            raise ValueError(f"invalid gender '{gender}'")
-        if dob is not None and date.fromisoformat(dob) > date.today():
-            raise ValueError("dob cannot be in the future")
-        if not (
-            AccountService._PRESET_AVATAR.fullmatch(avatar)
-            or AccountService._UPLOADED_AVATAR.fullmatch(avatar)
-        ):
-            raise ValueError(f"invalid avatar '{avatar}'")
+        AccountService._validate_profile(gender, dob, avatar)
         username = username.strip()
         if not username:
             raise ValueError("username is required")

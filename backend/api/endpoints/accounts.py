@@ -68,7 +68,13 @@ class Accounts(Endpoint):
 
     def _create(self, dto: AccountRequest) -> ResponseReturnValue:
         try:
-            user, password = AccountService.create(dto.username, dto.name)
+            user, password = AccountService.create(
+                dto.username,
+                name=(dto.name.strip() or None) if dto.name is not None else None,
+                gender=(dto.gender.strip() or None) if dto.gender is not None else None,
+                dob=(dto.dob.strip() or None) if dto.dob is not None else None,
+                avatar=dto.avatar,
+            )
         except UsernameTaken as exc:
             raise ConflictError(str(exc)) from exc
         except ValueError as exc:

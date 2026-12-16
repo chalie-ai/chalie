@@ -194,6 +194,10 @@ async function disconnect(c: Capability): Promise<void> {
     <h2>Capabilities</h2>
   </div>
 
+  <p class="panel-desc">
+    Connections here are yours alone. Other people on this Chalie connect their own.
+  </p>
+
   <LoadingSkeleton v-if="loading" class="loading" :rows="4" />
 
   <template v-else-if="viewMode === 'form' && formCap">

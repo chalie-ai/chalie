@@ -5,7 +5,8 @@ import { useSessionStore } from '../../stores/session';
 import { useBrowserStore } from '../../stores/browser';
 import { useAgentsStore } from '../../stores/agents';
 import { useArtifactsStore } from '../../stores/artifacts';
-import { ChalieMark, ConfigType, webPlatformAdapter, useTheme } from '@chalie/shared';
+import { useAuthStore } from '../../stores/auth';
+import { AccountMenu, ChalieMark, ConfigType, webPlatformAdapter, useTheme } from '@chalie/shared';
 import { emit } from '../../composables/useEventBus';
 import { hasDoneScheduled, isAnyTurnWorking } from '../../utils/turnDom';
 
@@ -21,6 +22,7 @@ const session = useSessionStore();
 const browser = useBrowserStore();
 const agents = useAgentsStore();
 const artifacts = useArtifactsStore();
+const auth = useAuthStore();
 
 function toggleBrowser(): void {
   if (browser.open) browser.closePanel();
@@ -123,6 +125,7 @@ onBeforeUnmount(() => {
         <Icon v-if="theme === 'dark'" name="moon" :size="16" />
         <Icon v-else name="sun" :size="16" />
       </button>
+      <AccountMenu v-if="auth.account" :account="auth.account" />
     </div>
   </header>
 </template>

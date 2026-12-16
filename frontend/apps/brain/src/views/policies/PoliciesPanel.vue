@@ -5,11 +5,27 @@ import { policies } from '../../api/policies';
 import { capitalize, formatDate } from '../../utils/format';
 import { HttpError, Icon, LoadingSkeleton, type IconName } from '@chalie/shared';
 import { useToast } from '../../composables/useToast';
+import { useAccountStore } from '../../stores/account';
+import { usePolicyAccountStore } from '../../stores/policyAccount';
+import { accounts, type Account } from '../../api/accounts';
 import InfoTip from '../../ui/InfoTip.vue';
 
 const props = defineProps<{ channel: 'chat' | 'subconscious' | 'external_agent' }>();
 
 const { show: showToast } = useToast();
+const accountStore = useAccountStore();
+const scope = usePolicyAccountStore();
+
+const accountOptions = ref<Account[]>([]);
+
+const showAccountPicker = computed(
+  (): boolean => accountStore.isMaster && props.channel !== 'external_agent',
+);
+
+function scopeAccount(): number | undefined {
+  if (!showAccountPicker.value || scope.selected == null) return undefined;
+  return scope.selected;
+}
 
 const SETTINGS = ['allow', 'ask', 'deny'] as const;
 
@@ -52,7 +68,11 @@ const categories = computed<PolicyCategory[]>(() => {
 async function load(): Promise<void> {
   loading.value = true;
   try {
-    const [polRes, blockRes] = await Promise.allSettled([policies.list(), policies.blocked()]);
+    const account = scopeAccount();
+    const [polRes, blockRes] = await Promise.allSettled([
+      policies.list(account),
+      policies.blocked(account),
+    ]);
     if (polRes.status === 'fulfilled') rows.value = polRes.value;
     if (blockRes.status === 'fulfilled') blocked.value = blockRes.value;
     const networkFailure = [polRes, blockRes].some(
@@ -68,7 +88,10 @@ async function setPermission(r: PolicyRow, value: string, name: string): Promise
   const previous = r.setting;
   r.setting = value;
   try {
-    await policies.update({ channel: props.channel, permission: r.permission, setting: value });
+    await policies.update(
+      { channel: props.channel, permission: r.permission, setting: value },
+      scopeAccount(),
+    );
     showToast(`${name}: ${capitalize(value)}`, 'success');
   } catch (e) {
     r.setting = previous;
@@ -85,7 +108,7 @@ async function setAll(setting: string): Promise<void> {
   const results = await Promise.all(
     targets.map((r) =>
       policies
-        .update({ channel: props.channel, permission: r.permission, setting })
+        .update({ channel: props.channel, permission: r.permission, setting }, scopeAccount())
         .then(() => true)
         .catch(() => false),
     ),
@@ -98,10 +121,38 @@ async function setAll(setting: string): Promise<void> {
   else showToast(`Updated ${ok}/${targets.length} — some failed`, 'error');
 }
 
-onMounted(load);
+async function initAccountScope(): Promise<void> {
+  accountOptions.value = await accounts.list().catch(() => [] as Account[]);
+  if (scope.selected == null && accountStore.account) {
+    scope.setSelected(accountStore.account.id);
+  }
+}
+
+function selectAccount(id: string): void {
+  scope.setSelected(Number(id));
+  void load();
+}
+
+onMounted(async () => {
+  if (accountStore.isMaster) await initAccountScope();
+  await load();
+});
 </script>
 
 <template>
+  <div v-if="showAccountPicker" class="policy-account-bar">
+    <select
+      class="policy-account-select"
+      aria-label="Account"
+      :value="scope.selected != null ? String(scope.selected) : ''"
+      @change="selectAccount(($event.target as HTMLSelectElement).value)"
+    >
+      <option v-for="a in accountOptions" :key="a.id" :value="String(a.id)">
+        {{ a.name || a.username }}
+      </option>
+    </select>
+  </div>
+
   <div class="panel-header">
     <h2>
       <span class="panel-header-title">Policies</span>
@@ -171,6 +222,16 @@ onMounted(load);
 </template>
 
 <style scoped>
+.policy-account-bar {
+  display: flex;
+  margin-bottom: var(--space-sm);
+}
+
+.policy-account-select {
+  width: auto;
+  max-width: 240px;
+}
+
 .policies-grid {
   display: flex;
   flex-direction: column;

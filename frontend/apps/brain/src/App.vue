@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from 'vue';
 import { RouterView } from 'vue-router';
-import { AskRow, getWebSocket, useAsksStore, useTheme, useWaitClock } from '@chalie/shared';
+import { AccountMenu, AskRow, getWebSocket, useAsksStore, useTheme, useWaitClock } from '@chalie/shared';
+import { useAccountStore } from './stores/account';
 import { useShellStore } from './stores/shell';
 import { useHeartbeat } from './composables/useHeartbeat';
 import BrainSidebar from './ui/BrainSidebar.vue';
@@ -12,6 +13,7 @@ import ToastHost from './ui/ToastHost.vue';
 
 const { init: initTheme } = useTheme();
 const shell = useShellStore();
+const accounts = useAccountStore();
 const heartbeat = useHeartbeat();
 const asks = useAsksStore();
 const now = useWaitClock(() => asks.queue.length);
@@ -52,7 +54,9 @@ onBeforeUnmount(() => {
     <div id="mobileScrim" class="scrim" @click="shell.mobileOpen = false"></div>
 
     <BrainSidebar id="sidebar" />
-    <BrainTopbar id="topbar" />
+    <BrainTopbar id="topbar">
+      <AccountMenu v-if="accounts.account" :account="accounts.account" />
+    </BrainTopbar>
 
     <main class="main">
       <div id="panelRoot" class="main-inner">

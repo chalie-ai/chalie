@@ -251,7 +251,7 @@ class ObservabilityToolsResource(Resource):
     @responds(ToolUsageList, code=200)
     def get(self) -> ToolUsageList | ResponseReturnValue:
         try:
-            rows = ToolCall.usage_counts(_USAGE_EXCLUDED_TOOLS)
+            rows = ToolCall.usage_counts(cast(int, g.user_id), _USAGE_EXCLUDED_TOOLS)
             return ToolUsageList(
                 generated_at=utc_now(),
                 tools=[

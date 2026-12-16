@@ -9,10 +9,12 @@ import { AuthError, HttpError, redirectToLogin, registerReplyFailureReporter } f
 import App from './App.vue';
 import { system } from './api/system';
 import type { AuthStatus } from './api/system';
+import { useAuthStore } from './stores/auth';
 import { registerAppContext } from './utils/turnDom';
 import { showToast } from './utils/toast';
 
-const app = createApp(App).use(createPinia());
+const pinia = createPinia();
+const app = createApp(App).use(pinia);
 registerAppContext(app);
 registerReplyFailureReporter((message) => showToast(message));
 
@@ -36,7 +38,10 @@ async function signInGate(): Promise<boolean> {
   if (!status.has_master_account) window.location.replace('/on-boarding/');
   else if (!status.has_session || status.vault_state === 'locked') redirectToLogin();
   else if (!status.has_providers) window.location.replace('/brain/');
-  else return true;
+  else {
+    useAuthStore(pinia).setAccount(status.account ?? null);
+    return true;
+  }
   return false;
 }
 
