@@ -211,7 +211,7 @@ class Transcript(Model):
         having, having_params = cls._thread_query_filter(query, archived=archived, project=project)
         row = cls._bound_connection().execute(
             f"SELECT COUNT(*) FROM (SELECT 1 FROM transcript "
-            f"WHERE channel = ?{role_filter}{cls._OWNER_FILTER} GROUP BY {cls._TURN_KEY}{having})",
+            f"WHERE channel = ?{cls._OWNER_FILTER}{role_filter} GROUP BY {cls._TURN_KEY}{having})",
             (channel, user_id, *exclude_roles, *having_params),
         ).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
@@ -229,7 +229,7 @@ class Transcript(Model):
         page_keys = [
             int(r[0]) for r in conn.execute(
                 f"SELECT {cls._TURN_KEY} AS k FROM transcript "
-                f"WHERE channel = ?{role_filter}{cls._OWNER_FILTER} "
+                f"WHERE channel = ?{cls._OWNER_FILTER}{role_filter} "
                 f"GROUP BY k{having} ORDER BY MAX(id) DESC LIMIT ? OFFSET ?",
                 (channel, user_id, *exclude_roles, *having_params, limit, offset),
             ).fetchall()
@@ -242,13 +242,13 @@ class Transcript(Model):
             f"SELECT {cls._TURN_KEY} AS k, MAX(id) AS last_id, MAX(created_at) AS last_ts, "
             f"COUNT(*) AS cnt "
             f"FROM transcript "
-            f"WHERE channel = ?{role_filter}{cls._OWNER_FILTER} AND {cls._TURN_KEY} IN ({placeholders}) "
+            f"WHERE channel = ?{cls._OWNER_FILTER}{role_filter} AND {cls._TURN_KEY} IN ({placeholders}) "
             f"GROUP BY k",
             (channel, user_id, *exclude_roles, *page_keys),
         ).fetchall()
         first_rows = conn.execute(
             f"SELECT {cls._TURN_KEY} AS k, content FROM transcript "
-            f"WHERE channel = ?{role_filter}{cls._OWNER_FILTER} AND {cls._TURN_KEY} IN ({placeholders}) "
+            f"WHERE channel = ?{cls._OWNER_FILTER}{role_filter} AND {cls._TURN_KEY} IN ({placeholders}) "
             f"GROUP BY k ORDER BY MIN(id) ASC",
             (channel, user_id, *exclude_roles, *page_keys),
         ).fetchall()
