@@ -111,10 +111,17 @@ pnpm tauri dev      # run the app against the Vite dev server
 pnpm tauri build    # .app and .dmg in src-tauri/target/release/bundle/
 ```
 
-A local build is unsigned. Pushing an `app-v0.1.<yymmdd>` tag builds the release
-copy on CI, signed with the project's Developer ID and notarized by Apple, and
-attaches it to the tag's GitHub release as `Chalie.dmg`. The same tag sends the
-iPhone app to App Review; a push to an `rc-*` branch sends it to TestFlight.
+A local build is unsigned. On CI, every push that changes an app's own files
+builds that app, signed (the Mac copy with the project's Developer ID and
+notarized by Apple), and keeps the image with the run. A push that changes
+neither app builds nothing. `.github/scripts/app-changes.sh` holds the list of
+files each app is built from; store listing files under `appstore/` and Markdown
+count for neither.
+
+When a server release is published, an app ships only if its files changed since
+the release it last shipped with: the Mac image is attached to the release as
+`Chalie.dmg`, and the iPhone image is sent to App Review. An unchanged Mac app
+is carried over from the previous release, so the download link keeps working.
 
 ## Versions
 

@@ -40,7 +40,7 @@ Everything it can do → [chalie.ai/abilities](https://chalie.ai/abilities/)
 - **From source:**
   ```bash
   git clone https://github.com/chalie-ai/chalie.git && cd chalie
-  uv pip install --system -e backend/
+  uv pip install --system -c backend/requirements.lock -e backend/
   ./run.sh
   ```
 
