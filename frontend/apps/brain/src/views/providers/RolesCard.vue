@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick } from 'vue';
 import type { Provider } from '../../api/providers';
 
 const props = defineProps<{
@@ -20,17 +20,26 @@ const emit = defineEmits<{
 
 const visionCapable = computed(() => props.providers.filter((p) => p.supports_vision));
 
-const mainSupportsVision = computed(
-  () => props.selectedId != null && visionCapable.value.some((p) => p.id === props.selectedId),
-);
-
-const visionSelectValue = computed(() =>
-  props.visionSource === 'explicit' && props.visionId != null ? String(props.visionId) : '',
-);
+const visionSelectValue = computed(() => {
+  if (props.visionSource === 'explicit' && props.visionId != null) {
+    const p = props.providers.find((x) => x.id === props.visionId);
+    if (p?.supports_vision) return String(p.id);
+  }
+  return '';
+});
 
 const delegateSelectValue = computed(() =>
   props.delegateSource === 'explicit' && props.delegateId != null ? String(props.delegateId) : '',
 );
+
+function onSubRoleChange(event: Event, kind: 'vision' | 'delegate'): void {
+  const el = event.target as HTMLSelectElement;
+  if (kind === 'vision') emit('setVision', el.value);
+  else emit('setDelegate', el.value);
+  void nextTick(() => {
+    el.value = kind === 'vision' ? visionSelectValue.value : delegateSelectValue.value;
+  });
+}
 </script>
 
 <template>
@@ -52,16 +61,12 @@ const delegateSelectValue = computed(() =>
       <div class="pv-role-name">Vision</div>
       <div class="pv-role-sub">Looks at images. Only providers that passed the image check are listed.</div>
       <select
-        v-if="visionCapable.length > 0"
         aria-label="Vision provider"
         :value="visionSelectValue"
-        @change="emit('setVision', ($event.target as HTMLSelectElement).value)"
+        @change="onSubRoleChange($event, 'vision')"
       >
-        <option v-if="mainSupportsVision" value="">Use main provider</option>
+        <option value="">Use main provider</option>
         <option v-for="p in visionCapable" :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select>
-      <select v-else aria-label="Vision provider" disabled>
-        <option value="">Disabled — no vision-capable providers</option>
       </select>
     </div>
     <div class="pv-role-row">
@@ -70,14 +75,14 @@ const delegateSelectValue = computed(() =>
       <select
         aria-label="Delegate provider"
         :value="delegateSelectValue"
-        @change="emit('setDelegate', ($event.target as HTMLSelectElement).value)"
+        @change="onSubRoleChange($event, 'delegate')"
       >
         <option value="">Use main provider</option>
         <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
       </select>
     </div>
   </div>
-  <p v-if="error" class="pv-roles-error" role="alert">
+  <p v-if="error" class="pv-msg pv-msg--bad" role="alert">
     {{ error }}
   </p>
 </template>
@@ -116,12 +121,6 @@ const delegateSelectValue = computed(() =>
 
 .pv-role-sub {
   color: var(--muted);
-  font-size: var(--fs-body);
-}
-
-.pv-roles-error {
-  margin: 8px 0 0;
-  color: var(--deny-text);
   font-size: var(--fs-body);
 }
 

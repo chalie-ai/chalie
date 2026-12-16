@@ -72,19 +72,11 @@ async function ensureCatalog(): Promise<void> {
   }
 }
 
-function providerRoles(id: number): string[] {
-  const roles: string[] = [];
-  if (id === selectedId.value) roles.push('main');
-  if (visionSource.value === 'explicit' && id === visionId.value) roles.push('vision');
-  if (delegateSource.value === 'explicit' && id === delegateId.value) roles.push('delegate');
-  return roles;
-}
-
-function heldRolesFor(p: Provider): string[] {
+function roleLabels(id: number): string[] {
   const labels: string[] = [];
-  if (p.id === selectedId.value) labels.push('Main');
-  if (visionSource.value === 'explicit' && p.id === visionId.value) labels.push('Vision');
-  if (delegateSource.value === 'explicit' && p.id === delegateId.value) labels.push('Delegate');
+  if (id === selectedId.value) labels.push('Main');
+  if (visionSource.value === 'explicit' && id === visionId.value) labels.push('Vision');
+  if (delegateSource.value === 'explicit' && id === delegateId.value) labels.push('Delegate');
   return labels;
 }
 
@@ -223,7 +215,7 @@ function backToList(): void {
           v-for="p in providerList"
           :key="p.id"
           :provider="p"
-          :roles="providerRoles(p.id)"
+          :roles="roleLabels(p.id)"
           @edit="openEdit(p.id)"
         />
       </div>
@@ -273,7 +265,7 @@ function backToList(): void {
       <div class="pv-form-side">
         <ProviderForm
           v-if="preset"
-          :key="`connect-${preset.id}`"
+          :key="`connect-${preset.id}-${presetRegion?.label ?? ''}`"
           :preset="preset"
           :initial-region="presetRegion"
           :editing="null"
@@ -300,13 +292,18 @@ function backToList(): void {
       </button>
       <h2>Edit provider</h2>
     </div>
+    <p v-if="catalogError" class="pv-load-error" role="alert">
+      <Icon name="triangle-alert" :size="16" />
+      {{ catalogError }}
+      <button type="button" class="btn btn-sm" @click="ensureCatalog">Try again</button>
+    </p>
     <ProviderForm
       v-if="editing && preset"
       :key="`edit-${editing.id}`"
       :preset="preset"
       :initial-region="presetRegion"
       :editing="editing"
-      :held-roles="heldRolesFor(editing)"
+      :held-roles="roleLabels(editing.id)"
       @saved="onSaved"
       @deleted="onDeleted"
       @cancel="backToList"

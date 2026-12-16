@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { HttpError, Icon } from '@chalie/shared';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type {
   CatalogEntry,
   CatalogRegion,
@@ -11,6 +11,7 @@ import type {
 } from '../../api/providers';
 import { providers } from '../../api/providers';
 import { apiErrorMessage } from '../../api/http';
+import { avatarLetter, eyeTitle, formatTokens } from './format';
 
 const props = defineProps<{
   preset: CatalogEntry;
@@ -26,8 +27,7 @@ const DEFAULT_WINDOW_CAP = 256000;
 const WINDOW_FLOOR = 8000;
 const WINDOW_STEP = 1000;
 
-const AUTH_ERROR_RE =
-  /(401|403)|unauthoriz|forbidden|invalid.{0,24}(key|token|credential)|incorrect.{0,24}(key|token)|expired|revoked|authentication|api[ _-]?key/i;
+const AUTH_ERROR_RE = /\b(401|403)\b|unauthori[sz]ed|invalid api key|incorrect api key/i;
 
 const isEdit = computed(() => props.editing != null);
 
@@ -36,9 +36,6 @@ const needsKey = computed(() => !!props.preset.needs_key);
 const hasRegions = computed(() => props.preset.regions.length > 0);
 
 const formName = ref(props.editing?.name ?? props.preset.name);
-const formHost = ref(
-  props.editing?.host ?? props.initialRegion?.host ?? props.preset.host ?? '',
-);
 const formKey = ref('');
 const formModel = ref(props.editing?.model ?? '');
 const formContextWindow = ref<number | null>(props.editing?.context_window ?? null);
@@ -46,13 +43,20 @@ const formContextWindow = ref<number | null>(props.editing?.context_window ?? nu
 const regionValue = ref(
   props.initialRegion?.label ??
     props.preset.regions.find((r) => r.host === (props.editing?.host ?? ''))?.label ??
+    props.preset.regions[0]?.label ??
     '',
+);
+const formHost = ref(
+  hasRegions.value
+    ? (props.preset.regions.find((r) => r.label === regionValue.value)?.host ?? '')
+    : (props.editing?.host ?? props.preset.host ?? ''),
 );
 
 const keyRevealed = ref(!isEdit.value);
 const revealingKey = ref(false);
 const keyRevealError = ref('');
 const keyError = ref(false);
+const keyFieldShown = computed(() => needsKey.value && keyRevealed.value);
 
 const models = ref<ModelInfo[]>(
   props.editing?.model ? [{ id: props.editing.model, display_name: null }] : [],
@@ -70,32 +74,27 @@ const saveError = ref('');
 const deleting = ref(false);
 const deleteAsked = ref(false);
 const deleteError = ref('');
+const deleteBox = ref<HTMLElement | null>(null);
 
-const hostReady = computed(
-  () => !needsHost.value || hasRegions.value || formHost.value.trim() !== '',
-);
+const hostReady = computed(() => !needsHost.value || formHost.value.trim() !== '');
 const keyReady = computed(
   () => !needsKey.value || formKey.value.trim() !== '' || isEdit.value,
 );
 const canFetch = computed(() => hostReady.value && keyReady.value);
-const saveDisabled = computed(() => !formModel.value);
+const saveDisabled = computed(() => !formModel.value || !hostReady.value);
 const canDelete = computed(() => props.heldRoles.length === 0);
 
 const selectedModelInfo = computed(() =>
   models.value.find((m) => m.id === formModel.value) ?? null,
 );
 
-const contextMax = computed<number | null>(() => {
-  if (selectedModelInfo.value?.context_window != null) return selectedModelInfo.value.context_window;
-  if (isEdit.value && props.editing?.context_window != null) return props.editing.context_window;
-  return null;
-});
+const contextMax = computed(() => selectedModelInfo.value?.context_window ?? null);
 
-const sliderValue = computed(() => {
-  if (formContextWindow.value != null) return formContextWindow.value;
-  if (contextMax.value != null) return Math.min(contextMax.value, DEFAULT_WINDOW_CAP);
-  return WINDOW_FLOOR;
-});
+const ctxSliderValue = computed(
+  () =>
+    formContextWindow.value ??
+    (contextMax.value != null ? Math.min(contextMax.value, DEFAULT_WINDOW_CAP) : WINDOW_FLOOR),
+);
 
 const sliderMin = computed(() =>
   contextMax.value != null && contextMax.value < WINDOW_FLOOR
@@ -103,28 +102,14 @@ const sliderMin = computed(() =>
     : WINDOW_FLOOR,
 );
 
-const avatarLetter = computed(() => {
-  const s = (props.editing?.name ?? props.preset.name ?? '').trim();
-  return s ? s[0].toUpperCase() : '?';
-});
-
-const eyeTitle = computed(() => {
-  const p = props.editing;
-  if (!p) return '';
-  if (p.supports_vision && p.image_limit > 0) {
-    return `Sees images (${p.image_limit} per request)`;
+const modelErrorText = computed(() => {
+  if (modelState.value !== 'error') return '';
+  if (keyFieldShown.value) return keyError.value ? '' : modelError.value;
+  if (keyError.value && needsKey.value) {
+    return `${props.preset.name} did not accept this key. Check it was copied in full, with no spaces.`;
   }
-  return p.supports_vision ? 'Sees images' : 'Can’t see images';
+  return modelError.value;
 });
-
-function formatTokens(n: number): string {
-  if (n >= 1000000) {
-    const m = n / 1000000;
-    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
-  }
-  if (n >= 1000) return `${Math.round(n / 1000)}K`;
-  return String(n);
-}
 
 function isAuthError(e: unknown, message: string): boolean {
   if (e instanceof HttpError && (e.status === 401 || e.status === 403)) return true;
@@ -151,18 +136,22 @@ watch(formKey, () => {
 });
 
 watch(formModel, () => {
-  const info = models.value.find((m) => m.id === formModel.value);
-  if (info?.context_window != null) {
-    formContextWindow.value = Math.min(info.context_window, DEFAULT_WINDOW_CAP);
-  } else if (!isEdit.value) {
-    formContextWindow.value = null;
-  }
+  formContextWindow.value = null;
+});
+
+watch(deleteAsked, (asked) => {
+  if (!asked) return;
+  void nextTick(() => {
+    deleteBox.value?.querySelector('button')?.focus();
+  });
 });
 
 function onRegionChange(event: Event): void {
   const label = (event.target as HTMLSelectElement).value;
   const region = props.preset.regions.find((r) => r.label === label);
-  if (region) formHost.value = region.host;
+  if (!region) return;
+  formHost.value = region.host;
+  void fetchModels();
 }
 
 async function revealApiKey(): Promise<void> {
@@ -269,7 +258,7 @@ async function save(): Promise<void> {
     platform: props.preset.platform,
     name: formName.value.trim(),
     model: formModel.value,
-    context_window: formContextWindow.value || null,
+    context_window: formContextWindow.value,
   };
   if (needsHost.value) body.host = formHost.value.trim();
   if (needsKey.value && keyRevealed.value) {
@@ -311,7 +300,9 @@ async function doDelete(): Promise<void> {
 <template>
   <form class="pv-form" autocomplete="off" @submit.prevent="save">
     <div class="pv-form-title">
-      <span class="pv-form-avatar">{{ avatarLetter }}</span>
+      <span class="pv-avatar pv-avatar--lg pv-avatar--pink">
+        {{ avatarLetter(editing?.name ?? preset.name) }}
+      </span>
       <div>
         <h3>{{ isEdit ? editing?.name : `Connect ${preset.name}` }}</h3>
         <p class="pv-form-sub">
@@ -329,9 +320,9 @@ async function doDelete(): Promise<void> {
           >{{ r }}</span
         >
       </span>
-      <span class="pv-edit-vision" :title="eyeTitle">
+      <span class="pv-edit-vision" :title="eyeTitle(editing)">
         <Icon name="eye" :size="16" :class="{ 'pv-edit-vision--off': !editing.supports_vision }" />
-        {{ editing.supports_vision ? eyeTitle : 'Can’t see images' }}
+        {{ eyeTitle(editing) }}
       </span>
       <span v-if="editing.decrypt_failed" class="pv-edit-warn">
         <Icon name="triangle-alert" :size="16" />
@@ -347,10 +338,9 @@ async function doDelete(): Promise<void> {
     <div v-if="hasRegions" class="pv-field">
       <label for="pvRegion">Region or plan</label>
       <select id="pvRegion" :value="regionValue" @change="onRegionChange">
-        <option value="" disabled>Select a region…</option>
         <option v-for="r in preset.regions" :key="r.label" :value="r.label">{{ r.label }}</option>
       </select>
-      <p class="pv-help">Chalie fills in the right address for this choice.</p>
+      <p class="pv-msg pv-msg--help">Chalie fills in the right address for this choice.</p>
     </div>
 
     <div v-if="needsHost && !hasRegions" class="pv-field">
@@ -366,12 +356,19 @@ async function doDelete(): Promise<void> {
     </div>
 
     <div v-if="needsKey" class="pv-field">
-      <label for="pvKey">API key</label>
+      <label :for="keyFieldShown ? 'pvKey' : 'pvKeyChange'">API key</label>
       <template v-if="isEdit && !keyRevealed">
-        <button type="button" class="btn" :disabled="revealingKey" @click="revealApiKey">
+        <button
+          id="pvKeyChange"
+          type="button"
+          class="btn"
+          aria-describedby="pvKeyHint"
+          :disabled="revealingKey"
+          @click="revealApiKey"
+        >
           {{ revealingKey ? 'Loading…' : 'Change API key' }}
         </button>
-        <p class="pv-help">Saved. Hidden until you change it.</p>
+        <p id="pvKeyHint" class="pv-msg pv-msg--help">Saved. Hidden until you change it.</p>
         <p v-if="keyRevealError" class="pv-msg pv-msg--bad" role="alert">
           <Icon name="triangle-alert" :size="16" />
           {{ keyRevealError }}
@@ -420,13 +417,15 @@ async function doDelete(): Promise<void> {
           <option v-for="m in models" :key="m.id" :value="m.id">{{ m.id }}</option>
         </template>
       </select>
-      <p v-if="modelState === 'loading'" class="pv-help" aria-live="polite">Loading models…</p>
-      <p v-else-if="modelState === 'ok' && models.length > 0" class="pv-help">
+      <p v-if="modelState === 'loading'" class="pv-msg pv-msg--help" aria-live="polite">
+        Loading models…
+      </p>
+      <p v-else-if="modelState === 'ok' && models.length > 0" class="pv-msg pv-msg--help">
         {{ models.length }} model{{ models.length === 1 ? '' : 's' }} found
       </p>
-      <p v-if="modelState === 'error' && !keyError" class="pv-msg pv-msg--bad" role="alert">
+      <p v-if="modelErrorText" class="pv-msg pv-msg--bad" role="alert">
         <Icon name="triangle-alert" :size="16" />
-        {{ modelError }}
+        {{ modelErrorText }}
       </p>
     </div>
 
@@ -434,7 +433,11 @@ async function doDelete(): Promise<void> {
       <div class="pv-label-row">
         <label for="pvCtx">Context window</label>
         <span v-if="contextMax != null" class="pv-ctx-value">
-          {{ formatTokens(sliderValue) }} of {{ formatTokens(contextMax) }} tokens
+          {{
+            formContextWindow != null
+              ? `${formatTokens(formContextWindow)} of ${formatTokens(contextMax)} tokens`
+              : `Chalie picks: up to ${formatTokens(DEFAULT_WINDOW_CAP)} tokens`
+          }}
         </span>
       </div>
       <input
@@ -444,14 +447,15 @@ async function doDelete(): Promise<void> {
         :min="sliderMin"
         :max="contextMax"
         :step="1000"
-        :value="sliderValue"
+        :value="ctxSliderValue"
+        :aria-valuetext="`${formatTokens(ctxSliderValue)} tokens`"
         @input="onCtxInput"
       />
       <template v-else>
         <p v-if="isEdit && editing?.context_window != null" class="pv-ctx-value">
           {{ formatTokens(editing.context_window) }} tokens
         </p>
-        <p class="pv-help">Chalie measures it when you connect.</p>
+        <p class="pv-msg pv-msg--help">Chalie measures it when you connect.</p>
       </template>
     </div>
 
@@ -478,16 +482,24 @@ async function doDelete(): Promise<void> {
     </div>
 
     <p
-      v-if="testOutcome"
-      :class="['pv-test-result', testOutcome.ok ? 'pv-test-result--ok' : 'pv-test-result--bad']"
+      class="pv-msg pv-msg--result"
+      :class="{
+        'pv-msg--empty': testOutcome == null,
+        'pv-msg--ok': testOutcome?.ok === true,
+        'pv-msg--bad': testOutcome != null && !testOutcome.ok,
+      }"
       aria-live="polite"
     >
-      <Icon :name="testOutcome.ok ? 'check' : 'triangle-alert'" :size="16" />
-      {{ testOutcome.message }}
+      <Icon v-if="testOutcome" :name="testOutcome.ok ? 'check' : 'triangle-alert'" :size="16" />
+      {{ testOutcome?.message ?? '' }}
     </p>
 
-    <p v-if="saveError" class="pv-msg pv-msg--bad" role="alert">
-      <Icon name="triangle-alert" :size="16" />
+    <p
+      class="pv-msg pv-msg--bad"
+      :class="{ 'pv-msg--empty': saveError === '' }"
+      aria-live="polite"
+    >
+      <Icon v-if="saveError" name="triangle-alert" :size="16" />
       {{ saveError }}
     </p>
 
@@ -498,7 +510,7 @@ async function doDelete(): Promise<void> {
         }}{{ heldRoles[heldRoles.length - 1] }}. Pick another provider for that job before
         deleting.
       </p>
-      <div v-if="deleteAsked" class="pv-delete-box">
+      <div v-if="deleteAsked" ref="deleteBox" class="pv-delete-box">
         <p>Delete “{{ editing?.name }}”? This cannot be undone.</p>
         <div class="pv-delete-buttons">
           <button type="button" class="btn btn-danger" :disabled="deleting" @click="doDelete">
@@ -543,20 +555,6 @@ async function doDelete(): Promise<void> {
   font-weight: 700;
 }
 
-.pv-form-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: var(--radius);
-  background: var(--pink);
-  color: var(--on-pink);
-  font-size: var(--fs-body);
-  font-weight: 700;
-}
-
 .pv-form-sub {
   margin: 2px 0 0;
   color: var(--muted);
@@ -579,24 +577,6 @@ async function doDelete(): Promise<void> {
 .pv-edit-pills {
   display: flex;
   gap: 4px;
-}
-
-.pv-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 10px;
-  background: var(--cell);
-  color: var(--text);
-  font-size: var(--fs-mono);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.pv-pill--main {
-  background: var(--pink);
-  color: var(--on-pink);
 }
 
 .pv-edit-vision {
@@ -677,20 +657,10 @@ async function doDelete(): Promise<void> {
   border-color: var(--deny-text);
 }
 
-.pv-help {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: var(--fs-body);
-}
-
 .pv-ctx-value {
+  margin: 0;
   font-size: var(--fs-mono);
   color: var(--muted);
-  margin: 0;
-}
-
-.pv-label-row .pv-ctx-value {
-  margin: 0;
 }
 
 input[type='range'] {
@@ -719,38 +689,6 @@ input[type='range'] {
 
 .pv-danger {
   color: var(--deny-text);
-}
-
-.pv-test-result {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 12px 0 0;
-  font-size: var(--fs-body);
-}
-
-.pv-test-result--ok {
-  color: var(--allow-text);
-}
-
-.pv-test-result--bad {
-  color: var(--deny-text);
-}
-
-.pv-msg {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 8px 0 0;
-  font-size: var(--fs-body);
-}
-
-.pv-msg--bad {
-  color: var(--deny-text);
-}
-
-.pv-msg--muted {
-  color: var(--muted);
 }
 
 .pv-delete-box {

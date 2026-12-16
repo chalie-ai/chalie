@@ -2,6 +2,7 @@
 import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
 import type { CatalogEntry, CatalogGroup, CatalogRegion } from '../../api/providers';
+import { avatarLetter } from './format';
 
 const props = defineProps<{ catalog: CatalogEntry[]; selectedId: string | null }>();
 
@@ -23,6 +24,11 @@ const customEntry = computed(() =>
 interface PickerRow {
   entry: CatalogEntry;
   region: CatalogRegion | null;
+}
+
+interface PickerSection {
+  heading: string | null;
+  rows: PickerRow[];
 }
 
 function matchRow(entry: CatalogEntry, q: string): PickerRow | null {
@@ -48,23 +54,15 @@ const flatRows = computed<PickerRow[]>(() => {
   return rows;
 });
 
-const groups = computed(() => {
-  if (searching.value) return [];
+const sections = computed<PickerSection[]>(() => {
+  if (searching.value) {
+    return flatRows.value.length > 0 ? [{ heading: null, rows: flatRows.value }] : [];
+  }
   return GROUPS.map((g) => ({
-    ...g,
+    heading: g.label,
     rows: flatRows.value.filter((r) => r.entry.group === g.id),
-  })).filter((g) => g.rows.length > 0);
+  })).filter((s) => s.rows.length > 0);
 });
-
-function avatar(name: string): string {
-  const s = (name || '').trim();
-  return s ? s[0].toUpperCase() : '?';
-}
-
-function rowTitle(row: PickerRow): string {
-  if (row.region) return `API key · ${row.region.label}`;
-  return row.entry.description;
-}
 
 function pickCustom(): void {
   const entry = customEntry.value;
@@ -96,52 +94,33 @@ function pickCustom(): void {
     </div>
 
     <div class="pv-picker-list">
-      <template v-if="searching">
-        <template v-if="flatRows.length > 0">
-          <button
-            v-for="row in flatRows"
-            :key="row.entry.id"
-            type="button"
-            :class="['pv-picker-row', { selected: row.entry.id === selectedId }]"
-            @click="emit('pick', row.entry, row.region)"
-          >
-            <span class="pv-picker-avatar">{{ avatar(row.entry.name) }}</span>
-            <span class="pv-picker-name">{{ row.entry.name }}</span>
-            <span class="pv-picker-desc">
-              <template v-if="row.region">
-                API key · <mark>{{ row.region.label }}</mark>
-              </template>
-              <template v-else>{{ row.entry.description }}</template>
-            </span>
-            <Icon name="chevron-right" :size="16" class="pv-picker-chev" />
-          </button>
-        </template>
-        <div v-else class="pv-picker-none">
-          <p>No provider matches “{{ query.trim() }}”.</p>
-          <p>Anything that speaks the OpenAI protocol works with a custom host.</p>
-          <button v-if="customEntry" type="button" class="btn" @click="pickCustom">
-            Use OpenAI-compatible (custom host)
-          </button>
-        </div>
-      </template>
-
-      <template v-else>
-        <div v-for="g in groups" :key="g.id">
-          <h4 class="pv-picker-group">{{ g.label }}</h4>
-          <button
-            v-for="row in g.rows"
-            :key="row.entry.id"
-            type="button"
-            :class="['pv-picker-row', { selected: row.entry.id === selectedId }]"
-            @click="emit('pick', row.entry, row.region)"
-          >
-            <span class="pv-picker-avatar">{{ avatar(row.entry.name) }}</span>
-            <span class="pv-picker-name">{{ row.entry.name }}</span>
-            <span class="pv-picker-desc">{{ rowTitle(row) }}</span>
-            <Icon name="chevron-right" :size="16" class="pv-picker-chev" />
-          </button>
-        </div>
-      </template>
+      <div v-if="searching && sections.length === 0" class="pv-picker-none">
+        <p>No provider matches “{{ query.trim() }}”.</p>
+        <p>Anything that speaks the OpenAI protocol works with a custom host.</p>
+        <button v-if="customEntry" type="button" class="btn" @click="pickCustom">
+          Use OpenAI-compatible (custom host)
+        </button>
+      </div>
+      <div v-for="section in sections" :key="section.heading ?? 'flat'">
+        <h4 v-if="section.heading" class="pv-picker-group">{{ section.heading }}</h4>
+        <button
+          v-for="row in section.rows"
+          :key="row.entry.id"
+          type="button"
+          :class="['pv-picker-row', { selected: row.entry.id === selectedId }]"
+          @click="emit('pick', row.entry, row.region)"
+        >
+          <span class="pv-avatar pv-avatar--sm">{{ avatarLetter(row.entry.name) }}</span>
+          <span class="pv-picker-name">{{ row.entry.name }}</span>
+          <span class="pv-picker-desc">
+            <template v-if="row.region">
+              API key · <mark>{{ row.region.label }}</mark>
+            </template>
+            <template v-else>{{ row.entry.description }}</template>
+          </span>
+          <Icon name="chevron-right" :size="16" class="pv-picker-chev" />
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -241,22 +220,9 @@ function pickCustom(): void {
   background: var(--surface-2);
 }
 
-.pv-picker-row.selected .pv-picker-avatar {
+.pv-picker-row.selected .pv-avatar {
   background: var(--pink);
   color: var(--on-pink);
-}
-
-.pv-picker-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius);
-  background: var(--cell);
-  color: var(--muted);
-  font-size: var(--fs-body);
-  font-weight: 700;
 }
 
 .pv-picker-name {
