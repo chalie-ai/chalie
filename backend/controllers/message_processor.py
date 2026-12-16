@@ -562,6 +562,8 @@ class MessageProcessor:
     def _drive(self) -> None:
         answer = ""
         try:
+            if self.config.role == "user":
+                self._maybe_fire_gist()
             self._setup()
             response = self._step()
             while not self._settle(response):
@@ -1161,10 +1163,8 @@ class MessageProcessor:
     def _post_turn(self) -> None:
         role = self.config.role
         try:
-            if role == "user":
-                self._maybe_fire_gist()
-                if self.channel == Channel.USER:
-                    self._voice_presynthesis()
+            if role == "user" and self.channel == Channel.USER:
+                self._voice_presynthesis()
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
 
