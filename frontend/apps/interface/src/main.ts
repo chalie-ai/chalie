@@ -9,7 +9,7 @@ import { AuthError, HttpError, redirectToLogin, registerReplyFailureReporter } f
 import App from './App.vue';
 import { system } from './api/system';
 import type { AuthStatus } from './api/system';
-import { useAuthStore } from './stores/auth';
+import { useAccountStore } from '@chalie/shared';
 import { registerAppContext } from './utils/turnDom';
 import { showToast } from './utils/toast';
 
@@ -39,7 +39,7 @@ async function signInGate(): Promise<boolean> {
   else if (!status.has_session || status.vault_state === 'locked') redirectToLogin();
   else if (!status.has_providers) window.location.replace('/brain/');
   else {
-    useAuthStore(pinia).setAccount(status.account ?? null);
+    useAccountStore(pinia).setAccount(status.account ?? null);
     return true;
   }
   return false;

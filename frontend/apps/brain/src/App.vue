@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted } from 'vue';
 import { RouterView } from 'vue-router';
 import { AccountMenu, AskRow, getWebSocket, useAsksStore, useTheme, useWaitClock } from '@chalie/shared';
-import { useAccountStore } from './stores/account';
+import { useAccountStore } from '@chalie/shared';
 import { useShellStore } from './stores/shell';
 import { useHeartbeat } from './composables/useHeartbeat';
 import BrainSidebar from './ui/BrainSidebar.vue';

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { NAV, visibleSubs, type SubItem } from './nav';
-import { useAccountStore } from '../stores/account';
+import { useAccountStore } from '@chalie/shared';
 
 const props = defineProps<{ section: string }>();
 

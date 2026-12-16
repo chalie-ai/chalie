@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue';
 import type { ProfileDetails } from '../api/profile';
 import { profile } from '../api/profile';
 import { apiErrorMessage } from '../api/http';
-import { useAccountStore } from '../stores/account';
+import { useAccountStore } from '@chalie/shared';
 import AvatarPicker from '../ui/AvatarPicker.vue';
 
 const accountStore = useAccountStore();

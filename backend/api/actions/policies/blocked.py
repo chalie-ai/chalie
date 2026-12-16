@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from typing import cast
+
 from flask import request
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
+from api.auth import requested_account
 from api.endpoint import DocumentedResponse
-from api.endpoints.policies import resolve_account_id
 from exceptions import EndpointError
 from api.response.policies import BlockedEntryResponse
 from api.response.response import Response
@@ -32,7 +34,7 @@ class BlockedAction(Action):
             raise EndpointError("Invalid limit parameter")
         limit = max(1, min(limit, 500))
 
-        entries = self._service().get_blocked_log(resolve_account_id(), limit=limit)
+        entries = self._service().get_blocked_log(cast(int, requested_account()), limit=limit)
         dtos = [
             BlockedEntryResponse(
                 action_id=entry["action_id"],
@@ -46,5 +48,5 @@ class BlockedAction(Action):
         return Response.listing(dtos, page=1, limit=max(total, 1), total=total)
 
     def delete(self, id: int | str) -> ResponseReturnValue:
-        self._service().clear_blocked_log(resolve_account_id())
+        self._service().clear_blocked_log(cast(int, requested_account()))
         return "", 204

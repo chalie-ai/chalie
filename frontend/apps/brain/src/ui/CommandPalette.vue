@@ -3,7 +3,7 @@ import { Icon } from '@chalie/shared';
 import type { IconName } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { useAccountStore } from '../stores/account';
+import { useAccountStore } from '@chalie/shared';
 import { useShellStore } from '../stores/shell';
 import { NAV, isItemVisible, visibleSubs } from './nav';
 

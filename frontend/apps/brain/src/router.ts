@@ -120,7 +120,7 @@ function redirectToLogin(): false {
 
 router.beforeEach(async (to) => {
   const { useShellStore } = await import('./stores/shell');
-  const { useAccountStore } = await import('./stores/account');
+  const { useAccountStore } = await import('@chalie/shared');
   const shell = useShellStore();
   const accounts = useAccountStore();
 

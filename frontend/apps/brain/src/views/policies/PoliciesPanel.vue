@@ -5,7 +5,7 @@ import { policies } from '../../api/policies';
 import { capitalize, formatDate } from '../../utils/format';
 import { HttpError, Icon, LoadingSkeleton, type IconName } from '@chalie/shared';
 import { useToast } from '../../composables/useToast';
-import { useAccountStore } from '../../stores/account';
+import { useAccountStore } from '@chalie/shared';
 import { usePolicyAccountStore } from '../../stores/policyAccount';
 import { accounts, type Account } from '../../api/accounts';
 import InfoTip from '../../ui/InfoTip.vue';

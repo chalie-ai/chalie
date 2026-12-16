@@ -1,5 +1,7 @@
+from typing import cast
+
 from api.action import Action
-from api.endpoints.policies import resolve_account_id
+from api.auth import requested_account
 from api.request import Request
 from flask.typing import ResponseReturnValue
 
@@ -13,5 +15,5 @@ class ResetAction(Action):
         return PolicyManager()
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
-        self._service().reset_to_defaults(resolve_account_id())
+        self._service().reset_to_defaults(cast(int, requested_account()))
         return "", 204

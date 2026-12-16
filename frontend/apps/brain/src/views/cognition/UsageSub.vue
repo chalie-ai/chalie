@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import type { UsageResponse } from '../../api/cognition';
 import { cognition } from '../../api/cognition';
 import { accounts, type Account } from '../../api/accounts';
-import { useAccountStore } from '../../stores/account';
+import { useAccountStore } from '@chalie/shared';
 import { capitalize } from '../../utils/format';
 import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';

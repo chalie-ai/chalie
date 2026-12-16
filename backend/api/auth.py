@@ -4,7 +4,9 @@ from functools import wraps
 from typing import TYPE_CHECKING
 
 from contracts.constants.auth import MASTER_USER_ID
+from exceptions import ForbiddenError, NotFoundError
 from flask import g, request
+from models.user import User
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -87,3 +89,24 @@ def require_auth_url_token(
 
 def require_master(f: Callable[..., "ResponseReturnValue"]) -> Callable[..., "ResponseReturnValue"]:
     return _guard(f, url_token=False, master=True)
+
+
+def requested_account(*, allow_all: bool = False) -> int | None:
+    user_id: int = g.user_id
+    raw = request.args.get("account")
+    if raw is None or not raw.strip():
+        return user_id
+    raw = raw.strip()
+    if allow_all and raw == "all":
+        if user_id != MASTER_USER_ID:
+            raise ForbiddenError("master_only")
+        return None
+    try:
+        account_id = int(raw)
+    except ValueError as exc:
+        raise NotFoundError("Unknown account") from exc
+    if User.get(account_id) is None:
+        raise NotFoundError("Unknown account")
+    if account_id != user_id and user_id != MASTER_USER_ID:
+        raise ForbiddenError("master_only")
+    return account_id

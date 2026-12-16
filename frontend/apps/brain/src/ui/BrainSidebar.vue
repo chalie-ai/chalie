@@ -3,7 +3,7 @@ import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ChalieMark, useTheme } from '@chalie/shared';
-import { useAccountStore } from '../stores/account';
+import { useAccountStore } from '@chalie/shared';
 import { useShellStore } from '../stores/shell';
 import { NAV, isItemVisible, visibleSubs, type NavItem, type SubItem } from './nav';
 

@@ -32,6 +32,7 @@ export type { NativeApp, NativeFeature, NativePlatform } from './platform/native
 export { describeCron } from './utils/describeCron';
 export type { AuthAccount } from './types/account';
 export { logout } from './services/logout';
+export { useAccountStore } from './stores/account';
 export { useThemeStore } from './stores/theme';
 export type { Theme } from './stores/theme';
 export { useAsksStore, readOrigin, registerReplyFailureReporter } from './stores/asks';

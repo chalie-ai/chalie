@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
-import type { AuthAccount } from '@chalie/shared';
+import type { AuthAccount } from '../types/account';
 
-export const useAccountStore = defineStore('brain-account', {
+export const useAccountStore = defineStore('account', {
   state: () => ({
     account: null as AuthAccount | null,
   }),

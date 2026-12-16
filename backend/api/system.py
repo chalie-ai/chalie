@@ -8,17 +8,16 @@ from flask import g, request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
-from contracts.constants.auth import MASTER_USER_ID
+from exceptions import EndpointError
 from models.memory import MemoryRow
 from models.tool_call import ToolCall
-from models.user import User
 from services.turn_compaction_service import COMPACTIONS
 from services.file_mapper_service import FileMapperService
 from services.llm_log_service import LlmLogService, VALID_WINDOWS
 from services.time_utils import utc_now
 from services.update_service import UpdateService
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH
-from .auth import require_auth, require_master
+from .auth import require_auth, require_master, requested_account
 from .dto import Error, expects, register_dto, responds
 from .dto.boundary import error
 from .dto.health import ClientTelemetry, Health
@@ -282,21 +281,11 @@ class ObservabilityTokenUsageResource(Resource):
         window = request.args.get("window", "day")
         if window not in VALID_WINDOWS:
             return error(f"Invalid window '{window}'. Use: {', '.join(sorted(VALID_WINDOWS))}", 422)
-        caller_id = cast(int, g.user_id)
-        user_id: int | None = caller_id
-        all_accounts = False
-        if caller_id == MASTER_USER_ID:
-            account = (request.args.get("account") or "").strip()
-            if account == "all":
-                user_id, all_accounts = None, True
-            elif account:
-                try:
-                    chosen = int(account)
-                except ValueError:
-                    return error("Unknown account", 404)
-                if User.get(chosen) is None:
-                    return error("Unknown account", 404)
-                user_id = chosen
+        try:
+            user_id = requested_account(allow_all=True)
+        except EndpointError as exc:
+            return error(str(exc), exc.status)
+        all_accounts = user_id is None
         try:
             return LlmLogService.token_usage(window=window, user_id=user_id, all_accounts=all_accounts)
         except Exception as e:

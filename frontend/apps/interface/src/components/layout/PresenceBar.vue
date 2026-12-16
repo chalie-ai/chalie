@@ -5,7 +5,7 @@ import { useSessionStore } from '../../stores/session';
 import { useBrowserStore } from '../../stores/browser';
 import { useAgentsStore } from '../../stores/agents';
 import { useArtifactsStore } from '../../stores/artifacts';
-import { useAuthStore } from '../../stores/auth';
+import { useAccountStore } from '@chalie/shared';
 import { AccountMenu, ChalieMark, ConfigType, webPlatformAdapter, useTheme } from '@chalie/shared';
 import { emit } from '../../composables/useEventBus';
 import { hasDoneScheduled, isAnyTurnWorking } from '../../utils/turnDom';
@@ -22,7 +22,7 @@ const session = useSessionStore();
 const browser = useBrowserStore();
 const agents = useAgentsStore();
 const artifacts = useArtifactsStore();
-const auth = useAuthStore();
+const auth = useAccountStore();
 
 function toggleBrowser(): void {
   if (browser.open) browser.closePanel();
