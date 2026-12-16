@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import os
 from typing import TYPE_CHECKING, cast
 
 from abilities._delegate import replies_late, reply_follow_up
@@ -26,6 +27,7 @@ from exceptions import UnroutedPromptChannel
 from models.agent import Agent
 from models.memory import MemoryRow
 from models.transcript import Transcript
+from models.transcript_file import TranscriptFile
 from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
 from services.markup import PROMPT_TAGS
@@ -409,6 +411,10 @@ class PromptService:
         ts = self._format_ts(cast("str | None", opening.get("created_at")))
         content = cast("str", opening.get("content") or "").replace("\n", " ").strip()
         lines.append(f"[{ts}] {content}")
+        paths = TranscriptFile.filter("transcript_id", opening["id"]).pluck("path")
+        names = [os.path.basename(str(path)) for path in paths]
+        if names:
+            lines.append("## Attached Files: " + ", ".join(names))
         return "\n".join(lines)
 
     def _input_stamp(self, anchor: Transcript | None = None) -> str:
