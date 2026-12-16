@@ -2,12 +2,9 @@
 import { Icon } from '@chalie/shared';
 import { ref } from 'vue';
 import { snapshot } from '../api/snapshot';
-import { useToast } from '../composables/useToast';
 import { useConfirm } from '../composables/useConfirm';
-import { apiErrorMessage } from '../api/http';
 import InfoTip from '../ui/InfoTip.vue';
 
-const { show: showToast } = useToast();
 const { confirm } = useConfirm();
 
 const exportPass = ref('');
@@ -15,7 +12,6 @@ const importFile = ref<File | null>(null);
 const importPass = ref('');
 
 async function doExport(): Promise<void> {
-  showToast('Exporting snapshot…', 'info');
   try {
     const res = await snapshot.export(exportPass.value || null);
     if (!res.ok) {
@@ -29,9 +25,8 @@ async function doExport(): Promise<void> {
     a.download = `chalie-snapshot-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Snapshot exported', 'success');
   } catch (e) {
-    showToast(e instanceof Error ? e.message : 'Export failed', 'error');
+    console.warn(`[ImportExportView] ${e instanceof Error ? e.message : 'Export failed'}`, e);
   }
 }
 
@@ -42,7 +37,7 @@ function onFileChosen(e: Event): void {
 async function confirmImport(): Promise<void> {
   const file = importFile.value;
   if (!file) {
-    showToast('Choose a snapshot file first', 'error');
+    console.warn('[ImportExportView] Choose a snapshot file first');
     return;
   }
   const ok = await confirm({
@@ -60,13 +55,11 @@ async function confirmImport(): Promise<void> {
   form.append('file', file);
   if (importPass.value) form.append('password', importPass.value);
 
-  showToast('Staging restore…', 'info');
   try {
     await snapshot.import(form);
-    showToast('Restore staged — restarting to apply…', 'success', { duration: 8000 });
     setTimeout(() => location.reload(), 6000);
   } catch (e) {
-    showToast(apiErrorMessage(e, 'Import failed'), 'error');
+    console.warn('[ImportExportView] Import failed', e);
   }
 }
 </script>

@@ -2,13 +2,13 @@ import { conversation as convoApi } from '../api/conversation';
 import { clearLiveTurn } from './liveActTrail';
 import { nextTicket, removeTurn, setTurnWorking, upsertTurnToSurfaces } from './turnDom';
 
-const _inFlight = new Map<string, Promise<void>>();
+const _inFlight = new Map<string, Promise<boolean>>();
 
 function key(turnId: number, type: string): string {
   return `${type}:${turnId}`;
 }
 
-export function reconcileCancelledTurn(turnId: number, type: string): Promise<void> {
+export function reconcileCancelledTurn(turnId: number, type: string): Promise<boolean> {
   const k = key(turnId, type);
   const existing = _inFlight.get(k);
   if (existing) return existing;
@@ -23,7 +23,7 @@ export function reconcileCancelledTurn(turnId: number, type: string): Promise<vo
   return promise;
 }
 
-async function _reconcile(turnId: number, type: string): Promise<void> {
+async function _reconcile(turnId: number, type: string): Promise<boolean> {
   const ticket = nextTicket();
   try {
     const block = await convoApi.thread(turnId, type);
@@ -35,9 +35,11 @@ async function _reconcile(turnId: number, type: string): Promise<void> {
     }
     if (block.turns.length) {
       upsertTurnToSurfaces(block, block.type, { force: true, ticket });
-    } else {
-      removeTurn(turnId, block.type, ticket);
+      return false;
     }
+    removeTurn(turnId, block.type, ticket);
+    return true;
   } catch {
+    return false;
   }
 }

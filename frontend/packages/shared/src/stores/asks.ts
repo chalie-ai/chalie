@@ -85,16 +85,6 @@ function noteClosed(askId: string): void {
   for (const closed of closedDuringRead) closed.add(askId);
 }
 
-let reportReplyFailure: (message: string) => void = () => {};
-
-export function registerReplyFailureReporter(report: (message: string) => void): void {
-  reportReplyFailure = report;
-}
-
-function failureMessage(err: unknown, fallback: string): string {
-  return err instanceof HttpError && err.error ? err.error : fallback;
-}
-
 const idOf = (item: unknown): unknown => (item as { ask_id?: unknown } | null)?.ask_id;
 
 export function readOrigin(raw: unknown): AskOrigin | null {
@@ -283,9 +273,8 @@ export const useAsksStore = defineStore('asks', {
         noteClosed(askId);
         return;
       }
-      console.warn(`[asks] ${path} failed:`, failure);
+      console.warn(`[Asks] ${fallback}`, failure);
       if (draft) this.drafts[askId] = draft;
-      reportReplyFailure(failureMessage(failure, fallback));
       void this.refreshOpen();
     },
   },
