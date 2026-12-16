@@ -1,15 +1,3 @@
-"""
-Moonshot AI (Kimi) — api.moonshot.ai.
-
-Publishes the window as ``context_length`` at the root of every ``/v1/models``
-entry.
-https://platform.moonshot.ai/docs/api/chat
-
-Its reasoning scale is low|high|max, defaulting to ``max`` with no documented
-off switch, so it states one instead of inheriting a row built around values
-Kimi never published. See MOONSHOT_REASONING_EFFORTS.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -18,11 +6,19 @@ from configs.enums.thinking_level import ThinkingLevel
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
 from services.llm_clients.thinking_map import MOONSHOT_REASONING_EFFORTS
 
+_REGIONS: tuple[tuple[str, str], ...] = (
+    ('Global', 'https://api.moonshot.ai/v1'),
+    ('China', 'https://api.moonshot.cn/v1'),
+    ('Kimi Code', 'https://api.kimi.ai/coding/v1'),
+    ('Kimi Code (China)', 'https://api.kimi.com/coding/v1'),
+)
+
 
 class MoonshotClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'moonshot'
     LABEL: ClassVar[str] = 'Moonshot AI (Kimi)'
-    DEFAULT_BASE_URL: ClassVar[str] = 'https://api.moonshot.ai/v1'
+    DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ('context_length',)
 

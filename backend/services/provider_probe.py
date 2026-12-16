@@ -4,7 +4,7 @@ import ipaddress
 import logging
 import socket
 from dataclasses import dataclass
-from typing import cast
+from typing import Callable, cast
 from urllib.parse import urlparse
 
 import requests as req
@@ -248,6 +248,7 @@ def fetch_gemini_models(api_key: str) -> tuple[list[dict[str, str | None]] | Non
 
 def fetch_openai_compatible_models(
     host: str, api_key: str,
+    keep: Callable[[dict[str, object]], bool] | None = None,
 ) -> tuple[list[dict[str, str | None]] | None, str | None]:
     if not host:
         return None, "Host URL is required"
@@ -274,6 +275,8 @@ def fetch_openai_compatible_models(
         for m in items:
             if isinstance(m, str):
                 models.append({"id": m, "display_name": None})
+                continue
+            if keep is not None and not keep(m):
                 continue
             mid = m.get('id') or m.get('name') or ''
             if not mid:
@@ -318,7 +321,6 @@ def map_api_error(error_str: str, platform: str, model: str) -> str:
 
 @dataclass
 class ProviderTestOutcome:
-    """Result of a connectivity test, which the test action converts to its response DTO."""
 
     success: bool
     model: str | None = None
