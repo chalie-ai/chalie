@@ -928,8 +928,12 @@ class MessageProcessor:
                 if attempt == attempts:
                     break
                 wait = _PROVIDER_RETRY_WAITS_S[attempt - 1]
+                note = ""
+                if isinstance(exc, ProviderResponseError) and exc.retry_after_s is not None:
+                    wait = exc.retry_after_s
+                    note = " (provider asked)"
                 logger.info(
-                    "[MessageProcessor] resend %s/%s held for %ss", attempt + 1, attempts, wait,
+                    "[MessageProcessor] resend %s/%s held for %ss%s", attempt + 1, attempts, wait, note,
                 )
                 self.provider_service.emit_retry(
                     attempt + 1, attempts,

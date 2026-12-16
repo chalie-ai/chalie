@@ -34,6 +34,7 @@ from exceptions import (
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
     OPENAI_COMPATIBLE_NONE_BODY,
@@ -312,7 +313,9 @@ class OpenAICompatibleClient(ProviderClient):
         try:
             return create(**create_kwargs)
         except openai_mod.RateLimitError as exc:
-            raise RateLimitError(str(exc), provider=self._rate_limit_provider()) from exc
+            raise RateLimitError(
+                str(exc), provider=self._rate_limit_provider(), retry_after_s=retry_after_from_exc(exc),
+            ) from exc
         except (openai_mod.BadRequestError, openai_mod.APIError) as exc:
             err_body = getattr(exc, 'body', None) or {}
             err_code = (err_body.get('error') or {}).get('code', '') if isinstance(err_body, dict) else ''
@@ -356,7 +359,10 @@ class OpenAICompatibleClient(ProviderClient):
                     fallback = self._without_thinking_keys(create_kwargs)
                     return create(**fallback)
             status = getattr(exc, 'status_code', 0)
-            raise ProviderResponseError(str(exc), response_code=status, provider=self.PLATFORM) from exc
+            raise ProviderResponseError(
+                str(exc), response_code=status, provider=self.PLATFORM,
+                retry_after_s=retry_after_from_exc(exc),
+            ) from exc
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         from services.llm_service import _strip_think_blocks  # noqa: PLC0415
