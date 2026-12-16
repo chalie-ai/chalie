@@ -831,39 +831,6 @@ input[type='checkbox'] {
   }
 }
 
-.toast-host {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 1000;
-  pointer-events: none;
-}
-
-.toast {
-  padding: 10px 16px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--fs-body);
-  pointer-events: auto;
-}
-
-.toast-success { color: var(--allow-text); }
-.toast-error   { color: var(--deny-text); }
-
-.toast-action {
-  margin-left: 12px;
-  padding: 2px 8px;
-  background: var(--surface-2);
-  color: var(--pink-text);
-  font-size: var(--fs-body);
-  cursor: pointer;
-
-  &:hover { background: var(--cell); }
-}
-
 .modal-overlay {
   position: fixed;
   inset: 0;

@@ -5,7 +5,6 @@ import type { WakeLockHandle } from '@chalie/shared';
 import { hasNativeFeature, webPlatformAdapter as adapter } from '@chalie/shared';
 import { voice } from '../api/voice';
 import { emit } from '../composables/useEventBus';
-import { useSessionStore } from './session';
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_MS = 60_000;
@@ -14,37 +13,7 @@ export const MAX_RECORD_MS = 10 * 60 * 1000;
 
 export type RecorderState = 'idle' | 'recording' | 'uploading';
 
-const NO_MIC_MESSAGE = 'No microphone found. Connect one and try again.';
-const BLOCKED_MESSAGE =
-  "Chalie isn't allowed to use the microphone. Turn it on in your system's privacy settings and try again.";
-const BUSY_MESSAGE = 'The microphone is busy or not working. Check it and try again.';
-const UNSUPPORTED_MESSAGE =
-  "This browser won't let Chalie use the microphone here. Open Chalie over HTTPS or on this computer.";
-const GENERIC_MESSAGE = 'Could not start recording.';
-
-const CAPTURE_ERROR_MESSAGES: Record<string, string> = {
-  NotFoundError: NO_MIC_MESSAGE,
-  DevicesNotFoundError: NO_MIC_MESSAGE,
-  OverconstrainedError: NO_MIC_MESSAGE,
-  NotAllowedError: BLOCKED_MESSAGE,
-  PermissionDeniedError: BLOCKED_MESSAGE,
-  NotReadableError: BUSY_MESSAGE,
-  TrackStartError: BUSY_MESSAGE,
-  AbortError: BUSY_MESSAGE,
-  NotSupportedError: UNSUPPORTED_MESSAGE,
-};
-
 const WAVEFORM_BARS = 40;
-
-const NATIVE_START_ERROR_MESSAGES: Record<string, string> = {
-  PERMISSION_DENIED:
-    "Chalie isn't allowed to use the microphone or speech recognition. Turn them on in your device's settings and try again.",
-  RECOGNIZER_UNAVAILABLE: "Dictation isn't available on this device right now. Try again in a moment.",
-  LOCALE_UNSUPPORTED:
-    "Dictation doesn't support your device's language. Switch the device language and try again.",
-  AUDIO_UNAVAILABLE: "Chalie can't find a microphone. Connect one and try again.",
-  START_FAILED: GENERIC_MESSAGE,
-};
 
 function supportsNativeDictation(): boolean {
   return hasNativeFeature('dictation') && isTauri();
@@ -117,17 +86,15 @@ export const useVoiceStore = defineStore('voice', () => {
   }
 
   async function _startRecording(): Promise<void> {
-    const session = useSessionStore();
     let stream: MediaStream;
     try {
       stream = await adapter.getUserMedia({ audio: true });
     } catch (err: unknown) {
-      const name = err instanceof DOMException ? err.name : '';
-      session.errorMessage = CAPTURE_ERROR_MESSAGES[name] ?? GENERIC_MESSAGE;
+      console.warn('[VoiceRecorder] microphone unavailable:', err);
+      available.value = false;
       return;
     }
 
-    session.errorMessage = null;
     _audioChunks = [];
 
     _mediaRecorder = new MediaRecorder(stream);
@@ -187,15 +154,12 @@ export const useVoiceStore = defineStore('voice', () => {
       }
     } catch (err: unknown) {
       console.error('[VoiceRecorder] STT error:', err);
-      useSessionStore().errorMessage =
-        err instanceof Error ? err.message : 'Transcription failed';
     } finally {
       recorderState.value = 'idle';
     }
   }
 
   async function _startNative(): Promise<void> {
-    const session = useSessionStore();
     _nativeSession = true;
     recorderState.value = 'recording';
     liveText.value = '';
@@ -213,8 +177,7 @@ export const useVoiceStore = defineStore('voice', () => {
     try {
       await invoke('plugin:stt|start', { channel });
     } catch (err: unknown) {
-      const code = typeof err === 'string' ? err : err instanceof Error ? err.message : '';
-      session.errorMessage = NATIVE_START_ERROR_MESSAGES[code] ?? GENERIC_MESSAGE;
+      console.warn('[VoiceRecorder] native dictation failed to start:', err);
       _nativeSession = false;
       dictating.value = false;
       recorderState.value = 'idle';
@@ -229,8 +192,6 @@ export const useVoiceStore = defineStore('voice', () => {
       recorderState.value = 'idle';
       return;
     }
-
-    session.errorMessage = null;
 
     _wakeLock = adapter.createWakeLock();
     void _wakeLock.acquire();
@@ -249,7 +210,6 @@ export const useVoiceStore = defineStore('voice', () => {
       if (typeof result?.text === 'string') text = result.text;
     } catch (err: unknown) {
       console.error('[VoiceRecorder] native STT stop error:', err);
-      useSessionStore().errorMessage = 'Transcription failed';
     } finally {
       dictating.value = false;
       liveText.value = '';

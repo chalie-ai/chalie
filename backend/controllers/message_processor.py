@@ -935,10 +935,6 @@ class MessageProcessor:
                 logger.info(
                     "[MessageProcessor] resend %s/%s held for %ss%s", attempt + 1, attempts, wait, note,
                 )
-                self.provider_service.emit_retry(
-                    attempt + 1, attempts,
-                    "The AI provider had a problem — retrying…",
-                )
                 if self._hold_resend_pause(wait):
                     raise _TurnCancelled() from exc
         provider = last_exc.provider if isinstance(last_exc, ProviderResponseError) else ""
