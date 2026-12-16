@@ -7,6 +7,7 @@ export interface Artifact {
   name: string;
   visibility: ArtifactVisibility;
   modified: string;
+  modified_short: string;
 }
 
 export async function listArtifacts(): Promise<Artifact[]> {
