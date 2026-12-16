@@ -2,20 +2,24 @@ import { defineStore } from 'pinia';
 import { deleteArtifact, listArtifacts, setArtifactVisibility } from '../api/artifacts';
 import type { Artifact, ArtifactVisibility } from '../api/artifacts';
 
+function artifactLink(name: string): string {
+  return `${window.location.origin}/artifacts/${encodeURIComponent(name)}`;
+}
+
 export const useArtifactsStore = defineStore('artifacts', {
   state: () => ({
-    drawerOpen: false,
+    galleryOpen: false,
     previewName: null as string | null,
     items: [] as Artifact[],
   }),
 
   actions: {
-    closeDrawer(): void {
-      this.drawerOpen = false;
+    closeGallery(): void {
+      this.galleryOpen = false;
     },
 
-    toggleDrawer(): void {
-      this.drawerOpen = !this.drawerOpen;
+    toggleGallery(): void {
+      this.galleryOpen = !this.galleryOpen;
     },
 
     async load(): Promise<void> {
@@ -28,11 +32,25 @@ export const useArtifactsStore = defineStore('artifacts', {
 
     openPreview(name: string): void {
       this.previewName = name;
-      this.closeDrawer();
+      this.closeGallery();
     },
 
     closePreview(): void {
       this.previewName = null;
+    },
+
+    async copyLink(name: string): Promise<void> {
+      if (!navigator.clipboard) {
+        console.warn('[Artifacts] Copy failed');
+        return;
+      }
+      await navigator.clipboard.writeText(artifactLink(name)).catch((err: unknown) => {
+        console.warn('[Artifacts] Copy failed', err);
+      });
+    },
+
+    openInTab(name: string): void {
+      window.open(artifactLink(name), '_blank', 'noopener');
     },
 
     async setVisibility(name: string, visibility: ArtifactVisibility): Promise<void> {
