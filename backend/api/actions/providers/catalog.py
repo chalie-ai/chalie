@@ -6,7 +6,7 @@ from flask.typing import ResponseReturnValue
 
 from api.action import Action
 from api.endpoint import DocumentedResponse
-from api.response.provider_catalog import CatalogEntry
+from api.response.provider_catalog import CatalogEntry, CatalogRegion
 from services.provider_catalog_service import get_catalog
 
 
@@ -26,6 +26,10 @@ class ProviderCatalog(Action):
                 host=cast(str, entry["host"]),
                 needs_key=cast(bool, entry["needs_key"]),
                 needs_host=cast(bool, entry["needs_host"]),
+                regions=[
+                    CatalogRegion(label=cast(str, region["label"]), host=cast(str, region["host"]))
+                    for region in cast("list[dict[str, object]]", entry["regions"])
+                ],
             )
             for entry in get_catalog()
         ]
