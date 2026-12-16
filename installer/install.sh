@@ -154,7 +154,7 @@ _install_build_deps() {
       ;;
     *fedora*|*rhel*|*centos*)
       _run_privileged dnf install -y gcc gcc-c++ make libffi-devel sqlite-devel \
-        gettext curl unzip mesa-libGL \
+        gettext unzip mesa-libGL \
         nss nspr atk at-spi2-atk at-spi2-core cups-libs libdrm libxkbcommon \
         libXcomposite libXdamage libXrandr libXext libXfixes libX11 libxcb \
         mesa-libgbm pango cairo alsa-lib \
