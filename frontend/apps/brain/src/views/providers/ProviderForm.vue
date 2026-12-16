@@ -82,6 +82,7 @@ const keyReady = computed(
   () => !needsKey.value || formKey.value.trim() !== '' || isEdit.value,
 );
 const canFetch = computed(() => hostReady.value && keyReady.value);
+const modelsLocked = computed(() => !canFetch.value || keyError.value);
 const saveDisabled = computed(() => !formModel.value || !hostReady.value);
 const canDelete = computed(() => props.heldRoles.length === 0);
 
@@ -361,7 +362,7 @@ async function doDelete(): Promise<void> {
     </div>
 
     <div v-if="needsKey" class="pv-field">
-      <label :for="keyFieldShown ? 'pvKey' : 'pvKeyChange'">API key</label>
+      <label id="pvKeyLabel">API key</label>
       <template v-if="isEdit && !keyRevealed">
         <button
           id="pvKeyChange"
@@ -383,8 +384,9 @@ async function doDelete(): Promise<void> {
         <input
           id="pvKey"
           v-model="formKey"
-          :type="isEdit ? 'text' : 'password'"
+          type="password"
           :autocomplete="isEdit ? 'off' : 'new-password'"
+          aria-labelledby="pvKeyLabel"
           spellcheck="false"
           :class="{ 'pv-input--err': keyError }"
           :placeholder="isEdit ? 'Leave blank to keep the saved key' : 'Paste your API key'"
@@ -414,9 +416,9 @@ async function doDelete(): Promise<void> {
         id="pvModel"
         v-model="formModel"
         class="pv-model-select"
-        :disabled="!canFetch"
+        :disabled="modelsLocked"
       >
-        <option v-if="!canFetch" value="">Add a working key to see models</option>
+        <option v-if="modelsLocked" value="">Add a working key to see models</option>
         <template v-else>
           <option value="">Select a model…</option>
           <option v-for="m in models" :key="m.id" :value="m.id">{{ m.id }}</option>
@@ -460,7 +462,7 @@ async function doDelete(): Promise<void> {
         <p v-if="isEdit && editing?.context_window != null" class="pv-ctx-value">
           {{ formatTokens(editing.context_window) }} tokens
         </p>
-        <p class="pv-msg pv-msg--help">Chalie measures it when you connect.</p>
+        <p v-else class="pv-msg pv-msg--help">Chalie measures it when you connect.</p>
       </template>
     </div>
 
