@@ -308,7 +308,7 @@ _managed_python_unavailable() {
 }
 
 _install_managed_python() {
-  _info "Downloading Python $_MANAGED_PYTHON…"
+  _info "Downloading Python ${_MANAGED_PYTHON}…"
   if ! uv python install "$_MANAGED_PYTHON"; then
     _managed_python_unavailable "uv could not download a managed Python $_MANAGED_PYTHON (an outdated uv on PATH is one cause: upgrade it with 'uv self update')."
   fi
