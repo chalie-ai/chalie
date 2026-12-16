@@ -4,10 +4,10 @@ name: Install Verification
 # (see installer/verify/), then proves the installed instance actually works:
 # /ready green, the interface served, Chromium driving a live page, a Kokoro →
 # Moonshine voice round trip, and Deno executing a script. A row passes only if
-# every one of those does. Rows whose host has no python3 3.11+ additionally
-# require the venv to come from the uv-managed CPython the installer provisions
-# there. Guards the install experience against both our own regressions and
-# upstream drift (a stock-Python bump, a wheel disappearing).
+# every one of those does, and every row also requires the venv to come from the
+# uv-managed CPython the installer provisions — the host's own python3 is never
+# the interpreter. Guards the install experience against both our own regressions
+# and upstream drift (a stock-Python bump, a wheel disappearing).
 
 on:
   workflow_dispatch:
@@ -77,7 +77,6 @@ jobs:
           CHALIE_BRANCH: ${{ env.REF }}
           INSTALLER_PATH: ${{ github.workspace }}/installer/install.sh
           ROW_NAME: macos-26
-          ROW_EXPECT: pass
         run: |
           set -o pipefail
           bash installer/verify/verify-inside.sh 2>&1 | tee macos-26.log

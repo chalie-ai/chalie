@@ -100,7 +100,7 @@ _python_version_ok() {
   local major minor
   major="$(echo "$ver" | cut -d. -f1)"
   minor="$(echo "$ver" | cut -d. -f2)"
-  [[ "$major" -gt 3 ]] || { [[ "$major" -eq 3 ]] && [[ "$minor" -ge 11 ]]; }
+  [[ "$major" -eq 3 && "$minor" -ge 11 && "$minor" -le 14 ]]
 }
 
 _needs_sudo() {
@@ -178,14 +178,16 @@ _install_build_deps() {
 
 _choose_python() {
   _section "Python"
+  if _ensure_uv; then
+    _install_managed_python
+    return 0
+  fi
   if _python_version_ok python3; then
-    _ok "Found $(python3 --version 2>&1)"
+    _ok "uv is unavailable; building the venv on $(python3 --version 2>&1)"
     PYTHON="$(command -v python3)"
     return 0
   fi
-  _info "No Python 3.11+ found; installing a managed Python $_MANAGED_PYTHON with uv"
-  _ensure_uv || true
-  _install_managed_python
+  _managed_python_unavailable "uv is unavailable and the host has no Python 3.11–3.14."
 }
 
 _fetch_latest_tag() {
@@ -295,7 +297,7 @@ _ensure_uv() {
 
 _managed_python_unavailable() {
   _error "$1"
-  _error "Python 3.11+ is required. Please install it and re-run the installer."
+  _error "Python 3.11–3.14 is required. Please install it and re-run the installer."
   _error ""
   _error "Install options:"
   _error "  • macOS:         brew install python@3.12"
@@ -306,9 +308,6 @@ _managed_python_unavailable() {
 }
 
 _install_managed_python() {
-  if ! command -v uv >/dev/null 2>&1; then
-    _managed_python_unavailable "uv is unavailable, so a managed Python could not be installed."
-  fi
   _info "Downloading Python $_MANAGED_PYTHON…"
   if ! uv python install "$_MANAGED_PYTHON"; then
     _managed_python_unavailable "uv could not download a managed Python $_MANAGED_PYTHON (an outdated uv on PATH is one cause: upgrade it with 'uv self update')."
@@ -333,7 +332,6 @@ _setup_venv() {
     if [[ "$use_uv" == "true" ]]; then
       uv venv "$venv" --python "$PYTHON"
     else
-      [[ -n "$PYTHON" ]] || _managed_python_unavailable "uv is unavailable and the host has no Python 3.11+."
       "$PYTHON" -m venv "$venv"
     fi
   else

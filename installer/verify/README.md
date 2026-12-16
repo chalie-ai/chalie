@@ -40,21 +40,20 @@ for this harness to verify there. The matrix mirrors exactly those code paths:
 
 | Row group | Distros | Expectation |
 |---|---|---|
-| apt path | Debian 12, Ubuntu 24.04 (arm64 + amd64) | install, boot and every probe pass |
-| dnf path | Fedora 40, Fedora 41 | install, boot and every probe pass |
-| stock Python too old | Ubuntu 22.04 (3.10), AlmaLinux 9 (3.9) | same, from a uv-managed CPython 3.12 |
-| no `python3` at all | Debian 12, Fedora 41 | same — on Debian the build deps supply 3.11, on Fedora nothing does, so a managed CPython 3.12 is provisioned |
+| apt path | Debian 12, Ubuntu 24.04 (arm64 + amd64) | install, boot, every probe passes, and the venv runs a uv-managed CPython 3.12 |
+| dnf path | Fedora 40, Fedora 41 | same |
+| stock Python too old | Ubuntu 22.04 (3.10), AlmaLinux 9 (3.9) | same |
+| no `python3` at all | Debian 12, Fedora 41 | same |
 
-`expect` values in `matrix.tsv`:
-
-- **pass** — installer succeeds, dependencies resolve, Chalie boots, and every
-  probe in the table above passes.
-- **pass-managed-python** — everything `pass` requires, plus one assertion on top:
-  the venv's interpreter resolves under `~/.local/share/uv/python` and reports
-  3.12.x. A suitable stock `python3` is always preferred; only when the host has
-  none — too old, or absent — does the installer fetch a self-contained CPython
-  3.12 with `uv` and build the virtualenv from that. These rows are the hosts
-  where that second path is the one taken, so they are what proves it works.
+Every row asserts all of that, whatever `python3` the host happens to ship:
+the install succeeds, the dependencies resolve, Chalie boots, each probe in the
+table above passes, and the venv's interpreter resolves under
+`~/.local/share/uv/python` and reports 3.12.x. The installer always fetches a
+self-contained CPython 3.12 with `uv` and builds the virtualenv from that, because
+the pinned modules in `backend/requirements.lock` have no wheels for a CPython
+newer than the one tested. Since no row asks for less than this, `matrix.tsv`
+carries no per-row expectation column — only the image, the platform and the
+starting Python state.
 
 The `python` column says what the harness sets up *before* running the installer:
 `stock` installs the distro's own `python3` first (official base images are more
@@ -105,7 +104,7 @@ published in the README stay measured numbers rather than estimates:
 
 ## Files
 
-- `matrix.tsv` — the distro rows (image, platform, expectation, stock python).
+- `matrix.tsv` — the distro rows (image, platform, stock python).
 - `run-matrix.sh` — host driver: one container per row, collects logs + verdicts.
 - `verify-inside.sh` — runs inside each container: install → dependency audit →
   boot → the five runtime probes.
