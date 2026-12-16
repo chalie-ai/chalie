@@ -26,6 +26,7 @@ from exceptions import (
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
     ANTHROPIC_ADAPTIVE_THINKING,
@@ -293,7 +294,9 @@ class AnthropicClient(ProviderClient):
                 )(**create_kwargs, betas=[ANTHROPIC_THINKING_BINDING_BETA])
             return cast("Callable[..., _anthropic_mod.types.Message]", create)(**create_kwargs)
         except anthropic.RateLimitError as exc:
-            raise RateLimitError(str(exc), provider=self.PLATFORM) from exc
+            raise RateLimitError(
+                str(exc), provider=self.PLATFORM, retry_after_s=retry_after_from_exc(exc),
+            ) from exc
         except (anthropic.BadRequestError, anthropic.APIError) as exc:
             status = getattr(exc, 'status_code', None)
             if status == 413:
@@ -323,12 +326,17 @@ class AnthropicClient(ProviderClient):
                     )(**stripped)
                 except (anthropic.BadRequestError, anthropic.APIError) as retry_exc:
                     self._raise_mapped(retry_exc)
-            raise ProviderResponseError(str(exc), response_code=status or 0, provider=self.PLATFORM) from exc
+            raise ProviderResponseError(
+                str(exc), response_code=status or 0, provider=self.PLATFORM,
+                retry_after_s=retry_after_from_exc(exc),
+            ) from exc
 
     def _raise_mapped(self, exc: Exception) -> NoReturn:
         import anthropic  # noqa: PLC0415
         if isinstance(exc, anthropic.RateLimitError):
-            raise RateLimitError(str(exc), provider=self.PLATFORM) from exc
+            raise RateLimitError(
+                str(exc), provider=self.PLATFORM, retry_after_s=retry_after_from_exc(exc),
+            ) from exc
         status = getattr(exc, 'status_code', None)
         if status == 413:
             raise ContextLimit(
@@ -340,7 +348,10 @@ class AnthropicClient(ProviderClient):
                 f"Anthropic rejected prompt size (HTTP 400): {exc}",
                 provider=self.PLATFORM,
             ) from exc
-        raise ProviderResponseError(str(exc), response_code=status or 0, provider=self.PLATFORM) from exc
+        raise ProviderResponseError(
+            str(exc), response_code=status or 0, provider=self.PLATFORM,
+            retry_after_s=retry_after_from_exc(exc),
+        ) from exc
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         max_out = dto.resolve_max_tokens()
