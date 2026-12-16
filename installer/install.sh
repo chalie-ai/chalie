@@ -1,31 +1,14 @@
 #!/usr/bin/env bash
-# Chalie Installer
-# Usage: curl -fsSL https://chalie.ai/install | bash
-#
-# Behaviour:
-#   - Idempotent: safe to re-run. Updates, upgrades, and fresh installs all use
-#     the same flow. Data at $HOME/.chalie/app/data is never touched.
-#   - Upgrades: if source already exists, the installer always downloads the
-#     target version, replaces managed source directories, and re-runs pip
-#     install.
-#   - One-time migration: legacy installs whose DB lives inside the source
-#     tree at $HOME/.chalie/app/backend/data are moved up one level to
-#     $HOME/.chalie/app/data, where the new paths module looks for it.
 set -euo pipefail
 
 CHALIE_HOME="$HOME/.chalie"
-# Where uv and the bundled Deno sandbox runtime live. run.sh puts this on the
-# backend's PATH, which is how `shutil.which("deno")` finds it at runtime — so
-# this stays under $HOME regardless of where the user-facing CLI goes.
 CHALIE_RUNTIME_BIN="$HOME/.local/bin"
 CHALIE_REPO="chalie-ai/chalie"
 GITHUB_API="https://api.github.com/repos/$CHALIE_REPO/releases/latest"
 
-# Installer flags (parsed from args)
 _BRANCH=""
 _TAG=""
 
-# ─── Colours ────────────────────────────────────────────────────────────────
 _reset="\033[0m"
 _bold="\033[1m"
 _pink="\033[38;5;205m"
@@ -47,7 +30,6 @@ _banner() {
   printf "\n"
 }
 
-# ─── Parse Installer Args ──────────────────────────────────────────────────
 _parse_args() {
   while [[ $# -gt 0 ]]; do
     local arg="$1"
@@ -56,13 +38,12 @@ _parse_args() {
       --branch)                _BRANCH="$2"; shift 2 ;;
       --tag=*)                 _TAG="${arg#--tag=}"; shift ;;
       --tag)                   _TAG="$2"; shift 2 ;;
-      --disable-default-tools) shift ;; # deprecated, ignored — tools are bundled in the repo
+      --disable-default-tools) shift ;;
       *) shift ;;
     esac
   done
 }
 
-# ─── OS + Arch Detection ────────────────────────────────────────────────────
 _detect_os() {
   case "$OSTYPE" in
     darwin*)  echo "darwin" ;;
@@ -98,18 +79,6 @@ _detect_linux_distro() {
   fi
 }
 
-# Where the user-facing `chalie` command goes.
-#
-# Linux: /usr/local/bin, which PAM puts on PATH for every session from
-# /etc/environment — login or not, bash or zsh or fish. No shell startup file
-# needs editing, so the command works in the shell that ran the installer. It
-# costs no new privilege either: _install_build_deps already requires root on
-# every Linux run.
-#
-# macOS: a macOS install needs root nowhere else (build deps are skipped and
-# the headless browser installs unprivileged), so writing to /usr/local/bin
-# would add a sudo prompt for one file. Keep the CLI under $HOME and add a
-# profile line.
 _cli_bin_dir() {
   if [[ "$(_detect_os)" == "linux" ]]; then
     echo "/usr/local/bin"
@@ -118,10 +87,6 @@ _cli_bin_dir() {
   fi
 }
 
-# ─── Python 3.11+ Check ─────────────────────────────────────────────────────
-# The interpreter the virtualenv is built from: the host's python3 when it is
-# new enough, otherwise the managed build uv fetches. Either way _choose_python
-# leaves a concrete interpreter path here before anything uses it.
 PYTHON=""
 _MANAGED_PYTHON="3.12"
 
@@ -135,11 +100,10 @@ _python_version_ok() {
   local major minor
   major="$(echo "$ver" | cut -d. -f1)"
   minor="$(echo "$ver" | cut -d. -f2)"
-  [[ "$major" -gt 3 ]] || { [[ "$major" -eq 3 ]] && [[ "$minor" -ge 11 ]]; }
+  [[ "$major" -eq 3 && "$minor" -ge 11 && "$minor" -le 14 ]]
 }
 
 _needs_sudo() {
-  # Running as root → no sudo needed; otherwise require sudo to be available
   if [[ "$(id -u)" -eq 0 ]]; then
     return 1
   fi
@@ -152,7 +116,6 @@ _needs_sudo() {
 }
 
 _run_privileged() {
-  # Run a command with sudo only when not already root
   if _needs_sudo; then
     sudo "$@"
   else
@@ -160,10 +123,6 @@ _run_privileged() {
   fi
 }
 
-# ─── System Build Dependencies (Linux) ──────────────────────────────────────
-# Needed for native Python wheels (cryptography), sqlite-vec rebuild,
-# envsubst (sqlite-vec template), curl, and the headless browser's system
-# libraries.
 _install_build_deps() {
   local os
   os="$(_detect_os)"
@@ -175,10 +134,6 @@ _install_build_deps() {
   case "$distro" in
     *debian*|*ubuntu*)
       _run_privileged apt-get update -qq
-      # The headless browser's shared libraries and fonts. Debian 13 and Ubuntu
-      # 24.04 renamed several libraries with a t64 suffix (64-bit time_t); the
-      # old name is then only a virtual package apt refuses to pick, so the t64
-      # name is taken wherever the archive has one.
       local -a browser_pkgs=()
       local pkg
       for pkg in libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcairo2 \
@@ -193,19 +148,13 @@ _install_build_deps() {
           browser_pkgs+=("$pkg")
         fi
       done
-      # libgl1: the OCR engine's OpenCV wheel links libGL.so.1 and fails to
-      # import without it.
       _run_privileged apt-get install -y --no-install-recommends \
         build-essential libffi-dev libsqlite3-dev gettext-base curl unzip \
         python3-venv libgl1 "${browser_pkgs[@]}"
       ;;
     *fedora*|*rhel*|*centos*)
-      # The headless browser's shared libraries and fonts: the base system's
-      # fonts cover Latin only, so CJK, Thai and emoji would screenshot as empty
-      # boxes. Every font name resolves on Fedora and the RHEL family alike.
-      # mesa-libGL: the OCR engine's OpenCV wheel links libGL.so.1.
       _run_privileged dnf install -y gcc gcc-c++ make libffi-devel sqlite-devel \
-        gettext curl unzip mesa-libGL \
+        gettext unzip mesa-libGL \
         nss nspr atk at-spi2-atk at-spi2-core cups-libs libdrm libxkbcommon \
         libXcomposite libXdamage libXrandr libXext libXfixes libX11 libxcb \
         mesa-libgbm pango cairo alsa-lib \
@@ -214,10 +163,6 @@ _install_build_deps() {
         google-noto-emoji-color-fonts
       ;;
     *)
-      # Refuse rather than continue. Carrying on installs a Chalie whose browser
-      # cannot launch (Chromium's system libraries are never installed) while the
-      # installer still reports success — a broken instance that looks healthy.
-      # A clear refusal is the honest outcome for a platform we do not support.
       _error "Unsupported Linux distribution: '$distro'"
       _error ""
       _error "Chalie supports Debian/Ubuntu (apt) and Fedora/RHEL/CentOS (dnf)."
@@ -231,30 +176,20 @@ _install_build_deps() {
   _ok "Build dependencies ready"
 }
 
-# ─── Interpreter Decision ───────────────────────────────────────────────────
-# Deliberately runs AFTER the build deps: on Debian/Ubuntu that step installs
-# python3-venv, which supplies a python3 the host did not have, and a managed
-# download is worth skipping whenever a package manager already did the job.
-# Probing here and only here also keeps one answer on screen — a probe before
-# the build deps could only contradict itself afterwards. Desktop launches
-# inherit a minimal PATH whose only python3 is the system one (macOS ships 3.9),
-# so refusing here would make the supported install path unreachable.
 _choose_python() {
   _section "Python"
+  if _ensure_uv; then
+    _install_managed_python
+    return 0
+  fi
   if _python_version_ok python3; then
-    _ok "Found $(python3 --version 2>&1)"
+    _ok "uv is unavailable; building the venv on $(python3 --version 2>&1)"
     PYTHON="$(command -v python3)"
     return 0
   fi
-  _info "No Python 3.11+ found; installing a managed Python $_MANAGED_PYTHON with uv"
-  # Swallow the uv failure so _install_managed_python can report the real
-  # problem: with no interpreter on the host, a missing uv is fatal rather
-  # than a fall back to pip.
-  _ensure_uv || true
-  _install_managed_python
+  _managed_python_unavailable "uv is unavailable and the host has no Python 3.11–3.14."
 }
 
-# ─── Download Latest Release ────────────────────────────────────────────────
 _fetch_latest_tag() {
   local tag
   tag="$(curl -fsSL "$GITHUB_API" 2>/dev/null | grep '"tag_name"' | head -1 | cut -d'"' -f4)"
@@ -281,12 +216,6 @@ _download_release() {
     _section "Downloading Chalie"
   fi
 
-  # Priority order:
-  #   1. --tag=NAME  → fetch refs/tags/NAME.tar.gz directly (no API lookup).
-  #      Used by the Docker workflow on tag pushes — avoids racing with the
-  #      release-publication step that gates _fetch_latest_tag.
-  #   2. --branch=NAME → fetch refs/heads/NAME.tar.gz (development builds).
-  #   3. neither → call the GitHub API for the latest published release tag.
   local ref tarball_url
   if [[ -n "$_TAG" ]]; then
     ref="$_TAG"
@@ -320,8 +249,6 @@ _download_release() {
     exit 1
   fi
 
-  # Remove old managed source directories before extraction so deleted files
-  # from previous versions don't linger. data/ is user state — never touched.
   if [[ "$is_upgrade" == true ]]; then
     _info "Removing old source…"
     rm -rf "$CHALIE_HOME/app/backend" \
@@ -350,7 +277,6 @@ _download_release() {
   fi
 }
 
-# ─── Python Virtualenv + Dependencies ───────────────────────────────────────
 _ensure_uv() {
   if command -v uv >/dev/null 2>&1; then
     _ok "uv already installed"
@@ -369,12 +295,9 @@ _ensure_uv() {
   _ok "uv installed"
 }
 
-# Reached only when the host has no acceptable interpreter AND uv cannot supply
-# one. There is no pip fallback to take — pip needs a Python to run — so stop
-# with the guidance the version check used to print.
 _managed_python_unavailable() {
   _error "$1"
-  _error "Python 3.11+ is required. Please install it and re-run the installer."
+  _error "Python 3.11–3.14 is required. Please install it and re-run the installer."
   _error ""
   _error "Install options:"
   _error "  • macOS:         brew install python@3.12"
@@ -384,22 +307,11 @@ _managed_python_unavailable() {
   exit 1
 }
 
-# Fetch uv's own build of Python for hosts without one. Idempotent: uv skips the
-# download when the version is already installed.
 _install_managed_python() {
-  if ! command -v uv >/dev/null 2>&1; then
-    _managed_python_unavailable "uv is unavailable, so a managed Python could not be installed."
-  fi
-  _info "Downloading Python $_MANAGED_PYTHON…"
+  _info "Downloading Python ${_MANAGED_PYTHON}…"
   if ! uv python install "$_MANAGED_PYTHON"; then
     _managed_python_unavailable "uv could not download a managed Python $_MANAGED_PYTHON (an outdated uv on PATH is one cause: upgrade it with 'uv self update')."
   fi
-  # Capture the interpreter by path, once. Handing "3.12" to `uv venv --python`
-  # later would re-resolve the request through the user's uv python-preference
-  # config, which can answer with a different 3.12 than the one just installed.
-  # --managed-python confines the lookup to uv's own builds; uv releases that
-  # predate the flag reject it, hence the retry with the older spelling of the
-  # same restriction.
   PYTHON="$(uv python find --managed-python "$_MANAGED_PYTHON" 2>/dev/null \
             || uv python find --python-preference only-managed "$_MANAGED_PYTHON" 2>/dev/null || true)"
   if [[ -z "$PYTHON" ]] || [[ ! -x "$PYTHON" ]]; then
@@ -418,11 +330,8 @@ _setup_venv() {
   if [[ ! -d "$venv" ]]; then
     _info "Creating virtual environment…"
     if [[ "$use_uv" == "true" ]]; then
-      # Always a path — host or managed, _choose_python resolved it already, so
-      # uv is told which interpreter to use rather than asked to pick one.
       uv venv "$venv" --python "$PYTHON"
     else
-      [[ -n "$PYTHON" ]] || _managed_python_unavailable "uv is unavailable and the host has no Python 3.11+."
       "$PYTHON" -m venv "$venv"
     fi
   else
@@ -431,26 +340,16 @@ _setup_venv() {
 
   _info "Installing core dependencies (this may take a few minutes)…"
   if [[ "$use_uv" == "true" ]]; then
-    # --exact also removes packages an earlier release needed and this one no
-    # longer does; upgrades reuse the venv, so nothing else would. pip has no
-    # equivalent, so the fallback below leaves them until a run with uv.
-    uv pip install --exact --python "$venv/bin/python" -e "$CHALIE_HOME/app/backend"
+    uv pip install --exact --python "$venv/bin/python" -c "$CHALIE_HOME/app/backend/requirements.lock" -e "$CHALIE_HOME/app/backend"
   else
     "$venv/bin/pip" install --upgrade pip
-    "$venv/bin/pip" install -e "$CHALIE_HOME/app/backend"
+    "$venv/bin/pip" install -c "$CHALIE_HOME/app/backend/requirements.lock" -e "$CHALIE_HOME/app/backend"
   fi
 
   _ok "Python environment ready"
   _info "Note: The embedding model (~400 MB) downloads on first 'chalie start', not now"
 }
 
-# ─── Headless Browser ───────────────────────────────────────────────────────
-# Chalie ships its own browser: a pinned chrome-headless-shell build from
-# Google's Chrome for Testing, unpacked inside Chalie's install. Nothing else
-# on the machine supplies, shares, replaces or removes it, and it goes when
-# Chalie goes. Its system libraries come from _install_build_deps. resources/
-# is replaced on every upgrade, so each install fetches it again — the same as
-# the voice models.
 _BROWSER_VERSION="157.0.8103.38"
 
 _install_browser() {
@@ -475,7 +374,6 @@ _install_browser() {
   _ok "Headless browser ready ($dest)"
 }
 
-# ─── Voice Models (Kokoro TTS, Moonshine STT, Silero VAD) ──────────────────
 _download_voice_models() {
   _section "Voice Models"
   local k="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
@@ -483,8 +381,6 @@ _download_voice_models() {
   local s="https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.1/src/silero_vad/data"
   local d="$CHALIE_HOME/app/resources/voice-models"
   mkdir -p "$d/kokoro" "$d/moonshine/base"
-  # "|" (not ":") separates url/dest — every url here contains "://", which
-  # would collide with a ":" separator.
   local pairs=(
     "$k/kokoro-v1.0.onnx|$d/kokoro/kokoro-v1.0.onnx"
     "$k/voices-v1.0.bin|$d/kokoro/voices-v1.0.bin"
@@ -502,7 +398,6 @@ _download_voice_models() {
   _ok "Voice models ready"
 }
 
-# ─── Deno (code_agent sandbox runtime) ──────────────────────────────────────
 _install_deno() {
   _section "Deno Sandbox Runtime"
   local deno_bin="$CHALIE_RUNTIME_BIN/deno"
@@ -514,7 +409,6 @@ _install_deno() {
   local os arch tmpdir archive url
   os="$(_detect_os)"
   arch="$(_detect_arch)"
-  # Deno release asset naming: deno-{arch}-apple-{os}.zip / deno-{arch}-unknown-linux-gnu.zip
   case "$os/$arch" in
     darwin/amd64)  archive="deno-x86_64-apple-darwin.zip" ;;
     darwin/arm64)  archive="deno-aarch64-apple-darwin.zip" ;;
@@ -548,7 +442,6 @@ _install_deno() {
   _ok "Deno installed ($("$deno_bin" --version | head -1))"
 }
 
-# ─── Install CLI Wrapper ─────────────────────────────────────────────────────
 _install_cli() {
   _section "CLI Wrapper"
   local cli_dir tmp_cli
@@ -560,15 +453,12 @@ _install_cli() {
 CHALIE_HOME="${CHALIE_HOME:-$HOME/.chalie}"
 PID_FILE="$CHALIE_HOME/chalie.pid"
 LOG_FILE="$CHALIE_HOME/chalie.log"
-# Runtime state lives alongside the source tree so the Python `paths` module
-# (which resolves data/ relative to backend/) finds it without env vars.
 DATA_DIR="$CHALIE_HOME/app/data"
 
 _is_running() {
   [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
 }
 
-# Parse --port=N, --port N, --host=H from all arguments
 _port="31025"
 _host="0.0.0.0"
 _cmd=""
@@ -585,7 +475,6 @@ while [[ $# -gt 0 ]]; do
     *) _args+=("$_arg"); shift ;;
   esac
 done
-# Default command: start (if no named command given)
 _cmd="${_cmd:-start}"
 
 case "$_cmd" in
@@ -596,8 +485,6 @@ case "$_cmd" in
     CHALIE_VENV="$CHALIE_HOME/venv" CHALIE_PID_FILE="$PID_FILE" \
       bash "$CHALIE_HOME/app/run.sh" --port="$_port" --host="$_host" \
       >> "$LOG_FILE" 2>&1 &
-    # run.sh writes the backend's pid once Python is launched. Wait for it so
-    # `status` and `stop` are never blind to a backend that is already live.
     _waited=0
     while [[ ! -s "$PID_FILE" ]] && [[ "$_waited" -lt 300 ]]; do
       sleep 0.1
@@ -612,12 +499,7 @@ case "$_cmd" in
   stop)
     _is_running || { rm -f "$PID_FILE"; echo "Chalie is not running"; exit 0; }
     _pid="$(cat "$PID_FILE")"
-    # SIGINT is the same signal Ctrl+C sends; the backend handles it and shuts
-    # its services down cleanly.
     kill -INT "$_pid" 2>/dev/null || true
-    # Never clear the pidfile while the process is still alive — doing so hides
-    # a running Chalie and lets the next `start` boot a second one on the same
-    # database.
     _waited=0
     while kill -0 "$_pid" 2>/dev/null && [[ "$_waited" -lt 300 ]]; do
       sleep 0.1
@@ -647,7 +529,6 @@ case "$_cmd" in
       echo "No log file found at $LOG_FILE" >&2
       exit 1
     fi
-    # Follow interactively when stdout is a terminal; show last 50 lines and exit when piped
     if [[ -t 1 ]]; then
       tail -f "$LOG_FILE"
     else
@@ -684,10 +565,6 @@ esac
 CHALIE_CLI
 
   if [[ "$(_detect_os)" == "linux" ]]; then
-    # _run_privileged is a no-op when already root, so this adds no prompt to
-    # root installs (Docker build, CI) and reuses the sudo the build-deps step
-    # has already required of everyone else. -D creates the target directory on
-    # the rare minimal image that ships without one.
     _run_privileged install -D -m 0755 "$tmp_cli" "$cli_dir/chalie"
   else
     mkdir -p "$cli_dir"
@@ -696,9 +573,6 @@ CHALIE_CLI
   rm -f "$tmp_cli"
   _ok "CLI installed at $cli_dir/chalie"
 
-  # Installs made before the CLI moved left a wrapper in ~/.local/bin — and
-  # those same installs prepended that directory to PATH, so the stale copy
-  # would shadow the one just written. Drop the installer's own dead artifact.
   if [[ "$cli_dir" != "$CHALIE_RUNTIME_BIN" && -f "$CHALIE_RUNTIME_BIN/chalie" ]]; then
     rm -f "$CHALIE_RUNTIME_BIN/chalie"
     _info "Removed the superseded CLI at $CHALIE_RUNTIME_BIN/chalie"
@@ -707,25 +581,19 @@ CHALIE_CLI
   _ensure_cli_on_path
 }
 
-# On Linux the CLI lands in /usr/local/bin, which is already on PATH for every
-# session — nothing to do. Only the macOS install, which keeps the CLI under
-# $HOME, needs a line in the user's shell profile.
 _ensure_cli_on_path() {
   [[ "$(_detect_os)" == "linux" ]] && return 0
 
   local rc
   case "$(basename "${SHELL:-/bin/zsh}")" in
     zsh)  rc="$HOME/.zshrc" ;;
-    bash) rc="$HOME/.bash_profile" ;;  # macOS terminals run login shells
+    bash) rc="$HOME/.bash_profile" ;;
     *)
       _warn "Add $(_cli_bin_dir) to PATH in your shell profile to use the chalie command"
       return 0
       ;;
   esac
 
-  # Guard on the file's contents, not on $PATH: _ensure_uv exports
-  # ~/.local/bin into this process before we get here, so a $PATH test would
-  # always see the directory present and never write the line.
   if ! grep -qF '.local/bin' "$rc" 2>/dev/null; then
     printf '\n# Added by Chalie installer\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$rc"
     _info "Added ~/.local/bin to PATH in $rc"
@@ -733,7 +601,6 @@ _ensure_cli_on_path() {
   fi
 }
 
-# ─── Success Banner ──────────────────────────────────────────────────────────
 _print_success() {
   printf "\n"
   printf "${_green}${_bold}  ┌─────────────────────────────────────────────┐${_reset}\n"
@@ -748,9 +615,6 @@ _print_success() {
   printf "\n"
 }
 
-# ─── Main ────────────────────────────────────────────────────────────────────
-# Single flow — fresh installs, upgrades, and re-runs all take the same path.
-# Every step is idempotent. Data at $CHALIE_HOME/app/data is never touched.
 main() {
   _parse_args "$@"
 
@@ -778,8 +642,6 @@ main() {
   _install_cli
   _print_success
 
-  # Only prompt to start when stdin is a TTY — non-interactive invocations
-  # (Docker build, piped curl | bash in CI) just finish silently.
   if [[ -t 0 ]]; then
     printf "\n"
     read -r -p "  Start Chalie now? [Y/n] " _start_reply
