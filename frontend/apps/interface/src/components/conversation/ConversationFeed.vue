@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
     tabindex="-1"
   >
     <div class="thread-list__head">
-      <button type="button" class="btn btn-primary thread-list__new" @click="session.openNewThread(null)">
+      <button v-if="sidebar.showing" type="button" class="btn btn-primary thread-list__new" @click="session.openNewThread(null)">
         <Icon name="plus" :size="16" />New thread
       </button>
       <div class="thread-list__tabs" role="group" aria-label="Show">
@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
 }
 
 .thread-list__new {
-  margin-bottom: var(--space-md);
+  margin-bottom: var(--space-lg);
   font-size: var(--fs-mono);
 }
 
