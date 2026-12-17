@@ -84,7 +84,7 @@ async function submit(): Promise<void> {
             autocomplete="off"
           />
         </div>
-        <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+        <p v-if="error" class="form-alert" role="alert">{{ error }}</p>
         <div class="form-actions">
           <button type="button" class="btn" @click="modelOpen = false">Cancel</button>
           <button type="submit" class="btn btn-danger" :disabled="!canConfirm || removing">
@@ -95,11 +95,3 @@ async function submit(): Promise<void> {
     </template>
   </BrainModal>
 </template>
-
-<style scoped>
-.form-error {
-  margin: 0 0 var(--space-md);
-  color: var(--deny-text);
-  font-size: var(--fs-body);
-}
-</style>

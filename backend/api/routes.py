@@ -27,7 +27,6 @@ from .actions.policies.reset import ResetAction
 from .actions.profile.avatar import ProfileAvatarAction
 from .actions.profile.details import ProfileDetailsAction
 from .actions.profile.password import ProfilePasswordAction
-from .actions.profile.username import ProfileUsernameAction
 from .actions.providers.api_key import ProviderApiKey
 from .actions.providers.catalog import ProviderCatalog
 from .actions.providers.delegate import ProviderDelegate
@@ -119,7 +118,6 @@ ROUTES: tuple[Endpoint, ...] = (
     ProfileAvatarAction("profile", "avatar"),
     ProfileDetailsAction("profile", "details"),
     ProfilePasswordAction("profile", "password"),
-    ProfileUsernameAction("profile", "username"),
 
     Projects("projects"),
 

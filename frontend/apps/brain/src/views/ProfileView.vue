@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { LoadingSkeleton } from '@chalie/shared';
-import { computed, onMounted, ref } from 'vue';
+import { Icon, LoadingSkeleton } from '@chalie/shared';
+import { onMounted, ref } from 'vue';
 import type { ProfileDetails } from '../api/profile';
 import { profile } from '../api/profile';
 import { apiErrorMessage } from '../api/http';
 import { useAccountStore } from '@chalie/shared';
 import AvatarPicker from '../ui/AvatarPicker.vue';
+import ChangePasswordModal from '../ui/ChangePasswordModal.vue';
 
 const accountStore = useAccountStore();
 
@@ -19,27 +20,12 @@ const avatarError = ref<string | null>(null);
 const name = ref('');
 const gender = ref<string | null>(null);
 const dob = ref('');
-const introduction = ref<string | null>(null);
 const saving = ref(false);
-const savedNote = ref(false);
 const aboutError = ref<string | null>(null);
 
-const usernameInput = ref('');
-const renaming = ref(false);
-const usernameNote = ref(false);
-const usernameError = ref<string | null>(null);
+const username = ref('');
 
-const currentPassword = ref('');
-const newPassword = ref('');
-const changingPassword = ref(false);
-const passwordNote = ref(false);
-const passwordError = ref<string | null>(null);
-
-const introductionText = computed(() =>
-  introduction.value !== null
-    ? `Chalie is told: "${introduction.value}" Empty fields are left out.`
-    : 'Chalie is told nothing about you yet.',
-);
+const showPasswordModal = ref(false);
 
 function syncStore(d: ProfileDetails): void {
   accountStore.setAccount({
@@ -57,8 +43,7 @@ function applyDetails(d: ProfileDetails): void {
   name.value = d.name ?? '';
   gender.value = d.gender;
   dob.value = d.dob ?? '';
-  introduction.value = d.introduction;
-  usernameInput.value = d.username;
+  username.value = d.username;
   syncStore(d);
 }
 
@@ -102,7 +87,7 @@ async function onUploadAvatar(blob: Blob): Promise<void> {
     avatar.value = token;
     const current = details.value;
     if (current !== null) {
-      const updated = { ...current, avatar: token };
+      const updated = { ...current, avatar: token, uploaded_avatar: token };
       details.value = updated;
       syncStore(updated);
     }
@@ -113,56 +98,28 @@ async function onUploadAvatar(blob: Blob): Promise<void> {
 
 async function saveAbout(): Promise<void> {
   if (saving.value) return;
+  const trimmedUsername = username.value.trim();
+  if (trimmedUsername === '') {
+    aboutError.value = 'Username is required';
+    return;
+  }
   saving.value = true;
-  savedNote.value = false;
   aboutError.value = null;
   try {
     const trimmed = name.value.trim();
     applyDetails(
       await profile.update({
+        username: trimmedUsername,
         name: trimmed === '' ? null : trimmed,
         gender: gender.value,
         dob: dob.value === '' ? null : dob.value,
         avatar: avatar.value,
       }),
     );
-    savedNote.value = true;
   } catch (e) {
     aboutError.value = apiErrorMessage(e, 'Could not save your details');
   } finally {
     saving.value = false;
-  }
-}
-
-async function changeUsername(): Promise<void> {
-  if (renaming.value) return;
-  renaming.value = true;
-  usernameNote.value = false;
-  usernameError.value = null;
-  try {
-    applyDetails(await profile.rename(usernameInput.value.trim()));
-    usernameNote.value = true;
-  } catch (e) {
-    usernameError.value = apiErrorMessage(e, 'Could not change the username');
-  } finally {
-    renaming.value = false;
-  }
-}
-
-async function changePassword(): Promise<void> {
-  if (changingPassword.value) return;
-  changingPassword.value = true;
-  passwordNote.value = false;
-  passwordError.value = null;
-  try {
-    await profile.changePassword(currentPassword.value, newPassword.value);
-    currentPassword.value = '';
-    newPassword.value = '';
-    passwordNote.value = true;
-  } catch (e) {
-    passwordError.value = apiErrorMessage(e, 'Could not change the password');
-  } finally {
-    changingPassword.value = false;
   }
 }
 </script>
@@ -173,7 +130,7 @@ async function changePassword(): Promise<void> {
       <h2>Profile</h2>
     </div>
 
-    <p v-if="loadError" class="profile-error" role="alert">{{ loadError }}</p>
+    <p v-if="loadError" class="form-alert" role="alert">{{ loadError }}</p>
 
     <LoadingSkeleton v-else-if="loading" class="loading" :rows="4" />
 
@@ -181,13 +138,24 @@ async function changePassword(): Promise<void> {
       <h3 class="section-head">Avatar</h3>
       <AvatarPicker
         :model-value="avatar"
+        :uploaded="details.uploaded_avatar"
         :user-id="details.id"
         @update:model-value="onPickAvatar"
         @upload="onUploadAvatar"
       />
-      <p v-if="avatarError" class="profile-error" role="alert">{{ avatarError }}</p>
+      <p v-if="avatarError" class="form-alert" role="alert">{{ avatarError }}</p>
 
       <h3 class="section-head">About you</h3>
+      <div class="form-group">
+        <label for="profileUsername">Username</label>
+        <input
+          id="profileUsername"
+          v-model="username"
+          type="text"
+          autocomplete="off"
+          required
+        />
+      </div>
       <div class="form-group">
         <label for="profileName">Name (optional)</label>
         <input id="profileName" v-model="name" type="text" autocomplete="off" />
@@ -206,61 +174,17 @@ async function changePassword(): Promise<void> {
           <input id="profileDob" v-model="dob" type="date" />
         </div>
       </div>
-      <p class="profile-intro">{{ introductionText }}</p>
       <div class="profile-actions">
         <button type="button" class="btn btn-primary" :disabled="saving" @click="saveAbout">
+          <Icon v-if="saving" name="loader-circle" :size="16" class="spinning" />
           Save
         </button>
-        <span v-if="savedNote" class="profile-note" role="status">Saved</span>
+        <button type="button" class="btn" @click="showPasswordModal = true">Change password</button>
       </div>
-      <p v-if="aboutError" class="profile-error" role="alert">{{ aboutError }}</p>
-
-      <h3 class="section-head">Sign-in</h3>
-      <div class="form-group">
-        <label for="profileUsername">Username</label>
-        <div class="username-row">
-          <input
-            id="profileUsername"
-            v-model="usernameInput"
-            type="text"
-            autocomplete="off"
-            class="username-input"
-          />
-          <button type="button" class="btn" :disabled="renaming" @click="changeUsername">
-            Change username
-          </button>
-        </div>
-      </div>
-      <p v-if="usernameNote" class="profile-note" role="status">Username changed</p>
-      <p v-if="usernameError" class="profile-error" role="alert">{{ usernameError }}</p>
-      <div class="form-row">
-        <div class="form-group">
-          <label for="profileCurrentPassword">Current password</label>
-          <input
-            id="profileCurrentPassword"
-            v-model="currentPassword"
-            type="password"
-            autocomplete="current-password"
-          />
-        </div>
-        <div class="form-group">
-          <label for="profileNewPassword">New password</label>
-          <input
-            id="profileNewPassword"
-            v-model="newPassword"
-            type="password"
-            autocomplete="new-password"
-          />
-        </div>
-      </div>
-      <div>
-        <button type="button" class="btn" :disabled="changingPassword" @click="changePassword">
-          Change password
-        </button>
-      </div>
-      <p v-if="passwordNote" class="profile-note" role="status">Password changed</p>
-      <p v-if="passwordError" class="profile-error" role="alert">{{ passwordError }}</p>
+      <p v-if="aboutError" class="form-alert" role="alert">{{ aboutError }}</p>
     </template>
+
+    <ChangePasswordModal v-model="showPasswordModal" />
   </div>
 </template>
 
@@ -269,16 +193,7 @@ async function changePassword(): Promise<void> {
 
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 
-.username-row { display: flex; gap: var(--space-sm); }
-.username-input { flex: 1; min-width: 0; }
-
-.profile-intro { margin: 0 0 var(--space-md); color: var(--muted); font-size: var(--fs-body); line-height: 1.5; }
-
-.profile-actions { display: flex; align-items: center; gap: var(--space-sm); }
-
-.profile-note { color: var(--allow-text); font-size: var(--fs-body); }
-
-.profile-error { margin: var(--space-sm) 0 0; color: var(--deny-text); font-size: var(--fs-body); }
+.profile-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 
 @media (max-width: 600px) {
   .form-row { grid-template-columns: 1fr; }

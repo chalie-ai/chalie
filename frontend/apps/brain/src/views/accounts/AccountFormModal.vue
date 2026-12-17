@@ -125,7 +125,7 @@ async function submit(): Promise<void> {
       <div class="form-group">
         <AvatarPicker v-model="avatar" :user-id="userId" @upload="onUpload" />
       </div>
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+      <p v-if="error" class="form-alert" role="alert">{{ error }}</p>
       <div class="form-actions">
         <button type="button" class="btn" @click="modelOpen = false">Cancel</button>
         <button type="submit" class="btn btn-primary" :disabled="saving">
@@ -138,12 +138,6 @@ async function submit(): Promise<void> {
 
 <style scoped>
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
-
-.form-error {
-  margin: 0 0 var(--space-md);
-  color: var(--deny-text);
-  font-size: var(--fs-body);
-}
 
 @media (max-width: 600px) {
   .form-row { grid-template-columns: 1fr; }

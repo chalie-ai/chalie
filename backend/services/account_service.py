@@ -113,6 +113,9 @@ class AccountService:
         avatar: str,
     ) -> None:
         AccountService._validate_profile(gender, dob, avatar)
+        if avatar is not None and AccountService._UPLOADED_AVATAR.fullmatch(avatar):
+            if not FileMapperService.get_avatar_path(user_id).is_file():
+                raise ValueError("no uploaded picture")
         username = username.strip()
         if not username:
             raise ValueError("username is required")
@@ -145,6 +148,15 @@ class AccountService:
         avatar = f"u{int(time.time())}"
         User.update(user_id, avatar=avatar)
         return avatar
+
+    @staticmethod
+    def uploaded_avatar(user_id: int, current: str) -> str | None:
+        path = FileMapperService.get_avatar_path(user_id)
+        if not path.is_file():
+            return None
+        if AccountService._UPLOADED_AVATAR.fullmatch(current):
+            return current
+        return f"u{int(path.stat().st_mtime)}"
 
     @staticmethod
     def regenerate_password(user_id: int) -> str:

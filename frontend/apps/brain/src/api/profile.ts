@@ -8,10 +8,11 @@ export interface ProfileDetails {
   dob: string | null;
   avatar: string;
   is_master: boolean;
-  introduction: string | null;
+  uploaded_avatar: string | null;
 }
 
 export interface ProfileDetailsInput {
+  username?: string;
   name: string | null;
   gender: string | null;
   dob: string | null;
@@ -31,13 +32,6 @@ export const profile = {
 
   async update(input: ProfileDetailsInput): Promise<ProfileDetails> {
     const body = await api.post<SingleEnvelope<ProfileDetails>>('/api/profile/details/-1', input);
-    return body.result;
-  },
-
-  async rename(username: string): Promise<ProfileDetails> {
-    const body = await api.post<SingleEnvelope<ProfileDetails>>('/api/profile/username/-1', {
-      username,
-    });
     return body.result;
   },
 
