@@ -71,7 +71,7 @@ class WebAgentAbility(DelegateAbility[DelegateParamsBag]):
 
     @classmethod
     def child_config(cls, caller: "ProcessorConfig") -> WebAgentConfig:
-        return WebAgentConfig(caller.policy_channel)
+        return WebAgentConfig(caller.user_id, caller.policy_channel)
 
     def run(self, params: DelegateParamsBag) -> ToolResult:
         return self.delegate(

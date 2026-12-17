@@ -33,8 +33,9 @@ class UserSynthesisConfig(ProcessorConfig):
     """Nightly user-synthesis turn — rebuilds the profile from the memories
     written or changed since the last rebuild."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.USER_SYNTHESIS.value,
             role="user_synthesis",
             policy_channel=PolicyChannel.SUBCONSCIOUS,

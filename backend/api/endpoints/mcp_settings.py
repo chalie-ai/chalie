@@ -20,6 +20,7 @@ class McpSettingsEndpoint(Endpoint):
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all", "post"})
     request_dto: ClassVar[type[Request] | None] = McpSettingsUpdate
     _post_may_create: ClassVar[bool] = False
+    master_only: ClassVar[bool] = True
     response_dto = {
         "get_all": DocumentedResponse(McpServerSettings, listing=True),
         "post": DocumentedResponse(extras=((404, "No per-resource id"),)),

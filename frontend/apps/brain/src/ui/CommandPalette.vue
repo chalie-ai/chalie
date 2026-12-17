@@ -3,9 +3,12 @@ import { Icon } from '@chalie/shared';
 import type { IconName } from '@chalie/shared';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { useAccountStore } from '@chalie/shared';
 import { useShellStore } from '../stores/shell';
+import { NAV, isItemVisible, visibleSubs } from './nav';
 
 const shell = useShellStore();
+const accounts = useAccountStore();
 const router = useRouter();
 
 const query = ref('');
@@ -19,37 +22,29 @@ interface CPItem {
   path: string;
 }
 
-const ALL_ITEMS: CPItem[] = [
-  { kind: 'Jump', label: 'Providers', icon: 'layout-grid', path: '/providers' },
-  { kind: 'Jump', label: 'Cognition · Memory', icon: 'history', path: '/cognition/memory' },
-  { kind: 'Jump', label: 'Cognition · Tools', icon: 'wrench', path: '/cognition/tools' },
-  { kind: 'Jump', label: 'Cognition · World state', icon: 'globe', path: '/cognition/world' },
-  {
-    kind: 'Jump',
-    label: 'Cognition · Personality',
-    icon: 'sparkles',
-    path: '/cognition/personality',
-  },
-  { kind: 'Jump', label: 'Cognition · Errors', icon: 'triangle-alert', path: '/cognition/errors' },
-  { kind: 'Jump', label: 'Cognition · Usage', icon: 'chart-line', path: '/cognition/usage' },
-  { kind: 'Jump', label: 'Scheduler', icon: 'calendar', path: '/scheduler' },
-  { kind: 'Jump', label: 'Lists', icon: 'list', path: '/lists' },
-  { kind: 'Jump', label: 'Capabilities', icon: 'settings', path: '/capabilities' },
-  { kind: 'Jump', label: 'Policies · Chat', icon: 'shield-check', path: '/policies/chat' },
-  { kind: 'Jump', label: 'Policies · Background', icon: 'shield-check', path: '/policies/background' },
-  {
-    kind: 'Jump',
-    label: 'Policies · External agent',
-    icon: 'shield-check',
-    path: '/policies/external',
-  },
-  { kind: 'Jump', label: 'MCP', icon: 'server', path: '/mcp' },
-  { kind: 'Jump', label: 'Import / Export', icon: 'database-backup', path: '/import-export' },
-];
+const jumpItems = computed<CPItem[]>(() => {
+  const items: CPItem[] = [];
+  for (const item of NAV) {
+    if (!isItemVisible(item, accounts.isMaster)) continue;
+    if (item.sub) {
+      for (const sub of visibleSubs(item, accounts.isMaster)) {
+        items.push({
+          kind: 'Jump',
+          label: `${item.label} · ${sub.label}`,
+          icon: sub.icon ?? item.icon,
+          path: `/${item.id}/${sub.id}`,
+        });
+      }
+    } else {
+      items.push({ kind: 'Jump', label: item.label, icon: item.icon, path: `/${item.id}` });
+    }
+  }
+  return items;
+});
 
 const filtered = computed(() => {
   const q = query.value.toLowerCase();
-  return q ? ALL_ITEMS.filter((i) => i.label.toLowerCase().includes(q)) : ALL_ITEMS;
+  return q ? jumpItems.value.filter((i) => i.label.toLowerCase().includes(q)) : jumpItems.value;
 });
 
 watch(query, () => {

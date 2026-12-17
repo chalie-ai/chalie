@@ -120,8 +120,9 @@ export const cognition = {
     return api.get('/api/system/observability/errors');
   },
 
-  tokenUsage(window: string = 'day'): Promise<UsageResponse> {
+  tokenUsage(window: string = 'day', account?: string): Promise<UsageResponse> {
     const p = new URLSearchParams({ window });
+    if (account) p.set('account', account);
     return api.get(`/api/system/observability/token-usage?${p.toString()}`);
   },
 };

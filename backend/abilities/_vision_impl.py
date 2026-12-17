@@ -225,8 +225,11 @@ class VisionAgent(Ability[VisionAgentParamsBag]):
         try:
             from services.image_description import ImageDescription  # noqa: PLC0415
 
+            mp = self.mp
+            if mp is None:
+                raise RuntimeError("VisionAgent dispatched without a bound MessageProcessor")
             fitted = _fit(pdf, image_path)
-            description = ImageDescription(fitted, params.instructions).get_value()
+            description = ImageDescription(fitted, params.instructions, mp.config.user_id).get_value()
         except Exception as exc:  # noqa: BLE001
             logger.exception("[VISION] describe failed")
             return ToolResult.err(

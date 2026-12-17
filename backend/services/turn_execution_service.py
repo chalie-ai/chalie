@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from configs.channels import config_for
-from configs.enums.channels import Channel
+from configs.enums.channels import Channel, delegate_type
 from models.message_queue import MessageQueue
 from models.tool_call import ToolCall
+from models.thread import Thread as ThreadRow
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
 from services.agent_service import AgentService
@@ -122,12 +123,16 @@ class TurnExecutionService:
 
     @classmethod
     def propagate_cancel(cls, cancelled: CancelledTurn) -> None:
-        from controllers.message_processor import MessageProcessor  # noqa: PLC0415 — the MP imports this module
-
         execution = cancelled.execution
-        MessageProcessor.broadcast_as(execution, execution.channel, cls._row_config(execution))
-        if cancelled.agent is not None:
-            Websocket.broadcast(AgentService.frame(cancelled.agent))
+        thread = ThreadRow.of(execution.channel, execution.turn_id)
+        if thread is not None:
+            config = cls._row_config(execution)
+            if delegate_type(execution.channel) is not None:
+                Websocket.send_to(thread.user_id, execution, channel=execution.channel)
+            elif config is not None and config.BROADCASTS_STATE and config.type_value() is not None:
+                Websocket.send_to(thread.user_id, execution)
+            if cancelled.agent is not None:
+                Websocket.send_to(thread.user_id, AgentService.frame(cancelled.agent))
         children = Transcript.delegate_turns({cast("int", c.id): (c.created_at, None) for c in cancelled.calls})
         for entry in children.values():
             cls.cancel_turn(
@@ -140,7 +145,10 @@ class TurnExecutionService:
         if execution.type is None:
             return None
         try:
-            return config_for(execution.type)
+            thread = ThreadRow.of(execution.channel, execution.turn_id)
+            if thread is None:
+                raise ValueError(f"no thread row for channel={execution.channel} turn_id={execution.turn_id}")
+            return config_for(execution.type, thread.user_id)
         except ValueError as exc:
             logger.warning(
                 "[TurnExecutionService] unknown config type=%r for turn_id=%s — no broadcast: %s",
@@ -213,11 +221,12 @@ class TurnExecutionService:
         if agent is not None:
             self.mp.announce(AgentService.frame(agent))
 
-    def sweep_orphaned(self) -> list[TurnExecution]:
+    @staticmethod
+    def sweep_orphaned() -> list[TurnExecution]:
         swept: list[TurnExecution] = []
         agents: list[Agent] = []
         try:
-            with self.mp.db.transaction():
+            with Database.transaction():
                 for execution in TurnExecution.open_rows():
                     execution.state = TurnExecution.CRASHED
                     execution.stop_reason = STOP_REASON_PROCESS_DEATH
@@ -229,7 +238,10 @@ class TurnExecutionService:
             logger.warning("[TurnExecutionService] sweep_orphaned failed: %s", exc)
             return []
         for agent in agents:
-            Websocket.broadcast(AgentService.frame(agent))
+            thread = ThreadRow.of(agent.spawned_by_channel, agent.spawned_in_turn)
+            if thread is None:
+                continue
+            Websocket.send_to(thread.user_id, AgentService.frame(agent))
         return swept
 
     def latest_for_turn(self) -> TurnExecution | None:

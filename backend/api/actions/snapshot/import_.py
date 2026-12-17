@@ -26,6 +26,7 @@ class SnapshotImportAction(Action):
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     _post_may_create: ClassVar[bool] = False
+    master_only: ClassVar[bool] = True
     response_dto = {"post": DocumentedResponse(SnapshotImportResult)}
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:

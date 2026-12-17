@@ -25,7 +25,6 @@ from services.rich_media_parser import parse as _parse_rich_media
 from services.rich_media_parser import tags as _rich_tags
 from services.time_utils import parse_utc
 from services.turn_compaction_service import COMPACTIONS
-from configs.channels import config_for
 from models.plan_task import PlanTask
 from models.thread import Thread
 from models.tool_call import ToolCall
@@ -259,10 +258,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> l
 
 
 def _bulk_gists(channel: str, turn_ids: list[int]) -> dict[int, str]:
-    from controllers.message_processor import MessageProcessor
-
-    mp = MessageProcessor(config_for(_TYPE))
-    return mp.gist_service.bulk_get(channel, turn_ids)
+    return Thread.summaries(channel, turn_ids)
 
 
 def _relabel_roles(rows: list[dict[str, object]]) -> list[dict[str, object]]:
@@ -297,6 +293,8 @@ class TurnSerializerService:
         config_type: str | None = _TYPE,
         limit: int | None = None,
         before: int | None = None,
+        *,
+        user_id: int,
     ) -> dict[str, object]:
         latest = TurnExecution.latest(channel, turn_id)
         turns, has_more = Transcript.turn_starts(channel, turn_id, limit, before)
@@ -304,7 +302,7 @@ class TurnSerializerService:
         dropped = turns[len(kept)] if len(kept) < len(turns) else None
         span = None if turns and not kept else Transcript.thread_span(channel, turn_id, dropped)
 
-        state = Thread.feed_states(channel, [turn_id]).get(turn_id)
+        state = Thread.feed_states(channel, [turn_id], user_id).get(turn_id)
         agent = AgentService.of_channel(channel)
         return {
             "thread_id": turn_id,
@@ -342,7 +340,7 @@ class TurnSerializerService:
     def bulk_gists(self, channel: str, turn_ids: list[int]) -> dict[int, str]:
         return _bulk_gists(channel, turn_ids)
 
-    def tool_call(self, call_id: int) -> dict[str, object] | None:
+    def tool_call(self, call_id: int, *, user_id: int) -> dict[str, object] | None:
         call = ToolCall.filter("id", call_id).first()
         if call is None:
             return None
@@ -359,7 +357,7 @@ class TurnSerializerService:
         delegate = _delegates([record]).get(call_id)
         record["delegate"] = delegate
         record["pages"] = _pages(call, delegate)
-        record["card"] = _rich_card(call.tool_name, call.result)
+        record["card"] = _rich_card(call.tool_name, call.result, user_id)
         return record
 
     def thinking(self, transcript_id: int) -> list[str] | None:

@@ -3,6 +3,11 @@ from __future__ import annotations
 from importlib import import_module
 from pkgutil import walk_packages
 
+from .actions.accounts.avatar import AccountsAvatarAction
+from .actions.accounts.deactivate import AccountsDeactivate
+from .actions.accounts.password import AccountsPassword
+from .actions.accounts.providers import AccountsProviders
+from .actions.accounts.reactivate import AccountsReactivate
 from .actions.asks.dismiss import AsksDismiss
 from .actions.asks.open import AsksOpen
 from .actions.asks.reply import AsksReply
@@ -20,7 +25,11 @@ from .actions.mcp_clients.test import McpTest
 from .actions.mcp_clients.tools import McpTools
 from .actions.policies.blocked import BlockedAction
 from .actions.policies.reset import ResetAction
+from .actions.profile.avatar import ProfileAvatarAction
+from .actions.profile.details import ProfileDetailsAction
+from .actions.profile.password import ProfilePasswordAction
 from .actions.providers.api_key import ProviderApiKey
+from .actions.providers.available import ProviderAvailableAction
 from .actions.providers.catalog import ProviderCatalog
 from .actions.providers.delegate import ProviderDelegate
 from .actions.providers.list_models import ProviderListModels
@@ -47,8 +56,10 @@ from .actions.voice.health import VoiceHealthAction
 from .actions.voice.transcribe import VoiceTranscribeAction
 from .actions.voice.transcript import VoiceTranscriptAction
 from .endpoint import Endpoint
+from .endpoints.accounts import Accounts
 from .endpoints.agents import AgentsEndpoint
 from .endpoints.artifacts import Artifacts
+from .endpoints.avatars import Avatars
 from .endpoints.capabilities import CapabilitiesEndpoint
 from .endpoints.lists import Lists
 from .endpoints.mcp_clients import McpClients
@@ -64,9 +75,18 @@ from .endpoints.turns import TurnsEndpoint
 from .endpoints.wrappers import WrappersEndpoint
 
 ROUTES: tuple[Endpoint, ...] = (
+    Accounts("accounts"),
+    AccountsAvatarAction("accounts", "avatar"),
+    AccountsDeactivate("accounts", "deactivate"),
+    AccountsPassword("accounts", "password"),
+    AccountsProviders("accounts", "providers"),
+    AccountsReactivate("accounts", "reactivate"),
+
     AgentsEndpoint("agents"),
 
     Artifacts("artifacts"),
+
+    Avatars("avatars"),
 
     AsksDismiss("asks", "dismiss"),
     AsksOpen("asks", "open"),
@@ -98,10 +118,15 @@ ROUTES: tuple[Endpoint, ...] = (
     BlockedAction("policies", "blocked"),
     ResetAction("policies", "reset"),
 
+    ProfileAvatarAction("profile", "avatar"),
+    ProfileDetailsAction("profile", "details"),
+    ProfilePasswordAction("profile", "password"),
+
     Projects("projects"),
 
     Providers("providers"),
     ProviderApiKey("providers", "api-key"),
+    ProviderAvailableAction("providers", "available"),
     ProviderCatalog("providers", "catalog"),
     ProviderDelegate("providers", "delegate"),
     ProviderListModels("providers", "list-models"),

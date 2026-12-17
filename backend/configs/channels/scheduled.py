@@ -28,8 +28,9 @@ class ScheduledConfig(ProcessorConfig):
     RENDERS_CARDS: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = True
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.SCHEDULE.value,
             role="user",
             policy_channel=PolicyChannel.CHAT,

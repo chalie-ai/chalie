@@ -1,30 +1,64 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import type { UsageResponse } from '../../api/cognition';
 import { cognition } from '../../api/cognition';
+import { accounts, type Account } from '../../api/accounts';
+import { useAccountStore } from '@chalie/shared';
 import { capitalize } from '../../utils/format';
 import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 import { type UsageWindow, type BucketValue, type SlotRow, fmtTokens, buildTableSlots, tableHeaderFor } from './usageSlots';
 
+const accountStore = useAccountStore();
+
 const usageWindow = ref<UsageWindow>('day');
+const usageAccount = ref<string>(
+  accountStore.isMaster ? String(accountStore.account?.id ?? 'all') : '',
+);
+const accountOptions = ref<Account[]>([]);
 const {
   data,
   loading,
   error: loadFailed,
   reload,
 } = useAsyncResource<UsageResponse | null>(
-  () => cognition.tokenUsage(usageWindow.value),
+  () => cognition.tokenUsage(usageWindow.value, accountStore.isMaster ? usageAccount.value : undefined),
   {
     initial: null,
     guarded: true,
   },
 );
 
+onMounted(async () => {
+  if (!accountStore.isMaster) return;
+  accountOptions.value = await accounts.list().catch(() => [] as Account[]);
+});
+
 function selectWindow(w: UsageWindow): void {
   usageWindow.value = w;
   void reload();
 }
+
+function selectAccount(id: string): void {
+  usageAccount.value = id;
+  void reload();
+}
+
+interface AccountOption {
+  value: string;
+  label: string;
+}
+
+const accountSelectOptions = computed((): AccountOption[] => {
+  if (!accountStore.isMaster) {
+    const me = accountStore.account;
+    return me ? [{ value: String(me.id), label: me.name || me.username }] : [];
+  }
+  return [
+    { value: 'all', label: 'Everyone' },
+    ...accountOptions.value.map((a) => ({ value: String(a.id), label: a.name || a.username })),
+  ];
+});
 
 const bucketMap = computed((): Record<string, BucketValue> => {
   const entries = data.value?.entries ?? [];
@@ -141,6 +175,17 @@ const chartColumns = computed((): ChartColumn[] => {
           {{ capitalize(w) }}
         </button>
       </div>
+      <select
+        v-if="accountSelectOptions.length > 1"
+        class="usage-account-select"
+        aria-label="Account"
+        :value="usageAccount"
+        @change="selectAccount(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="opt in accountSelectOptions" :key="opt.value" :value="opt.value">
+          {{ opt.label }}
+        </option>
+      </select>
     </div>
 
     <div class="stat-grid">
@@ -184,3 +229,10 @@ const chartColumns = computed((): ChartColumn[] => {
     </table>
   </template>
 </template>
+
+<style scoped>
+.usage-account-select {
+  width: auto;
+  max-width: 220px;
+}
+</style>

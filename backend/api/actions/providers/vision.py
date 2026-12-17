@@ -19,6 +19,7 @@ class ProviderVision(Action):
     """Action for reading/pinning the vision-capable provider role."""
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = NullableProviderRef
     response_dto = {
         "get": DocumentedResponse(ProviderRole),

@@ -21,6 +21,7 @@ class Providers(Endpoint):
 
     id_type: ClassVar[type[int] | type[str]] = int
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all", "get", "post", "delete"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = ProviderRequest
     response_dto = {
         "get_all": DocumentedResponse(Provider, listing=True),

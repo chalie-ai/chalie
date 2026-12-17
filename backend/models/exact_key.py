@@ -1,12 +1,3 @@
-"""``ExactKeyRow`` — the shared exact-key upsert base for ``data_graph``
-verticals that address rows by an exact ``key`` rather than by semantic search
-(e.g. :class:`~models.machine_state.MachineStateRow` — operational cursors/
-clocks/summary). Abstract — it leaves :attr:`KIND` unset (each subclass declares
-it) and adds only the exact-key store/forget/supersede lifecycle on top of the
-shared :class:`~models.data_graph.DataGraphRow` shell. Sole home of this lane's
-SQL (I6).
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar, Self
@@ -17,42 +8,32 @@ from services.time_utils import utc_now
 
 class ExactKeyRow(DataGraphRow):
     """Exact-key upsert with temporal supersession. Abstract: subclasses set
-    :attr:`KIND`; every read/write below scopes to it via the inherited
-    kind-bound helpers."""
+    :attr:`KIND`; every read/write below scopes to it and the account."""
 
-    # Retrieval-weight haircut on the demoted (superseded) row (_SUPERSEDE_RW_FACTOR).
     _SUPERSEDE_RW_FACTOR: ClassVar[float] = 0.5
 
     @classmethod
-    def active_by_key(cls, key: str) -> Self | None:
-        """The single active row for this kind's exact ``key`` — the store
-        lookup. ``active = 1`` only, deliberately NOT ``deleted_at``-filtered."""
-        return (cls.filter("kind", cls.KIND).filter("key", key)
-                   .filter("active", 1).first())
+    def active_by_key(cls, user_id: int, key: str) -> Self | None:
+        return (cls.filter("user_id", user_id).filter("kind", cls.KIND)
+                   .filter("key", key).filter("active", 1).first())
 
     @classmethod
-    def store(cls, key: str, value: str, source: str | None = None) -> tuple[Self, str, str | None]:
-        """Exact-key upsert. Returns ``(row, status, old_value)`` where status is
-        ``created`` | ``reinforced`` | ``superseded`` (this lane always temporally
-        supersedes on a contradicting value)."""
+    def store(cls, user_id: int, key: str, value: str, source: str | None = None) -> tuple[Self, str, str | None]:
         now = utc_now().isoformat()
-        existing = cls.active_by_key(key)
+        existing = cls.active_by_key(user_id, key)
         if existing is None:
-            row = cls(kind=cls.KIND, key=key, value=value, source=source,
+            row = cls(user_id=user_id, kind=cls.KIND, key=key, value=value, source=source,
                       first_seen_at=now, last_confirmed_at=now).save()
             return row, "created", None
         old_value = existing.value
         if (value or "").lower().strip() == (existing.value or "").lower().strip():
             return existing.reinforce(), "reinforced", old_value
         existing.demote()
-        row = cls(kind=cls.KIND, key=key, value=value, source=source,
+        row = cls(user_id=user_id, kind=cls.KIND, key=key, value=value, source=source,
                   first_seen_at=now, last_confirmed_at=now, valid_from=now).save()
         return row, "superseded", old_value
 
     def demote(self) -> Self:
-        """Close this row out on supersession: ``active = 0``, halve
-        ``retrieval_weight``, stamp ``valid_to`` so it drops out of live lanes and
-        enters the fast-decay window."""
         self.active = 0
         self.retrieval_weight *= self._SUPERSEDE_RW_FACTOR
         self.valid_to = utc_now().isoformat()

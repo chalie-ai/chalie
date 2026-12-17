@@ -6,36 +6,39 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""Project — one ``projects`` row: a label the person files threads under.
-
-Active-record row-model. INTEGER-autoincrement PK, so the base
-``Model.save()``/``delete()`` apply unchanged. A project exists for the person
-only: its name and colour reach the thread list, never a prompt. ``name`` is
-unique, ``colour`` is one of :attr:`COLOURS` — a preset key the front end
-paints a swatch from, never a CSS value. A thread carrying no ``project_id``
-is uncategorised. Holds no mp, calls no service (Rule-3 depth).
-"""
-
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import ClassVar
 
 from models.model import Model
 
 
 class Project(Model):
-    """One of the person's thread labels, named by its unique ``name``."""
+    """One of the person's thread labels, named by its per-account unique ``name``."""
 
-    __columns__: ClassVar[tuple[str, ...]] = ("id", "name", "colour")
+    __columns__: ClassVar[tuple[str, ...]] = ("id", "user_id", "name", "colour")
 
     @classmethod
     def get_table(cls) -> str:
         return "projects"
 
-    #: The ``colour`` vocabulary — the whole set a project may carry.
     COLOURS: ClassVar[tuple[str, ...]] = (
         "red", "orange", "amber", "green", "teal", "blue", "violet", "slate",
     )
 
+    user_id: int
     name: str
     colour: str
+
+    @classmethod
+    def for_user(cls, user_id: int) -> Sequence[Project]:
+        return cls.filter("user_id", user_id).order_by("name").get()
+
+    @classmethod
+    def owned(cls, project_id: int, user_id: int) -> Project | None:
+        return cls.filter("id", project_id).filter("user_id", user_id).first()
+
+    @classmethod
+    def create(cls, name: str, colour: str, user_id: int) -> Project:
+        return cls(user_id=user_id, name=name, colour=colour).save()

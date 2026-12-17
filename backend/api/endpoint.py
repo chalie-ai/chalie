@@ -11,7 +11,7 @@ from flask_restx import Namespace, Resource
 from pydantic import ValidationError
 
 from exceptions import EndpointError, ForbiddenError, NotFoundError
-from .auth import require_auth, require_auth_url_token
+from .auth import require_auth, require_auth_url_token, require_master
 from .dto.openapi import register_auth_error, register_dto, register_envelope, register_error_envelope
 from .request import Request
 from .response import Response
@@ -41,6 +41,8 @@ class Endpoint(ABC):
     owner_only_methods: ClassVar[frozenset[str]] = frozenset()
 
     url_token_auth: ClassVar[bool] = False
+
+    master_only: ClassVar[bool] = False
 
     _post_may_create: ClassVar[bool] = True
 
@@ -78,7 +80,12 @@ class Endpoint(ABC):
             description=f"{self.slug} endpoint group",
         )
         endpoint = self
-        auth = require_auth_url_token if self.url_token_auth else require_auth
+        if self.master_only:
+            auth = require_master
+        elif self.url_token_auth:
+            auth = require_auth_url_token
+        else:
+            auth = require_auth
 
         class AllResource(Resource):
             """Generated listing route: GET /api/{slug}/all (other verbs 405 enveloped)."""

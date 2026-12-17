@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { NAV, type SubItem } from './nav';
+import { NAV, visibleSubs, type SubItem } from './nav';
+import { useAccountStore } from '@chalie/shared';
 
 const props = defineProps<{ section: string }>();
 
 const route = useRoute();
+const accounts = useAccountStore();
 const nav = ref<HTMLElement | null>(null);
 
 const item = computed(() => NAV.find((n) => n.id === props.section));
-const subs = computed<SubItem[]>(() => item.value?.sub ?? []);
+const subs = computed<SubItem[]>(() =>
+  item.value ? visibleSubs(item.value, accounts.isMaster) : [],
+);
 const label = computed(() => item.value?.label ?? props.section);
 
 const activeSection = computed(() => route.path.split('/')[1] ?? '');

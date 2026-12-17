@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
@@ -8,6 +8,9 @@ from configs.enums.param_key import Keys
 from contracts.params.memory_search_params_bag import MemorySearchParamsBag
 from contracts.params.param_bag import ParamBag
 from models.memory import MemoryHit, MemoryRow
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 
 def pointer(memory_id: int, happened_on: str, line: str) -> str:
@@ -64,8 +67,8 @@ class MemorySearch(Ability[MemorySearchParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: MemorySearchParamsBag) -> ToolResult:
-        """Invoked by DispatchService._run on tool dispatch."""
-        hits = MemoryRow.search(params.keywords)
+        mp = cast("MessageProcessor", self.mp)
+        hits = MemoryRow.search(mp.config.user_id, params.keywords)
         if not hits:
             return ToolResult.ok(f"No memories match: {', '.join(params.keywords)}.")
         return ToolResult.ok("\n".join(pointer_line(hit) for hit in hits))

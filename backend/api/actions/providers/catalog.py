@@ -14,6 +14,7 @@ class ProviderCatalog(Action):
     """Action listing the curated provider presets for the setup wizard."""
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    master_only: ClassVar[bool] = True
     response_dto = {"get": DocumentedResponse(CatalogEntry, listing=True)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

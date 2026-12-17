@@ -89,8 +89,8 @@ def _check_token(token: str) -> tuple[str, int | None]:
 
 class TelegramCapability(AbstractCapability):
 
-    def __init__(self) -> None:
-        super().__init__(_MANIFEST_PATH)
+    def __init__(self, user_id: int) -> None:
+        super().__init__(_MANIFEST_PATH, user_id)
         self._lock = threading.Lock()
         self._attempt: _Attempt | None = None
         self._failure: str | None = None

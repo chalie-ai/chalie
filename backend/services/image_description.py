@@ -26,9 +26,10 @@ def image_media_type(path: str) -> str | None:
 class ImageDescription:
     """Describe an image on disk via the vision provider."""
 
-    def __init__(self, file_path: str, prompt: str) -> None:
+    def __init__(self, file_path: str, prompt: str, user_id: int) -> None:
         self._file_path = file_path
         self._prompt = prompt
+        self._user_id = user_id
 
     def get_value(self) -> str:
         from services.provider_db_service import ProviderDbService  # noqa: PLC0415
@@ -43,7 +44,7 @@ class ImageDescription:
         from configs.channels.vision import VisionConfig  # noqa: PLC0415
 
         description = MessageProcessor.process(
-            VisionConfig(PolicyChannel.SUBCONSCIOUS),
+            VisionConfig(self._user_id, PolicyChannel.SUBCONSCIOUS),
             raw_input=self._prompt,
             metadata={"image_path": self._file_path, "mime_type": media_type},
         ).result()

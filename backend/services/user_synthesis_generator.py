@@ -19,11 +19,9 @@ _PROFILED_KEY = "user_synthesis:profiled_until"
 
 logger = logging.getLogger(__name__)
 
-_THREAD = BackgroundThread(UserSynthesisConfig, _LOG, _SOURCE)
 
-
-def render_input(changed: Sequence[MemoryChange]) -> str:
-    current = UserSynthesisRow.latest_content() or "(none — this is the first profile)"
+def render_input(user_id: int, changed: Sequence[MemoryChange]) -> str:
+    current = UserSynthesisRow.latest_content(user_id) or "(none — this is the first profile)"
     lines = [
         "## Current profile",
         current,
@@ -43,13 +41,18 @@ class UserSynthesisGenerator:
     """Nightly profile rebuild: one turn over the memories written or changed
     since the last rebuild."""
 
+    def __init__(self, user_id: int) -> None:
+        self._user_id = user_id
+        self._config = UserSynthesisConfig(user_id)
+        self._thread = BackgroundThread(lambda: self._config, _LOG, _SOURCE)
+
     def rebuild(self, since: datetime) -> bool:
         cut = utc_now()
         start = self._stored_stamp()
         if start is None:
             self._store(since)
             start = row_stamp(since)
-        changed = MemoryRow.changed_between(start, row_stamp(cut))
+        changed = MemoryRow.changed_between(self._user_id, start, row_stamp(cut))
         if not changed:
             logger.info("%s nothing written or changed since %s", _LOG, start)
             return True
@@ -63,28 +66,27 @@ class UserSynthesisGenerator:
         return True
 
     def _profile(self, changed: list[MemoryChange]) -> bool:
-        before = UserSynthesisRow.latest_content()
-        ok = _THREAD.run_halving(
-            changed, render_input, "profile turn", lambda m: f"memory {m.id}",
+        before = UserSynthesisRow.latest_content(self._user_id)
+        ok = self._thread.run_halving(
+            changed, lambda part: render_input(self._user_id, part), "profile turn", lambda m: f"memory {m.id}",
         )
-        if ok and UserSynthesisRow.latest_content() == before:
+        if ok and UserSynthesisRow.latest_content(self._user_id) == before:
             logger.warning(
                 "%s profile turn over %s memory(s) completed without saving a new profile",
                 _LOG, len(changed),
             )
         return ok
 
-    @staticmethod
-    def _store(moment: datetime) -> None:
+    def _store(self, moment: datetime) -> None:
         MachineStateRow.store(
+            self._user_id,
             key=_PROFILED_KEY,
             value=moment.astimezone(timezone.utc).isoformat(),
             source=_SOURCE,
         )
 
-    @staticmethod
-    def _stored_stamp() -> str | None:
-        row = MachineStateRow.newest_active_by_key(_PROFILED_KEY)
+    def _stored_stamp(self) -> str | None:
+        row = MachineStateRow.newest_active_by_key(self._user_id, _PROFILED_KEY)
         if row is None or not row.value:
             return None
         moment = parse_utc(row.value)

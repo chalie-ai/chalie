@@ -207,24 +207,25 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
         mp = self.mp
         if mp is None:
             raise RuntimeError("schedule.run() dispatched without a bound MessageProcessor")
+        user_id = mp.config.user_id
 
         if isinstance(params, ScheduleUpdateParams):
-            cancel_result = _cancel(params.item_id, "")
+            cancel_result = _cancel(params.item_id, "", user_id)
             if cancel_result.status == "error":
                 return cancel_result
-            return _create(mp.config.channel, params)
+            return _create(user_id, mp.config.channel, params)
         if isinstance(params, ScheduleCreateParams):
-            return _create(mp.config.channel, params)
+            return _create(user_id, mp.config.channel, params)
         if isinstance(params, ScheduleListParams):
-            return _list()
+            return _list(user_id)
         if isinstance(params, ScheduleSearchParams):
-            return _search(params, mp)
+            return _search(params, user_id, mp)
         if isinstance(params, ScheduleCancelParams):
-            return _cancel(params.item_id, params.message)
+            return _cancel(params.item_id, params.message, user_id)
         if isinstance(params, ScheduleEnableParams):
-            return _set_enabled(params.item_id, params.message, enabled=True)
+            return _set_enabled(params.item_id, params.message, user_id, enabled=True)
         if isinstance(params, ScheduleDisableParams):
-            return _set_enabled(params.item_id, params.message, enabled=False)
+            return _set_enabled(params.item_id, params.message, user_id, enabled=False)
 
         return ToolResult.err(
             f"Unknown schedule params bag: {type(params).__name__}.",
@@ -256,7 +257,7 @@ def _format_record(
     }
 
 
-def _create(channel: str, params: ScheduleCreateParams) -> ToolResult:
+def _create(user_id: int, channel: str, params: ScheduleCreateParams) -> ToolResult:
     try:
         logger.debug(
             f"{LOG_PREFIX} _create called — message={params.message!r:.80}, "
@@ -266,6 +267,7 @@ def _create(channel: str, params: ScheduleCreateParams) -> ToolResult:
         )
 
         item = ScheduledItem.create(
+            user_id,
             message=params.message,
             start_at=params.start_at.isoformat(),
             cron_minute=params.minute,
@@ -303,7 +305,7 @@ def _create_result(record: dict[str, object]) -> ToolResult:
     return ToolResult.ok(body, rich=card, action="create")
 
 
-def _search(params: ScheduleSearchParams, mp: object = None) -> ToolResult:
+def _search(params: ScheduleSearchParams, user_id: int, mp: object = None) -> ToolResult:
     try:
         from services.embedding_service import get_embedding_service
         from services.embedding_utils import pack_embedding
@@ -316,7 +318,7 @@ def _search(params: ScheduleSearchParams, mp: object = None) -> ToolResult:
         if blob is None:
             return ToolResult.no_results(action="search")
 
-        rows = ScheduledItem.vector_search(blob, params.limit)
+        rows = ScheduledItem.vector_search(user_id, blob, params.limit)
 
         records = []
         for row in rows:
@@ -337,9 +339,9 @@ def _search(params: ScheduleSearchParams, mp: object = None) -> ToolResult:
         return ToolResult.err(f"Search failed: {e}", code="search-failed")
 
 
-def _list() -> ToolResult:
+def _list(user_id: int) -> ToolResult:
     try:
-        rows = ScheduledItem.by_start_at(_COLS)
+        rows = ScheduledItem.by_start_at(user_id, _COLS)
         records = [_serialise_item_row(row) for row in rows]
         if not records:
             return ToolResult.no_results(action="list")
@@ -366,12 +368,12 @@ def _serialise_item_row(row: dict[str, object]) -> dict[str, object]:
     }
 
 
-def _resolve_pending_target(item_id: str, message_query: str) -> tuple[object, ToolResult | None]:
+def _resolve_pending_target(item_id: str, message_query: str, user_id: int) -> tuple[object, ToolResult | None]:
     if item_id:
         return item_id, None
 
     pattern = f"%{message_query}%"
-    matches = ScheduledItem.search_by_message(pattern)
+    matches = ScheduledItem.search_by_message(user_id, pattern)
 
     if not matches:
         return None, ToolResult.err(
@@ -389,9 +391,9 @@ def _resolve_pending_target(item_id: str, message_query: str) -> tuple[object, T
     return matches[0]["id"], None
 
 
-def _fetch_item_record(item_id: object) -> dict[str, object]:
+def _fetch_item_record(item_id: object, user_id: int) -> dict[str, object]:
     try:
-        item = ScheduledItem.get(item_id)
+        item = ScheduledItem.owned(cast(int, item_id), user_id)
         if item is not None:
             return _serialise_item_row(item.to_dict())
     except Exception as fetch_err:
@@ -399,15 +401,16 @@ def _fetch_item_record(item_id: object) -> dict[str, object]:
     return {"id": item_id}
 
 
-def _cancel(target_id: str, message_query: str) -> ToolResult:
+def _cancel(target_id: str, message_query: str, user_id: int) -> ToolResult:
     try:
-        item_id, err = _resolve_pending_target(target_id, message_query)
+        item_id, err = _resolve_pending_target(target_id, message_query, user_id)
         if err is not None:
             return err
 
         with Database.transaction():
-            affected = ScheduledItem.filter("id", item_id).delete()
-            ScheduledItem.delete_embedding(cast(int, item_id))
+            affected = ScheduledItem.filter("id", item_id).filter("user_id", user_id).delete()
+            if affected:
+                ScheduledItem.delete_embedding(cast(int, item_id))
 
         if affected == 0:
             return ToolResult.err(
@@ -427,15 +430,15 @@ def _cancel(target_id: str, message_query: str) -> ToolResult:
         return ToolResult.err(f"Cancel failed: {e}", code="cancel-failed")
 
 
-def _set_enabled(target_id: str, message_query: str, *, enabled: bool) -> ToolResult:
+def _set_enabled(target_id: str, message_query: str, user_id: int, *, enabled: bool) -> ToolResult:
     verb = "enable" if enabled else "disable"
     try:
-        item_id, err = _resolve_pending_target(target_id, message_query)
+        item_id, err = _resolve_pending_target(target_id, message_query, user_id)
         if err is not None:
             return err
 
         with Database.transaction():
-            affected = ScheduledItem.filter("id", item_id).update(enabled=1 if enabled else 0)
+            affected = ScheduledItem.filter("id", item_id).filter("user_id", user_id).update(enabled=1 if enabled else 0)
 
         if affected == 0:
             return ToolResult.err(
@@ -446,7 +449,7 @@ def _set_enabled(target_id: str, message_query: str, *, enabled: bool) -> ToolRe
 
         logger.info(f"{LOG_PREFIX} {verb.capitalize()}d {item_id}")
         return ToolResult.ok(
-            {"status": "success", "action_performed": verb, "record": _fetch_item_record(item_id)},
+            {"status": "success", "action_performed": verb, "record": _fetch_item_record(item_id, user_id)},
             action=verb,
         )
 

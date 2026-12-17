@@ -32,8 +32,9 @@ class PimAgentConfig(ProcessorConfig):
 
     thinking_mode: ClassVar[str] = "low"
 
-    def __init__(self, policy_channel: "PolicyChannel") -> None:
+    def __init__(self, user_id: int, policy_channel: "PolicyChannel") -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.DELEGATE_PIM_AGENT.value,
             role="pim_agent",
             policy_channel=policy_channel,

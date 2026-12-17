@@ -4,7 +4,7 @@ import json
 import os
 from typing import ClassVar, cast
 
-from flask import send_file
+from flask import g, send_file
 from flask.typing import ResponseReturnValue
 
 from abilities.vision import VisionAbility
@@ -64,6 +64,8 @@ class ToolCallsImage(Action):
 
         call = ToolCall.get(cast("int", id))
         if call is None or call.tool_name != VisionAbility.NAME:
+            raise NotFoundError("Not found")
+        if not ToolCall.owned(cast("int", id), cast(int, g.user_id)):
             raise NotFoundError("Not found")
 
         source = _image_path(call)

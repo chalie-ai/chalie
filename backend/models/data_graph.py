@@ -21,7 +21,7 @@ class DataGraphRow(Model):
     kind-bound reads, and the post-commit FTS/vec write-sync."""
 
     __columns__: ClassVar[tuple[str, ...]] = (
-        "id", "kind", "key", "value", "storage_strength", "retrieval_weight",
+        "id", "user_id", "kind", "key", "value", "storage_strength", "retrieval_weight",
         "salience_score", "evidence_count", "first_seen_at", "last_confirmed_at",
         "last_accessed_at", "source", "deleted_at", "active", "indexed_at",
         "valid_from", "valid_to",
@@ -31,6 +31,7 @@ class DataGraphRow(Model):
     def get_table(cls) -> str:
         return "data_graph"
 
+    user_id: int
     kind: str
     key: str
     value: str | None
@@ -90,12 +91,15 @@ class DataGraphRow(Model):
         )
 
     @classmethod
-    def live(cls, kind: str | None = None) -> Query[Self]:
+    def live(cls, user_id: int, kind: str | None = None) -> Query[Self]:
         resolved = kind if kind is not None else cls.KIND
-        return cls.filter("kind", resolved).filter("active", 1).filter("deleted_at", None, "IS")
+        return (cls.filter("user_id", user_id)
+                   .filter("kind", resolved)
+                   .filter("active", 1)
+                   .filter("deleted_at", None, "IS"))
 
     @classmethod
-    def search(cls, query: str, k: int) -> list[Self]:
+    def search(cls, user_id: int, query: str, k: int) -> list[Self]:
         kind = cls.KIND
         safe = re.sub(r"[^\w\s]", " ", query or "")
         terms = " OR ".join(f'"{w}"*' for w in safe.split() if w)
@@ -106,9 +110,10 @@ class DataGraphRow(Model):
                 "SELECT d.* FROM data_graph_fts "
                 "JOIN data_graph d ON d.rowid = data_graph_fts.rowid "
                 "WHERE data_graph_fts MATCH ? AND d.kind = ? "
+                "AND d.user_id = ? "
                 "AND d.active = 1 AND d.deleted_at IS NULL "
                 "ORDER BY data_graph_fts.rank LIMIT ?",
-                (terms, kind, k),
+                (terms, kind, user_id, k),
             )
             return [cls.hydrate(row) for row in cursor.fetchall()]
         except Exception:
@@ -119,17 +124,17 @@ class DataGraphRow(Model):
 
     @classmethod
     def records_page(
-        cls, kind: str, q: str, limit: int, offset: int
+        cls, user_id: int, kind: str, q: str, limit: int, offset: int
     ) -> list[dict[str, object]]:
         cursor = cls._bound_connection().execute(
             "SELECT first_seen_at AS created, last_accessed_at AS last_accessed, "
             "key, value "
             "FROM data_graph "
-            "WHERE kind = ? AND active = 1 AND deleted_at IS NULL "
+            "WHERE user_id = ? AND kind = ? AND active = 1 AND deleted_at IS NULL "
             "AND (? = '' OR key LIKE ? OR value LIKE ?) "
             "ORDER BY last_accessed_at IS NULL, last_accessed_at DESC, first_seen_at DESC "
             "LIMIT ? OFFSET ?",
-            (kind, q, f"%{q}%", f"%{q}%", limit, offset),
+            (user_id, kind, q, f"%{q}%", f"%{q}%", limit, offset),
         )
         return [dict(row) for row in cursor.fetchall()]
 
