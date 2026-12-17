@@ -246,6 +246,11 @@ def fetch_gemini_models(api_key: str) -> tuple[list[dict[str, str | None]] | Non
         return None, "Gemini API request failed"
 
 
+def _is_bad_key_body(text: str) -> bool:
+    el = (text or '').lower()
+    return 'incorrect api key' in el or 'invalid api key' in el
+
+
 def fetch_openai_compatible_models(
     host: str, api_key: str,
     keep: Callable[[dict[str, object]], bool] | None = None,
@@ -263,7 +268,7 @@ def fetch_openai_compatible_models(
             headers=headers,
             timeout=_LIST_MODELS_TIMEOUT,
         )
-        if r.status_code in (401, 403):
+        if r.status_code in (401, 403) or (r.status_code == 400 and _is_bad_key_body(r.text)):
             return None, "Invalid API key"
         if not r.ok:
             return None, f"API returned {r.status_code}"
@@ -303,7 +308,7 @@ def fetch_codex_models() -> tuple[list[dict[str, str | None]] | None, str | None
 
 def map_api_error(error_str: str, platform: str, model: str) -> str:
     el = error_str.lower()
-    if any(k in el for k in ('authentication', 'auth_token', 'api_key', 'invalid_api', '401', 'unauthorized', 'invalid x-api-key')):
+    if any(k in el for k in ('authentication', 'auth_token', 'api_key', 'invalid_api', 'incorrect api key', 'invalid api key', '401', 'unauthorized', 'invalid x-api-key')):
         return "Invalid API key"
     if any(k in el for k in ('model_not_found', 'not found', 'does not exist', 'no such model', '404')):
         return f"Model '{model}' not found — check the model name"

@@ -140,3 +140,11 @@ MISTRAL_REASONING_EFFORTS: dict[ThinkingLevel, str] = {
     ThinkingLevel.HIGH: 'high',
     ThinkingLevel.MAX: 'high',
 }
+
+COMMANDCODE_REASONING_EFFORTS: dict[ThinkingLevel, str] = {
+    ThinkingLevel.NONE: 'off',
+    ThinkingLevel.LOW: 'low',
+    ThinkingLevel.MEDIUM: 'medium',
+    ThinkingLevel.HIGH: 'high',
+    ThinkingLevel.MAX: 'max',
+}
