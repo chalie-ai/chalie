@@ -14,6 +14,7 @@ class AccountResponse(Response):
     gender: str | None
     dob: str | None
     avatar: str
+    uploaded_avatar: str | None
     active: bool
     is_master: bool
     created_at: datetime | None

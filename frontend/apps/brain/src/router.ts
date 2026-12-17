@@ -67,6 +67,20 @@ export const router = createRouter({
       meta: { masterOnly: true },
     },
 
+    {
+      path: '/accounts/new',
+      name: 'account-new',
+      component: ProfileView,
+      meta: { masterOnly: true },
+    },
+
+    {
+      path: '/accounts/:id',
+      name: 'account',
+      component: ProfileView,
+      meta: { masterOnly: true },
+    },
+
     { path: '/capabilities', name: 'capabilities', component: CapabilitiesView },
 
     {
@@ -155,6 +169,10 @@ router.beforeEach(async (to) => {
       return { name: 'capabilities' };
     }
     return hardRedirect('/');
+  }
+
+  if (to.name === 'account' && accounts.account && String(to.params.id) === String(accounts.account.id)) {
+    return { name: 'profile' };
   }
 
   if (!has_providers) {

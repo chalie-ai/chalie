@@ -913,6 +913,8 @@ input[type='checkbox'] {
   align-items: center;
   justify-content: center;
   background: rgb(14 11 16 / 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .modal {

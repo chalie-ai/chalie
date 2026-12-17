@@ -113,6 +113,7 @@ class Accounts(Endpoint):
             gender=user.gender,
             dob=user.dob,
             avatar=user.avatar,
+            uploaded_avatar=AccountService.uploaded_avatar(cast(int, user.id), user.avatar),
             active=bool(user.active),
             is_master=user.is_master,
             created_at=parse_utc(user.created_at) if user.created_at is not None else None,

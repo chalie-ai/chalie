@@ -8,6 +8,7 @@ export interface Account {
   gender: string | null;
   dob: string | null;
   avatar: string;
+  uploaded_avatar: string | null;
   active: boolean;
   is_master: boolean;
   created_at: string | null;
@@ -33,6 +34,11 @@ interface SingleEnvelope<T> {
 export const accounts = {
   list(): Promise<Account[]> {
     return fetchAllPages<Account>('/api/accounts/all');
+  },
+
+  async get(id: string | number): Promise<Account> {
+    const body = await api.get<SingleEnvelope<Account>>(`/api/accounts/${id}`);
+    return body.result;
   },
 
   async create(input: AccountInput): Promise<CreatedAccount> {
