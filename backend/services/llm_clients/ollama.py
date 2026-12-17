@@ -129,14 +129,17 @@ class OllamaClient(ProviderClient):
 
     PLATFORM: ClassVar[str] = 'ollama'
     LABEL: ClassVar[str] = 'Ollama (local)'
+    GROUP: ClassVar[str] = 'local'
+    DESCRIPTION: ClassVar[str] = 'Runs on your computer'
     DEFAULT_BASE_URL: ClassVar[str] = 'http://localhost:11434'
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
     REQUIRES_KEY: ClassVar[bool] = False
     REQUIRES_HOST: ClassVar[bool] = True
 
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_ollama_models  # noqa: PLC0415
         return fetch_ollama_models(host or cls.DEFAULT_BASE_URL)
 
@@ -251,7 +254,7 @@ class OllamaClient(ProviderClient):
             raise ProviderResponseError(str(exc), response_code=0, provider='ollama') from exc
         except httpx.HTTPStatusError as exc:
             self._handle_http_error(exc)
-            raise  # pragma: no cover — _handle_http_error always raises
+            raise
 
     def get_context_limit(self) -> int | None:
         if hasattr(self, '_cached_context_limit'):

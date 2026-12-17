@@ -1,5 +1,3 @@
-"""Response DTOs for the provider model-listing and connectivity-test actions."""
-
 from __future__ import annotations
 
 from .response import Response
@@ -10,6 +8,7 @@ class ModelInfo(Response):
 
     id: str
     display_name: str | None = None
+    context_window: int | None = None
 
 
 class ListModelsResult(Response):
