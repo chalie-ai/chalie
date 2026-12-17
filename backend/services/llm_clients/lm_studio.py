@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 import requests as req
 
-from services.llm_clients.openai_compatible import OpenAICompatibleClient
+from services.llm_clients.openai_compatible import OpenAICompatibleClient, _positive_int
 
 _LIST_MODELS_TIMEOUT = 8
 
@@ -16,12 +16,6 @@ def _native_models_url(base: str) -> str:
         text = 'http://' + text
     origin = urlsplit(text)
     return f"{origin.scheme}://{origin.netloc}/api/v1/models"
-
-
-def _positive_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value if value > 0 else None
 
 
 def _entry_window(entry: dict[str, object]) -> int | None:
@@ -63,14 +57,14 @@ class LmStudioClient(OpenAICompatibleClient):
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_openai_compatible_models  # noqa: PLC0415
         base = host or cls.DEFAULT_BASE_URL
         try:
             entries = _native_entries(base)
         except Exception:
             return fetch_openai_compatible_models(base, api_key)
-        models: list[dict[str, str | None]] = []
+        models: list[dict[str, object]] = []
         for entry in entries:
             mid = entry.get('id')
             if not isinstance(mid, str) or not mid:
@@ -79,7 +73,7 @@ class LmStudioClient(OpenAICompatibleClient):
             models.append({
                 'id': mid,
                 'display_name': None,
-                'context_window': str(window) if window is not None else None,
+                'context_window': window,
             })
         return models, None
 
