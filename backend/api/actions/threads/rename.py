@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
-from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -11,8 +10,7 @@ from api.request import Request
 from api.request.thread_settings import ThreadRenameChange
 from api.response.threads import ThreadRename
 from api.thread_scope import ThreadScope
-from exceptions import NotFoundError, ThreadArchived
-from models.thread import Thread
+from services.thread_menu_service import ThreadMenuService
 
 
 class ThreadsRename(Action):
@@ -32,12 +30,8 @@ class ThreadsRename(Action):
     }
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
-        channel = ThreadScope.from_query().channel
+        scope = ThreadScope.from_query()
         change = cast("ThreadRenameChange", data)
         turn_id = cast("int", id)
-        thread = Thread.owned(channel, turn_id, cast(int, g.user_id))
-        if thread is not None and thread.archived:
-            raise ThreadArchived(channel, turn_id)
-        if not Thread.set_summary(channel, turn_id, change.name):
-            raise NotFoundError("Thread not found")
-        return ThreadRename(thread_id=turn_id, gist=change.name).single()
+        name = ThreadMenuService.rename(scope.config, turn_id, change.name)
+        return ThreadRename(thread_id=turn_id, gist=name).single()
