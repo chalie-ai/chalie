@@ -67,7 +67,7 @@ Every platform signs in the same way: OAuth 2.0 with short-lived access tokens a
 
 - Conversation data is scoped by thread (no cross-thread leakage in context assembly)
 - Threads, memories, lists, schedules, policies, personality, connections, usage and telemetry belong to one account; another account's rows answer as not found
-- Files, artifacts, the browser, providers and MCP servers are shared by every account on the box
+- Files, artifacts, the browser, skills, providers and MCP servers are shared by every account on the box
 
 ### Accounts are not a security boundary
 
