@@ -3,7 +3,7 @@ name: Build Apps
 on:
   push:
     branches: ['**']
-    paths: ['desktop/**', 'frontend/packages/shared/**']
+    paths: ['desktop/**']
   workflow_dispatch:
 
 permissions:
