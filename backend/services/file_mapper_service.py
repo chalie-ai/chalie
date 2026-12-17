@@ -209,8 +209,12 @@ class FileMapperService:
         return base.joinpath(*parts) if parts else base
 
     @classmethod
-    def get_avatar_path(cls, user_id: int) -> Path:
-        return cls._DATA_DIR / "avatars" / f"{user_id}.png"
+    def get_avatar_dir(cls, user_id: int) -> Path:
+        return cls._DATA_DIR / "avatars" / str(user_id)
+
+    @classmethod
+    def get_avatar_path(cls, user_id: int, token: str) -> Path:
+        return cls.get_avatar_dir(user_id) / f"{token}.png"
 
     @classmethod
     def validate_document_path(cls, full_path: str) -> bool:

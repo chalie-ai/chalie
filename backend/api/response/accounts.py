@@ -14,7 +14,7 @@ class AccountResponse(Response):
     gender: str | None
     dob: str | None
     avatar: str
-    uploaded_avatar: str | None
+    uploaded_avatars: list[str]
     active: bool
     is_master: bool
     provider_ids: list[int]

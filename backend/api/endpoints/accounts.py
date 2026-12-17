@@ -114,7 +114,7 @@ class Accounts(Endpoint):
             gender=user.gender,
             dob=user.dob,
             avatar=user.avatar,
-            uploaded_avatar=AccountService.uploaded_avatar(cast(int, user.id), user.avatar),
+            uploaded_avatars=AccountService.uploaded_avatars(cast(int, user.id)),
             active=bool(user.active),
             is_master=user.is_master,
             provider_ids=AccountProviderService().allowed_provider_ids(cast(int, user.id)),

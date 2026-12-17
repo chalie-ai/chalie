@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { Avatar, Icon } from '@chalie/shared';
 
-const props = defineProps<{ userId: number | null; modelValue: string; uploaded?: string | null }>();
+const props = defineProps<{ userId: number | null; modelValue: string; uploaded?: string[] }>();
 
 const emit = defineEmits<{
   'update:modelValue': [preset: string];
@@ -60,13 +60,14 @@ async function onFileChange(event: Event): Promise<void> {
     </div>
     <div class="avatar-picker__grid">
       <button
-        v-if="uploaded"
+        v-for="token in uploaded"
+        :key="token"
         type="button"
         class="avatar-picker__preset"
-        :class="{ 'avatar-picker__preset--selected': uploaded === modelValue }"
-        @click="emit('update:modelValue', uploaded)"
+        :class="{ 'avatar-picker__preset--selected': token === modelValue }"
+        @click="emit('update:modelValue', token)"
       >
-        <Avatar :user-id="userId ?? 0" :avatar="uploaded" :size="40" />
+        <Avatar :user-id="userId ?? 0" :avatar="token" :size="40" />
       </button>
       <button
         v-for="id in PRESET_IDS"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import shutil
 import string
 import time
 from collections.abc import Callable
@@ -116,7 +117,7 @@ class AccountService:
     ) -> None:
         AccountService._validate_profile(gender, dob, avatar)
         if avatar is not None and AccountService._UPLOADED_AVATAR.fullmatch(avatar):
-            if not FileMapperService.get_avatar_path(user_id).is_file():
+            if not FileMapperService.get_avatar_path(user_id, avatar).is_file():
                 raise ValueError("no uploaded picture")
         username = username.strip()
         if not username:
@@ -144,21 +145,23 @@ class AccountService:
             raise ValueError("only PNG uploads are accepted")
         if len(data) > _MAX_AVATAR_BYTES:
             raise ValueError(f"avatar must be {_MAX_AVATAR_BYTES // (1024 * 1024)} MiB or smaller")
-        path = FileMapperService.get_avatar_path(user_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        avatar = f"u{int(time.time())}"
+        folder = FileMapperService.get_avatar_dir(user_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        token = int(time.time() * 1000)
+        while FileMapperService.get_avatar_path(user_id, f"u{token}").exists():
+            token += 1
+        avatar = f"u{token}"
+        FileMapperService.get_avatar_path(user_id, avatar).write_bytes(data)
         User.update(user_id, avatar=avatar)
         return avatar
 
     @staticmethod
-    def uploaded_avatar(user_id: int, current: str) -> str | None:
-        path = FileMapperService.get_avatar_path(user_id)
-        if not path.is_file():
-            return None
-        if AccountService._UPLOADED_AVATAR.fullmatch(current):
-            return current
-        return f"u{int(path.stat().st_mtime)}"
+    def uploaded_avatars(user_id: int) -> list[str]:
+        folder = FileMapperService.get_avatar_dir(user_id)
+        if not folder.is_dir():
+            return []
+        tokens = [path.stem for path in folder.glob("u[0-9]*.png")]
+        return sorted(tokens, key=lambda token: int(token[1:]), reverse=True)
 
     @staticmethod
     def regenerate_password(user_id: int) -> str:
@@ -261,5 +264,5 @@ class AccountService:
         Websocket.disconnect_user(user_id)
         drop_capabilities(user_id)
         get_vault_service().drop_wrap(user_id)
-        FileMapperService.get_avatar_path(user_id).unlink(missing_ok=True)
+        shutil.rmtree(FileMapperService.get_avatar_dir(user_id), ignore_errors=True)
         User.remove(user_id)

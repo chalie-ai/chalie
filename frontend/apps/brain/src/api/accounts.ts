@@ -8,7 +8,7 @@ export interface Account {
   gender: string | null;
   dob: string | null;
   avatar: string;
-  uploaded_avatar: string | null;
+  uploaded_avatars: string[];
   active: boolean;
   is_master: boolean;
   provider_ids: number[];

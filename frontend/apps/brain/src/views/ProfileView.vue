@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon, LoadingSkeleton, useAccountStore } from '@chalie/shared';
 import { computed, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import type { Account, AccountInput } from '../api/accounts';
 import { accounts } from '../api/accounts';
 import { apiErrorMessage } from '../api/http';
@@ -68,7 +68,7 @@ function emptyAccount(): Account {
     gender: null,
     dob: null,
     avatar: `a${Math.floor(Math.random() * 12)}`,
-    uploaded_avatar: null,
+    uploaded_avatars: [],
     active: true,
     is_master: false,
     provider_ids: [],
@@ -91,7 +91,7 @@ function selfSource(): AccountSource {
     uploadAvatar: async (blob: Blob): Promise<Account> => {
       const { avatar: token } = await profile.uploadAvatar(blob);
       const current = account.value ?? emptyAccount();
-      return { ...current, avatar: token, uploaded_avatar: token };
+      return { ...current, avatar: token, uploaded_avatars: [token, ...current.uploaded_avatars] };
     },
     submit: save,
   };
@@ -359,6 +359,9 @@ async function toggleProvider(p: Provider, enabled: boolean): Promise<void> {
 
 <template>
   <div class="profile-page">
+    <RouterLink v-if="mode === 'member' || mode === 'new'" class="back-link" :to="{ name: 'accounts' }">
+      <Icon name="chevron-left" :size="16" /> Accounts
+    </RouterLink>
     <div class="panel-header">
       <h2>{{ headerTitle }}</h2>
       <div v-if="source.canManage && account !== null" class="panel-header-actions">
@@ -382,7 +385,7 @@ async function toggleProvider(p: Provider, enabled: boolean): Promise<void> {
       <h3 class="section-head">Avatar</h3>
       <AvatarPicker
         :model-value="avatar"
-        :uploaded="account.uploaded_avatar"
+        :uploaded="account.uploaded_avatars"
         :user-id="Number(account.id)"
         @update:model-value="onPickAvatar"
         @upload="onUploadAvatar"
@@ -458,6 +461,18 @@ async function toggleProvider(p: Provider, enabled: boolean): Promise<void> {
 
 <style scoped>
 .profile-page { max-width: 560px; }
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+  color: var(--muted);
+  font: 400 var(--fs-body)/1.3 var(--font-ui);
+  text-decoration: none;
+}
+
+.back-link:hover { color: var(--text); }
 
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 

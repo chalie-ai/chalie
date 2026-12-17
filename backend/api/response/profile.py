@@ -13,7 +13,7 @@ class ProfileDetailsResponse(Response):
     dob: str | None
     avatar: str
     is_master: bool
-    uploaded_avatar: str | None
+    uploaded_avatars: list[str]
 
 
 class ProfileAvatarResponse(Response):

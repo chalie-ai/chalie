@@ -8,7 +8,7 @@ export interface ProfileDetails {
   dob: string | null;
   avatar: string;
   is_master: boolean;
-  uploaded_avatar: string | null;
+  uploaded_avatars: string[];
 }
 
 export interface ProfileDetailsInput {

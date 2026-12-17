@@ -25,7 +25,7 @@ def profile_details(user: User) -> ProfileDetailsResponse:
         dob=user.dob,
         avatar=user.avatar,
         is_master=user.is_master,
-        uploaded_avatar=AccountService.uploaded_avatar(user_id, user.avatar),
+        uploaded_avatars=AccountService.uploaded_avatars(user_id),
     )
 
 

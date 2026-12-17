@@ -11,8 +11,22 @@ const wrapRef = ref<HTMLElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLElement | null>(null);
 const menuOpen = ref(false);
+const panelStyle = ref<Record<string, string>>({});
 
 const ITEM_SELECTOR = '[role^="menuitem"]:not(:disabled)';
+
+function updatePanelPosition(): void {
+  const rect = triggerRef.value?.getBoundingClientRect();
+  if (!rect) return;
+  panelStyle.value = {
+    top: `calc(${rect.bottom}px + var(--space-xs))`,
+    right: `${window.innerWidth - rect.right}px`,
+  };
+}
+
+function onWindowResize(): void {
+  if (menuOpen.value) updatePanelPosition();
+}
 
 function closeMenu(): void {
   menuOpen.value = false;
@@ -26,7 +40,10 @@ function focusFirstItem(): void {
 
 function toggleMenu(): void {
   menuOpen.value = !menuOpen.value;
-  if (menuOpen.value) focusFirstItem();
+  if (menuOpen.value) {
+    updatePanelPosition();
+    focusFirstItem();
+  }
 }
 
 function onMenuKeydown(e: KeyboardEvent): void {
@@ -37,16 +54,22 @@ function onMenuKeydown(e: KeyboardEvent): void {
 }
 
 function onDocumentClick(e: MouseEvent): void {
+  if (!menuOpen.value) return;
+  const path = e.composedPath();
   const wrap = wrapRef.value;
-  if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
+  const panel = menuRef.value;
+  const inside = (wrap && path.includes(wrap)) || (panel && path.includes(panel));
+  if (!inside) closeMenu();
 }
 
 onMounted(() => {
   document.addEventListener('click', onDocumentClick);
+  window.addEventListener('resize', onWindowResize);
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick);
+  window.removeEventListener('resize', onWindowResize);
 });
 
 function openProfile(): void {
@@ -75,24 +98,27 @@ function chooseLogout(): void {
       <Avatar :user-id="account.id" :avatar="account.avatar" :size="32" />
     </button>
 
-    <div
-      v-if="menuOpen"
-      ref="menuRef"
-      class="account-menu__panel"
-      role="menu"
-      aria-label="Account menu"
-      @click.stop
-      @keydown="onMenuKeydown"
-    >
-      <button type="button" class="account-menu__item" role="menuitem" @click="openProfile">
-        <Icon name="user" :size="16" />
-        <span class="account-menu__label">Profile</span>
-      </button>
-      <button type="button" class="account-menu__item" role="menuitem" @click="chooseLogout">
-        <Icon name="log-out" :size="16" />
-        <span class="account-menu__label">Log out</span>
-      </button>
-    </div>
+    <Teleport to="body">
+      <div
+        v-if="menuOpen"
+        ref="menuRef"
+        class="account-menu__panel"
+        :style="panelStyle"
+        role="menu"
+        aria-label="Account menu"
+        @click.stop
+        @keydown="onMenuKeydown"
+      >
+        <button type="button" class="account-menu__item" role="menuitem" @click="openProfile">
+          <Icon name="user" :size="16" />
+          <span class="account-menu__label">Profile</span>
+        </button>
+        <button type="button" class="account-menu__item" role="menuitem" @click="chooseLogout">
+          <Icon name="log-out" :size="16" />
+          <span class="account-menu__label">Log out</span>
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -108,10 +134,8 @@ function chooseLogout(): void {
   cursor: pointer;
 }
 .account-menu__panel {
-  position: absolute;
-  top: calc(100% + var(--space-xs));
-  right: 0;
-  z-index: 20;
+  position: fixed;
+  z-index: 200;
   display: flex;
   flex-direction: column;
   gap: 2px;
