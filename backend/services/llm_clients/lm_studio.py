@@ -11,10 +11,9 @@ _LIST_MODELS_TIMEOUT = 8
 
 
 def _native_models_url(base: str) -> str:
-    text = (base or '').strip()
-    if '://' not in text:
-        text = 'http://' + text
-    origin = urlsplit(text)
+    origin = urlsplit((base or '').strip())
+    if not origin.scheme or not origin.netloc:
+        raise ValueError("base URL has no scheme")
     return f"{origin.scheme}://{origin.netloc}/api/v1/models"
 
 

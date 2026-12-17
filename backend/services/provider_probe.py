@@ -369,6 +369,20 @@ def test_ollama_provider(host: str, model: str, start: float) -> ProviderTestOut
     )
 
 
+def _provider_error_text(exc: BaseException) -> str:
+    import openai as openai_mod  # noqa: PLC0415
+    parts = [str(exc)]
+    for candidate in (exc, exc.__cause__, exc.__context__):
+        if isinstance(candidate, openai_mod.APIStatusError):
+            for extra in (candidate.message, candidate.body):
+                if extra is None:
+                    continue
+                text = str(extra)
+                if text and text not in parts:
+                    parts.append(text)
+    return ' | '.join(parts)
+
+
 def test_api_provider(api_key: str | None, host: str | None, platform: str, model: str, start: float) -> ProviderTestOutcome:
     import time
 
@@ -401,7 +415,7 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
         latency_ms = int((time.time() - start) * 1000)
         return ProviderTestOutcome(success=True, model=model, latency_ms=latency_ms, message="Connected successfully")
     except Exception as e:
-        return ProviderTestOutcome(success=False, error=map_api_error(str(e), platform, model))
+        return ProviderTestOutcome(success=False, error=map_api_error(_provider_error_text(e), platform, model))
 
 def test_codex_provider(model: str, start: float) -> ProviderTestOutcome:
     import os
