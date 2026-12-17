@@ -11,7 +11,7 @@ export interface WsPingEvent {
   type: 'ping';
 }
 
-export type WsTurnStatus = 'updated' | 'deleted' | 'context_size';
+export type WsTurnStatus = 'updated' | 'deleted' | 'context_size' | 'streaming';
 export interface WsTurnSignal {
   status: WsTurnStatus;
   type?: string | null;

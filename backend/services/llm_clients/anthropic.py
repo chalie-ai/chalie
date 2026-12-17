@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 import logging
-import time
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Callable, ClassVar, NoReturn, Optional, cast
+from dataclasses import replace
+from typing import TYPE_CHECKING, ClassVar, Optional, cast
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -20,13 +21,7 @@ if TYPE_CHECKING:
 
 from configs.enums.thinking_level import ThinkingLevel
 from contracts.provider_client import ProviderClient
-from exceptions import (
-    ContextLimit,
-    ProviderResponseError,
-    RateLimitError,
-)
 from services.llm_clients.context_window import DEFAULT_WINDOW
-from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
     ANTHROPIC_ADAPTIVE_THINKING,
@@ -37,10 +32,10 @@ from services.llm_clients.thinking_map import (
     ANTHROPIC_THINKING_BUDGETS,
     ANTHROPIC_THINKING_BINDING_BETA,
 )
+from services.llm_transport import PlainTransport, ProviderHttpError, StreamDelta, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
-    is_token_limit_message,
     native_message,
     without_native,
 )
@@ -158,6 +153,25 @@ def _adaptive_thinking(binding: bool) -> dict[str, object]:
     return thinking
 
 
+def _uses_binding_beta(body: dict[str, object]) -> bool:
+    thinking = body.get('thinking')
+    return (
+        isinstance(thinking, dict)
+        and thinking.get('type') == 'adaptive'
+        and 'block_binding' in thinking
+    )
+
+
+def _payload_has_thinking(payload: dict[str, object]) -> bool:
+    content = payload.get('content')
+    if not isinstance(content, list):
+        return False
+    return any(
+        isinstance(block, dict) and block.get('type') == 'thinking'
+        for block in content
+    )
+
+
 def _native_message(response: "_anthropic_mod.types.Message") -> "_Msg":
     return {"role": "assistant", "content": [block.to_dict() for block in response.content]}
 
@@ -189,6 +203,12 @@ class AnthropicClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
+    STREAMS: ClassVar[bool] = True
+
+    RATE_LIMIT_PROVIDER: ClassVar[str] = 'anthropic'
+
+    TRANSPORT: ClassVar[type] = PlainTransport
+
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
@@ -199,10 +219,11 @@ class AnthropicClient(ProviderClient):
     def __init__(self, config: dict[str, object]) -> None:
         self._config = config
         self.model: str = cast(str, config.get('model', 'claude-haiku-4-5-20251001'))
-        self._abort = SocketAbort()
+        self.socket_abort = SocketAbort()
+        self._last_level: ThinkingLevel = ThinkingLevel.NONE
 
     def abort(self) -> None:
-        self._abort.abort()
+        self.socket_abort.abort()
 
     def _get_client(self) -> "_anthropic_mod.Anthropic":
         import anthropic
@@ -213,7 +234,7 @@ class AnthropicClient(ProviderClient):
             base_url=host if isinstance(host, str) and host else None,
             timeout=None,
             max_retries=0,
-            http_client=anthropic.DefaultHttpxClient(timeout=None, event_hooks=self._abort.hooks()),
+            http_client=anthropic.DefaultHttpxClient(timeout=None, event_hooks=self.socket_abort.hooks()),
             default_headers={"User-Agent": _app_user_agent()},
         )
 
@@ -272,91 +293,27 @@ class AnthropicClient(ProviderClient):
             'output_config': {'effort': effort},
         }
 
-    def _invoke_create(
-        self,
-        client: "_anthropic_mod.Anthropic",
-        create_kwargs: dict[str, object],
-        level: ThinkingLevel,
-    ) -> "_anthropic_mod.types.Message":
-        import anthropic  # noqa: PLC0415
-        thinking = create_kwargs.get('thinking')
-        use_beta = (
-            isinstance(thinking, dict)
-            and thinking.get('type') == 'adaptive'
-            and 'block_binding' in thinking
-        )
-        create = client.beta.messages.create if use_beta else client.messages.create
-        try:
-            if use_beta:
-                return cast(
-                    "Callable[..., _anthropic_mod.types.Message]",
-                    create,
-                )(**create_kwargs, betas=[ANTHROPIC_THINKING_BINDING_BETA])
-            return cast("Callable[..., _anthropic_mod.types.Message]", create)(**create_kwargs)
-        except anthropic.RateLimitError as exc:
-            raise RateLimitError(
-                str(exc), provider=self.PLATFORM, retry_after_s=retry_after_from_exc(exc),
-            ) from exc
-        except (anthropic.BadRequestError, anthropic.APIError) as exc:
-            status = getattr(exc, 'status_code', None)
-            if status == 413:
-                raise ContextLimit(
-                    f"Anthropic rejected payload (HTTP 413): {exc}",
-                    provider=self.PLATFORM,
-                ) from exc
-            if status == 400 and is_token_limit_message(str(exc)):
-                raise ContextLimit(
-                    f"Anthropic rejected prompt size (HTTP 400): {exc}",
-                    provider=self.PLATFORM,
-                ) from exc
-            error = str(exc).lower()
-            sent = 'thinking' in create_kwargs or 'output_config' in create_kwargs
-            if sent and any(term in error for term in ('thinking', 'effort', 'output_config')):
-                logger.info(
-                    "[THINKING] native flag rejected by provider=anthropic model=%s — retried without",
-                    self.model,
-                )
-                stripped = {k: v for k, v in create_kwargs.items() if k not in ('thinking', 'output_config')}
-                if level == ThinkingLevel.NONE and _thinking_shape(self.model)[1] == 'adaptive_low':
-                    stripped['output_config'] = {'effort': ANTHROPIC_EFFORTS[ThinkingLevel.LOW]}
-                try:
-                    return cast(
-                        "Callable[..., _anthropic_mod.types.Message]",
-                        client.messages.create,
-                    )(**stripped)
-                except (anthropic.BadRequestError, anthropic.APIError) as retry_exc:
-                    self._raise_mapped(retry_exc)
-            raise ProviderResponseError(
-                str(exc), response_code=status or 0, provider=self.PLATFORM,
-                retry_after_s=retry_after_from_exc(exc),
-            ) from exc
+    def _api_key(self) -> str:
+        from services.llm_service import _resolve_api_key  # noqa: PLC0415
+        return _resolve_api_key(self._config)
 
-    def _raise_mapped(self, exc: Exception) -> NoReturn:
-        import anthropic  # noqa: PLC0415
-        if isinstance(exc, anthropic.RateLimitError):
-            raise RateLimitError(
-                str(exc), provider=self.PLATFORM, retry_after_s=retry_after_from_exc(exc),
-            ) from exc
-        status = getattr(exc, 'status_code', None)
-        if status == 413:
-            raise ContextLimit(
-                f"Anthropic rejected payload (HTTP 413): {exc}",
-                provider=self.PLATFORM,
-            ) from exc
-        if status == 400 and is_token_limit_message(str(exc)):
-            raise ContextLimit(
-                f"Anthropic rejected prompt size (HTTP 400): {exc}",
-                provider=self.PLATFORM,
-            ) from exc
-        raise ProviderResponseError(
-            str(exc), response_code=status or 0, provider=self.PLATFORM,
-            retry_after_s=retry_after_from_exc(exc),
-        ) from exc
+    def _headers(self) -> dict[str, str]:
+        from services.llm_service import _app_user_agent  # noqa: PLC0415
+        return {
+            'x-api-key': self._api_key(),
+            'anthropic-version': '2023-06-01',
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': _app_user_agent(),
+        }
 
-    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
+    def _request_url(self, path: str) -> str:
+        host = cast(str, self._config.get('host') or '') or self.DEFAULT_BASE_URL or 'https://api.anthropic.com'
+        return f"{host.rstrip('/')}{path}"
+
+    def wire(self, dto: ProviderApiRequest) -> WireRequest:
+        self._last_level = dto.thinking_mode
         max_out = dto.resolve_max_tokens()
-
-        start = time.time()
 
         system = (
             [{"type": "text", "text": dto.system, "cache_control": {"type": "ephemeral"}}]
@@ -365,7 +322,7 @@ class AnthropicClient(ProviderClient):
         )
 
         messages = _anthropic_convert_messages(dto.messages, self.PLATFORM)
-        create_kwargs: dict[str, object] = {
+        body: dict[str, object] = {
             'model': self.model,
             'max_tokens': max_out,
             'system': system,
@@ -374,9 +331,111 @@ class AnthropicClient(ProviderClient):
             **self._thinking_native(dto.thinking_mode, max_out),
         }
 
-        with self._get_client() as client:
-            response = self._invoke_create(client, create_kwargs, dto.thinking_mode)
-        latency_ms = int((time.time() - start) * 1000)
+        use_beta = _uses_binding_beta(body)
+        headers = self._headers()
+        if use_beta:
+            headers['anthropic-beta'] = ANTHROPIC_THINKING_BINDING_BETA
+
+        return WireRequest(
+            url=self._request_url('/v1/messages?beta=true' if use_beta else '/v1/messages'),
+            headers=headers,
+            body=body,
+        )
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        return replace(wire, body={**wire.body, 'stream': True})
+
+    @staticmethod
+    def _fold_content(acc: dict[str, object]) -> list[dict[str, object]]:
+        content = acc.setdefault('content', [])
+        if not isinstance(content, list):
+            content = []
+            acc['content'] = content
+        return cast('list[dict[str, object]]', content)
+
+    @staticmethod
+    def _fold_block(acc: dict[str, object], index: object) -> Optional[dict[str, object]]:
+        if not isinstance(index, int):
+            return None
+        content = acc.get('content')
+        if not isinstance(content, list) or not 0 <= index < len(content):
+            return None
+        block = content[index]
+        return block if isinstance(block, dict) else None
+
+    @staticmethod
+    def _fold_block_delta(block: dict[str, object], delta: dict[str, object]) -> StreamDelta:
+        kind = delta.get('type')
+        if kind == 'text_delta':
+            text = delta.get('text')
+            if isinstance(text, str) and text:
+                block['text'] = str(block.get('text') or '') + text
+                return StreamDelta(text=text)
+        elif kind == 'thinking_delta':
+            part = delta.get('thinking')
+            if isinstance(part, str):
+                block['thinking'] = str(block.get('thinking') or '') + part
+                return StreamDelta(thinking=part)
+        elif kind == 'signature_delta':
+            signature = delta.get('signature')
+            if isinstance(signature, str):
+                block['signature'] = signature
+        elif kind == 'input_json_delta':
+            part = delta.get('partial_json')
+            if isinstance(part, str):
+                block['_partial_json'] = str(block.get('_partial_json') or '') + part
+        return StreamDelta()
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
+        kind = event.get('type')
+        if kind == 'message_start':
+            message = event.get('message')
+            if isinstance(message, dict):
+                acc.clear()
+                acc.update(cast('dict[str, object]', message))
+        elif kind == 'content_block_start':
+            block = event.get('content_block')
+            index = event.get('index')
+            if isinstance(block, dict) and isinstance(index, int) and index >= 0:
+                content = self._fold_content(acc)
+                while len(content) <= index:
+                    content.append({})
+                content[index] = block
+        elif kind == 'content_block_delta':
+            delta = event.get('delta')
+            block = self._fold_block(acc, event.get('index'))
+            if isinstance(delta, dict) and block is not None:
+                return self._fold_block_delta(block, cast('dict[str, object]', delta))
+        elif kind == 'content_block_stop':
+            block = self._fold_block(acc, event.get('index'))
+            if block is not None and '_partial_json' in block:
+                raw = block.pop('_partial_json')
+                try:
+                    block['input'] = json.loads(raw) if isinstance(raw, str) else {}
+                except ValueError:
+                    block['input'] = {}
+        elif kind == 'message_delta':
+            delta = event.get('delta')
+            if isinstance(delta, dict):
+                acc.update(cast('dict[str, object]', delta))
+            usage = event.get('usage')
+            base = acc.get('usage')
+            if isinstance(usage, dict) and isinstance(base, dict):
+                base.update(cast('dict[str, object]', usage))
+        return StreamDelta()
+
+    def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
+        from anthropic._models import construct_type  # noqa: PLC0415
+        from anthropic.types import Message  # noqa: PLC0415
+        from anthropic.types.beta import BetaMessage  # noqa: PLC0415
+
+        response = cast(
+            "_anthropic_mod.types.Message",
+            construct_type(
+                type_=BetaMessage if _payload_has_thinking(payload) else Message,
+                value=payload,
+            ),
+        )
         text, tool_calls, thinking_block = _parse_content_blocks(response.content)
         stop_reason = response.stop_reason
 
@@ -405,6 +464,22 @@ class AnthropicClient(ProviderClient):
             response_code=200,
             native=_native_message(response),
         )
+
+    def degrade(self, wire: WireRequest, err: ProviderHttpError) -> WireRequest | None:
+        body = wire.body
+        if not isinstance(body.get('thinking'), dict):
+            return None
+        error = str(err).lower()
+        if not any(term in error for term in ('thinking', 'effort', 'output_config')):
+            return None
+        logger.info(
+            "[THINKING] native flag rejected by provider=anthropic model=%s — retried without",
+            self.model,
+        )
+        stripped = {k: v for k, v in body.items() if k not in ('thinking', 'output_config')}
+        if self._last_level is ThinkingLevel.NONE and _thinking_shape(self.model)[1] == 'adaptive_low':
+            stripped['output_config'] = {'effort': ANTHROPIC_EFFORTS[ThinkingLevel.LOW]}
+        return replace(wire, body=stripped)
 
     def get_context_limit(self) -> int | None:
         if hasattr(self, '_cached_context_limit'):

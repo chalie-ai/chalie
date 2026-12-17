@@ -23,8 +23,10 @@ const props = withDefaults(
     stopControl?: boolean;
     ask?: InlineAsk | null;
     repliesLate?: boolean;
+    hideThinking?: boolean;
+    liveThinking?: string;
   }>(),
-  { pills: () => [], work: null, undoable: true, stopControl: true, ask: null, repliesLate: false },
+  { pills: () => [], work: null, undoable: true, stopControl: true, ask: null, repliesLate: false, hideThinking: false, liveThinking: '' },
 );
 
 const session = useSessionStore();
@@ -88,6 +90,8 @@ async function onStop(): Promise<void> {
     :work="work"
     :label="askLabel"
     :replies-late="repliesLate"
+    :hide-thinking="hideThinking"
+    :live-thinking="liveThinking"
     live
   >
     <span ref="rootRef" class="activity__controls">

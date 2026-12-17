@@ -10,8 +10,8 @@ import {
   refetchThread,
   registerSessionHooks,
 } from '../utils/driftDispatcher';
-import { reconcileCancelledTurn } from '../utils/cancelReconcile';
-import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
+import { keepOnCancel, reconcileCancelledTurn } from '../utils/cancelReconcile';
+import { clearDelegateFeeds, clearLiveTurn, liveTextFor } from '../utils/liveActTrail';
 import { turnSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
 import {
@@ -243,7 +243,15 @@ export const useSessionStore = defineStore('session', {
       const copy = target != null && dock ? getTurnEl(target, type, dock) : null;
       const handBack = copy == null || copy.querySelector('[data-dropped-on-cancel]') != null;
 
-      if (stopId != null && !(await this._stop(stopId, type))) return;
+      let undoKeep: (() => void) | null = null;
+      if (stopId != null && (liveTextFor(type, stopId)?.text ?? '') !== '') {
+        undoKeep = keepOnCancel(stopId, type);
+      }
+
+      if (stopId != null && !(await this._stop(stopId, type))) {
+        undoKeep?.();
+        return;
+      }
 
       const text = restoreText === FILE_PLACEHOLDER ? '' : restoreText;
 
@@ -252,7 +260,7 @@ export const useSessionStore = defineStore('session', {
         clearLiveTurn(type, stopId);
       }
 
-      if (handBack) {
+      if (stopId == null && handBack) {
         document.dispatchEvent(
           new CustomEvent('session:turn-interrupted', { detail: { text, turnId: dockScope } }),
         );
@@ -261,6 +269,11 @@ export const useSessionStore = defineStore('session', {
 
       if (stopId != null) {
         const removed = await reconcileCancelledTurn(stopId, type);
+        if (removed === true) {
+          document.dispatchEvent(
+            new CustomEvent('session:turn-interrupted', { detail: { text, turnId: dockScope } }),
+          );
+        }
         if (removed && isOpenPanelTurn(stopId, type)) this.closeThreadPanel();
       }
     },

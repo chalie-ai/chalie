@@ -11,6 +11,7 @@ class XaiClient(OpenAIResponsesClient):
     PLATFORM: ClassVar[str] = 'xai'
     LABEL: ClassVar[str] = 'xAI (Grok)'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.x.ai/v1'
+    RATE_LIMIT_PROVIDER: ClassVar[str] = 'xai'
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ('context_length',)
 

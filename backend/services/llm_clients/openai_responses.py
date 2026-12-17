@@ -3,13 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import time
-from typing import TYPE_CHECKING, Callable, cast
+from dataclasses import replace
+from typing import TYPE_CHECKING, ClassVar, cast
 
 if TYPE_CHECKING:
     from typing import Protocol
-
-    import openai as _openai_mod
 
     _Msg = dict[str, object]
 
@@ -37,6 +35,8 @@ if TYPE_CHECKING:
 
 from exceptions import ProviderResponseError
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
+from services.llm_clients.thinking_map import OPENAI_NONE_FALLBACK_EFFORT
+from services.llm_transport import ProviderHttpError, StreamDelta, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -86,15 +86,10 @@ def _responses_convert_messages(messages: "list[_Msg]", platform: str) -> "list[
     return result
 
 
-def _is_reasoning_rejection(exc: BaseException, create_kwargs: dict[str, object]) -> bool:
-    if 'reasoning' not in create_kwargs:
-        return False
-    text = str(exc).lower()
-    return 'reasoning' in text or 'effort' in text
-
-
 class OpenAIResponsesClient(OpenAICompatibleClient):
     """OpenAI / xAI Responses-API client; Chat Completions stay on the base client."""
+
+    RATE_LIMIT_PROVIDER: ClassVar[str] = OpenAICompatibleClient.PLATFORM
 
     def _build_responses_tools(self, tools: "list[_Msg]") -> "list[_Msg]":
         return [
@@ -108,39 +103,46 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             for t in tools
         ]
 
-    def _create_callable(self, client: "_openai_mod.OpenAI") -> "Callable[..., object]":
-        return cast("Callable[..., object]", client.responses.create)
-
-    def _rate_limit_provider(self) -> str:
-        return self.PLATFORM
-
     @staticmethod
-    def _effort_of(create_kwargs: dict[str, object]) -> object | None:
-        reasoning = create_kwargs.get('reasoning')
-        if isinstance(reasoning, dict):
-            return cast("dict[str, object]", reasoning).get('effort')
-        return None
+    def _without_thinking_body(body: dict[str, object]) -> dict[str, object]:
+        return {k: v for k, v in body.items() if k not in ('reasoning', 'include')}
 
-    @staticmethod
-    def _with_effort(create_kwargs: dict[str, object], effort: object) -> dict[str, object]:
-        create_kwargs['reasoning'] = {'effort': effort, 'summary': 'auto'}
-        create_kwargs['include'] = ['reasoning.encrypted_content']
-        return create_kwargs
+    def degrade(self, wire: WireRequest, err: ProviderHttpError) -> WireRequest | None:
+        from services.llm_service import _is_thinking_rejection  # noqa: PLC0415
 
-    @staticmethod
-    def _thinking_rejected(exc: BaseException, create_kwargs: dict[str, object]) -> bool:
-        return _is_reasoning_rejection(exc, create_kwargs)
+        body = wire.body
+        if not _is_thinking_rejection(err, body):
+            return None
+        reasoning = body.get('reasoning')
+        effort = cast('dict[str, object]', reasoning).get('effort') if isinstance(reasoning, dict) else None
+        if effort == 'none':
+            logger.info(
+                "[THINKING] native flag %r rejected by provider=%s model=%s — retried with minimal",
+                effort, self.PLATFORM, self.model,
+            )
+            return replace(
+                wire,
+                body={
+                    **self._without_thinking_body(body),
+                    'reasoning': {'effort': OPENAI_NONE_FALLBACK_EFFORT, 'summary': 'auto'},
+                    'include': ['reasoning.encrypted_content'],
+                },
+            )
+        if effort == OPENAI_NONE_FALLBACK_EFFORT:
+            logger.info(
+                "[THINKING] native flag %r rejected by provider=%s model=%s — retried without",
+                effort, self.PLATFORM, self.model,
+            )
+        else:
+            logger.warning(
+                "[THINKING] native flag %r rejected by provider=%s model=%s — "
+                "retried without, so this call ran at the vendor default",
+                effort, self.PLATFORM, self.model,
+            )
+        return replace(wire, body=self._without_thinking_body(body))
 
-    @staticmethod
-    def _without_thinking_keys(create_kwargs: dict[str, object]) -> dict[str, object]:
-        return {k: v for k, v in create_kwargs.items() if k not in ('reasoning', 'include')}
-
-    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        from services.llm_service import _strip_think_blocks  # noqa: PLC0415
-
-        start = time.time()
-
-        create_kwargs: dict[str, object] = {
+    def wire(self, dto: ProviderApiRequest) -> WireRequest:
+        body: dict[str, object] = {
             'model': self.model,
             'instructions': dto.system,
             'input': _responses_convert_messages(dto.messages, self.PLATFORM),
@@ -148,19 +150,47 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             'store': False,
         }
         if dto.tools:
-            create_kwargs['tools'] = self._build_responses_tools(dto.tools)
+            body['tools'] = self._build_responses_tools(dto.tools)
 
         effort = self._thinking_native(dto.thinking_mode)
         if effort:
-            create_kwargs['reasoning'] = {'effort': effort, 'summary': 'auto'}
-            create_kwargs['include'] = ['reasoning.encrypted_content']
+            body['reasoning'] = {'effort': effort, 'summary': 'auto'}
+            body['include'] = ['reasoning.encrypted_content']
         if dto.cache_prefix:
-            create_kwargs['prompt_cache_key'] = hashlib.sha256(
+            body['prompt_cache_key'] = hashlib.sha256(
                 f"{self.model}\n{dto.system}".encode()
             ).hexdigest()[:32]
 
-        with self._get_client() as client:
-            response = cast("_Response", self._invoke_create(client, create_kwargs))
+        return WireRequest(
+            url=self._request_url('/responses'),
+            headers=self._headers(),
+            body=body,
+        )
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        return replace(wire, body={**wire.body, 'stream': True})
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
+        kind = event.get('type')
+        delta = event.get('delta')
+        piece = delta if isinstance(delta, str) else ''
+        if kind == 'response.output_text.delta':
+            return StreamDelta(text=piece)
+        if kind in ('response.reasoning_summary_text.delta', 'response.reasoning_text.delta'):
+            return StreamDelta(thinking=piece)
+        if kind in ('response.completed', 'response.failed', 'response.incomplete'):
+            response = event.get('response')
+            if isinstance(response, dict):
+                acc.clear()
+                acc.update(cast('dict[str, object]', response))
+        return StreamDelta()
+
+    def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
+        from openai._models import construct_type  # noqa: PLC0415
+        from openai.types.responses import Response  # noqa: PLC0415
+        from services.llm_service import _strip_think_blocks  # noqa: PLC0415
+
+        response = cast("_Response", construct_type(type_=Response, value=payload))
 
         if response.status == 'failed':
             _error = response.error
@@ -169,8 +199,6 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
                 response_code=0,
                 provider=self.PLATFORM,
             )
-
-        latency_ms = int((time.time() - start) * 1000)
 
         text_parts: "list[str]" = []
         thinking_parts: "list[str]" = []

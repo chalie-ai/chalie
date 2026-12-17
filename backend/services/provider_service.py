@@ -12,6 +12,7 @@ from models.provider_response import ProviderResponse
 from services.llm_clients.call_watch import CallWatch
 from services.llm_clients.factory import build_client
 from services.llm_log_service import LlmLogService
+from services.llm_transport import StreamSinkLike, StreamTransport, StreamUnsupported
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -27,6 +28,9 @@ _LLM_SENTINEL_PATTERNS = (
 )
 
 _ATTEMPT_DEADLINES_S: tuple[int, ...] = (10 * 60, 15 * 60, 30 * 60, 30 * 60, 30 * 60)
+
+_NO_STREAM: set[tuple[object | None, str]] = set()
+_NO_STREAM_LOCK = threading.Lock()
 
 T = TypeVar("T")
 
@@ -46,12 +50,16 @@ class ProviderService:
         self.mp = mp
         self.aborted = threading.Event()
 
-    def send(self, request: ProviderRequest) -> ProviderResponse:
+    def send(
+        self, request: ProviderRequest, sink: StreamSinkLike | None = None,
+    ) -> ProviderResponse:
         config = self._select(request.type)
         window = _window_of(config)
         request.context_window = window
         try:
-            api_reply = ProviderService.call(config, cast("ProviderApiRequest", request), stop=self._stop_requested)
+            api_reply = ProviderService.call(
+                config, cast("ProviderApiRequest", request), stop=self._stop_requested, sink=sink,
+            )
         except ContextLimit as limit:
             limit.mp = self.mp
             limit.window = limit.window or window
@@ -61,8 +69,29 @@ class ProviderService:
     @staticmethod
     def call(
         config: dict[str, object], dto: ProviderApiRequest, stop: Callable[[], bool] | None = None,
+        sink: StreamSinkLike | None = None,
     ) -> ProviderApiResponse:
-        reply = ProviderService.run(config, lambda client: client.send(dto), stop)
+        def work(client: ProviderClient) -> ProviderApiResponse:
+            wire = client.wire(dto)
+            if sink is not None and client.STREAMS:
+                key = (config.get("id"), client.model)
+                with _NO_STREAM_LOCK:
+                    no_stream = key in _NO_STREAM
+                if not no_stream:
+                    try:
+                        return StreamTransport(sink).execute(client, wire)
+                    except StreamUnsupported as refused:
+                        with _NO_STREAM_LOCK:
+                            _NO_STREAM.add(key)
+                        logger.info(
+                            "[ProviderService] provider %s model %s does not stream — plain transport from now on",
+                            config.get("id"), client.model,
+                        )
+                        if refused.reply is not None:
+                            return refused.reply
+            return client.TRANSPORT().execute(client, wire)
+
+        reply = ProviderService.run(config, work, stop)
         LlmLogService.record(reply)
         return reply
 

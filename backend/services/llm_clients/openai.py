@@ -68,6 +68,7 @@ class OpenAIClient(OpenAIResponsesClient):
     PLATFORM: ClassVar[str] = 'openai'
     LABEL: ClassVar[str] = 'OpenAI'
     DEFAULT_BASE_URL: ClassVar[str] = ''
+    RATE_LIMIT_PROVIDER: ClassVar[str] = 'openai'
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
