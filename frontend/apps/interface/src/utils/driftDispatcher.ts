@@ -2,7 +2,7 @@ import type { DelegateRef, TurnExecutionState, WsPushEvent, WsTurnExecutionEvent
 import { useAsksStore } from '@chalie/shared';
 import { conversation as convoApi } from '../api/conversation';
 import { clearLiveTurn, finishLiveTool, setDelegateState, setLiveText, setLiveToolDelegate, settleLiveText, startLiveTool } from './liveActTrail';
-import { reconcileCancelledTurn } from './cancelReconcile';
+import { reconcileCancelledTurn, supersedeReconcile } from './cancelReconcile';
 import { isDelegateChannel } from './delegateChannel';
 import {
   findTurnType,
@@ -146,8 +146,8 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
         return true;
       }
       if (streamId != null) settleLiveText(type, turnId, streamId);
-      if (reloadShownTurn(changed, type)) return true;
-      void refetchThread(turnId, type);
+      const shown = reloadShownTurn(changed, type);
+      if (supersedeReconcile(turnId, type) || !shown) void refetchThread(turnId, type);
       return true;
     }
     case 'streaming': {
