@@ -1,14 +1,8 @@
-"""Personality service — 5-axis voice corpus singleton.
-
-``personality_service.get_voice()`` is the only call site that matters.
-Cached after first read; invalidated on ``set_tuple()``.
-"""
-
 import json
 import logging
 from typing import cast
 
-from models.setting import Setting
+from models.user import User
 from services.file_mapper_service import FileMapperService
 
 logger = logging.getLogger(__name__)
@@ -19,49 +13,50 @@ _VOICES_PATH = str(FileMapperService.get_backend_path("services", "personality",
 
 
 class PersonalityService:
+    """Per-account 5-axis personality tuples backed by users.personality."""
 
     def __init__(self) -> None:
         self._index = self._load_index()
-        self._voice: str | None = None
-        self._tuple: tuple[int, int, int, int, int] | None = None
+        self._voices: dict[int, str] = {}
+        self._tuples: dict[int, tuple[int, int, int, int, int]] = {}
 
-    def get_voice(self) -> str:
-        if self._voice is not None:
-            return self._voice
-        self._tuple = self._read_tuple()
-        self._voice = self._index.get(self._tuple) or self._index.get(
-            NEUTRAL, "Engage naturally as a peer.",
-        )
-        return self._voice
+    def get_voice(self, user_id: int) -> str:
+        if (voice := self._voices.get(user_id)) is not None:
+            return voice
+        tup = self.get_tuple(user_id)
+        voice = self._index.get(tup) or self._index.get(NEUTRAL, "Engage naturally as a peer.")
+        self._voices[user_id] = voice
+        return voice
 
-    def get_tuple(self) -> tuple[int, int, int, int, int] | None:
-        if self._tuple is not None:
-            return self._tuple
-        self.get_voice()
-        return self._tuple
+    def get_tuple(self, user_id: int) -> tuple[int, int, int, int, int]:
+        if (tup := self._tuples.get(user_id)) is not None:
+            return tup
+        tup = self._read_tuple(user_id)
+        self._tuples[user_id] = tup
+        return tup
 
-    def set_tuple(self, tup: tuple[int, int, int, int, int]) -> str:
+    def set_tuple(self, user_id: int, tup: tuple[int, int, int, int, int]) -> str:
         if len(tup) != 5 or any(v not in range(-2, 3) for v in tup):
             raise ValueError(f"Invalid personality tuple: {tup}")
-        Setting.set('personality', json.dumps(list(tup)))
-        self._tuple = tup
-        self._voice = self._index.get(tup) or self._index.get(
-            NEUTRAL, "Engage naturally as a peer.",
-        )
-        return self._voice
+        User.update(user_id, personality=json.dumps(list(tup)))
+        self._tuples[user_id] = tup
+        voice = self._index.get(tup) or self._index.get(NEUTRAL, "Engage naturally as a peer.")
+        self._voices[user_id] = voice
+        return voice
 
     def invalidate(self) -> None:
-        self._voice = None
-        self._tuple = None
+        self._voices.clear()
+        self._tuples.clear()
 
     def voice_for(self, tup: tuple[int, int, int, int, int]) -> str:
         return self._index.get(tup) or self._index.get(
             NEUTRAL, "Engage naturally as a peer.",
         )
 
-    def _read_tuple(self) -> tuple[int, int, int, int, int]:
+    def _read_tuple(self, user_id: int) -> tuple[int, int, int, int, int]:
         try:
-            raw = Setting.get_value('personality')
+            user = User.get(user_id)
+            raw = user.personality if user is not None else None
             if raw:
                 parsed = json.loads(raw)
                 if isinstance(parsed, list) and len(parsed) == 5:

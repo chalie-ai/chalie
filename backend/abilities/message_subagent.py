@@ -70,7 +70,8 @@ class MessageSubagentAbility(AgentAbility[AgentMessageParams]):
             return agent
         try:
             MessageProcessor.deliver(
-                agent_config(agent), params.message, role=self.bound().channel, thread_id=agent.turn_id,
+                agent_config(agent, self.bound().config.user_id), params.message,
+                role=self.bound().channel, thread_id=agent.turn_id,
                 tool_call_id=self.tool_call_id, origin=self.bound().origin,
             )
         except ThreadArchived:

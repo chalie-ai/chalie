@@ -202,7 +202,12 @@ class ImageSearchAbility(Ability[ImageSearchParamsBag]):
             if not content_type.startswith("image/"):
                 return None, f"{result['url']}: not an image ({content_type or 'unknown'})"
 
-            description = ImageDescription(dest, _VISION_PROMPT.format(query=query)).get_value()
+            mp = self.mp
+            if mp is None:
+                raise RuntimeError("ImageSearch dispatched without a bound MessageProcessor")
+            description = ImageDescription(
+                dest, _VISION_PROMPT.format(query=query), mp.config.user_id
+            ).get_value()
 
             verified: dict[str, object] = {**result, "verified": self._is_match(description)}
             return verified, None

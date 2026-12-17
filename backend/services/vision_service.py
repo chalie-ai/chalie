@@ -48,7 +48,7 @@ def send_images_with_config(config: Dict[str, object], images: List[Tuple[bytes,
         max_tokens=_PROBE_MAX_TOKENS,
     )
     try:
-        response = ProviderService.call(config, dto)
+        response = ProviderService.call(config, dto, user_id=None)
     except Exception as exc:
         logger.warning("[Vision] send_images_with_config failed: %s", exc)
         raise

@@ -18,6 +18,7 @@ from mcp.server import MCPServer
 from starlette.applications import Starlette
 
 from configs.channels import EAMPConfig
+from contracts.constants.auth import MASTER_USER_ID
 from exceptions import ProviderRetriesExhaustedError
 from models.setting import Setting
 
@@ -66,7 +67,7 @@ def create_mcp_server() -> MCPServer:
         logger.info("[MCP] talk_to_chalie: agent=%s project=%s", agent_name, project_or_task_name)
 
         def _run() -> str:
-            config = EAMPConfig(agent_name=agent_name, project=project_or_task_name)
+            config = EAMPConfig(MASTER_USER_ID, agent_name=agent_name, project=project_or_task_name)
             return MessageProcessor.deliver(config, message, role=config.role, wait=True).result()
 
         try:

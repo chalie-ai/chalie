@@ -136,6 +136,7 @@ class DispatchService:
 
     def _authorize(self, permission: str, callback: "Callable[[], str]", summary: str | None = None) -> str:
         return PolicyManager().authorize(
+            user_id=self.mp.config.user_id,
             channel=self.mp.config.policy_channel,
             permission=permission,
             callback=callback,

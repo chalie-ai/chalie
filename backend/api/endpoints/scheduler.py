@@ -4,6 +4,7 @@ import logging
 import threading
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.endpoint import DocumentedResponse, Endpoint
@@ -43,13 +44,13 @@ class Scheduler(Endpoint):
     }
 
     def get_all(self, page: int = 1, limit: int = 20) -> ResponseReturnValue:
-        items = [SchedulerItem.from_model(item) for item in ScheduledItem.recent()]
+        items = [SchedulerItem.from_model(item) for item in ScheduledItem.recent(cast(int, g.user_id))]
         total = len(items)
         start = (page - 1) * limit
         return SchedulerItem.listing(items[start : start + limit], page=page, limit=limit, total=total)
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        item = ScheduledItem.get(cast(int, id))
+        item = ScheduledItem.owned(cast(int, id), cast(int, g.user_id))
         if item is None:
             raise NotFoundError(_ITEM_NOT_FOUND)
         return SchedulerItem.from_model(item).single()
@@ -62,15 +63,16 @@ class Scheduler(Endpoint):
 
     def delete(self, id: int | str) -> ResponseReturnValue:
         item_id = cast(int, id)
-        item = ScheduledItem.get(item_id)
+        item = ScheduledItem.owned(item_id, cast(int, g.user_id))
         if item is None:
             raise NotFoundError(_ITEM_NOT_FOUND)
-        delete_scheduled_item(item_id)
+        delete_scheduled_item(item_id, cast(int, g.user_id))
         return "", 204
 
     def _create(self, dto: SchedulerItemRequest) -> ResponseReturnValue:
         start_at_utc = parse_local(dto.start_at) if dto.start_at else utc_now()
         item = ScheduledItem.create(
+            cast(int, g.user_id),
             message=dto.message,
             start_at=start_at_utc.isoformat(),
             cron_minute=dto.minute,
@@ -92,7 +94,7 @@ class Scheduler(Endpoint):
         return SchedulerItem.from_model(cast(ScheduledItem, saved)).single(), 201
 
     def _update(self, item_id: int, dto: SchedulerItemRequest) -> ResponseReturnValue:
-        item = ScheduledItem.get(item_id)
+        item = ScheduledItem.owned(item_id, cast(int, g.user_id))
         if item is None:
             raise NotFoundError(_ITEM_NOT_FOUND)
         item.start_at = parse_local(dto.start_at).isoformat() if dto.start_at else item.start_at

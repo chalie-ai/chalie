@@ -30,17 +30,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _validate_url_token(flask_request: object) -> str:
+def _validate_url_token(flask_request: object) -> tuple[str, int | None]:
     from flask import Request
     from services.auth_token_service import AuthTokenService
     from services.vault_service import get_vault_service
 
     raw = cast(Request, flask_request).args.get("access_token") or ""
-    if not raw or not AuthTokenService().validate_access(raw):
-        return "invalid"
+    user_id = AuthTokenService().validate_access(raw) if raw else None
+    if user_id is None:
+        return "invalid", None
     if not get_vault_service().is_unlocked():
-        return "vault_locked"
-    return "ok"
+        return "vault_locked", user_id
+    return "ok", user_id
 
 
 def _auth_error_message(status: str) -> str:
@@ -52,8 +53,8 @@ def _ws_handler(ws: object) -> None:
 
     ws_typed = cast(_WS, ws)
 
-    status = _validate_url_token(flask_request)
-    if status != "ok":
+    status, user_id = _validate_url_token(flask_request)
+    if status != "ok" or user_id is None:
         try:
             ws_typed.send(json.dumps({"type": "error", "message": _auth_error_message(status)}))
         except Exception:
@@ -69,13 +70,13 @@ def _ws_handler(ws: object) -> None:
     logger.debug("[WS] Connection established", extra={"connection_id": connection_id})
 
     socket = cast(_WebSocket, ws)
-    Websocket._connect(socket)
+    Websocket._connect(socket, user_id)
 
     try:
         while True:
             raw = ws_typed.receive(timeout=60)
             if raw is None:
-                Websocket.send_to(socket, WsMessage(type="ping"))
+                Websocket.send(socket, WsMessage(type="ping"))
                 continue
     except Exception as exc:
         logger.debug("[WS] Connection closed: %s", exc)
@@ -105,8 +106,8 @@ def _ws_browser_handler(ws: object, tab_id: str) -> None:
     from flask import request as flask_request
 
     ws_typed = cast(_WS, ws)
-    status = _validate_url_token(flask_request)
-    if status != "ok":
+    status, user_id = _validate_url_token(flask_request)
+    if status != "ok" or user_id is None:
         ws_typed.send(json.dumps({"type": "error", "message": _auth_error_message(status)}))
         ws_typed.close(reason=_CLOSE_FORBIDDEN, message="Unauthorized")
         return
@@ -122,6 +123,8 @@ def _ws_browser_handler(ws: object, tab_id: str) -> None:
 
     viewer = Viewer(tab)
     viewer.open()
+    socket = cast(_WebSocket, ws)
+    Websocket._connect(socket, user_id)
     sender = threading.Thread(target=stream, args=(ws_typed, viewer), name=f"browser-stream-{tab_id[:8]}",
                               daemon=True)
     sender.start()
@@ -131,6 +134,7 @@ def _ws_browser_handler(ws: object, tab_id: str) -> None:
             if raw is not None:
                 _forward(viewer, raw)
     finally:
+        Websocket._disconnect(socket)
         viewer.close()
         sender.join()
 

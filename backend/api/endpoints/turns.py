@@ -3,12 +3,13 @@ from __future__ import annotations
 import re
 from typing import ClassVar, cast
 
-from flask import request
+from flask import g, request
 from flask.typing import ResponseReturnValue
 
 from api.endpoint import DocumentedResponse, Endpoint
 from api.response.threads import Turn
 from exceptions import EndpointError, NotFoundError
+from models.transcript import Transcript
 from services.turn_serializer_service import get_service as _serializer
 
 _FIELD = re.compile(r"[a-z_][a-z0-9_]*")
@@ -33,7 +34,10 @@ class TurnsEndpoint(Endpoint):
     }
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        turn = _serializer().turn(cast("int", id), _fields())
+        transcript_id = cast("int", id)
+        if not Transcript.owned(transcript_id, cast(int, g.user_id)):
+            raise NotFoundError("Not found")
+        turn = _serializer().turn(transcript_id, _fields())
         if turn is None:
             raise NotFoundError("Not found")
         return Turn.model_validate(turn).single()

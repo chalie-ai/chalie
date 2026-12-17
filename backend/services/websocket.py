@@ -27,15 +27,15 @@ class _WebSocket(Protocol):
 
 
 class Websocket:
-    """The Chalie frontend websocket channel: registry, lifecycle, broadcast."""
+    """The Chalie frontend websocket channel: per-account registry, lifecycle, delivery."""
 
-    _connections: dict[_WebSocket, threading.Lock] = {}
+    _connections: dict[_WebSocket, tuple[threading.Lock, int]] = {}
     _lock = threading.Lock()
 
     @classmethod
-    def _connect(cls, ws: _WebSocket) -> None:
+    def _connect(cls, ws: _WebSocket, user_id: int) -> None:
         with cls._lock:
-            cls._connections[ws] = threading.Lock()
+            cls._connections[ws] = (threading.Lock(), user_id)
 
     @classmethod
     def _disconnect(cls, ws: _WebSocket) -> None:
@@ -84,19 +84,42 @@ class Websocket:
                     logger.debug("[WS] close after failed send: %s", exc)
 
     @staticmethod
-    def send_to(ws: _WebSocket, instance: JsonSerializable) -> None:
+    def send(ws: _WebSocket, instance: JsonSerializable) -> None:
         with Websocket._lock:
-            send_lock = Websocket._connections.get(ws)
-        if send_lock is None:
+            entry = Websocket._connections.get(ws)
+        if entry is None:
             return
-        Websocket._deliver([(ws, send_lock)], Websocket._payload(instance, None))
+        Websocket._deliver([(ws, entry[0])], Websocket._payload(instance, None))
 
     @staticmethod
-    def broadcast(instance: JsonSerializable | None, channel: str | None = None) -> None:
+    def send_to(user_id: int, instance: JsonSerializable | None, channel: str | None = None) -> None:
         if instance is None:
             return
         with Websocket._lock:
-            targets = list(Websocket._connections.items())
+            targets = [(ws, lock) for ws, (lock, owner) in Websocket._connections.items() if owner == user_id]
         if not targets:
             return
         Websocket._deliver(targets, Websocket._payload(instance, channel))
+
+    @staticmethod
+    def broadcast_all(instance: JsonSerializable | None, channel: str | None = None) -> None:
+        if instance is None:
+            return
+        with Websocket._lock:
+            targets = [(ws, lock) for ws, (lock, _) in Websocket._connections.items()]
+        if not targets:
+            return
+        Websocket._deliver(targets, Websocket._payload(instance, channel))
+
+    @classmethod
+    def disconnect_user(cls, user_id: int) -> None:
+        with cls._lock:
+            targets = [(ws, lock) for ws, (lock, owner) in cls._connections.items() if owner == user_id]
+            for ws, _ in targets:
+                cls._connections.pop(ws, None)
+        for ws, send_lock in targets:
+            try:
+                with send_lock:
+                    ws.close()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("[WS] close on account disconnect failed: %s", exc)

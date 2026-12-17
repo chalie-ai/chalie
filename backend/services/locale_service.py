@@ -3,14 +3,15 @@ from datetime import datetime, timezone
 from typing import cast
 from zoneinfo import ZoneInfo
 
+from contracts.constants.auth import MASTER_USER_ID
 from services.time_utils import utc_now, parse_utc
 
 logger = logging.getLogger(__name__)
 
-def read_locale_fields() -> dict[str, object]:
+def read_locale_fields(user_id: int) -> dict[str, object]:
     try:
         from services.telemetry_service import TelemetryService
-        telemetry = TelemetryService.read()
+        telemetry = TelemetryService.read(user_id)
         location = telemetry.location or {}
         fields: dict[str, object] = {
             "timezone": telemetry.timezone,
@@ -26,8 +27,8 @@ def read_locale_fields() -> dict[str, object]:
         return {}
 
 
-def get_timezone() -> ZoneInfo:
-    fields = read_locale_fields()
+def get_timezone(user_id: int) -> ZoneInfo:
+    fields = read_locale_fields(user_id)
     tz_name = fields.get("timezone")
     if tz_name:
         try:
@@ -37,8 +38,8 @@ def get_timezone() -> ZoneInfo:
     return ZoneInfo("UTC")
 
 
-def get_timezone_name() -> str:
-    fields = read_locale_fields()
+def get_timezone_name(user_id: int) -> str:
+    fields = read_locale_fields(user_id)
     return cast(str, fields.get("timezone")) or "UTC"
 
 
@@ -61,7 +62,7 @@ def format_date(dt: datetime | str | None, fmt: str = "%Y-%m-%d %H:%M", for_ui: 
         return None
 
     if for_ui:
-        dt = dt.astimezone(get_timezone())
+        dt = dt.astimezone(get_timezone(MASTER_USER_ID))
     else:
         dt = dt.astimezone(timezone.utc)
 
@@ -70,18 +71,18 @@ def format_date(dt: datetime | str | None, fmt: str = "%Y-%m-%d %H:%M", for_ui: 
 
 def to_local(dt: datetime | str) -> datetime:
     parsed = parse_utc(dt)
-    return parsed.astimezone(get_timezone())
+    return parsed.astimezone(get_timezone(MASTER_USER_ID))
 
 
 def local_now() -> datetime:
-    return utc_now().astimezone(get_timezone())
+    return utc_now().astimezone(get_timezone(MASTER_USER_ID))
 
 
 def parse_local(dt: datetime | str) -> datetime:
     if isinstance(dt, str):
         dt = datetime.fromisoformat(dt.strip())
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=get_timezone())
+        dt = dt.replace(tzinfo=get_timezone(MASTER_USER_ID))
     return dt.astimezone(timezone.utc)
 
 
@@ -104,5 +105,5 @@ def calculate_interval(
         raise ValueError(f"Unknown interval_type: {interval_type!r}. Use 'day', 'hour', or 'minute'.")
 
     next_utc = base + delta
-    next_local = next_utc.astimezone(get_timezone())
+    next_local = next_utc.astimezone(get_timezone(MASTER_USER_ID))
     return next_utc, next_local

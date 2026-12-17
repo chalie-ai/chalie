@@ -17,6 +17,7 @@ class WrappersEndpoint(Endpoint):
 
     id_type: ClassVar[type[int] | type[str]] = str
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = WrapperCreate
     response_dto = {
         "get_all": DocumentedResponse(Wrapper, listing=True),

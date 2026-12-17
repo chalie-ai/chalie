@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Optional, cast
 
+from contracts.constants.auth import MASTER_USER_ID
 from exceptions import VaultLockedError
 from services.database import Database
 from services.file_mapper_service import FileMapperService
@@ -39,7 +40,7 @@ _vault_state = _VaultState()
 
 @dataclass(frozen=True)
 class _VaultKeyMaterial:
-    """Password-protected key material for one vault generation."""
+    """Password-protected key material for one account's vault wrap."""
 
     salt: bytes
     kdf_algorithm: str
@@ -73,9 +74,9 @@ def _aesgcm_decrypt(key: bytes, nonce: bytes, ciphertext_tag: bytes) -> bytes:
 
 
 class VaultService:
-    """Envelope-encryption service backed by a password-derived master key."""
+    """Envelope encryption with one password-wrapped DEK copy per account."""
 
-    def initialize(self, password: str) -> None:
+    def initialize(self, user_id: int, password: str) -> None:
         dek = os.urandom(_DEK_SIZE)
         salt = os.urandom(_KDF_SALT_SIZE)
         nonce = os.urandom(_NONCE_SIZE)
@@ -89,21 +90,24 @@ class VaultService:
         km = _VaultKeyMaterial(
             salt, _KDF_ALGORITHM, _KDF_ITERATIONS, wrapped_dek, nonce, now_iso,
         )
-        self._persist_vault_config(km)
-        self._write_backup(km)
+        self._persist_vault_config(km, user_id)
+        self._write_backup(km, user_id)
 
+        _vault_state.dek = dek
+        self._write_key_file(dek, wrapped_dek)
         logger.info(
             "[Vault] Vault initialised — new DEK wrapped "
             "with password-derived KEK; key material backed up"
         )
 
-    def unlock(self, password: str) -> bool:
+    def unlock(self, user_id: int, password: str) -> bool:
         from cryptography.exceptions import InvalidTag
 
-        row = self._load_vault_config()
+        row = self._load_vault_config(user_id)
         if row is None:
             raise RuntimeError(
-                "[Vault] vault_config is empty — call initialize() before unlock()"
+                "[Vault] vault_config is empty for the account — call "
+                "initialize() before unlock()"
             )
 
         salt = bytes(cast(bytes, row["kdf_salt"]))
@@ -122,13 +126,14 @@ class VaultService:
             return False
 
         _vault_state.dek = dek
-        self._write_key_file(dek, wrapped_dek)
+        if user_id == MASTER_USER_ID:
+            self._write_key_file(dek, wrapped_dek)
         logger.info("[Vault] Vault unlocked — DEK cached in memory")
         return True
 
-    def unlock_or_restore(self, password: str) -> str:
+    def unlock_or_restore(self, user_id: int, password: str) -> str:
         try:
-            if self.unlock(password):
+            if self.unlock(user_id, password):
                 return OUTCOME_UNLOCKED
             logger.error(
                 "[Vault] Live vault_config did not unlock with the verified "
@@ -140,7 +145,7 @@ class VaultService:
                 "Attempting backup recovery."
             )
 
-        if self._restore_from_backup(password):
+        if self._restore_from_backup(user_id, password):
             return OUTCOME_RESTORED
 
         logger.error(
@@ -156,7 +161,7 @@ class VaultService:
             payload = path.read_bytes()
             if len(payload) != _KEY_FILE_SIZE:
                 return False
-            row = self._load_vault_config()
+            row = self._load_vault_config(MASTER_USER_ID)
             if row is None:
                 return False
             wrapped_dek = bytes(cast(bytes, row["wrapped_dek"]))
@@ -178,11 +183,29 @@ class VaultService:
     def is_unlocked(self) -> bool:
         return _vault_state.dek is not None
 
+    def add_wrap(self, user_id: int, password: str) -> None:
+        dek = _vault_state.dek
+        if dek is None:
+            raise VaultLockedError("Vault is locked — call unlock() before add_wrap()")
+        self._write_wrap(user_id, password, dek)
+
+    def drop_wrap(self, user_id: int) -> None:
+        with Database.transaction() as conn:
+            conn.execute("DELETE FROM vault_config WHERE user_id = ?", (user_id,))
+        for path in FileMapperService.list_vault_backups(user_id):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.warning("[Vault] Could not delete backup %s: %s", path, exc)
+        logger.warning("[Vault] Vault wrap for user %d removed", user_id)
+
     def get_state(self) -> str:
         if self.is_unlocked():
             return "unlocked"
         try:
-            row = self._load_vault_config()
+            row = Database.conn().execute(
+                "SELECT 1 FROM vault_config LIMIT 1"
+            ).fetchone()
             return "locked" if row is not None else "uninitialized"
         except Exception as exc:
             logger.warning("[Vault] get_state() failed: %s", exc)
@@ -194,10 +217,10 @@ class VaultService:
 
     def reset(self) -> None:
         with Database.transaction() as conn:
-            conn.execute("DELETE FROM vault_config WHERE id = 1")
+            conn.execute("DELETE FROM vault_config")
         _vault_state.dek = None
         FileMapperService.get_vault_key_path().unlink(missing_ok=True)
-        for path in FileMapperService.list_vault_backups():
+        for path in FileMapperService.list_vault_backups(MASTER_USER_ID):
             try:
                 path.unlink(missing_ok=True)
             except OSError as exc:
@@ -227,28 +250,52 @@ class VaultService:
     def decrypt_str(self, blob: bytes) -> str:
         return self.decrypt(blob).decode("utf-8")
 
-    def _load_vault_config(self) -> Optional[dict[str, object]]:
+    def _load_vault_config(
+        self, user_id: int
+    ) -> Optional[dict[str, object]]:
         row = Database.conn().execute(
             "SELECT kdf_salt, kdf_algorithm, kdf_iterations, "
             "wrapped_dek, dek_nonce, created_at, updated_at "
-            "FROM vault_config WHERE id = 1"
+            "FROM vault_config WHERE user_id = ?",
+            (user_id,),
         ).fetchone()
         return cast("dict[str, object] | None", row)
 
-    def _persist_vault_config(self, km: "_VaultKeyMaterial") -> None:
+    def _persist_vault_config(
+        self, km: "_VaultKeyMaterial", user_id: int
+    ) -> None:
         with Database.transaction() as conn:
-            conn.execute("DELETE FROM vault_config WHERE id = 1")
             conn.execute(
                 """
-                INSERT INTO vault_config
-                    (id, kdf_salt, kdf_algorithm, kdf_iterations,
+                INSERT OR REPLACE INTO vault_config
+                    (user_id, kdf_salt, kdf_algorithm, kdf_iterations,
                      wrapped_dek, dek_nonce, created_at, updated_at)
                 VALUES
-                    (1, ?, ?, ?, ?, ?, ?, ?)
+                    (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (km.salt, km.kdf_algorithm, km.kdf_iterations, km.wrapped_dek,
-                 km.nonce, km.created_at, km.created_at),
+                (user_id, km.salt, km.kdf_algorithm, km.kdf_iterations,
+                 km.wrapped_dek, km.nonce, km.created_at, km.created_at),
             )
+
+    def _write_wrap(self, user_id: int, password: str, dek: bytes) -> None:
+        salt = os.urandom(_KDF_SALT_SIZE)
+        nonce = os.urandom(_NONCE_SIZE)
+
+        kek = _derive_kek(password, salt)
+        wrapped_dek = _aesgcm_encrypt(kek, nonce, dek)
+
+        from services.time_utils import utc_now
+        now_iso = utc_now().isoformat()
+
+        km = _VaultKeyMaterial(
+            salt, _KDF_ALGORITHM, _KDF_ITERATIONS, wrapped_dek, nonce, now_iso,
+        )
+        self._persist_vault_config(km, user_id)
+        self._write_backup(km, user_id)
+        logger.info(
+            "[Vault] Vault wrap for user %d set — DEK re-wrapped "
+            "with password-derived KEK; key material backed up", user_id
+        )
 
     def _write_key_file(self, dek: bytes, wrapped_dek: bytes) -> None:
         path = FileMapperService.get_vault_key_path()
@@ -268,10 +315,11 @@ class VaultService:
         except OSError as exc:
             logger.error("[Vault] Failed to write key file %s: %s", path.name, exc)
 
-    def _write_backup(self, km: "_VaultKeyMaterial") -> None:
+    def _write_backup(self, km: "_VaultKeyMaterial", user_id: int) -> None:
         from services.time_utils import utc_now
 
         payload = {
+            "user_id": user_id,
             "kdf_salt": km.salt.hex(),
             "wrapped_dek": km.wrapped_dek.hex(),
             "dek_nonce": km.nonce.hex(),
@@ -284,10 +332,10 @@ class VaultService:
         os.chmod(secure_dir, _SECURE_DIR_MODE)
 
         stamp = utc_now().strftime("%Y%m%dT%H%M%S%f")
-        path = FileMapperService.get_vault_backup_path(stamp)
+        path = FileMapperService.get_vault_backup_path(user_id, stamp)
         suffix = 1
         while path.exists():
-            path = FileMapperService.get_vault_backup_path(f"{stamp}_{suffix}")
+            path = FileMapperService.get_vault_backup_path(user_id, f"{stamp}_{suffix}")
             suffix += 1
 
         tmp = path.with_name(path.name + ".tmp")
@@ -300,14 +348,14 @@ class VaultService:
         os.chmod(path, _SECURE_FILE_MODE)
         logger.info("[Vault] Key material backed up to %s", path.name)
 
-        for stale in FileMapperService.list_vault_backups()[_BACKUP_RETENTION:]:
+        for stale in FileMapperService.list_vault_backups(user_id)[_BACKUP_RETENTION:]:
             stale.unlink(missing_ok=True)
 
-    def _restore_from_backup(self, password: str) -> bool:
+    def _restore_from_backup(self, user_id: int, password: str) -> bool:
         from cryptography.exceptions import InvalidTag
         from services.time_utils import utc_now
 
-        for path in FileMapperService.list_vault_backups():
+        for path in FileMapperService.list_vault_backups(user_id):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 salt = bytes.fromhex(data["kdf_salt"])
@@ -335,9 +383,10 @@ class VaultService:
                 salt, kdf_algorithm, kdf_iterations, wrapped_dek, nonce,
                 utc_now().isoformat(),
             )
-            self._persist_vault_config(km)
+            self._persist_vault_config(km, user_id)
             _vault_state.dek = dek
-            self._write_key_file(dek, wrapped_dek)
+            if user_id == MASTER_USER_ID:
+                self._write_key_file(dek, wrapped_dek)
             logger.info(
                 "[Vault] Restored vault_config from backup %s — vault unlocked, "
                 "no data loss",

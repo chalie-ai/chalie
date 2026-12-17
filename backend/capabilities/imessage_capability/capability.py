@@ -114,8 +114,8 @@ def _outcome(done: subprocess.CompletedProcess[str]) -> str | None:
 
 class ImessageCapability(AbstractCapability):
 
-    def __init__(self) -> None:
-        super().__init__(_MANIFEST_PATH)
+    def __init__(self, user_id: int) -> None:
+        super().__init__(_MANIFEST_PATH, user_id)
         self._failure: str | None = None
 
     def get_id(self) -> str:

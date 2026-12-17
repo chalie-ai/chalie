@@ -213,7 +213,7 @@ async function loadSettings(): Promise<void> {
 
 async function loadModels(): Promise<void> {
   try {
-    models.value = await providers.all();
+    models.value = await providers.available();
   } catch (err) {
     console.warn('[InputDock] model list failed to load', err);
   }
@@ -497,7 +497,7 @@ onBeforeUnmount(() => {
           type="button"
           aria-haspopup="menu"
           :aria-expanded="menuOpen"
-          :disabled="!canPick"
+          :disabled="models == null || !canPick"
           @click.stop="toggleMenu"
         >
           <span class="model-select__swirl" aria-hidden="true"></span>

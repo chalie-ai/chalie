@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -18,7 +19,7 @@ from services.websocket import Websocket
 
 
 def _guard(channel: str, turn_id: int) -> Thread:
-    thread = Thread.of(channel, turn_id)
+    thread = Thread.owned(channel, turn_id, cast(int, g.user_id))
     if thread is None:
         raise NotFoundError("Thread not found")
     reason = ThreadArchiveService.refusal(channel, turn_id, "Fork")
@@ -43,5 +44,5 @@ class ThreadsFork(Action):
         scope = ThreadScope.from_query()
         turn_id = cast("int", id)
         forked = ThreadForkService.copy(scope.channel, turn_id, _guard)
-        Websocket.broadcast(TurnSignal.upserted(scope.type, forked.turn_id))
+        Websocket.send_to(cast(int, g.user_id), TurnSignal.upserted(scope.type, forked.turn_id))
         return ThreadFork(id=forked.id, turn_id=forked.turn_id, type=scope.type).single()

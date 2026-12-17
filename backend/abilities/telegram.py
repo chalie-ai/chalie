@@ -1,15 +1,3 @@
-"""TelegramAbility — message the user on Telegram through their own bot.
-
-Delegates to ``TelegramCapability`` via :class:`CapabilityAbility`. The one
-action, ``send``, goes to the one chat the capability recorded: a text, a
-voice note made from an audio file, or both. There is no recipient parameter,
-so this tool cannot message anyone else.
-
-With ``wait_for_reply`` the call goes on after sending until the user replies
-or the turn is stopped, and the reply is the result. The capability gets no
-MessageProcessor, so this ability hands it the turn's stop check.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -37,13 +25,9 @@ class TelegramAbility(CapabilityAbility):
         "Ask the user to set up Telegram under Capabilities in the Brain dashboard."
     )
 
-    # "" covers the omitted action, which DEFAULT_ACTION turns into send.
-    # Neither field is required on its own; run() asks for one of the two.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (), "send": ()}
 
     def classify_action(self, params: dict[str, object]) -> str:
-        """Every call that passes the pre-gate sends, so the permission is
-        always ``<name>.send``, with or without an ``action`` param."""
         return self.DEFAULT_ACTION
 
     def get_summary(self) -> str:
@@ -126,8 +110,6 @@ class TelegramAbility(CapabilityAbility):
         if isinstance(wait, ToolResult):
             return wait
         cap = self._connected_capability() if wait else None
-        # No wait, not connected, or an unknown action: the base sends, or
-        # returns its own error.
         if cap is None or self._resolve_action(params) not in self.ACTION_HANDLERS:
             return super().run(params)
         if self.mp is None:
@@ -150,7 +132,8 @@ class TelegramAbility(CapabilityAbility):
     def _connected_capability(self) -> TelegramCapability | None:
         from capabilities import load_capabilities  # noqa: PLC0415
 
-        cap = load_capabilities().get(self.CAPABILITY_KEY)
+        mp = self.mp
+        cap = load_capabilities(mp.config.user_id).get(self.CAPABILITY_KEY) if mp is not None else None
         if cap is None or not cap.is_connected():
             return None
         return cast("TelegramCapability", cap)

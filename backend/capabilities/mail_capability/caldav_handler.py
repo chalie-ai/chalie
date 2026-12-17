@@ -79,10 +79,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Optional library imports — graceful degradation
-# ---------------------------------------------------------------------------
-
 try:
     import caldav as _caldav_lib
     _CALDAV_AVAILABLE = True
@@ -97,34 +93,20 @@ except ImportError:  # pragma: no cover
     _icalendar_lib = cast("ModuleType", None)
     _ICALENDAR_AVAILABLE = False
 
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
-
 _CONNECT_TIMEOUT = 10
 _DEFAULT_PAST_DAYS = 30
 _DEFAULT_FUTURE_DAYS = 30
 
-# list_events window/limit defaults when the caller omits them.
 _LIST_DEFAULT_FUTURE_DAYS = 7
 _LIST_DEFAULT_LIMIT = 50
 _LIST_MAX_LIMIT = 200
 
-# Title→uid resolution scans a live window (no persisted mirror to query) so it
-# reaches both recently-past and comfortably-future events by their summary.
 _TITLE_MATCH_PAST_DAYS = 30
 _TITLE_MATCH_FUTURE_DAYS = 365
 
 _ERR_CALDAV_NOT_INSTALLED = "'caldav' package is not installed."
 _ERR_ICAL_NOT_INSTALLED = "'icalendar' package is not installed."
-# find_free_slots / get_attendees computed over the removed scheduled_items
-# mirror and have no live-CalDAV replacement in scope — they return this honest,
-# deliberate error rather than a stale free/busy result.
 _ERR_OP_UNSUPPORTED = "This calendar operation is not currently supported."
-
-# ---------------------------------------------------------------------------
-# Module-level helpers
-# ---------------------------------------------------------------------------
 
 
 def _make_date_utc(d: object) -> _dt_module.datetime:
@@ -137,16 +119,10 @@ def _make_date_utc(d: object) -> _dt_module.datetime:
     return parse_utc(cast("_dt_module.datetime | str", d))
 
 
-# ---------------------------------------------------------------------------
-# Handler class
-# ---------------------------------------------------------------------------
-
-
 class CaldavHandler:
 
-    # ------------------------------------------------------------------
-    # Server connection
-    # ------------------------------------------------------------------
+    def __init__(self, user_id: int) -> None:
+        self._user_id = user_id
 
     def open_client(self, url: str, username: str, password: str) -> "_CalDAVClient":
         if not _CALDAV_AVAILABLE:
@@ -154,10 +130,6 @@ class CaldavHandler:
         return cast("_CalDAVClient", cast("Callable[..., object]", _caldav_lib.DAVClient)(
             url=url, username=username, password=password, timeout=_CONNECT_TIMEOUT
         ))
-
-    # ------------------------------------------------------------------
-    # Ingest
-    # ------------------------------------------------------------------
 
     def ingest(
         self,
@@ -206,16 +178,12 @@ class CaldavHandler:
             from capabilities.contact_resolver import index_person
             for event in all_events:
                 for attendee in cast("list[str]", event.get("attendees", [])):
-                    index_person(attendee, source="caldav")
+                    index_person(self._user_id, attendee, source="caldav")
         except Exception as exc:
             logger.debug("[caldav_handler] contact indexing skipped: %s", exc)
 
         logger.info("[caldav_handler] ingest complete — %d events", len(all_events))
         return all_events
-
-    # ------------------------------------------------------------------
-    # Event parsing
-    # ------------------------------------------------------------------
 
     def parse_event(self, raw_event: object, calendar_name: str) -> list[dict[str, object]]:
         results: list[dict[str, object]] = []
@@ -296,10 +264,6 @@ class CaldavHandler:
             })
 
         return results
-
-    # ------------------------------------------------------------------
-    # Tool handlers — server mutations (client passed in)
-    # ------------------------------------------------------------------
 
     def create_event(self, client: "_CalDAVClient", params: dict[str, object]) -> dict[str, object]:
         if not _CALDAV_AVAILABLE:
@@ -486,13 +450,7 @@ class CaldavHandler:
             logger.exception("[caldav_handler] delete_event failed: %s", exc)
             return {"error": str(exc)}
 
-    # ------------------------------------------------------------------
-    # Tool handlers — live reads (query the CalDAV server directly)
-    # ------------------------------------------------------------------
-
     def list_events(self, client: "_CalDAVClient", params: dict[str, object]) -> dict[str, object]:
-        """List events in a window (default: now .. +7d), soonest first, capped by
-        ``limit`` (default 50, max 200). Datetimes are serialized to ISO strings."""
         if not _CALDAV_AVAILABLE:
             return {"error": _ERR_CALDAV_NOT_INSTALLED}
         if not _ICALENDAR_AVAILABLE:
@@ -512,7 +470,6 @@ class CaldavHandler:
             return {"error": str(exc)}
 
     def get_event(self, client: "_CalDAVClient", params: dict[str, object]) -> dict[str, object]:
-        """Fetch one event by ``uid``, or by ``title`` (unique live substring match)."""
         if not _CALDAV_AVAILABLE:
             return {"error": _ERR_CALDAV_NOT_INSTALLED}
         if not _ICALENDAR_AVAILABLE:
@@ -539,13 +496,8 @@ class CaldavHandler:
             logger.exception("[caldav_handler] get_event failed: %s", exc)
             return {"error": str(exc)}
 
-    # ------------------------------------------------------------------
-    # Read helpers
-    # ------------------------------------------------------------------
-
-    @staticmethod
     def _resolve_window(
-        params: dict[str, object],
+        self, params: dict[str, object]
     ) -> tuple[_dt_module.datetime, _dt_module.datetime]:
         now = utc_now()
         raw_from = (cast(str, params.get("date_from")) or "").strip()
@@ -553,26 +505,16 @@ class CaldavHandler:
         start = parse_utc(raw_from) if raw_from else now
         if raw_to:
             end = parse_utc(raw_to)
-            # A date-only upper bound should cover the WHOLE day, else events later
-            # that day are missed. CalendarAbility resolves bare dates (e.g. '2026-07-19')
-            # to LOCAL midnight in the user's timezone and converts to UTC — so for a
-            # +02:00 user '2026-07-19' becomes 2026-07-18T22:00:00Z, which is NOT
-            # midnight UTC but IS midnight locally. Detect the date-only signal by
-            # checking both UTC midnight AND local-midnight (the latter being the
-            # canonical "bare date" signal). An explicit local time (e.g. 08:30) must
-            # stay as-is.
             _extended = False
             if end.hour == 0 and end.minute == 0 and end.second == 0:
                 _extended = True
             else:
-                # Try the local-timezone check; fall back silently on any failure so
-                # locale lookups can never break window resolution.
                 try:
-                    from zoneinfo import ZoneInfo  # stdlib
+                    from zoneinfo import ZoneInfo
 
                     from services.locale_service import get_timezone_name
 
-                    tz = ZoneInfo(get_timezone_name())
+                    tz = ZoneInfo(get_timezone_name(self._user_id))
                     local_end = end.astimezone(tz)
                     if (
                         local_end.hour == 0
@@ -588,8 +530,6 @@ class CaldavHandler:
             end = start + timedelta(days=_LIST_DEFAULT_FUTURE_DAYS)
         else:
             end = now + timedelta(days=_LIST_DEFAULT_FUTURE_DAYS)
-        # A lone past upper bound (start defaults to now) would invert the window and
-        # be handed straight to date_search — swap so the query is always valid.
         if start > end:
             start, end = end, start
         return start, end
@@ -641,9 +581,6 @@ class CaldavHandler:
     def _events_matching_title(
         self, client: "_CalDAVClient", title: str
     ) -> list[dict[str, object]]:
-        """Client-side substring match over a live window — there is no persisted
-        mirror to query. Recurrence occurrences sharing a uid collapse to a single
-        representative (the soonest upcoming occurrence)."""
         now = utc_now()
         start = now - timedelta(days=_TITLE_MATCH_PAST_DAYS)
         end = now + timedelta(days=_TITLE_MATCH_FUTURE_DAYS)
@@ -658,10 +595,6 @@ class CaldavHandler:
     def _resolve_write_uid(
         self, client: "_CalDAVClient", params: dict[str, object]
     ) -> tuple[str, dict[str, object] | None]:
-        """Return ``(uid, error)``. An explicit ``uid`` passes straight through;
-        otherwise resolve a UNIQUE ``title`` substring match over the live window.
-        Absent target or an ambiguous match returns an error dict (with
-        candidates) and an empty uid."""
         uid = (cast(str, params.get("uid")) or "").strip()
         if uid:
             return uid, None
@@ -679,11 +612,6 @@ class CaldavHandler:
     def _representative_per_uid(
         events: list[dict[str, object]], now: _dt_module.datetime
     ) -> list[dict[str, object]]:
-        """Collapse recurrence occurrences (one uid, many expanded VEVENTs) to ONE
-        representative each — the soonest upcoming occurrence, or the most recent
-        past one when the whole series is behind us — so a title match surfaces the
-        occurrence a user means, not a stale month-old expansion. Uid-less events
-        pass through untouched."""
         groups: dict[str, list[dict[str, object]]] = {}
         order: list[str] = []
         out: list[dict[str, object]] = []
@@ -709,9 +637,6 @@ class CaldavHandler:
 
     @staticmethod
     def _ambiguous_title_error(title: str, matches: list[dict[str, object]]) -> str:
-        """One self-contained error string naming each candidate's uid — the model
-        disambiguates from this alone (``ToolResult.err`` carries only a message, no
-        structured candidate list)."""
         listed = "; ".join(
             f"{str(e.get('summary', 'No title'))!r} (uid {e.get('uid', '')})"
             for e in matches[:10]
@@ -729,14 +654,6 @@ class CaldavHandler:
             if isinstance(value, _dt_module.datetime):
                 out[key] = value.isoformat()
         return out
-
-    # ------------------------------------------------------------------
-    # Tool handlers — free/busy + attendee resolution (out of scope)
-    #
-    # Both computed over the removed scheduled_items mirror and have no
-    # live-CalDAV replacement in scope. They stay registered but return an
-    # honest "unsupported" error rather than a stale result.
-    # ------------------------------------------------------------------
 
     def find_free_slots(self, params: dict[str, object]) -> dict[str, object]:  # noqa: ARG002
         return {"error": _ERR_OP_UNSUPPORTED}

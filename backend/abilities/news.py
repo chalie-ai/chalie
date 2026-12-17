@@ -1,5 +1,5 @@
 import logging
-from typing import ClassVar, Optional, cast
+from typing import TYPE_CHECKING, ClassVar, Optional, cast
 
 from abilities._ability import Ability
 from configs.enums.ability_category import AbilityCategory
@@ -11,6 +11,9 @@ from services import news_sources
 from services.news_service import NewsService
 from services.telemetry_service import TelemetryService
 from exceptions import NewsFetchError
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +95,8 @@ class NewsAbility(Ability[NewsParamsBag]):
     def run(self, params: NewsParamsBag) -> ToolResult:
         query = params.query
         category = params.category
-        location_name = TelemetryService.read().location_name or ""
+        mp = cast("MessageProcessor", self.mp)
+        location_name = TelemetryService.read(mp.config.user_id).location_name or ""
         country = location_name.rsplit(",", 1)[-1].strip() if location_name else ""
 
         svc = self._get_service()

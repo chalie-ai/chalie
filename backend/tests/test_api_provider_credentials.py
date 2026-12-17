@@ -10,6 +10,7 @@ from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
 
 import services.vault_service as _vault_mod
+from contracts.constants.auth import MASTER_USER_ID
 from services.vault_service import _vault_state, get_vault_service
 
 _STORED_KEY = "sk-stored-credential-001"
@@ -17,8 +18,8 @@ _STORED_KEY = "sk-stored-credential-001"
 
 def _unlock_vault(password: str = "test-password") -> None:
     vault = get_vault_service()
-    vault.initialize(password)
-    vault.unlock(password)
+    vault.initialize(MASTER_USER_ID, password)
+    vault.unlock(MASTER_USER_ID, password)
 
 
 def _result(resp: TestResponse) -> "dict[str, object]":

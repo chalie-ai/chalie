@@ -10,6 +10,7 @@ class LlmCallLog(Model):
 
     __columns__: ClassVar[tuple[str, ...]] = (
         "id",
+        "user_id",
         "provider",
         "model",
         "tokens_input",
@@ -17,6 +18,8 @@ class LlmCallLog(Model):
         "tokens_cache",
         "created_at",
     )
+
+    user_id: int | None
 
     @classmethod
     def get_table(cls) -> str:

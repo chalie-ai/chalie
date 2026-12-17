@@ -13,14 +13,17 @@ class CapabilitySyncJob(IdleGatedJob):
     name = "capability_sync"
 
     def _run(self) -> str:
-        """Invoked by ScheduledJob.execute once the cron gate passes."""
         from capabilities import load_capabilities  # noqa: PLC0415
+        from models.user import User
 
         synced = []
-        for cap in load_capabilities().values():
-            if cap.is_connected():
-                cap.monitor()
-                synced.append(cap.get_id())
+        for user in User.ordered():
+            if user.id is None:
+                continue
+            for cap in load_capabilities(int(user.id)).values():
+                if cap.is_connected():
+                    cap.monitor()
+                    synced.append(cap.get_id())
         return (
             f"synced: {', '.join(synced)}" if synced else "no connected capabilities"
         )

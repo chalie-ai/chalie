@@ -1,5 +1,4 @@
-"""SaveSynthesis — persist a versioned user-synthesis snapshot."""
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
@@ -8,10 +7,13 @@ from contracts.params.param_bag import ParamBag
 from contracts.params.save_synthesis_params_bag import SaveSynthesisParamsBag
 from models.user_synthesis import UserSynthesisRow
 
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
+
 
 class SaveSynthesis(Ability[SaveSynthesisParamsBag]):
     SYSTEM = True
-    DISCOVERABLE: ClassVar[bool] = False  # synthesis-write tool; pinned on the user-synthesis config only
+    DISCOVERABLE: ClassVar[bool] = False
     NAME: ClassVar[str] = "save_synthesis"
 
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
@@ -54,7 +56,9 @@ class SaveSynthesis(Ability[SaveSynthesisParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: SaveSynthesisParamsBag) -> ToolResult:
-        UserSynthesisRow.write(params.summary)
-        row = UserSynthesisRow.latest()
+        mp = cast("MessageProcessor", self.mp)
+        user_id = mp.config.user_id
+        UserSynthesisRow.write(user_id, params.summary)
+        row = UserSynthesisRow.latest(user_id)
         version = row.version if row is not None else 1
         return ToolResult.ok(f"Synthesis saved (version {version}).")

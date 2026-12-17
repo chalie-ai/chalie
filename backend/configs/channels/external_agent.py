@@ -18,8 +18,9 @@ class EAMPConfig(ProcessorConfig):
     _agent_name: str
     _project: str
 
-    def __init__(self, agent_name: str, project: str) -> None:
+    def __init__(self, user_id: int, agent_name: str, project: str) -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.for_external_agent(agent_name),
             role="external_agent",
             policy_channel=PolicyChannel.EXTERNAL_AGENT,

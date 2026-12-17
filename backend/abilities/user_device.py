@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
@@ -6,6 +6,9 @@ from configs.enums.ability_category import AbilityCategory
 from contracts.params.param_bag import ParamBag
 from contracts.params.user_device_params_bag import UserDeviceParamsBag
 from services.telemetry_service import TelemetryService
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 
 class UserDeviceAbility(Ability[UserDeviceParamsBag]):
@@ -46,7 +49,8 @@ class UserDeviceAbility(Ability[UserDeviceParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: UserDeviceParamsBag) -> ToolResult:
-        snapshot = TelemetryService.read().as_dict()
+        mp = cast("MessageProcessor", self.mp)
+        snapshot = TelemetryService.read(mp.config.user_id).as_dict()
         payload = {key: value for key, value in snapshot.items() if not key.startswith("_")}
         if not payload:
             return ToolResult.no_results(

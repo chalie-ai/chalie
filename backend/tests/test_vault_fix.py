@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import services.vault_service as _vault_mod
+from contracts.constants.auth import MASTER_USER_ID
 from services.file_mapper_service import FileMapperService
 from services.provider_db_service import ProviderDbService
 from services.vault_service import _vault_state
@@ -45,7 +46,7 @@ class TestVaultBackupWrite:
         cap = _vault_mod._BACKUP_RETENTION
         vault = _vault_mod.get_vault_service()
         for _ in range(cap + 3):
-            vault.initialize("strongpassword99")
+            vault.initialize(MASTER_USER_ID, "strongpassword99")
 
         backups = _backups(secure_dir)
         assert len(backups) == cap, f"only the newest {cap} backups must be retained, got {len(backups)}"
@@ -62,8 +63,8 @@ class TestProviderDecryptTolerance:
         self, db: sqlite3.Connection, store: object
     ) -> None:
         vault = _vault_mod.get_vault_service()
-        vault.initialize("correct-password-123")
-        vault.unlock("correct-password-123")
+        vault.initialize(MASTER_USER_ID, "correct-password-123")
+        vault.unlock(MASTER_USER_ID, "correct-password-123")
 
         good_key_plaintext = "sk-good-key-abc123"
         good_key_encrypted = base64.b64encode(

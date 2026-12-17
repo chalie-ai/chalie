@@ -18,6 +18,7 @@ from abilities._result import ToolResult
 from configs.enums.config_type import ConfigTypeEnum
 from exceptions import ThreadArchived
 from models.agent import Agent
+from models.thread import Thread
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
@@ -153,21 +154,20 @@ def replying_tools(tool_name: str) -> tuple[str, ...]:
     return (ability.NAME, *ability.FOLLOW_UP_TOOLS)
 
 
-def agent_config(agent: Agent) -> "ProcessorConfig":
+def agent_config(agent: Agent, user_id: int) -> "ProcessorConfig":
     from abilities._registry import AbilityRegistry  # noqa: PLC0415
     from configs.channels import UserConfig  # noqa: PLC0415
 
     delegate = AbilityRegistry.get(agent.type)
     if not isinstance(delegate, DelegateAbility):
         raise RuntimeError(f"subagent #{agent.agent_id}: {agent.type} is not a delegate")
-    config = delegate.child_config(UserConfig())
+    config = delegate.child_config(UserConfig(user_id))
     if config is None:
         raise RuntimeError(f"subagent #{agent.agent_id}: {agent.type} runs no turn for the chat")
     return config.on_channel(agent.channel)
 
 
 def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
-    """Invoked by MessageProcessor's end-of-turn hook and run.py's boot sweep."""
     from abilities.message_parent import ended_on_message_parent, holds  # noqa: PLC0415
     from configs.channels import UserConfig  # noqa: PLC0415
     from controllers.message_processor import MessageProcessor  # noqa: PLC0415
@@ -212,9 +212,12 @@ def reply_to_caller(channel: str, turn_id: int, answer: str) -> None:
     call_id = AgentService.spawn_call_id(agent)
     if call_id is None:
         raise RuntimeError(f"{name} #{agent.agent_id}: the call that spawned it no longer exists")
+    parent = Thread.of(agent.spawned_by_channel, agent.spawned_in_turn)
+    if parent is None:
+        raise RuntimeError(f"{name} #{agent.agent_id}: parent thread {agent.spawned_in_turn} has no thread row")
     try:
         opened = MessageProcessor.deliver(
-            UserConfig(), text, role=agent.channel, thread_id=agent.spawned_in_turn,
+            UserConfig(parent.user_id), text, role=agent.channel, thread_id=agent.spawned_in_turn,
             tool_call_id=call_id, response_id=response_id,
         )
     except ThreadArchived:

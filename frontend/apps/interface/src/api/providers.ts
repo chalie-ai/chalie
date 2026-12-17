@@ -10,7 +10,7 @@ export interface Provider {
 }
 
 export const providers = {
-  async all(): Promise<Provider[]> {
-    return fetchAllPages<Provider>('/api/providers/all');
+  async available(): Promise<Provider[]> {
+    return fetchAllPages<Provider>('/api/providers/available');
   },
 };

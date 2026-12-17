@@ -79,7 +79,7 @@ function serve(route: Route): Promise<void> {
   if (url.origin !== ORIGIN) return route.abort();
   const file = files.get(url.pathname);
   if (file) return route.fulfill({ contentType: file.type, body: Buffer.from(file.body) });
-  if (url.pathname === '/api/providers/all') {
+  if (url.pathname === '/api/providers/available') {
     return json(route, { success: true, result: MODELS, pagination: { page: 1, limit: 100, total: MODELS.length } });
   }
   if (url.pathname === '/api/threads/settings/-1') {

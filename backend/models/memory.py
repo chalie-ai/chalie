@@ -77,8 +77,13 @@ class MemoryRow(Model):
     updated_at: str
 
     @classmethod
+    def count(cls, user_id: int, /) -> int:
+        return cls.filter("user_id", user_id).count()
+
+    @classmethod
     def write(
         cls,
+        user_id: int,
         line: str,
         body: str,
         keywords: Sequence[str],
@@ -93,14 +98,16 @@ class MemoryRow(Model):
                         "MemoryRow.write: a new memory needs a happened_on date"
                     )
                 cursor = conn.execute(
-                    "INSERT INTO memories (happened_on, line, body) VALUES (?, ?, ?)",
-                    (happened_on, line, body),
+                    "INSERT INTO memories (user_id, happened_on, line, body) "
+                    "VALUES (?, ?, ?, ?)",
+                    (user_id, happened_on, line, body),
                 )
                 row_id = int(cursor.lastrowid or 0)
                 stored_on = happened_on
             else:
                 existing = conn.execute(
-                    "SELECT happened_on FROM memories WHERE id = ?", (memory_id,)
+                    "SELECT happened_on FROM memories WHERE id = ? AND user_id = ?",
+                    (memory_id, user_id),
                 ).fetchone()
                 if existing is None:
                     raise ValueError(
@@ -110,8 +117,8 @@ class MemoryRow(Model):
                 stored_on = happened_on if happened_on is not None else str(existing[0])
                 conn.execute(
                     "UPDATE memories SET happened_on = ?, line = ?, body = ?, "
-                    "updated_at = datetime('now') WHERE id = ?",
-                    (stored_on, line, body, row_id),
+                    "updated_at = datetime('now') WHERE id = ? AND user_id = ?",
+                    (stored_on, line, body, row_id, user_id),
                 )
 
             conn.execute(
@@ -125,19 +132,24 @@ class MemoryRow(Model):
 
             conn.execute("DELETE FROM memory_links WHERE from_id = ?", (row_id,))
             for target in dict.fromkeys(link_ids):
-                conn.execute(
-                    "INSERT INTO memory_links (from_id, to_id) VALUES (?, ?)",
-                    (row_id, target),
-                )
+                if conn.execute(
+                    "SELECT 1 FROM memories WHERE id = ? AND user_id = ?",
+                    (target, user_id),
+                ).fetchone() is not None:
+                    conn.execute(
+                        "INSERT INTO memory_links (from_id, to_id) VALUES (?, ?)",
+                        (row_id, target),
+                    )
             return row_id, stored_on
 
     @classmethod
     def delete_with_replacement(
-        cls, memory_id: int, replaced_by: int | None = None
+        cls, user_id: int, memory_id: int, replaced_by: int | None = None
     ) -> list[int]:
         with Database.transaction() as conn:
             if conn.execute(
-                "SELECT 1 FROM memories WHERE id = ?", (memory_id,)
+                "SELECT 1 FROM memories WHERE id = ? AND user_id = ?",
+                (memory_id, user_id),
             ).fetchone() is None:
                 raise ValueError(
                     f"MemoryRow.delete_with_replacement: no memory with id {memory_id}"
@@ -149,7 +161,8 @@ class MemoryRow(Model):
                         "replace itself"
                     )
                 if conn.execute(
-                    "SELECT 1 FROM memories WHERE id = ?", (replaced_by,)
+                    "SELECT 1 FROM memories WHERE id = ? AND user_id = ?",
+                    (replaced_by, user_id),
                 ).fetchone() is None:
                     raise ValueError(
                         f"MemoryRow.delete_with_replacement: no memory with id "
@@ -159,8 +172,10 @@ class MemoryRow(Model):
             linkers = [
                 int(row[0])
                 for row in conn.execute(
-                    "SELECT from_id FROM memory_links WHERE to_id = ? ORDER BY from_id",
-                    (memory_id,),
+                    "SELECT l.from_id FROM memory_links l "
+                    "JOIN memories m ON m.id = l.from_id AND m.user_id = ? "
+                    "WHERE l.to_id = ? ORDER BY l.from_id",
+                    (user_id, memory_id),
                 ).fetchall()
             ]
             if linkers and replaced_by is None:
@@ -212,23 +227,25 @@ class MemoryRow(Model):
             return rewritten
 
     @classmethod
-    def missing_ids(cls, ids: Sequence[int]) -> list[int]:
+    def missing_ids(cls, user_id: int, ids: Sequence[int]) -> list[int]:
         unique = list(dict.fromkeys(ids))
         if not unique:
             return []
         rows = cls._bound_connection().execute(
-            "SELECT id FROM memories WHERE id IN (SELECT value FROM json_each(?))",
-            (json.dumps(unique),),
+            "SELECT id FROM memories WHERE user_id = ? "
+            "AND id IN (SELECT value FROM json_each(?))",
+            (user_id, json.dumps(unique)),
         ).fetchall()
         present = {int(row[0]) for row in rows}
         return [candidate for candidate in unique if candidate not in present]
 
     @classmethod
-    def read(cls, memory_id: int) -> MemoryRecord | None:
+    def read(cls, user_id: int, memory_id: int) -> MemoryRecord | None:
         conn = cls._bound_connection()
         row = conn.execute(
-            "SELECT id, happened_on, line, body FROM memories WHERE id = ?",
-            (memory_id,),
+            "SELECT id, happened_on, line, body FROM memories "
+            "WHERE id = ? AND user_id = ?",
+            (memory_id, user_id),
         ).fetchone()
         if row is None:
             return None
@@ -245,18 +262,20 @@ class MemoryRow(Model):
             MemoryPointer(int(child[0]), str(child[1]), str(child[2]))
             for child in conn.execute(
                 "SELECT m.id, m.happened_on, m.line FROM memory_links l "
-                "JOIN memories m ON m.id = l.to_id WHERE l.from_id = ? "
+                "JOIN memories m ON m.id = l.to_id AND m.user_id = ? "
+                "WHERE l.from_id = ? "
                 "ORDER BY m.happened_on DESC, m.id DESC",
-                (memory_id,),
+                (user_id, memory_id),
             ).fetchall()
         ]
         linked_from = [
             MemoryPointer(int(child[0]), str(child[1]), str(child[2]))
             for child in conn.execute(
                 "SELECT m.id, m.happened_on, m.line FROM memory_links l "
-                "JOIN memories m ON m.id = l.from_id WHERE l.to_id = ? "
+                "JOIN memories m ON m.id = l.from_id AND m.user_id = ? "
+                "WHERE l.to_id = ? "
                 "ORDER BY m.happened_on DESC, m.id DESC",
-                (memory_id,),
+                (user_id, memory_id),
             ).fetchall()
         ]
         return MemoryRecord(
@@ -265,7 +284,9 @@ class MemoryRow(Model):
         )
 
     @classmethod
-    def search(cls, keywords: Sequence[str], limit: int = 24) -> list[MemoryHit]:
+    def search(
+        cls, user_id: int, keywords: Sequence[str], limit: int = 24
+    ) -> list[MemoryHit]:
         if not keywords or limit <= 0:
             return []
         conn = cls._bound_connection()
@@ -276,10 +297,10 @@ class MemoryRow(Model):
                 "(SELECT memory_id, COUNT(*) AS matched FROM memory_keywords "
                 " WHERE keyword IN (SELECT value FROM json_each(?)) "
                 " GROUP BY memory_id) hits "
-                "JOIN memories m ON m.id = hits.memory_id "
+                "JOIN memories m ON m.id = hits.memory_id AND m.user_id = ? "
                 "ORDER BY hits.matched DESC, m.happened_on DESC, m.id DESC "
                 "LIMIT ?",
-                (json.dumps(list(dict.fromkeys(keywords))), limit),
+                (json.dumps(list(dict.fromkeys(keywords))), user_id, limit),
             ).fetchall()
         ]
         if not hits:
@@ -300,23 +321,23 @@ class MemoryRow(Model):
 
     @classmethod
     def records_page(
-        cls, offset: int, limit: int, q: str | None
+        cls, user_id: int, offset: int, limit: int, q: str | None
     ) -> tuple[list[MemoryRecord], bool]:
         if limit <= 0:
             return [], False
         conn = cls._bound_connection()
-        args: list[str | int] = []
-        clause = ""
+        args: list[str | int] = [user_id]
+        clause = "WHERE user_id = ? "
         if q:
             pattern = (
                 "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             )
-            clause = (
-                "WHERE line LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' "
+            clause += (
+                "AND (line LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' "
                 "OR EXISTS (SELECT 1 FROM memory_keywords k "
-                "WHERE k.memory_id = memories.id AND k.keyword LIKE ? ESCAPE '\\') "
+                "WHERE k.memory_id = memories.id AND k.keyword LIKE ? ESCAPE '\\')) "
             )
-            args = [pattern, pattern, pattern]
+            args += [pattern, pattern, pattern]
         args += [limit + 1, offset]
         rows = conn.execute(
             "SELECT id, happened_on, line, body FROM memories "
@@ -341,10 +362,10 @@ class MemoryRow(Model):
         links_out_by_id: dict[int, list[MemoryPointer]] = {}
         for row in conn.execute(
             "SELECT l.from_id, m.id, m.happened_on, m.line FROM memory_links l "
-            "JOIN memories m ON m.id = l.to_id "
+            "JOIN memories m ON m.id = l.to_id AND m.user_id = ? "
             "WHERE l.from_id IN (SELECT value FROM json_each(?)) "
             "ORDER BY m.happened_on DESC, m.id DESC",
-            (ids,),
+            (user_id, ids),
         ).fetchall():
             links_out_by_id.setdefault(int(row[0]), []).append(
                 MemoryPointer(int(row[1]), str(row[2]), str(row[3]))
@@ -353,10 +374,10 @@ class MemoryRow(Model):
         linked_from_by_id: dict[int, list[MemoryPointer]] = {}
         for row in conn.execute(
             "SELECT l.to_id, m.id, m.happened_on, m.line FROM memory_links l "
-            "JOIN memories m ON m.id = l.from_id "
+            "JOIN memories m ON m.id = l.from_id AND m.user_id = ? "
             "WHERE l.to_id IN (SELECT value FROM json_each(?)) "
             "ORDER BY m.happened_on DESC, m.id DESC",
-            (ids,),
+            (user_id, ids),
         ).fetchall():
             linked_from_by_id.setdefault(int(row[0]), []).append(
                 MemoryPointer(int(row[1]), str(row[2]), str(row[3]))
@@ -373,13 +394,15 @@ class MemoryRow(Model):
         ], has_more
 
     @classmethod
-    def changed_between(cls, start: str, end: str) -> list[MemoryChange]:
+    def changed_between(
+        cls, user_id: int, start: str, end: str
+    ) -> list[MemoryChange]:
         conn = cls._bound_connection()
         rows = conn.execute(
             "SELECT id, happened_on, line, body FROM memories "
-            "WHERE (created_at >= ? AND created_at <= ?) "
-            "OR (updated_at >= ? AND updated_at <= ?) ORDER BY id",
-            (start, end, start, end),
+            "WHERE user_id = ? AND ((created_at >= ? AND created_at <= ?) "
+            "OR (updated_at >= ? AND updated_at <= ?)) ORDER BY id",
+            (user_id, start, end, start, end),
         ).fetchall()
         if not rows:
             return []
@@ -402,7 +425,7 @@ class MemoryRow(Model):
 
     @classmethod
     def matches(
-        cls, text: str, per_keyword: int = 3, total: int = 24
+        cls, user_id: int, text: str, per_keyword: int = 3, total: int = 24
     ) -> list[MemoryMatch]:
         text = haystack(text)
         if not text or per_keyword <= 0 or total <= 0:
@@ -412,7 +435,9 @@ class MemoryRow(Model):
         vocabulary = [
             str(row[0])
             for row in conn.execute(
-                "SELECT DISTINCT keyword FROM memory_keywords"
+                "SELECT DISTINCT k.keyword FROM memory_keywords k "
+                "JOIN memories m ON m.id = k.memory_id WHERE m.user_id = ?",
+                (user_id,),
             ).fetchall()
         ]
         matched = [
@@ -433,11 +458,11 @@ class MemoryRow(Model):
                 " WHERE memory_id IN (SELECT memory_id FROM memory_keywords"
                 "  WHERE keyword IN (SELECT value FROM json_each(?)))"
                 " GROUP BY memory_id) hits "
-                "JOIN memories m ON m.id = hits.memory_id "
+                "JOIN memories m ON m.id = hits.memory_id AND m.user_id = ? "
                 "ORDER BY hits.matched DESC, "
                 " CAST(hits.matched AS REAL) / hits.total DESC, "
                 " m.happened_on DESC, m.id DESC",
-                (json.dumps(matched), json.dumps(matched)),
+                (json.dumps(matched), json.dumps(matched), user_id),
             ).fetchall()
         ]
         if not candidates:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -19,7 +20,7 @@ class SchedulerTurns(Action):
 
     def get(self, id: int | str) -> ResponseReturnValue:
         self.require_create_sentinel(id)
-        schedules = ScheduledItem.recent()
+        schedules = ScheduledItem.recent(cast(int, g.user_id))
         gists = Thread.summaries(ScheduledItem.SCHEDULE_CHANNEL, [cast(int, s.id) for s in schedules])
         items = [
             SchedulerTurn(

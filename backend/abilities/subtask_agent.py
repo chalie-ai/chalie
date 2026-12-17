@@ -108,11 +108,11 @@ class SubtaskAgentAbility(DelegateAbility[DelegateParamsBag]):
     def child_config(cls, caller: "ProcessorConfig") -> "ProcessorConfig":
         kind = caller.type()
         if kind == ConfigTypeEnum.USER:
-            return UserSubtaskAgentConfig()
+            return UserSubtaskAgentConfig(caller.user_id)
         if kind == ConfigTypeEnum.SCHEDULED:
-            return ScheduledSubtaskAgentConfig()
+            return ScheduledSubtaskAgentConfig(caller.user_id)
         eamp = cast("EAMPConfig", caller)
-        return ExternalAgentSubtaskAgentConfig(eamp._agent_name, eamp._project)
+        return ExternalAgentSubtaskAgentConfig(caller.user_id, eamp._agent_name, eamp._project)
 
 
 def speaker(row: Transcript, *, interface: bool = False) -> str | None:

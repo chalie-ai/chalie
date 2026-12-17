@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -22,9 +23,13 @@ class AsksReply(Action):
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
         if self.is_create(id):
             raise NotFoundError("Not found")
+        ask_id = str(id)
+        owner = AskUser.owner_of(ask_id)
+        if owner is not None and owner != cast(int, g.user_id):
+            raise NotFoundError("Not found")
         dto = cast(AskReplyRequest, data)
         try:
-            replied = AskUser.reply(str(id), dto.value)
+            replied = AskUser.reply(ask_id, dto.value)
         except AskReplyInvalid as exc:
             raise EndpointError(str(exc)) from exc
         if not replied:
