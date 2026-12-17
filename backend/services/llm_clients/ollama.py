@@ -2,25 +2,18 @@ from __future__ import annotations
 
 import logging
 import re
-import time
-from typing import ClassVar, Mapping, Optional, Sequence, TypeAlias, Union, cast
+from typing import ClassVar, Optional, cast
 from urllib.parse import urlparse
 from uuid import uuid4
 
-import httpx
 import requests
 
 from configs.enums.thinking_level import ThinkingLevel
 from contracts.provider_client import ProviderClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
-from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import OLLAMA_THINK
-from exceptions import (
-    ContextLimit,
-    ProviderResponseError,
-    RateLimitError,
-)
+from services.llm_transport import PlainTransport, ProviderHttpError, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -32,11 +25,6 @@ logger = logging.getLogger(__name__)
 
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9._:\-/]+$")
 _ALLOWED_HOST_SCHEMES = frozenset({"http", "https"})
-
-_Json: TypeAlias = Union[
-    None, bool, int, float, str,
-    Sequence["_Json"], Mapping[str, "_Json"],
-]
 
 
 def _validate_model(raw_model: object) -> str:
@@ -133,6 +121,10 @@ class OllamaClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = False
     REQUIRES_HOST: ClassVar[bool] = True
 
+    RATE_LIMIT_PROVIDER: ClassVar[str] = 'ollama'
+
+    TRANSPORT: ClassVar[type] = PlainTransport
+
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
@@ -145,10 +137,10 @@ class OllamaClient(ProviderClient):
         self.host: str = _validate_host(config.get('host'))
         self.model: str = _validate_model(config.get('model'))
         self._keep_alive: str = cast(str, config.get('keep_alive', '0'))
-        self._abort = SocketAbort()
+        self.socket_abort = SocketAbort()
 
     def abort(self) -> None:
-        self._abort.abort()
+        self.socket_abort.abort()
 
     def _user_agent(self) -> dict[str, str]:
         from services.llm_service import _app_user_agent  # noqa: PLC0415
@@ -220,38 +212,22 @@ class OllamaClient(ProviderClient):
                 )
         return payload
 
-    def _handle_http_error(self, exc: httpx.HTTPStatusError) -> None:
-        status = exc.response.status_code
-        retry_after = retry_after_from_exc(exc)
-        if status == 429:
-            raise RateLimitError(str(exc), provider='ollama', retry_after_s=retry_after) from exc
-        if status == 413:
-            raise ContextLimit(
-                f"Ollama rejected payload with HTTP 413 (model={self.model})",
-                provider='ollama',
-            ) from exc
-        raise ProviderResponseError(
-            str(exc), response_code=status, provider='ollama', retry_after_s=retry_after,
-        ) from exc
-
-    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        url = f"{self.host}/api/chat"
+    def wire(self, dto: ProviderApiRequest) -> WireRequest:
         api_messages = _ollama_convert_messages(dto.messages)
         payload = self._build_payload(dto.system, api_messages, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
+        return WireRequest(
+            url=f"{self.host}/api/chat",
+            headers=self._user_agent(),
+            body=payload,
+        )
 
-        start = time.time()
-        try:
-            with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
-                resp = http.post(url, json=cast("_Json", payload), headers=self._user_agent())
-            resp.raise_for_status()
-            parsed = _parse_chat_response(resp.json(), self.model)
-            parsed.latency_ms = int((time.time() - start) * 1000)
-            return parsed
-        except httpx.TransportError as exc:
-            raise ProviderResponseError(str(exc), response_code=0, provider='ollama') from exc
-        except httpx.HTTPStatusError as exc:
-            self._handle_http_error(exc)
-            raise  # pragma: no cover — _handle_http_error always raises
+    def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
+        parsed = _parse_chat_response(payload, self.model)
+        parsed.latency_ms = latency_ms
+        return parsed
+
+    def degrade(self, wire: WireRequest, err: ProviderHttpError) -> WireRequest | None:
+        return None
 
     def get_context_limit(self) -> int | None:
         if hasattr(self, '_cached_context_limit'):

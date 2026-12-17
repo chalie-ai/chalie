@@ -62,7 +62,7 @@ class ProviderService:
     def call(
         config: dict[str, object], dto: ProviderApiRequest, stop: Callable[[], bool] | None = None,
     ) -> ProviderApiResponse:
-        reply = ProviderService.run(config, lambda client: client.send(dto), stop)
+        reply = ProviderService.run(config, lambda client: client.TRANSPORT().execute(client, client.wire(dto)), stop)
         LlmLogService.record(reply)
         return reply
 

@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
-import time
+from dataclasses import replace
 from typing import TYPE_CHECKING, Callable, ClassVar, Optional, Sequence, TypeAlias, cast
 
 if TYPE_CHECKING:
     from typing import Protocol
 
     import openai as _openai_mod
-    from openai.types.chat import ChatCompletion as _ChatCompletion
 
     _Msg = dict[str, object]
 
@@ -28,13 +27,7 @@ if TYPE_CHECKING:
 
 from configs.enums.thinking_level import ThinkingLevel
 from contracts.provider_client import ProviderClient
-from exceptions import (
-    ContextLimit,
-    ProviderResponseError,
-    RateLimitError,
-)
 from services.llm_clients.context_window import DEFAULT_WINDOW
-from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
     OPENAI_COMPATIBLE_NONE_BODY,
@@ -42,10 +35,10 @@ from services.llm_clients.thinking_map import (
     OPENAI_REASONING_EFFORTS,
 )
 from services.llm_log_service import LlmLogService
+from services.llm_transport import PlainTransport, ProviderHttpError, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
-    is_token_limit_message,
     native_message,
     without_native,
 )
@@ -178,6 +171,10 @@ class OpenAICompatibleClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = True
 
+    RATE_LIMIT_PROVIDER: ClassVar[str] = 'openai'
+
+    TRANSPORT: ClassVar[type] = PlainTransport
+
     SENDS_THINKING_EXTRA_BODY: ClassVar[bool] = True
 
     NO_CACHE_BODY: ClassVar[dict[str, object]] = {}
@@ -208,10 +205,10 @@ class OpenAICompatibleClient(ProviderClient):
         self._config = config
         self.model: str = cast(str, config.get('model', ''))
         self.platform: str = cast(str, config.get('platform', self.PLATFORM))
-        self._abort = SocketAbort()
+        self.socket_abort = SocketAbort()
 
     def abort(self) -> None:
-        self._abort.abort()
+        self.socket_abort.abort()
 
     def _api_key(self) -> str:
         from services.llm_service import _resolve_api_key  # noqa: PLC0415
@@ -227,7 +224,7 @@ class OpenAICompatibleClient(ProviderClient):
             'api_key': self._api_key(),
             'timeout': None,
             'max_retries': 0,
-            'http_client': DefaultHttpxClient(timeout=None, event_hooks=self._abort.hooks()),
+            'http_client': DefaultHttpxClient(timeout=None, event_hooks=self.socket_abort.hooks()),
             'default_headers': {
                 "HTTP-Referer": _APP_URL,
                 "X-Title": _APP_TITLE,
@@ -275,123 +272,89 @@ class OpenAICompatibleClient(ProviderClient):
         return calls
 
     @staticmethod
-    def _without_thinking_keys(create_kwargs: dict[str, object]) -> dict[str, object]:
-        fallback = {k: v for k, v in create_kwargs.items() if k not in ('reasoning_effort', 'extra_body')}
-        extra_body = create_kwargs.get('extra_body')
-        if isinstance(extra_body, dict):
-            remaining = {
-                k: v for k, v in cast('dict[str, object]', extra_body).items()
-                if k not in OPENAI_COMPATIBLE_NONE_BODY
-            }
-            if remaining:
-                fallback['extra_body'] = remaining
-        return fallback
+    def _without_thinking_body(body: dict[str, object]) -> dict[str, object]:
+        return {
+            k: v for k, v in body.items()
+            if k != 'reasoning_effort' and k not in OPENAI_COMPATIBLE_NONE_BODY
+        }
 
-    def _create_callable(self, client: "_openai_mod.OpenAI") -> "Callable[..., object]":
-        return cast("Callable[..., object]", client.chat.completions.create)
-
-    def _rate_limit_provider(self) -> str:
-        return 'openai'
-
-    @staticmethod
-    def _effort_of(create_kwargs: dict[str, object]) -> object | None:
-        return create_kwargs.get('reasoning_effort')
-
-    @staticmethod
-    def _with_effort(create_kwargs: dict[str, object], effort: object) -> dict[str, object]:
-        create_kwargs['reasoning_effort'] = effort
-        return create_kwargs
-
-    @staticmethod
-    def _thinking_rejected(exc: BaseException, create_kwargs: dict[str, object]) -> bool:
+    def degrade(self, wire: WireRequest, err: ProviderHttpError) -> WireRequest | None:
         from services.llm_service import _is_thinking_rejection  # noqa: PLC0415
-        return _is_thinking_rejection(exc, create_kwargs)
 
-    def _invoke_create(self, client: "_openai_mod.OpenAI", create_kwargs: dict[str, object]) -> object:
-        import openai as openai_mod  # noqa: PLC0415
-        create = self._create_callable(client)
-        try:
-            return create(**create_kwargs)
-        except openai_mod.RateLimitError as exc:
-            raise RateLimitError(
-                str(exc), provider=self._rate_limit_provider(), retry_after_s=retry_after_from_exc(exc),
-            ) from exc
-        except (openai_mod.BadRequestError, openai_mod.APIError) as exc:
-            err_body = getattr(exc, 'body', None) or {}
-            err_code = (err_body.get('error') or {}).get('code', '') if isinstance(err_body, dict) else ''
-            if (
-                err_code == 'context_length_exceeded'
-                or 'context_length_exceeded' in str(exc).lower()
-                or is_token_limit_message(str(exc))
-            ):
-                raise ContextLimit(
-                    f"Provider rejected payload (context length): {exc}",
-                    provider=cast(str, self._config.get('platform') or 'openai'),
-                    model=self.model,
-                ) from exc
-            if self._thinking_rejected(exc, create_kwargs):
-                effort = self._effort_of(create_kwargs)
-                if effort == 'none':
-                    logger.info(
-                        "[THINKING] native flag %r rejected by provider=%s model=%s — retried with minimal",
-                        effort, self.PLATFORM, self.model,
-                    )
-                    fallback1 = self._with_effort(
-                        self._without_thinking_keys(create_kwargs), OPENAI_NONE_FALLBACK_EFFORT,
-                    )
-                    try:
-                        return create(**fallback1)
-                    except Exception as retry_exc:
-                        if self._thinking_rejected(retry_exc, fallback1):
-                            logger.info(
-                                "[THINKING] native flag %r rejected by provider=%s model=%s — retried without",
-                                OPENAI_NONE_FALLBACK_EFFORT, self.PLATFORM, self.model,
-                            )
-                            fallback2 = self._without_thinking_keys(create_kwargs)
-                            return create(**fallback2)
-                        raise
-                else:
-                    logger.warning(
-                        "[THINKING] native flag %r rejected by provider=%s model=%s — "
-                        "retried without, so this call ran at the vendor default",
-                        effort, self.PLATFORM, self.model,
-                    )
-                    fallback = self._without_thinking_keys(create_kwargs)
-                    return create(**fallback)
-            status = getattr(exc, 'status_code', 0)
-            raise ProviderResponseError(
-                str(exc), response_code=status, provider=self.PLATFORM,
-                retry_after_s=retry_after_from_exc(exc),
-            ) from exc
+        body = wire.body
+        if not _is_thinking_rejection(err, body):
+            return None
+        effort = body.get('reasoning_effort')
+        if effort == 'none':
+            logger.info(
+                "[THINKING] native flag %r rejected by provider=%s model=%s — retried with minimal",
+                effort, self.PLATFORM, self.model,
+            )
+            return replace(
+                wire,
+                body={**self._without_thinking_body(body), 'reasoning_effort': OPENAI_NONE_FALLBACK_EFFORT},
+            )
+        if effort == OPENAI_NONE_FALLBACK_EFFORT:
+            logger.info(
+                "[THINKING] native flag %r rejected by provider=%s model=%s — retried without",
+                effort, self.PLATFORM, self.model,
+            )
+        else:
+            logger.warning(
+                "[THINKING] native flag %r rejected by provider=%s model=%s — "
+                "retried without, so this call ran at the vendor default",
+                effort, self.PLATFORM, self.model,
+            )
+        return replace(wire, body=self._without_thinking_body(body))
 
-    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        from services.llm_service import _strip_think_blocks  # noqa: PLC0415
+    def _request_url(self, path: str) -> str:
+        host = cast(str, self._config.get('host') or '') or 'https://api.openai.com/v1'
+        return f"{host.rstrip('/')}{path}"
 
-        start = time.time()
+    def _headers(self) -> dict[str, str]:
+        from services.llm_service import _app_user_agent  # noqa: PLC0415
 
+        return {
+            'Authorization': f'Bearer {self._api_key()}',
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'HTTP-Referer': _APP_URL,
+            'X-Title': _APP_TITLE,
+            'User-Agent': _app_user_agent(),
+        }
+
+    def wire(self, dto: ProviderApiRequest) -> WireRequest:
         api_messages = _openai_convert_messages(dto.messages)
-        create_kwargs: dict[str, object] = {
+        body: dict[str, object] = {
             'model': self.model,
             'messages': [{"role": "system", "content": dto.system}] + api_messages,
             self.OUTPUT_CAP_FIELD: dto.resolve_max_tokens(),
         }
         if dto.tools:
-            create_kwargs['tools'] = self._build_openai_tools(dto.tools)
+            body['tools'] = self._build_openai_tools(dto.tools)
 
         effort = self._thinking_native(dto.thinking_mode)
         extra_body: dict[str, object] = {}
         if effort:
-            create_kwargs['reasoning_effort'] = effort
+            body['reasoning_effort'] = effort
             if self.SENDS_THINKING_EXTRA_BODY and dto.thinking_mode is ThinkingLevel.NONE:
                 extra_body.update(OPENAI_COMPATIBLE_NONE_BODY)
         if not dto.cache_prefix:
             extra_body.update(self.NO_CACHE_BODY)
-        if extra_body:
-            create_kwargs['extra_body'] = extra_body
+        body.update(extra_body)
 
-        with self._get_client() as client:
-            response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
-        latency_ms = int((time.time() - start) * 1000)
+        return WireRequest(
+            url=self._request_url('/chat/completions'),
+            headers=self._headers(),
+            body=body,
+        )
+
+    def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
+        from openai._models import construct_type  # noqa: PLC0415
+        from openai.types.chat import ChatCompletion  # noqa: PLC0415
+        from services.llm_service import _strip_think_blocks  # noqa: PLC0415
+
+        response = cast("ChatCompletion", construct_type(type_=ChatCompletion, value=payload))
 
         msg = response.choices[0].message
         text, think_trace = _strip_think_blocks(msg.content or "")

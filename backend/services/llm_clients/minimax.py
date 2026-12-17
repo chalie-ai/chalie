@@ -18,6 +18,8 @@ class MiniMaxClient(AnthropicClient):
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = True
 
+    RATE_LIMIT_PROVIDER: ClassVar[str] = 'minimax'
+
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,

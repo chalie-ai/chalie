@@ -25,6 +25,13 @@ class _Provider:
     def get_context_limit(self) -> int:
         return 131_072
 
+    def wire(self, dto: object) -> object:
+        return dto
+
+    class TRANSPORT:
+        def execute(self, client: "_Provider", wire: object) -> ProviderResponse:
+            return client.send(wire)
+
     def send(self, dto: object) -> ProviderResponse:
         body = "\n".join(str(m.get("content") or "") for m in getattr(dto, "messages", None) or [])
         if _FOLD_PROMPT in str(getattr(dto, "system", "")):

@@ -12,7 +12,9 @@ from typing import ClassVar, Optional, cast
 
 from contracts.provider_client import ProviderClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import CODEX_REASONING_EFFORTS
+from services.llm_transport import ProviderHttpError, WireRequest
 from exceptions import (
     ContextLimit,
     ProviderResponseError,
@@ -171,6 +173,48 @@ def _parse_jsonl(stdout: str) -> tuple[str, dict[str, Optional[int]], list[str],
     return agent_text, usage, errors, thinking_block
 
 
+class CliTransport:
+    def execute(self, client: "ProviderClient", wire: WireRequest) -> ProviderApiResponse:
+        codex = cast("CodexCliClient", client)
+        start = time.time()
+        argv = cast("list[str]", wire.body["argv"])
+        prompt = cast("str", wire.body["stdin"])
+
+        env = os.environ.copy()
+        for key in cast("list[str]", wire.body["remove_env"]):
+            env.pop(key, None)
+
+        proc: Optional[subprocess.Popen[str]] = None
+        try:
+            with codex._lock:
+                if codex._aborted:
+                    raise ProviderResponseError("codex exec aborted", response_code=0, provider='codex_cli')
+                proc = subprocess.Popen(
+                    argv,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    env=env,
+                )
+                codex._proc = proc
+            stdout, stderr = proc.communicate(input=prompt)
+        except FileNotFoundError as exc:
+            raise ProviderResponseError(
+                "Codex CLI not found on PATH — install the codex CLI and run `codex login`",
+                response_code=0,
+                provider='codex_cli',
+            ) from exc
+
+        latency_ms = int((time.time() - start) * 1000)
+        return client.parse({
+            "stdout": stdout or "",
+            "stderr": stderr or "",
+            "returncode": proc.returncode if proc is not None else 0,
+            "output_file": cast("str", wire.body["output_file"]),
+        }, latency_ms)
+
+
 class CodexCliClient(ProviderClient):
     CONTENT_FIELD_LABEL: ClassVar[str] = "item.completed.text"
 
@@ -179,6 +223,10 @@ class CodexCliClient(ProviderClient):
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REQUIRES_KEY: ClassVar[bool] = False
     REQUIRES_HOST: ClassVar[bool] = False
+
+    RATE_LIMIT_PROVIDER: ClassVar[str] = 'codex_cli'
+
+    TRANSPORT: ClassVar[type[CliTransport]] = CliTransport
 
     @classmethod
     def fetch_models(
@@ -189,10 +237,11 @@ class CodexCliClient(ProviderClient):
 
     def __init__(self, config: dict[str, object]) -> None:
         self._config = config
-        self.model: Optional[str] = cast(Optional[str], config.get('model'))
+        self.model: str = cast(str, config.get('model') or '')
         self._lock = threading.Lock()
         self._proc: Optional[subprocess.Popen[str]] = None
         self._aborted = False
+        self.socket_abort = SocketAbort()
 
     def abort(self) -> None:
         with self._lock:
@@ -201,9 +250,7 @@ class CodexCliClient(ProviderClient):
         if proc is not None:
             proc.kill()
 
-    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        start = time.time()
-
+    def wire(self, dto: ProviderApiRequest) -> WireRequest:
         prompt = _flatten_prompt(dto.system, dto.messages)
 
         tmpdir = tempfile.mkdtemp(prefix="chalie-codex-")
@@ -222,36 +269,28 @@ class CodexCliClient(ProviderClient):
             argv += ["-c", f"model_reasoning_effort={effort}"]
         argv.append("-")
 
-        env = os.environ.copy()
-        env.pop("OPENAI_API_KEY", None)
-        env.pop("OPENAI_BASE_URL", None)
+        return WireRequest(
+            url="codex:exec",
+            headers={},
+            body={
+                "argv": argv,
+                "stdin": prompt,
+                "remove_env": ["OPENAI_API_KEY", "OPENAI_BASE_URL"],
+                "output_file": str(outfile),
+            },
+        )
 
-        proc: Optional[subprocess.Popen[str]] = None
-        try:
-            with self._lock:
-                if self._aborted:
-                    raise ProviderResponseError("codex exec aborted", response_code=0, provider='codex_cli')
-                proc = subprocess.Popen(
-                    argv,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    env=env,
-                )
-                self._proc = proc
-            stdout, stderr = proc.communicate(input=prompt)
-        except FileNotFoundError as exc:
-            raise ProviderResponseError(
-                "Codex CLI not found on PATH — install the codex CLI and run `codex login`",
-                response_code=0,
-                provider='codex_cli',
-            ) from exc
+    def degrade(self, wire: WireRequest, err: ProviderHttpError) -> WireRequest | None:
+        return None
 
-        latency_ms = int((time.time() - start) * 1000)
+    def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
+        stdout = cast("str", payload.get("stdout") or "")
+        stderr = cast("str", payload.get("stderr") or "")
+        returncode = cast("int", payload.get("returncode", 0))
+        output_file = Path(cast("str", payload.get("output_file") or ""))
 
-        if proc is not None and proc.returncode != 0:
-            err_text = (stderr or "").strip() or (stdout or "").strip() or f"codex exited {proc.returncode}"
+        if returncode != 0:
+            err_text = (stderr.strip() or stdout.strip() or f"codex exited {returncode}")
             if is_token_limit_message(err_text):
                 raise ContextLimit(
                     f"codex rejected payload (token limit): {err_text}",
@@ -264,12 +303,12 @@ class CodexCliClient(ProviderClient):
                 provider='codex_cli',
             )
 
-        jsonl_text, usage, errors, thinking_block = _parse_jsonl(stdout or "")
+        jsonl_text, usage, errors, thinking_block = _parse_jsonl(stdout)
 
         agent_text = ""
         try:
-            if outfile.is_file() and outfile.stat().st_size > 0:
-                agent_text = outfile.read_text().strip()
+            if output_file.is_file() and output_file.stat().st_size > 0:
+                agent_text = output_file.read_text().strip()
         except OSError:
             pass
         if not agent_text:

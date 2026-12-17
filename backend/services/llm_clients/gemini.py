@@ -2,32 +2,16 @@ from __future__ import annotations
 
 import logging
 import re
-import time
+from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar, Optional, cast
 from uuid import uuid4
 
 import httpx
 
 if TYPE_CHECKING:
-    from typing import Protocol, TypedDict
-
-    class _GenCfg(TypedDict, total=False):
-        system_instruction: str
-        max_output_tokens: int
-        response_mime_type: str
-        tools: list[object]
-        thinking_config: object
-
-    class _GenaiTypes(Protocol):
-        def ThinkingConfig(self, **kwargs: object) -> object: ...
-        def Tool(self, **kwargs: object) -> object: ...
-        def GenerateContentConfig(self, **kwargs: object) -> object: ...
-        def Schema(self, **kwargs: object) -> object: ...
-        def FunctionDeclaration(self, **kwargs: object) -> object: ...
+    from typing import Protocol
 
     class _Genai(Protocol):
-        types: _GenaiTypes
-
         def Client(self, **kwargs: object) -> "_GenaiClient": ...
 
     class _GenaiModels(Protocol):
@@ -64,13 +48,8 @@ if TYPE_CHECKING:
 
 from configs.enums.thinking_level import ThinkingLevel
 from contracts.provider_client import ProviderClient
-from exceptions import (
-    ContextLimit,
-    ProviderResponseError,
-    RateLimitError,
-)
+from exceptions import ProviderResponseError
 from services.llm_clients.context_window import DEFAULT_WINDOW
-from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
     GEMINI_3_PRO_THINKING_LEVELS,
@@ -79,10 +58,10 @@ from services.llm_clients.thinking_map import (
     GEMINI_RETRYABLE_THINKING_LEVELS,
     GEMINI_THINKING_BUDGETS,
 )
+from services.llm_transport import PlainTransport, ProviderHttpError, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
-    is_token_limit_message,
     native_message,
 )
 
@@ -173,7 +152,7 @@ GEMINI_NUMBER_FORMATS: frozenset[str] = frozenset({'int32', 'int64', 'float', 'd
 
 def _gemini_clean_schema(schema: object, root: object = None, expanding: tuple[str, ...] = ()) -> dict[str, object]:
     if not isinstance(schema, dict) or not schema:
-        return {} if root is not None else {'type': 'object', 'properties': {}}
+        return {} if root is not None else {'type': 'OBJECT', 'properties': {}}
     if root is None:
         root = schema
     ref = schema.get('$ref')
@@ -185,7 +164,7 @@ def _gemini_clean_schema(schema: object, root: object = None, expanding: tuple[s
                 if isinstance(defn, dict) and ref not in expanding:
                     return _gemini_clean_schema(defn, root, expanding + (ref,))
                 break
-        return {'type': 'object'}
+        return {'type': 'OBJECT'}
     alloff = schema.get('allOf')
     if isinstance(alloff, list) and len(alloff) == 1 and isinstance(alloff[0], dict):
         merged = dict(alloff[0])
@@ -253,6 +232,9 @@ def _gemini_clean_schema(schema: object, root: object = None, expanding: tuple[s
             out['anyOf'] = members
     if 'type' not in out and 'properties' in out:
         out['type'] = 'object'
+    final_type = out.get('type')
+    if isinstance(final_type, str):
+        out['type'] = final_type.upper()
     return out
 
 
@@ -267,6 +249,10 @@ class GeminiClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
+    RATE_LIMIT_PROVIDER: ClassVar[str] = 'gemini'
+
+    TRANSPORT: ClassVar[type] = PlainTransport
+
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
@@ -278,10 +264,10 @@ class GeminiClient(ProviderClient):
         self._config = config
         self.model: str = cast(str, config.get('model', 'gemini-2.5-flash'))
         self._format: str = cast(str, config.get('format', 'text'))
-        self._abort = SocketAbort()
+        self.socket_abort = SocketAbort()
 
     def abort(self) -> None:
-        self._abort.abort()
+        self.socket_abort.abort()
 
     def _get_sdk(self) -> "_Genai":
         try:
@@ -299,60 +285,86 @@ class GeminiClient(ProviderClient):
             http_options={"headers": {"User-Agent": _app_user_agent()}, "httpx_client": http},
         )
 
+    def _api_key(self) -> str:
+        from services.llm_service import _resolve_api_key  # noqa: PLC0415
+        return _resolve_api_key(self._config)
+
+    def _headers(self) -> dict[str, str]:
+        from services.llm_service import _app_user_agent  # noqa: PLC0415
+        return {
+            'x-goog-api-key': self._api_key(),
+            'Content-Type': 'application/json',
+            'User-Agent': _app_user_agent(),
+        }
+
+    def _request_url(self) -> str:
+        host = cast(str, self._config.get('host') or '') or self.DEFAULT_BASE_URL or 'https://generativelanguage.googleapis.com'
+        return f"{host.rstrip('/')}/v1beta/models/{self.model}:generateContent"
+
     def _uses_thinking_levels(self) -> bool:
         match = re.search(r'gemini-(\d+)', self.model)
         return match is not None and int(match.group(1)) >= 3
 
-    def _thinking_native(self, genai: "_Genai", level: ThinkingLevel, cfg: "_GenCfg") -> None:
+    def _thinking_native(self, level: ThinkingLevel) -> dict[str, object]:
         if self._uses_thinking_levels():
             levels = GEMINI_3_PRO_THINKING_LEVELS if '-pro' in self.model else GEMINI_3_THINKING_LEVELS
             native_level = levels.get(level)
             if native_level is not None:
-                cfg['thinking_config'] = genai.types.ThinkingConfig(
-                    thinking_level=native_level, include_thoughts=True,
-                )
                 logger.info(
                     "[THINKING] native flag passed: provider=gemini mode=%s model=%s thinking_level=%s",
                     level.value, self.model, native_level,
                 )
-            return
+                return {'thinking_level': native_level.upper(), 'include_thoughts': True}
+            return {}
         if level == ThinkingLevel.LOW:
-            cfg['thinking_config'] = genai.types.ThinkingConfig(include_thoughts=True)
             logger.info(
                 "[THINKING] native flag passed: provider=gemini mode=%s model=%s include_thoughts=true",
                 level.value, self.model,
             )
-            return
+            return {'include_thoughts': True}
         budget = GEMINI_THINKING_BUDGETS.get(level)
         if budget is not None:
-            cfg['thinking_config'] = (
-                genai.types.ThinkingConfig(thinking_budget=budget, include_thoughts=True)
-                if budget > 0
-                else genai.types.ThinkingConfig(thinking_budget=budget)
-            )
             logger.info(
                 "[THINKING] native flag passed: provider=gemini mode=%s model=%s budget=%d",
                 level.value, self.model, budget,
             )
+            return (
+                {'thinking_budget': budget, 'include_thoughts': True}
+                if budget > 0
+                else {'thinking_budget': budget}
+            )
+        return {}
 
-    def _build_gen_config(self, genai: "_Genai", system: str, tools: Optional[list[dict[str, object]]],
-                          thinking_mode: ThinkingLevel, max_output_tokens: int) -> "_GenCfg":
-        cfg: "_GenCfg" = {'system_instruction': system, 'max_output_tokens': max_output_tokens}
-        if self._format == 'json' and not tools:
-            cfg['response_mime_type'] = 'application/json'
-        if tools:
-            cfg['tools'] = [
-                genai.types.Tool(function_declarations=[
-                    genai.types.FunctionDeclaration(
-                        name=cast(str, t['name']),
-                        description=cast(str, t.get('description', '')),
-                        parameters=_gemini_clean_schema(t.get('input_schema')),
-                    )
-                    for t in tools
-                ])
-            ]
-        self._thinking_native(genai, thinking_mode, cfg)
-        return cfg
+    def wire(self, dto: ProviderApiRequest) -> WireRequest:
+        generation_config: dict[str, object] = {'maxOutputTokens': dto.resolve_max_tokens()}
+        if self._format == 'json' and not dto.tools:
+            generation_config['responseMimeType'] = 'application/json'
+        thinking_config = self._thinking_native(dto.thinking_mode)
+        if thinking_config:
+            generation_config['thinkingConfig'] = thinking_config
+
+        body: dict[str, object] = {
+            'contents': _gemini_convert_messages(dto.messages),
+            'systemInstruction': {'parts': [{'text': dto.system}], 'role': 'user'},
+        }
+        if dto.tools:
+            body['tools'] = [{
+                'functionDeclarations': [
+                    {
+                        'name': cast(str, t['name']),
+                        'description': cast(str, t.get('description', '')),
+                        'parameters': _gemini_clean_schema(t.get('input_schema')),
+                    }
+                    for t in dto.tools
+                ],
+            }]
+        body['generationConfig'] = generation_config
+
+        return WireRequest(
+            url=self._request_url(),
+            headers=self._headers(),
+            body=body,
+        )
 
     def _parse_response(self, response: "_GenResponse") -> tuple[str, Optional[list[dict[str, object]]], Optional[str], Optional[str]]:
         text_parts: list[str] = []
@@ -366,129 +378,14 @@ class GeminiClient(ProviderClient):
         thinking_block = '\n'.join(thinking_parts) or None
         return '\n'.join(text_parts), tool_calls or None, finish_reason, thinking_block
 
-    def _classify_and_raise(self, exc: Exception, gen_cfg: "_GenCfg") -> tuple[bool, Optional[int], Optional[str]]:
-        exc_code = getattr(exc, 'code', None)
-        exc_status = getattr(exc, 'status', None) or ''
-        exc_str = str(exc).lower()
+    def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
+        from google.genai import types  # noqa: PLC0415
 
-        retry_after = retry_after_from_exc(exc)
-
-        if exc_code == 429 or exc_status == 'RESOURCE_EXHAUSTED' or '429' in str(exc):
-            raise RateLimitError(str(exc), provider='gemini', retry_after_s=retry_after) from exc
-
-        if exc_code is not None and exc_code >= 500:
-            raise ProviderResponseError(
-                f"Gemini server error: {exc}", response_code=exc_code, provider='gemini',
-                retry_after_s=retry_after,
-            ) from exc
-
-        if (
-            exc_code == 400 and exc_status == 'INVALID_ARGUMENT'
-            and is_token_limit_message(getattr(exc, 'message', None))
-        ):
-            raise ContextLimit(
-                f"Gemini rejected payload (token limit): {exc}",
-                provider='gemini',
-            ) from exc
-
-        if 'thinking_config' in gen_cfg and (
-            'thinking' in exc_str or 'unsupported' in exc_str
-        ):
-            thinking_config = gen_cfg['thinking_config']
-            native_level = getattr(thinking_config, 'thinking_level', None)
-            if isinstance(native_level, str) and native_level:
-                sent_level = str(getattr(native_level, 'value', native_level)).lower()
-                logger.info(
-                    "[THINKING] native flag rejected by provider=gemini model=%s thinking_level=%s",
-                    self.model, sent_level,
-                )
-                if sent_level in GEMINI_RETRYABLE_THINKING_LEVELS:
-                    return True, None, 'low'
-                return True, None, None
-            budget = int(getattr(thinking_config, 'thinking_budget', 0) or 0)
-            logger.info(
-                "[THINKING] native flag rejected by provider=gemini model=%s budget=%d",
-                self.model, budget,
-            )
-            if budget == 0:
-                return True, GEMINI_NONE_FALLBACK_BUDGET, None
-            return True, None, None
-
-        if exc_code == 400 and exc_status == 'INVALID_ARGUMENT':
-            logger.warning(
-                "[GeminiClient] 400 INVALID_ARGUMENT not matched as token-limit "
-                "(msg=%r); propagating. Add matching string to TOKEN_LIMIT_STRINGS "
-                "if this is a size rejection.",
-                getattr(exc, 'message', str(exc))[:200],
-            )
-            raise ProviderResponseError(
-                f"Gemini 400 INVALID_ARGUMENT: {exc}", response_code=400, provider='gemini',
-                retry_after_s=retry_after,
-            ) from exc
-
-        return False, None, None
-
-    def _generate_with_fallback(self, client: "_GenaiClient", genai: "_Genai", contents: object, gen_cfg: "_GenCfg") -> object:
-        try:
-            return client.models.generate_content(
-                model=self.model,
-                contents=contents,
-                config=genai.types.GenerateContentConfig(**gen_cfg),
-            )
-        except Exception as exc:
-            do_retry, retry_budget, retry_level = self._classify_and_raise(exc, gen_cfg)
-            if not do_retry:
-                raise
-            if retry_budget is not None or retry_level is not None:
-                retry_cfg = dict(gen_cfg)
-                if retry_budget is not None:
-                    retry_cfg['thinking_config'] = genai.types.ThinkingConfig(
-                        thinking_budget=retry_budget, include_thoughts=True,
-                    )
-                    logger.info(
-                        "[THINKING] provider=gemini model=%s — retried with budget=%d",
-                        self.model, retry_budget,
-                    )
-                else:
-                    retry_cfg['thinking_config'] = genai.types.ThinkingConfig(
-                        thinking_level=retry_level, include_thoughts=True,
-                    )
-                    logger.info(
-                        "[THINKING] provider=gemini model=%s — retried with thinking_level=%s",
-                        self.model, retry_level,
-                    )
-                try:
-                    return client.models.generate_content(
-                        model=self.model,
-                        contents=contents,
-                        config=genai.types.GenerateContentConfig(**retry_cfg),
-                    )
-                except Exception as retry_exc:
-                    retry_str = str(retry_exc).lower()
-                    if 'thinking' not in retry_str and 'unsupported' not in retry_str:
-                        raise
-                    logger.info(
-                        "[THINKING] fallback thinking config rejected by provider=gemini model=%s — retried without",
-                        self.model,
-                    )
-            fallback = {k: v for k, v in gen_cfg.items() if k != 'thinking_config'}
-            return client.models.generate_content(
-                model=self.model,
-                contents=contents,
-                config=genai.types.GenerateContentConfig(**fallback),
-            )
-
-    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        genai = self._get_sdk()
-        start = time.time()
-
-        contents = _gemini_convert_messages(dto.messages)
-        gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
-
-        with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
-            response = self._generate_with_fallback(self._get_client(genai, http), genai, contents, gen_cfg)
-        latency_ms = int((time.time() - start) * 1000)
-        text, tool_calls, finish_reason, thinking_block = self._parse_response(cast("_GenResponse", response))
+        response = cast(
+            "_GenResponse",
+            types.GenerateContentResponse._from_response(response=payload, kwargs={'config': None}),
+        )
+        text, tool_calls, finish_reason, thinking_block = self._parse_response(response)
 
         if not text and not tool_calls:
             raise ProviderResponseError(
@@ -523,15 +420,67 @@ class GeminiClient(ProviderClient):
             stop_reason=finish_reason,
             thinking_block=thinking_block,
             response_code=200,
-            native=_native_content(cast("_GenResponse", response)),
+            native=_native_content(response),
         )
+
+    def degrade(self, wire: WireRequest, err: ProviderHttpError) -> WireRequest | None:
+        error = str(err).lower()
+        if 'thinking' not in error and 'unsupported' not in error:
+            return None
+        generation = wire.body.get('generationConfig')
+        if not isinstance(generation, dict):
+            return None
+        thinking_config = generation.get('thinkingConfig')
+        if not isinstance(thinking_config, dict):
+            return None
+        without_thinking = {k: v for k, v in generation.items() if k != 'thinkingConfig'}
+        level = thinking_config.get('thinking_level')
+        if isinstance(level, str) and level:
+            sent_level = level.lower()
+            logger.info(
+                "[THINKING] native flag rejected by provider=gemini model=%s thinking_level=%s",
+                self.model, sent_level,
+            )
+            if sent_level in GEMINI_RETRYABLE_THINKING_LEVELS:
+                logger.info(
+                    "[THINKING] provider=gemini model=%s — retried with thinking_level=%s",
+                    self.model, 'low',
+                )
+                return replace(wire, body={
+                    **wire.body,
+                    'generationConfig': {
+                        **generation,
+                        'thinkingConfig': {'thinking_level': 'LOW', 'include_thoughts': True},
+                    },
+                })
+            return replace(wire, body={**wire.body, 'generationConfig': without_thinking})
+        budget = int(thinking_config.get('thinking_budget', 0) or 0)
+        logger.info(
+            "[THINKING] native flag rejected by provider=gemini model=%s budget=%d",
+            self.model, budget,
+        )
+        if budget == 0:
+            logger.info(
+                "[THINKING] provider=gemini model=%s — retried with budget=%d",
+                self.model, GEMINI_NONE_FALLBACK_BUDGET,
+            )
+            return replace(wire, body={
+                **wire.body,
+                'generationConfig': {
+                    **generation,
+                    'thinkingConfig': {
+                        'thinking_budget': GEMINI_NONE_FALLBACK_BUDGET, 'include_thoughts': True,
+                    },
+                },
+            })
+        return replace(wire, body={**wire.body, 'generationConfig': without_thinking})
 
     def get_context_limit(self) -> int | None:
         if hasattr(self, '_cached_context_limit'):
             return self._cached_context_limit
         try:
             genai = self._get_sdk()
-            with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
+            with httpx.Client(timeout=None, event_hooks=self.socket_abort.hooks()) as http:
                 model_info = self._get_client(genai, http).models.get(model=self.model)
             reported = model_info.input_token_limit
         except Exception as exc:
