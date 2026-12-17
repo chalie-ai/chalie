@@ -22,7 +22,7 @@ while IFS= read -r path; do
     desktop/src-tauri/Info.macos.plist|desktop/src-tauri/Entitlements.plist)
       mac=true
       ;;
-    "desktop/"*|"frontend/packages/shared/"*)
+    "desktop/"*)
       mac=true
       ios=true
       ;;
