@@ -13,6 +13,7 @@ from flask.testing import FlaskClient
 from abilities.question import QuestionAbility
 from api import create_app
 from configs.channels.user import UserConfig
+from contracts.constants.auth import MASTER_USER_ID
 from controllers.message_processor import MessageProcessor
 from services.ask_user import AskUser
 from tests._browser_live import signed_in
@@ -65,7 +66,7 @@ def _asked(client: FlaskClient) -> dict[str, object]:
 # Bug reported on 2026-12-06: a question Chalie asked showed raw HTML tags in its text
 def test_the_question_a_run_asks_is_listed_and_answered_as_plain_text(app: Flask) -> None:
     client, _token = signed_in(app)
-    run = MessageProcessor(UserConfig(), raw_input="which database should the side project use?")
+    run = MessageProcessor(UserConfig(MASTER_USER_ID), raw_input="which database should the side project use?")
     run.active_tools = list(run.config.always_available or [])
     results: list[str] = []
 

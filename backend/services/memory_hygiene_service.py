@@ -27,13 +27,14 @@ _TIDIED_KEY = "memory_hygiene:tidied_until"
 
 logger = logging.getLogger(__name__)
 
-_THREAD = BackgroundThread(MemoryHygieneConfig, _LOG, _SOURCE, _TURN_ID_KEY)
-
 
 class MemoryHygieneService:
     """Nightly driver: tidy the memories the window changed, then rebuild the user profile."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
+        self._user_id = user_id
+        self._config = MemoryHygieneConfig(user_id)
+        self._thread = BackgroundThread(lambda: self._config, _LOG, _SOURCE, _TURN_ID_KEY)
         self._retry_at: datetime | None = None
 
     def due(self) -> bool:
@@ -62,11 +63,11 @@ class MemoryHygieneService:
     def _run_window(self, window_start: datetime, window_end: datetime) -> str | None:
         tidied_from = self._stored(_TIDIED_KEY) or window_start
         cut = utc_now()
-        changed = MemoryRow.changed_between(row_stamp(tidied_from), row_stamp(cut))
+        changed = MemoryRow.changed_between(self._user_id, row_stamp(tidied_from), row_stamp(cut))
         if changed and not self._tidy(window_start, window_end, changed):
             return "hygiene failed"
         self._store(_TIDIED_KEY, cut)
-        if not UserSynthesisGenerator().rebuild(tidied_from):
+        if not UserSynthesisGenerator(self._user_id).rebuild(tidied_from):
             return "profile failed"
         self._store(_COVERED_KEY, window_end)
         return None
@@ -77,24 +78,23 @@ class MemoryHygieneService:
         window_end: datetime,
         changed: list[MemoryChange],
     ) -> bool:
-        return _THREAD.run_halving(
+        return self._thread.run_halving(
             changed,
             lambda part: render_listing(window_start, window_end, part),
             "hygiene turn",
             lambda memory: f"memory {memory.id}",
         )
 
-    @staticmethod
-    def _store(key: str, moment: datetime) -> None:
+    def _store(self, key: str, moment: datetime) -> None:
         MachineStateRow.store(
+            self._user_id,
             key=key,
             value=moment.astimezone(timezone.utc).isoformat(),
             source=_SOURCE,
         )
 
-    @staticmethod
-    def _stored(key: str) -> datetime | None:
-        row = MachineStateRow.newest_active_by_key(key)
+    def _stored(self, key: str) -> datetime | None:
+        row = MachineStateRow.newest_active_by_key(self._user_id, key)
         if row is None or not row.value:
             return None
         moment = parse_utc(row.value)
@@ -116,7 +116,7 @@ class MemoryHygieneService:
         covered = self._covered_end()
         if isinstance(covered, str):
             return covered
-        windows = pending_windows(covered, utc_now(), get_timezone())
+        windows = pending_windows(covered, utc_now(), get_timezone(self._user_id))
         if not windows:
             return "no pending windows"
         return windows
@@ -126,18 +126,14 @@ class MemoryHygieneService:
         if covered is not None:
             return covered
 
-        previous = Transcript.filter("role", "memory_hygiene").order_by("id DESC").first()
+        previous = Transcript.newest_of_role("memory_hygiene", self._user_id)
         if previous is not None:
             bounds = parse_window_bounds(str(previous.content or ""))
             if bounds is not None:
                 return bounds[1]
             logger.error("%s newest hygiene row carries no readable window line", _LOG)
 
-        oldest = (
-            Transcript.filter("channel", Channel.USER.value)
-            .order_by("created_at ASC, id ASC")
-            .first()
-        )
+        oldest = Transcript.oldest_in_channel(Channel.USER.value, self._user_id)
         if oldest is None:
             return "no history to cover"
         created = parse_utc(str(oldest.created_at or ""))

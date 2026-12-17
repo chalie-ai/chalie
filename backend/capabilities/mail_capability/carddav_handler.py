@@ -1,5 +1,3 @@
-"""CarddavHandler — contact sync for the unified mail capability."""
-
 from __future__ import annotations
 
 import logging
@@ -46,26 +44,19 @@ logger = logging.getLogger(__name__)
 
 class CarddavHandler:
 
-    # -----------------------------------------------------------------------
-    # Connection
-    # -----------------------------------------------------------------------
+    def __init__(self, user_id: int) -> None:
+        self._user_id = user_id
 
     def open_client(self, url: str, username: str, password: str) -> "_CaldavClientProto | None":
-        """Probe principal to confirm credentials are valid."""
         try:
             import caldav  # noqa: PLC0415
 
             client = cast("_CaldavClientProto", cast("Callable[..., object]", caldav.DAVClient)(url=url, username=username, password=password))
-            # Probe the principal to confirm credentials are valid.
             client.principal()
             return client
         except Exception as exc:
             logger.warning("[carddav] open_client failed for %s: %s", url, exc)
             return None
-
-    # -----------------------------------------------------------------------
-    # Sync
-    # -----------------------------------------------------------------------
 
     def sync_contacts(self, client: "_CaldavClientProto") -> list[dict[str, object]]:
         import caldav as _caldav  # noqa: PLC0415
@@ -78,10 +69,6 @@ class CarddavHandler:
             logger.warning("[carddav] could not list address books: %s", exc)
             return contacts
 
-        # Fallback: if principal-based discovery found nothing, treat the
-        # client's own URL as a direct address-book collection.  This covers
-        # servers (e.g. Radicale) where the caldav library lacks CardDAV
-        # address-book discovery but the collection URL is known.
         if not address_books:
             try:
                 direct = cast("Callable[..., object]", _caldav.Calendar)(client=client, url=str(client.url))
@@ -115,12 +102,7 @@ class CarddavHandler:
                 logger.debug("[carddav] skipping malformed card: %s", exc)
         return contacts
 
-    # -----------------------------------------------------------------------
-    # vCard parsing
-    # -----------------------------------------------------------------------
-
     def parse_vcard(self, vcard_data: str) -> dict[str, object] | None:
-        """Return ``None`` if no usable identity (no FN and no email)."""
         try:
             import vobject  # noqa: PLC0415
         except ImportError:
@@ -157,10 +139,6 @@ class CarddavHandler:
             "title": title,
         }
 
-    # -----------------------------------------------------------------------
-    # Indexing
-    # -----------------------------------------------------------------------
-
     def index_contacts(self, contacts: list[dict[str, object]]) -> None:
         from capabilities.contact_resolver import index_contact_profile  # noqa: PLC0415
         for contact in contacts:
@@ -168,22 +146,14 @@ class CarddavHandler:
             if not fn:
                 continue
             try:
-                index_contact_profile(contact, source="carddav")
+                index_contact_profile(self._user_id, contact, source="carddav")
             except Exception as exc:
                 logger.debug("[carddav] index_contacts failed for %s: %s", fn, exc)
-
-    # -----------------------------------------------------------------------
-    # Monitor (full sync cycle)
-    # -----------------------------------------------------------------------
 
     def monitor(self, client: "_CaldavClientProto") -> None:
         contacts = self.sync_contacts(client)
         if contacts:
             self.index_contacts(contacts)
-
-    # -----------------------------------------------------------------------
-    # Tool handlers
-    # -----------------------------------------------------------------------
 
     def list_contacts(self, params: dict[str, object]) -> dict[str, object]:
         from capabilities.contact_resolver import (  # noqa: PLC0415
@@ -195,13 +165,13 @@ class CarddavHandler:
         query = (cast(str, params.get("query")) or "").strip()
 
         if query:
-            matches = resolve(query, limit=limit)
+            matches = resolve(self._user_id, query, limit=limit)
             return {"contacts": matches, "count": len(matches)}
 
         try:
             rows = [
                 r.to_dict()
-                for r in ContactRow.live().order_by("key ASC").limit(limit).get()
+                for r in ContactRow.live(self._user_id).order_by("key ASC").limit(limit).get()
             ]
             contacts: list[dict[str, object]] = []
             for r in rows:
@@ -221,16 +191,11 @@ class CarddavHandler:
         if not identifier:
             return {"error": "identifier is required"}
 
-        matches = resolve(identifier, limit=1)
+        matches = resolve(self._user_id, identifier, limit=1)
         if not matches:
             return {"error": "Contact not found"}
 
         return {"contact": matches[0]}
-
-
-# ---------------------------------------------------------------------------
-# vCard field helpers
-# ---------------------------------------------------------------------------
 
 
 def _vcard_text(card: "_VCardObj", prop: str) -> str:
@@ -249,7 +214,6 @@ def _vcard_name(card: "_VCardObj") -> tuple[str, str]:
         if not n_list:
             return "", ""
         n = n_list[0].value
-        # vobject parses N into a Name object with .given and .family
         given = str(getattr(n, "given", "") or "").strip()
         family = str(getattr(n, "family", "") or "").strip()
         return given, family
@@ -291,13 +255,7 @@ def _vcard_org(card: "_VCardObj") -> str:
         return ""
 
 
-# ---------------------------------------------------------------------------
-# caldav address-book helpers (isolate API differences)
-# ---------------------------------------------------------------------------
-
-
 def _get_address_books(principal: "_Principal") -> list[object]:
-    # caldav >=1.3 exposes addressbook_home_set
     try:
         home = principal.addressbook_home_set
         if home is not None:
@@ -308,7 +266,6 @@ def _get_address_books(principal: "_Principal") -> list[object]:
     except Exception:
         pass
 
-    # Fallback: some builds expose it on the principal directly
     try:
         books = principal.addressbooks()
         if books is not None:

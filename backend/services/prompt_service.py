@@ -155,7 +155,7 @@ class PromptService:
         if self.mp.config.RENDERS_HTML:
             subagent = delegate_type(self.mp.config.channel) is not None
             base += _PLAIN_TEXT_REPLY if subagent else _RESPONSE_FORMAT
-        if locale := self.locale_line():
+        if locale := self.locale_line(self.mp.config.user_id):
             base += f"\n\n{locale}"
         return self._substitute_content_field(base)
 
@@ -167,8 +167,8 @@ class PromptService:
         )
 
     @staticmethod
-    def locale_line() -> str:
-        fields = read_locale_fields()
+    def locale_line(user_id: int) -> str:
+        fields = read_locale_fields(user_id)
         clauses: list[str] = []
         if locale := fields.get("locale"):
             clauses.append(f"use the locale {locale}")
@@ -195,7 +195,7 @@ class PromptService:
     def user_prompt(self) -> str:
         channel = self._channel()
         if channel in (_CHANNEL_USER, _CHANNEL_BROWSER_AGENT, _CHANNEL_WEB_AGENT, _CHANNEL_PIM_AGENT, _CHANNEL_CODE_AGENT, _CHANNEL_ARTIFACT_AGENT):
-            return self._chat_prompt(UserSynthesisRow.latest_content())
+            return self._chat_prompt(UserSynthesisRow.latest_content(self.mp.config.user_id))
         if channel == _CHANNEL_SCHEDULE:
             return self._schedule_prompt()
         if channel == _CHANNEL_MEMORY_HYGIENE:
@@ -215,7 +215,7 @@ class PromptService:
         raise UnroutedPromptChannel(channel)
 
     def memory_pointers(self) -> str:
-        matches = MemoryRow.matches(self.mp.raw_input)
+        matches = MemoryRow.matches(self.mp.config.user_id, self.mp.raw_input)
         if not matches:
             return ""
         lines = [
@@ -329,10 +329,10 @@ class PromptService:
 
     def _user_system_prompt(self) -> str:
         try:
-            voice_line = f"When responding; {personality_service.get_voice()}"
-            prompt = f"{voice_line}\n\n{self.mp.config.system_prompt}"
-            return prompt
-        except Exception as exc:  # noqa: BLE001 — a prompt build hiccup must not crash the turn
+            user_id = self.mp.config.user_id
+            voice_line = f"When responding; {personality_service.get_voice(user_id)}"
+            return f"{voice_line}\n\n{self.mp.config.system_prompt}"
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[PromptService] user system prompt build failed: %s", exc)
             return ""
 

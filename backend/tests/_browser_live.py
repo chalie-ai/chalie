@@ -22,6 +22,7 @@ from werkzeug.serving import make_server
 
 from configs.channels.browser_agent import BrowserAgentConfig
 from configs.enums.policy_channel import PolicyChannel
+from contracts.constants.auth import MASTER_USER_ID
 from controllers.message_processor import MessageProcessor
 from services.auth_token_service import AuthTokenService
 from services.file_mapper_service import FileMapperService
@@ -209,7 +210,7 @@ def live_server(app: Flask) -> Iterator[str]:
 
 
 def signed_in(app: Flask) -> tuple[FlaskClient, str]:
-    token = str(AuthTokenService().issue()["access_token"])
+    token = str(AuthTokenService().issue(MASTER_USER_ID)["access_token"])
     client = app.test_client()
     client.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {token}"
     return client, token
@@ -237,7 +238,7 @@ def run_opens(
 ) -> tuple[MessageProcessor, Tab]:
     metadata: dict[str, object] = {} if origin is None else {"origin": origin}
     run = MessageProcessor(
-        BrowserAgentConfig(PolicyChannel.CHAT), raw_input="browse", metadata=metadata
+        BrowserAgentConfig(MASTER_USER_ID, PolicyChannel.CHAT), raw_input="browse", metadata=metadata
     )
     run.active_tools = list(run.config.always_available or [])
     rendered = run.dispatch_service.dispatch("browser", {"action": "open", "url": url})

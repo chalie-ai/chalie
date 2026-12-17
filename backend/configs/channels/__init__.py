@@ -26,11 +26,11 @@ from configs.enums.config_type import ConfigTypeEnum
 from services.processor_config import ProcessorConfig
 
 
-def config_for(config_type: "ConfigTypeEnum | str") -> ProcessorConfig:
+def config_for(config_type: "ConfigTypeEnum | str", user_id: int) -> ProcessorConfig:
     if config_type == ConfigTypeEnum.USER:
-        return UserConfig()
+        return UserConfig(user_id)
     if config_type == ConfigTypeEnum.SCHEDULED:
-        return ScheduledConfig()
+        return ScheduledConfig(user_id)
     raise ValueError("Invalid type provided")
 
 

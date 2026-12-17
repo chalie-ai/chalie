@@ -7,8 +7,6 @@ import sqlite3
 import sys
 from typing import TYPE_CHECKING, cast
 
-from configs.channels import config_for
-from configs.enums.config_type import ConfigTypeEnum
 from services.database import Database
 from utils.logger import Logger
 
@@ -136,13 +134,6 @@ def _init_database() -> None:
     from services.versioned_database_service import VersionedDatabaseService
 
     VersionedDatabaseService().provision()
-
-    try:
-        from services.policy_manager import PolicyManager
-        inserted = PolicyManager().apply_seed()
-        logger.info("[Startup] Policy seed applied (%d new rows)", inserted)
-    except Exception as _seed_err:
-        logger.warning(f"[Startup] policy seed skipped: {_seed_err}")
 
 
 def _run_startup_migrations() -> None:
@@ -360,11 +351,17 @@ def main() -> None:
 
     Database().bind()
 
+    try:
+        from services.policy_manager import PolicyManager
+        inserted = PolicyManager().apply_seed()
+        logger.info("[Startup] Policy seed applied (%d new rows)", inserted)
+    except Exception as _seed_err:
+        logger.warning(f"[Startup] policy seed skipped: {_seed_err}")
+
     _run_startup_migrations()
 
-    from controllers.message_processor import MessageProcessor
-    _boot_mp = MessageProcessor(config_for(ConfigTypeEnum.USER))
-    _swept = _boot_mp.turn_execution_service.sweep_orphaned()
+    from services.turn_execution_service import TurnExecutionService
+    _swept = TurnExecutionService.sweep_orphaned()
     if _swept:
         logger.info("[Startup] Closed %d orphaned turn_executions row(s)", len(_swept))
 
@@ -395,16 +392,11 @@ def main() -> None:
 
 def _bootstrap_capability_sync() -> None:
     try:
-        from capabilities import load_capabilities
-        all_caps = load_capabilities()
-        for cap_id, cap in all_caps.items():
-            try:
-                if not cap.is_connected():
-                    cap.connect()
-                if cap.is_connected():
-                    logger.info("[bootstrap] Auto-connected capability: %s", cap_id)
-            except Exception as exc:
-                logger.warning("[bootstrap] Failed to auto-connect %s: %s", cap_id, exc)
+        from capabilities import connect_all_accounts
+        connected, total = connect_all_accounts()
+        logger.info(
+            "[bootstrap] Capability sync: %d/%d capabilities active", connected, total
+        )
     except Exception as exc:
         logger.warning("[bootstrap] Capability sync bootstrap failed: %s", exc)
 

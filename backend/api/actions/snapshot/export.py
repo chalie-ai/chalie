@@ -18,6 +18,7 @@ class SnapshotExportAction(Action):
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
     _post_may_create: ClassVar[bool] = False
+    master_only: ClassVar[bool] = True
     request_dto = SnapshotExportRequest
     response_dto = {"post": DocumentedResponse()}
 

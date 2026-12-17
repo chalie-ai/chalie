@@ -5,6 +5,7 @@ import pytest
 
 from abilities.turn_compaction import TurnCompaction, TurnCompactionConfig
 from configs.channels.scheduled import ScheduledConfig
+from contracts.constants.auth import MASTER_USER_ID
 from controllers.message_processor import MessageProcessor
 from exceptions import ContextLimit
 from models.provider_response import ProviderResponse
@@ -15,7 +16,7 @@ from tests.helpers import drain_background_turns
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("chat_provider")]
 
-_FOLD_PROMPT = TurnCompactionConfig().system_prompt.splitlines()[0]
+_FOLD_PROMPT = TurnCompactionConfig(MASTER_USER_ID).system_prompt.splitlines()[0]
 
 
 class _Provider:
@@ -48,7 +49,7 @@ def test_a_turn_compaction_refused_for_length_drops_its_oldest_steps_and_folds(d
                              summary="", created_at=now, ended_at=now, state=ToolCall.DONE).save().id)
         for i in range(1, 5)
     ]
-    mp = MessageProcessor(ScheduledConfig(), raw_input="refactor the importer")
+    mp = MessageProcessor(ScheduledConfig(MASTER_USER_ID), raw_input="refactor the importer")
     mp.channel, mp.turn_id, mp.uid = channel, turn_id, uid
     provider = _Provider()
 

@@ -14,8 +14,9 @@ class CompactionConfig(ProcessorConfig):
     thinking_mode: ClassVar[str] = "high"
     caches_prefix: ClassVar[bool] = False
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.COMPACTION.value,
             role="compaction",
             policy_channel=PolicyChannel.SUBCONSCIOUS,

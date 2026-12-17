@@ -21,17 +21,16 @@ class IdleCompactionJob(ScheduledJob):
 
     def __init__(self) -> None:
         super().__init__()
-        self._failed: set[tuple[str, int]] = set()
+        self._failed: set[tuple[str, int, int]] = set()
 
     def should_run(self) -> bool:
         return super().should_run() and llm_provider_configured()
 
     @staticmethod
-    def _candidates() -> list[tuple[str, int]]:
+    def _candidates() -> list[tuple[str, int, int]]:
         return Thread.idle_candidates(_IDLE_FOR, (Channel.USER.value,), context_above=_CONTEXT_ABOVE)
 
     def _run(self) -> str:
-        """Invoked by the cron runner through ScheduledJob.execute, once a minute."""
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
         candidates = self._candidates()
@@ -41,7 +40,7 @@ class IdleCompactionJob(ScheduledJob):
             if (
                 thread in self._failed
                 or thread not in self._candidates()
-                or ThreadArchiveService.refusal(*thread) is not None
+                or ThreadArchiveService.refusal(thread[0], thread[1]) is not None
             ):
                 continue
             try:

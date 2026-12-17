@@ -79,7 +79,7 @@ class CodeAgentAbility(DelegateAbility[DelegateParamsBag]):
 
     @classmethod
     def child_config(cls, caller: "ProcessorConfig") -> CodeAgentConfig:
-        return CodeAgentConfig(caller.policy_channel)
+        return CodeAgentConfig(caller.user_id, caller.policy_channel)
 
     def run(self, params: DelegateParamsBag) -> ToolResult:
         FileMapperService.get_code_agent_workspace_path().mkdir(

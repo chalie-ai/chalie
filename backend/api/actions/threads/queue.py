@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
-from typing import ClassVar
+from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from abilities.subtask_agent import reply_from
@@ -12,7 +13,9 @@ from api.dto.message import ReplyFrom
 from api.endpoint import DocumentedResponse
 from api.response.threads import QueuedMessage, ThreadQueue
 from api.thread_scope import ThreadScope
+from exceptions import NotFoundError
 from models.message_queue import MessageQueue
+from models.thread import Thread
 from services.time_utils import parse_utc
 from services.turn_serializer_service import attachment_of
 
@@ -25,7 +28,10 @@ class ThreadsQueue(Action):
 
     def get(self, id: int | str) -> ResponseReturnValue:
         scope = ThreadScope.from_query()
-        rows = MessageQueue.on_channel(scope.channel)
+        user_id = cast(int, g.user_id)
+        if not self.is_create(id) and Thread.owned(scope.channel, cast("int", id), user_id) is None:
+            raise NotFoundError("Thread not found")
+        rows = [row for row in MessageQueue.on_channel(scope.channel) if row.user_id == user_id]
         messages: list[QueuedMessage] = []
         for row in rows:
             files = json.loads(row.files) if row.files else []

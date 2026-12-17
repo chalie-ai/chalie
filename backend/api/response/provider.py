@@ -37,3 +37,25 @@ class Provider(Response):
             attach_limit=ProviderDbService().attach_limit(row),
             context_window=cast("int | None", row.get("context_window")),
         )
+
+
+class ProviderAvailable(Response):
+    """Picker-safe view of one provider — the chat picker's fields only, no host, no api_key."""
+
+    id: int
+    name: str
+    model: str
+    attach_limit: int
+    context_window: int | None
+    image_limit: int
+
+    @classmethod
+    def from_row(cls, row: dict[str, object]) -> "ProviderAvailable":
+        return cls(
+            id=cast(int, row["id"]),
+            name=cast(str, row["name"]),
+            model=cast(str, row["model"]),
+            attach_limit=ProviderDbService().attach_limit(row),
+            context_window=cast("int | None", row.get("context_window")),
+            image_limit=effective_image_limit(row),
+        )

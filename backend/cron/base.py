@@ -5,6 +5,7 @@ import threading
 from datetime import datetime, timedelta
 from typing import Protocol, runtime_checkable
 
+from contracts.constants.auth import MASTER_USER_ID
 from services.cron_schedule import matches
 from services.durable_timestamp import DurableTimestamp
 from services.time_utils import parse_utc, utc_now
@@ -46,7 +47,8 @@ class ScheduledJob:
     def should_run(self) -> bool:
         """Invoked by cron.runner._poll_and_dispatch on each minute poll."""
         return matches(
-            utc_now(), self.minute, self.hour, self.dom, self.month, self.dow
+            utc_now(), self.minute, self.hour, self.dom, self.month, self.dow,
+            user_id=MASTER_USER_ID,
         )
 
     def execute(self) -> None:
@@ -74,6 +76,7 @@ class IdleGatedJob(ScheduledJob):
                 memory_key=f"cron:{self.name}:last_fired",
                 data_graph_key=f"cron_{self.name}_last_fired",
                 source="cron_runner",
+                user_id=MASTER_USER_ID,
             )
         return self._last_fired
 

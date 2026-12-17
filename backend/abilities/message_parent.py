@@ -86,7 +86,7 @@ class MessageParentAbility(Ability[MessageParentParams]):
             raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it without a tool_calls row")
         try:
             MessageProcessor.deliver(
-                UserConfig(), params.message, role=mp.channel, thread_id=mp.agent.spawned_in_turn,
+                UserConfig(mp.config.user_id), params.message, role=mp.channel, thread_id=mp.agent.spawned_in_turn,
                 tool_call_id=self.tool_call_id,
             )
         except ThreadArchived:

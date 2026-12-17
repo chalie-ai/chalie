@@ -40,6 +40,7 @@ if TYPE_CHECKING:
         class _Config(Protocol):
             channel: str
             system_prompt: str
+            user_id: int
 
         config: _Config
 
@@ -122,7 +123,7 @@ class ThreadCompaction(Ability[CompactionParamsBag]):
 
         while True:
             sub = MessageProcessor.process(
-                ThreadCompactionConfig(), raw_input=combined,
+                ThreadCompactionConfig(mp.config.user_id), raw_input=combined,
                 metadata={"provider_id": mp.provider_id},
             )
             summary = (sub.result() or "").strip()

@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 def _db_template(tmp_path_factory: pytest.TempPathFactory) -> str:
     import run as _run
     import services.database as _newdb
+    from contracts.constants.auth import MASTER_USER_ID
+    from models.user import User
     from services.file_mapper_service import FileMapperService
     from services.policy_manager import PolicyManager
     from services.versioned_database_service import VersionedDatabaseService
@@ -29,6 +31,9 @@ def _db_template(tmp_path_factory: pytest.TempPathFactory) -> str:
         VersionedDatabaseService().provision()
         _run._backfill_redesign_columns()
 
+        _newdb.Database().bind()
+        master_id = User.create("master", "template-hash", None, "a0")
+        assert master_id == MASTER_USER_ID
         PolicyManager().apply_seed()
 
         _newdb.Database.conn().execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -50,7 +55,7 @@ def db(_db_template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     _newdb.Database().bind()
 
     from services.telemetry_service import TelemetryService
-    TelemetryService._cache = None
+    TelemetryService._cache = {}
     from services.mcp_client_service import McpClientService
     McpClientService._connected = {}
     from services.provider_cache_service import ProviderCacheService
@@ -62,7 +67,7 @@ def db(_db_template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
         yield conn
     finally:
         _newdb.Database.close()
-        TelemetryService._cache = None
+        TelemetryService._cache = {}
         McpClientService._connected = {}
         ProviderCacheService._providers = {}
         ProviderCacheService._version = None

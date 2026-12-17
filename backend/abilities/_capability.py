@@ -31,7 +31,8 @@ class CapabilityAbility(Ability[CapabilityParamsBag], ABC):
     def _dispatch(self, action: str, handler_params: dict[str, object], **handler_kwargs: object) -> ToolResult:
         from capabilities import load_capabilities
 
-        cap = load_capabilities().get(self.CAPABILITY_KEY)
+        mp = self.mp
+        cap = load_capabilities(mp.config.user_id).get(self.CAPABILITY_KEY) if mp is not None else None
         if cap is None or not cap.is_connected():
             return ToolResult.err(
                 f"{self.NAME.capitalize()} capability not connected.",

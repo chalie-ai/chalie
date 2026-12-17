@@ -1,35 +1,3 @@
-"""HomeAbility — control smart home devices and automations via Home Assistant.
-
-Delegates to ``HomeCapability``'s tool handlers through the shared
-:class:`CapabilityAbility` base, which owns capability loading, the
-not-connected / unknown-action / handler-unavailable errors, handler dispatch,
-and result wrapping. This ability supplies its metadata, the flat-action wiring,
-the ``ACTION_REQUIRED`` pre-gate map, and one safeguard the base cannot know
-about: an entity guardrail.
-
-**The entity guardrail is the point of this tool.** Home Assistant answers a
-service call with HTTP 200 and the *list of states it changed*; for a
-nonexistent ``entity_id`` that list is empty and the call changes nothing — so a
-guessed-wrong entity used to report success while doing nothing (the REST
-handler ignores the response body and returns ``{"status": "ok"}``
-unconditionally). A weak local model that guesses ``light.ofice`` instead of
-``light.office`` would be told the light turned off when it did not.
-
-So before delegating an entity-bearing action (``get_state`` / ``control`` /
-``subscribe_events``) to the base, :meth:`run` resolves the ``entity_id`` against
-the live ``/api/states`` list (one read through the capability's own
-``list_devices`` handler, so credentials stay encapsulated). An unknown entity
-returns ``code=unknown-entity`` with the closest real entity ids as candidates —
-the model self-corrects from one error instead of silently no-op'ing. The same
-guard protects ``trigger_automation``'s ``automation_id`` (``code=unknown-
-automation``). When the entity exists the call delegates to ``super().run()`` and
-the base performs the dispatch.
-
-Every action returns a :class:`ToolResult` built only via ``ok`` / ``err``; the
-dispatcher renders the wire envelope. This ability never formats an envelope and
-never imports the skill-tag formatter, and there is no rich-media card.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -48,18 +16,10 @@ if TYPE_CHECKING:
         def is_connected(self) -> bool: ...
         def get_tools(self) -> list[dict[str, object]]: ...
 
-# Actions whose ``entity_id`` must name a real entity. ``control`` is the silent-
-# false-success case the guardrail kills; ``get_state`` would otherwise raise an
-# opaque 404; ``subscribe_events`` would silently subscribe to nothing.
 _ENTITY_ACTIONS = ("get_state", "control", "subscribe_events")
 
-# Number of closest-match candidates surfaced in an unknown-entity / unknown-
-# automation error so a weak model can re-issue with the right id.
 _MAX_CANDIDATES = 5
 
-# List actions and the row key their handler body carries, so run() can detect
-# a genuinely empty result (never inside the shared _capability.py dispatcher,
-# which also serves non-read actions).
 _LIST_ROW_KEYS = {"list_devices": "devices", "list_automations": "automations"}
 
 
@@ -73,9 +33,6 @@ class HomeAbility(CapabilityAbility):
         "Configure the Home Assistant integration in the Brain dashboard."
     )
 
-    # The model-facing action maps 1:1 onto the capability's handler name. The
-    # base uses this to look up the handler and to build the valid= ladder for
-    # unknown-action errors, so the enum below is derived from it.
     ACTION_HANDLERS: ClassVar[dict[str, str]] = {
         "list_devices": "list_devices",
         "get_state": "get_state",
@@ -85,9 +42,6 @@ class HomeAbility(CapabilityAbility):
         "subscribe_events": "subscribe_events",
     }
 
-    # Pre-gated by the dispatcher BEFORE run() (and before the policy gate): a
-    # known action missing a required param yields one code=missing-params error
-    # naming all missing params. Read/list actions have no hard requirement.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
         "list_devices": (),
         "get_state": (Keys.entity_id,),
@@ -180,8 +134,6 @@ class HomeAbility(CapabilityAbility):
         "required": [Keys.action],
     }
 
-    # ── Entry point — entity guardrail, then delegate to the base ──────────────
-
     def run(self, params: CapabilityParamsBag) -> ToolResult:
         action = self._resolve_action(params)
 
@@ -198,9 +150,6 @@ class HomeAbility(CapabilityAbility):
                 if guard is not None:
                     return guard
 
-        # Connected + entity verified (or a non-addressed action, or not connected
-        # — the base emits the canonical not-connected error in that case): the
-        # base owns dispatch and result wrapping.
         result = self._dispatch(action, dict(params.extra))
         row_key = _LIST_ROW_KEYS.get(action)
         if (
@@ -211,8 +160,6 @@ class HomeAbility(CapabilityAbility):
         ):
             return ToolResult.no_results(action=action)
         return result
-
-    # ── Guardrails ─────────────────────────────────────────────────────────────
 
     def _guard_entity(self, cap: "_Capability", action: str, entity_id: str) -> "ToolResult | None":
         entities = self._live_entities(cap, prefix=None)
@@ -238,12 +185,11 @@ class HomeAbility(CapabilityAbility):
             action=action,
         )
 
-    # ── Live-state lookup + closest-match helpers ──────────────────────────────
-
     def _connected_capability(self) -> "_Capability | None":
         from capabilities import load_capabilities
 
-        cap = load_capabilities().get(self.CAPABILITY_KEY)
+        mp = self.mp
+        cap = load_capabilities(mp.config.user_id).get(self.CAPABILITY_KEY) if mp is not None else None
         if cap is None or not cap.is_connected():
             return None
         return cast("_Capability", cap)

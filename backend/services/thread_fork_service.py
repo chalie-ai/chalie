@@ -30,7 +30,7 @@ class ThreadForkService:
         with Database.transaction():
             thread = guard(channel, turn_id)
             into = Transcript.next_turn_id(None, channel)
-            row_id = Thread.ensure(channel, into)
+            row_id = Thread.ensure(channel, into, thread.user_id)
             row_count = Transcript.copy_turn(channel, thread.turn_id, into, row_id)
             Thread.filter("id", row_id).update(
                 summary=ThreadForkService._summary(thread),

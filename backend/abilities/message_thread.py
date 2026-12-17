@@ -88,7 +88,7 @@ class MessageThreadAbility(Ability[MessageThreadParams]):
                 code="thread-self",
             )
         target = Thread.of(Channel.USER, params.thread_id)
-        if target is None:
+        if target is None or target.user_id != mp.config.user_id:
             return ToolResult.err(
                 _NOT_FOUND.format(thread_id=params.thread_id, list_threads=ListThreadsAbility.NAME),
                 code="thread-not-found",
@@ -97,7 +97,8 @@ class MessageThreadAbility(Ability[MessageThreadParams]):
             raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it without a tool_calls row")
         try:
             MessageProcessor.deliver(
-                UserConfig(), params.message, role=_role(mp.channel, mp.turn_id), thread_id=params.thread_id,
+                UserConfig(mp.config.user_id), params.message,
+                role=_role(mp.channel, mp.turn_id), thread_id=params.thread_id,
                 tool_call_id=self.tool_call_id,
             )
         except ThreadArchived:

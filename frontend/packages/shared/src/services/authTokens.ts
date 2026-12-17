@@ -73,6 +73,11 @@ export function currentAccessToken(): string | null {
   return storageGet(ACCESS_TOKEN_KEY);
 }
 
+export function currentRefreshToken(): string | null {
+  if (isAppMode()) return null;
+  return storageGet(REFRESH_TOKEN_KEY);
+}
+
 function storedAccessTokenValid(rejected?: string): string | null {
   const token = storageGet(ACCESS_TOKEN_KEY);
   if (!token || token === rejected) return null;

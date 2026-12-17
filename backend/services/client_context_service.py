@@ -53,8 +53,8 @@ class ClientContextService:
             logging.warning(f"[CLIENT CONTEXT] Unexpected error resolving location: {e}")
         return None
 
-    def save(self, ctx: dict[str, object]) -> None:
-        cached = TelemetryService.read()
+    def save(self, ctx: dict[str, object], user_id: int) -> None:
+        cached = TelemetryService.read(user_id)
 
         if location := cast("dict[str, object]", ctx.get("location")):
             cached_location = cast("dict[str, object]", cached.location or {})
@@ -85,7 +85,7 @@ class ClientContextService:
             if cached.location_name_stale:
                 ctx["_location_name_stale"] = True
 
-        TelemetryService.write(ctx)
+        TelemetryService.write(user_id, ctx)
 
         logging.debug(f"[CLIENT CONTEXT] Saved context with timezone={ctx.get('timezone')}, "
                      f"device={cast(dict[str, object], ctx.get('device') or {}).get('class')}")

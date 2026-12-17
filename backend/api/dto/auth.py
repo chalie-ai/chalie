@@ -5,12 +5,21 @@ from pydantic import Field
 from .base import DTO
 
 
+class AuthAccount(DTO):
+    id: int
+    username: str
+    name: str | None
+    avatar: str
+    is_master: bool
+
+
 class AuthStatus(DTO):
     has_master_account: bool
     has_providers: bool
     has_session: bool
     vault_state: str
     has_vision_provider: bool
+    account: AuthAccount | None = None
 
 
 class RegisterRequest(DTO):

@@ -535,7 +535,7 @@ class OpenAICompatibleClient(ProviderClient):
         LlmLogService.record(ProviderApiResponse(
             text='', model=getattr(resp, 'model', None) or self.model, provider='openai',
             tokens_input=prompt_tokens, tokens_output=getattr(usage, 'completion_tokens', None),
-        ))
+        ), user_id=None)
 
         reported = self._window_from_response(resp)
         window = reported if reported is not None else DEFAULT_WINDOW

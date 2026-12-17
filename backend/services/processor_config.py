@@ -31,6 +31,7 @@ class ProcessorConfig(ABC):
     caches_prefix: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = False
 
+    user_id: int
     channel: str
     role: str
     policy_channel: "PolicyChannel"

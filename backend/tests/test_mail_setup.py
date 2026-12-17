@@ -1,12 +1,3 @@
-"""Feature test: setting up mail against a real IMAP server on loopback.
-
-The server speaks just enough IMAP4rev1 for a sign-in: it greets, lists its
-capabilities, accepts LOGIN only for the one address and password it was given,
-compared exactly as typed, and signs out. It records every LOGIN it receives.
-The setup and status endpoints, the vault and the database are the real ones,
-so the test drives the same path the Brain's capability form does.
-"""
-
 from __future__ import annotations
 
 import socketserver
@@ -20,6 +11,7 @@ from flask.testing import FlaskClient
 
 import capabilities
 import services.vault_service as vault_module
+from contracts.constants.auth import MASTER_USER_ID
 from services.memory_store import MemoryStore
 from services.vault_service import _vault_state, get_vault_service
 
@@ -88,18 +80,18 @@ def mailbox() -> Iterator[_Mailbox]:
 
 @pytest.fixture()
 def client(authed_client: tuple[FlaskClient, object, MemoryStore]) -> Iterator[FlaskClient]:
-    """The real app with an unlocked vault and a capability registry of its own."""
     _vault_state.dek = None
     vault_module._vault_service_instance = None
     vault = get_vault_service()
-    vault.initialize(_VAULT_PASSWORD)
-    vault.unlock(_VAULT_PASSWORD)
-    saved_registry = capabilities._capabilities_cache
-    capabilities._capabilities_cache = None
+    vault.initialize(MASTER_USER_ID, _VAULT_PASSWORD)
+    vault.unlock(MASTER_USER_ID, _VAULT_PASSWORD)
+    saved_registry = dict(capabilities._capabilities_cache)
+    capabilities._capabilities_cache.clear()
     try:
         yield authed_client[0]
     finally:
-        capabilities._capabilities_cache = saved_registry
+        capabilities._capabilities_cache.clear()
+        capabilities._capabilities_cache.update(saved_registry)
         _vault_state.dek = None
         vault_module._vault_service_instance = None
 

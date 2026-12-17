@@ -7,12 +7,19 @@ from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 from werkzeug.security import generate_password_hash
 
-from services.auth_service import AuthService
-from contracts.constants.auth import LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_SECONDS
+from models.user import User
+from services.auth_service import (
+    AuthService,
+    OUTCOME_DEACTIVATED,
+    OUTCOME_LOCKED,
+    OUTCOME_UNLOCKED,
+)
+from contracts.constants.auth import LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_SECONDS, MASTER_USER_ID
 from services.auth_token_service import AuthTokenService
-from .auth import bearer_rejected, has_valid_user_token
+from .auth import bearer_rejected
 from .dto import Error, expects, responds, register_dto
 from .dto.auth import (
+    AuthAccount,
     AuthStatus,
     AuthorizeRequest,
     AuthorizeResponse,
@@ -48,7 +55,7 @@ _APP_REDIRECT_URI = "chalie://auth"
 
 @user_auth_ns.route('/status')
 class AuthStatusResource(Resource):
-    @user_auth_ns.doc(description="Check whether master account exists, providers are configured, and the caller holds a valid bearer token; returns vault_state.")
+    @user_auth_ns.doc(description="Check whether master account exists, providers are configured, and the caller holds a valid bearer token; returns vault_state and, when a valid user token is presented, the signed-in account (id, username, name, avatar, is_master).")
     @user_auth_ns.response(200, "Auth status", _m["AuthStatus"])
     @user_auth_ns.response(401, "Invalid bearer token", _m["Error"])
     @user_auth_ns.response(500, "Failed to check auth status", _m["Error"])
@@ -59,15 +66,25 @@ class AuthStatusResource(Resource):
         try:
             from services.database import Database
 
+            auth_header = request.headers.get("Authorization", "")
+            raw_token = (
+                auth_header[len("Bearer "):]
+                if auth_header.startswith("Bearer ")
+                else ""
+            )
+            token_user_id = (
+                AuthTokenService().validate_access(raw_token) if raw_token else None
+            )
+            has_session = token_user_id is not None
+
             conn = Database.conn()
             account_count = cast("tuple[int, ...]", conn.execute(
-                "SELECT COUNT(*) FROM master_account"
+                "SELECT COUNT(*) FROM users WHERE id = ?", (MASTER_USER_ID,)
             ).fetchone())[0]
             provider_count = cast("tuple[int, ...]", conn.execute(
                 "SELECT COUNT(*) FROM providers"
             ).fetchone())[0]
 
-            has_session = has_valid_user_token()
             vault_state = AuthService().vault_state()
 
             try:
@@ -79,12 +96,25 @@ class AuthStatusResource(Resource):
             except Exception:
                 has_vision = False
 
+            account = None
+            if token_user_id is not None:
+                user = User.get(token_user_id)
+                if user is not None:
+                    account = AuthAccount(
+                        id=cast(int, user.id),
+                        username=user.username,
+                        name=user.name,
+                        avatar=user.avatar,
+                        is_master=user.is_master,
+                    )
+
             return AuthStatus(
                 has_master_account=account_count > 0,
                 has_providers=provider_count > 0,
                 has_session=has_session,
                 vault_state=vault_state,
                 has_vision_provider=has_vision,
+                account=account,
             )
         except Exception as e:
             logger.error(f"[REST API] Auth status error: {e}")
@@ -110,24 +140,21 @@ class RegisterResource(Resource):
 
             with Database.transaction() as conn:
                 existing = cast("tuple[int, ...]", conn.execute(
-                    "SELECT COUNT(*) FROM master_account"
+                    "SELECT COUNT(*) FROM users WHERE id = ?", (MASTER_USER_ID,)
                 ).fetchone())[0]
 
                 if existing > 0:
                     return {"error": "Master account already exists"}, 409
 
                 password_hash = generate_password_hash(password)
-                conn.execute(
-                    "INSERT INTO master_account "
-                    "(username, password_hash) "
-                    "VALUES (:username, :password_hash)",
-                    {"username": username, "password_hash": password_hash}
-                )
+                user_id = User.create(username, password_hash, None, User.random_avatar())
+
+            from services.policy_manager import PolicyManager
+            PolicyManager().seed_account(user_id)
 
             vault = get_vault_service()
             try:
-                vault.initialize(password)
-                vault.unlock(password)
+                vault.initialize(user_id, password)
             except Exception as vault_exc:
                 logger.error(
                     "[Auth] Vault initialisation failed after registration: %s", vault_exc
@@ -137,7 +164,7 @@ class RegisterResource(Resource):
                     "initialization failed"
                 }, 500
 
-            return {**AuthTokenService().issue(), "vault_state": "unlocked"}, 201
+            return {**AuthTokenService().issue(user_id), "vault_state": "unlocked"}, 201
         except Exception as e:
             logger.error(f"[REST API] Register error: {e}")
             return {"error": "Failed to create account"}, 500
@@ -145,10 +172,11 @@ class RegisterResource(Resource):
 
 @user_auth_ns.route('/login')
 class LoginResource(Resource):
-    @user_auth_ns.doc(description="Verify credentials and issue OAuth 2.0 tokens. Returns 401 on invalid credentials; a correct password that leaves the vault sealed is a 500.")
+    @user_auth_ns.doc(description="Verify credentials and issue OAuth 2.0 tokens. Returns 401 on invalid credentials, 403 when the account is deactivated, and 500 for a correct password that leaves the vault sealed.")
     @user_auth_ns.expect(_m["LoginRequest"])
     @user_auth_ns.response(200, "Login successful", _m["TokenResponse"])
     @user_auth_ns.response(401, "Invalid credentials", _m["Error"])
+    @user_auth_ns.response(403, "Account deactivated", _m["Error"])
     @user_auth_ns.response(422, "Validation failed", _m["Error"])
     @user_auth_ns.response(429, "Too many login attempts", _m["Error"])
     @user_auth_ns.response(500, "Failed to authenticate, or the vault could not be opened", _m["Error"])
@@ -165,14 +193,20 @@ class LoginResource(Resource):
             ).is_allowed(request.remote_addr or "unknown"):
                 return {"error": "Too many login attempts. Try again later."}, 429
 
-            vault_state = AuthService().login(username, password)
-            if vault_state is None:
+            login_result = AuthService().login(username, password)
+            if login_result is None:
                 return {"error": "Invalid credentials"}, 401
 
-            if vault_state == "locked":
+            if login_result.outcome == OUTCOME_DEACTIVATED:
+                return {"error": "account_deactivated"}, 403
+
+            if login_result.outcome == OUTCOME_LOCKED:
                 return {"error": "The vault could not be opened"}, 500
 
-            return {**AuthTokenService().issue(), "vault_state": vault_state}, 200
+            return {
+                **AuthTokenService().issue(login_result.user_id),
+                "vault_state": OUTCOME_UNLOCKED,
+            }, 200
         except Exception as e:
             logger.error(f"[REST API] Login error: {e}")
             return {"error": "Failed to authenticate"}, 500
@@ -196,7 +230,10 @@ class AuthorizeResource(Resource):
                 if auth_header.startswith("Bearer ")
                 else ""
             )
-            if not raw_token or not AuthTokenService().validate_access(raw_token):
+            if not raw_token:
+                return {"error": "invalid_token"}, 401
+            user_id = AuthTokenService().validate_access(raw_token)
+            if user_id is None:
                 return {"error": "invalid_token"}, 401
 
             if (
@@ -206,7 +243,9 @@ class AuthorizeResource(Resource):
             ):
                 return {"error": "invalid_request"}, 400
 
-            code = AuthTokenService().create_code(dto.code_challenge, dto.redirect_uri)
+            code = AuthTokenService().create_code(
+                dto.code_challenge, dto.redirect_uri, user_id
+            )
             return {
                 "redirect": (
                     f"{_APP_REDIRECT_URI}?code={code}"

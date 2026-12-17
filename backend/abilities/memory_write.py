@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
@@ -13,6 +13,9 @@ from contracts.params.memory_write_params_bag import (
 from contracts.params.param_bag import ParamBag
 from models.memory import MemoryRow
 from services.locale_service import local_now
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 
 class MemoryWrite(Ability[MemoryWriteParamsBag]):
@@ -113,16 +116,17 @@ class MemoryWrite(Ability[MemoryWriteParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: MemoryWriteParamsBag) -> ToolResult:
-        """Invoked by DispatchService._run on tool dispatch."""
+        mp = cast("MessageProcessor", self.mp)
+        user_id = mp.config.user_id
         saved: list[str] = []
         skipped: list[tuple[int, str, str]] = [
             (rejection.position, rejection.line, rejection.reason)
             for rejection in params.rejections
         ]
         for item in params.items:
-            reason = self._refusal(item)
+            reason = self._refusal(user_id, item)
             if reason is None:
-                saved.append(self._save(item))
+                saved.append(self._save(user_id, item))
             else:
                 skipped.append((item.position, item.line, reason))
         if not skipped:
@@ -144,21 +148,22 @@ class MemoryWrite(Ability[MemoryWriteParamsBag]):
         return f"memory {position} ('{line}'): {reason}" if line else f"memory {position}: {reason}"
 
     @staticmethod
-    def _refusal(item: MemoryWriteItem) -> str | None:
-        missing = MemoryRow.missing_ids(item.link_ids)
+    def _refusal(user_id: int, item: MemoryWriteItem) -> str | None:
+        missing = MemoryRow.missing_ids(user_id, item.link_ids)
         if missing:
             named = ", ".join(f"[[{memory_id}]]" for memory_id in missing)
             return f"body links to memories that do not exist: {named}"
-        if item.memory_id is not None and MemoryRow.missing_ids([item.memory_id]):
+        if item.memory_id is not None and MemoryRow.missing_ids(user_id, [item.memory_id]):
             return f"no memory holds id {item.memory_id}"
         return None
 
     @staticmethod
-    def _save(item: MemoryWriteItem) -> str:
+    def _save(user_id: int, item: MemoryWriteItem) -> str:
         happened_on = item.date
         if happened_on is None and item.memory_id is None:
             happened_on = local_now().date().isoformat()
         row_id, stored_on = MemoryRow.write(
+            user_id,
             line=item.line,
             body=item.body,
             keywords=item.keywords,

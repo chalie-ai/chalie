@@ -27,6 +27,7 @@ from configs.channels.pim_agent import PimAgentConfig
 from configs.channels.web_agent import WebAgentConfig
 from configs.enums.channels import Channel, delegate_agent_id
 from configs.enums.policy_channel import PolicyChannel
+from contracts.constants.auth import MASTER_USER_ID
 from controllers.message_processor import MessageProcessor
 from models.agent import Agent
 from models.provider_request import ProviderRequest
@@ -45,7 +46,7 @@ WAIT_S = 15.0
 
 EARLIER_AGENTS = 100
 
-_DELEGATE_CONFIGS: dict[str, Callable[[PolicyChannel], ProcessorConfig]] = {
+_DELEGATE_CONFIGS: dict[str, Callable[[int, PolicyChannel], ProcessorConfig]] = {
     "web_agent": WebAgentConfig,
     "browser_agent": BrowserAgentConfig,
     "code_agent": CodeAgentConfig,
@@ -55,7 +56,7 @@ ROUTES = ("chat", "subtask_agent", "background", "gist", *_DELEGATE_CONFIGS)
 
 
 def delegate_channel(tool_name: str) -> str:
-    return _DELEGATE_CONFIGS[tool_name](PolicyChannel.CHAT).channel
+    return _DELEGATE_CONFIGS[tool_name](MASTER_USER_ID, PolicyChannel.CHAT).channel
 
 
 def tool(name: str, **params: object) -> dict[str, object]:
@@ -164,7 +165,7 @@ class ChannelProvider:
         self._scripts = {route: list(script) for route, script in scripts.items()}
         self._held = [e for script in self._scripts.values() for e in script if isinstance(e, Held)]
         self._heads = {
-            route: config(PolicyChannel.CHAT).system_prompt.splitlines()[0]
+            route: config(MASTER_USER_ID, PolicyChannel.CHAT).system_prompt.splitlines()[0]
             for route, config in _DELEGATE_CONFIGS.items()
         }
         self._lock = threading.Lock()
@@ -322,7 +323,7 @@ class RecordingClient:
 @contextmanager
 def listening(on_frame: Callable[[dict[str, object]], None] | None = None) -> Iterator[RecordingClient]:
     listener = RecordingClient(on_frame)
-    Websocket._connect(listener)
+    Websocket._connect(listener, 1)
     try:
         yield listener
     finally:

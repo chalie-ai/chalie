@@ -4,6 +4,7 @@ import logging
 import threading
 
 from configs.channels import ThreadGistConfig
+from models.thread import Thread
 from models.turn_signal import TurnSignal
 from services.llm_service import _strip_think_blocks
 from services.websocket import Websocket
@@ -30,8 +31,12 @@ def maybe_ingest_gist(
 def generate_gist(trigger_channel: str, trigger_turn_id: int) -> str | None:
     from controllers.message_processor import MessageProcessor
 
+    thread = Thread.of(trigger_channel, trigger_turn_id)
+    if thread is None:
+        logger.warning("%s gist for %s turn=%s skipped — no thread row", _LOG_PREFIX, trigger_channel, trigger_turn_id)
+        return None
     mp = MessageProcessor.process(
-        ThreadGistConfig(),
+        ThreadGistConfig(thread.user_id),
         metadata={"trigger_channel": trigger_channel, "trigger_turn_id": trigger_turn_id},
     )
     return mp.result() or None
@@ -47,7 +52,11 @@ def _persist_gist(trigger_channel: str, trigger_turn_id: int, raw_gist: str) -> 
             _LOG_PREFIX, trigger_channel, trigger_turn_id, raw_gist[:120],
         )
         return False
-    inert = MessageProcessor(ThreadGistConfig())
+    thread = Thread.of(trigger_channel, trigger_turn_id)
+    if thread is None:
+        logger.warning("%s gist persist for %s turn=%s dropped — no thread row", _LOG_PREFIX, trigger_channel, trigger_turn_id)
+        return False
+    inert = MessageProcessor(ThreadGistConfig(thread.user_id))
     return inert.gist_service.upsert(trigger_channel, trigger_turn_id, label)
 
 
@@ -57,17 +66,20 @@ def _run_gist_processor(
     try:
         gist = generate_gist(trigger_channel, trigger_turn_id)
         if gist and _persist_gist(trigger_channel, trigger_turn_id, gist):
-            _broadcast_updated(trigger_turn_id, trigger_type)
+            _broadcast_updated(trigger_channel, trigger_turn_id, trigger_type)
     except Exception as exc:
         logger.warning("%s processor failed: %s", _LOG_PREFIX, exc)
 
 
-def _broadcast_updated(trigger_turn_id: int, trigger_type: str | None) -> None:
+def _broadcast_updated(trigger_channel: str, trigger_turn_id: int, trigger_type: str | None) -> None:
     if trigger_type is None:
+        return
+    thread = Thread.of(trigger_channel, trigger_turn_id)
+    if thread is None:
         return
     frame = TurnSignal(
         status="updated",
         thread_id=trigger_turn_id,
         type=trigger_type,
     )
-    Websocket.broadcast(frame)
+    Websocket.send_to(thread.user_id, frame)

@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 import requests
 
@@ -12,6 +12,9 @@ from contracts.params.weather_params_bag import WeatherParamsBag
 from services.telemetry_service import TelemetryService
 from services.time_utils import utc_now
 from configs.enums.ability_category import AbilityCategory
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +83,8 @@ class WeatherAbility(Ability[WeatherParamsBag]):
 
     def run(self, params: WeatherParamsBag) -> ToolResult:
         location_param = params.location
-        lat, lon, location_name = _extract_location()
+        mp = cast("MessageProcessor", self.mp)
+        lat, lon, location_name = _extract_location(mp.config.user_id)
 
         if not location_param and (lat is None or lon is None):
             return ToolResult.err(
@@ -112,8 +116,8 @@ class WeatherAbility(Ability[WeatherParamsBag]):
         return ToolResult.ok(payload, rich=payload, stale=True)
 
 
-def _extract_location() -> tuple[float | None, float | None, str | None]:
-    telemetry = TelemetryService.read()
+def _extract_location(user_id: int) -> tuple[float | None, float | None, str | None]:
+    telemetry = TelemetryService.read(user_id)
     location = telemetry.location or {}
     lat = location.get("lat")
     lon = location.get("lon")

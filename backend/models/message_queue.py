@@ -19,7 +19,7 @@ class MessageQueue(Model):
     """One message waiting on its lane (channel + thread) while it is busy."""
 
     __columns__: ClassVar[tuple[str, ...]] = (
-        "id", "channel", "role", "thread_id", "message", "files",
+        "id", "user_id", "channel", "role", "thread_id", "message", "files",
         "tool_call_id", "origin", "response_id", "time",
     )
 
@@ -27,6 +27,7 @@ class MessageQueue(Model):
     def get_table(cls) -> str:
         return "message_queue"
 
+    user_id: int
     channel: str
     role: str
     thread_id: int

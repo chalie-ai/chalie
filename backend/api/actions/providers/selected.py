@@ -19,6 +19,7 @@ class ProviderSelected(Action):
     """Action for reading/pinning the active main provider."""
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get", "post"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = ProviderRef
     response_dto = {
         "get": DocumentedResponse(ProviderRole),

@@ -21,6 +21,7 @@ class McpClients(Endpoint):
 
     id_type: ClassVar[type[int] | type[str]] = str
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all", "post", "delete"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = McpServerRequest
     response_dto = {
         "get_all": DocumentedResponse(McpServer, listing=True),
