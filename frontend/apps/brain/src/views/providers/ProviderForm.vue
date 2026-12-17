@@ -471,7 +471,7 @@ async function doDelete(): Promise<void> {
         <Icon v-if="saving" name="loader-circle" :size="16" class="spinning" />
         {{ saving ? 'Checking…' : isEdit ? 'Save' : 'Connect' }}
       </button>
-      <button type="button" class="btn" :disabled="testing" @click="testConnection">
+      <button type="button" class="btn" :disabled="testing || modelsLocked || !formModel" @click="testConnection">
         {{ testing ? 'Testing…' : 'Test' }}
       </button>
       <button type="button" class="btn pv-ghost" @click="emit('cancel')">Cancel</button>
