@@ -20,4 +20,4 @@ class TencentTokenHubClient(OpenAICompatibleClient):
     DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
-    WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()
+    WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ('context_size', 'max_input_tokens')
