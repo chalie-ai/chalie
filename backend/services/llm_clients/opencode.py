@@ -7,24 +7,12 @@ from services.llm_clients.openai_compatible import (
     stable_conversation_key,
 )
 
-_REGIONS: tuple[tuple[str, str], ...] = (
-    ('Zen', 'https://opencode.ai/zen/v1'),
-    ('Go', 'https://opencode.ai/zen/go/v1'),
-)
-
 
 def _chat_completions_entry(entry: dict[str, object]) -> bool:
     return entry.get('recommended_api') in (None, 'chat-completions')
 
 
-class OpenCodeClient(OpenAICompatibleClient):
-    PLATFORM: ClassVar[str] = 'opencode'
-    LABEL: ClassVar[str] = 'OpenCode'
-    GROUP: ClassVar[str] = 'hosted'
-    DESCRIPTION: ClassVar[str] = 'API key'
-    ALIASES: ClassVar[tuple[str, ...]] = ('zen', 'go')
-    DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
-    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
+class _OpenCodeBase(OpenAICompatibleClient):
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ('limit.context',)
 
@@ -44,3 +32,21 @@ class OpenCodeClient(OpenAICompatibleClient):
                 'x-opencode-session': stable_conversation_key(self.model, system),
             },
         }
+
+
+class OpenCodeZenClient(_OpenCodeBase):
+    PLATFORM: ClassVar[str] = 'opencode_zen'
+    LABEL: ClassVar[str] = 'OpenCode Zen'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key · curated models, pay as you go'
+    ALIASES: ClassVar[tuple[str, ...]] = ('opencode', 'zen')
+    DEFAULT_BASE_URL: ClassVar[str] = 'https://opencode.ai/zen/v1'
+
+
+class OpenCodeGoClient(_OpenCodeBase):
+    PLATFORM: ClassVar[str] = 'opencode_go'
+    LABEL: ClassVar[str] = 'OpenCode Go'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key · open models subscription'
+    ALIASES: ClassVar[tuple[str, ...]] = ('opencode', 'go')
+    DEFAULT_BASE_URL: ClassVar[str] = 'https://opencode.ai/zen/go/v1'

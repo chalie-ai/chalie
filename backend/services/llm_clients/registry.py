@@ -29,7 +29,7 @@ from services.llm_clients.ollama import OllamaClient
 from services.llm_clients.ollama_cloud import OllamaCloudClient
 from services.llm_clients.openai import OpenAIClient
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
-from services.llm_clients.opencode import OpenCodeClient
+from services.llm_clients.opencode import OpenCodeGoClient, OpenCodeZenClient
 from services.llm_clients.openrouter import OpenRouterClient
 from services.llm_clients.stepfun import StepFunClient
 from services.llm_clients.strata import StrataClient
@@ -66,7 +66,8 @@ PROVIDER_CLASSES: tuple[type[ProviderClient], ...] = (
     NovitaClient,
     NvidiaClient,
     OllamaCloudClient,
-    OpenCodeClient,
+    OpenCodeGoClient,
+    OpenCodeZenClient,
     OpenRouterClient,
     StepFunClient,
     TencentTokenHubClient,
