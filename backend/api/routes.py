@@ -6,6 +6,7 @@ from pkgutil import walk_packages
 from .actions.accounts.avatar import AccountsAvatarAction
 from .actions.accounts.deactivate import AccountsDeactivate
 from .actions.accounts.password import AccountsPassword
+from .actions.accounts.providers import AccountsProviders
 from .actions.accounts.reactivate import AccountsReactivate
 from .actions.asks.dismiss import AsksDismiss
 from .actions.asks.open import AsksOpen
@@ -28,6 +29,7 @@ from .actions.profile.avatar import ProfileAvatarAction
 from .actions.profile.details import ProfileDetailsAction
 from .actions.profile.password import ProfilePasswordAction
 from .actions.providers.api_key import ProviderApiKey
+from .actions.providers.available import ProviderAvailableAction
 from .actions.providers.catalog import ProviderCatalog
 from .actions.providers.delegate import ProviderDelegate
 from .actions.providers.list_models import ProviderListModels
@@ -77,6 +79,7 @@ ROUTES: tuple[Endpoint, ...] = (
     AccountsAvatarAction("accounts", "avatar"),
     AccountsDeactivate("accounts", "deactivate"),
     AccountsPassword("accounts", "password"),
+    AccountsProviders("accounts", "providers"),
     AccountsReactivate("accounts", "reactivate"),
 
     AgentsEndpoint("agents"),
@@ -123,6 +126,7 @@ ROUTES: tuple[Endpoint, ...] = (
 
     Providers("providers"),
     ProviderApiKey("providers", "api-key"),
+    ProviderAvailableAction("providers", "available"),
     ProviderCatalog("providers", "catalog"),
     ProviderDelegate("providers", "delegate"),
     ProviderListModels("providers", "list-models"),

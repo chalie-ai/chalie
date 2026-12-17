@@ -143,7 +143,7 @@ class ProviderService:
             raise ProviderError(f"Unsupported provider type for send: {provider_type}")
 
         from services.provider_cache_service import ProviderCacheService  # noqa: PLC0415
-        return dict(ProviderCacheService.chat_provider(self.mp.provider_id))
+        return dict(ProviderCacheService.chat_provider(self.mp.config.user_id, self.mp.provider_id))
 
     def _resolve(self, provider_type: ProviderType) -> ProviderClient:
         return build_client(self._select(provider_type))

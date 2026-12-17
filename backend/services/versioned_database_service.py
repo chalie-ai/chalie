@@ -5,6 +5,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from contracts.constants.auth import MASTER_USER_ID
 from models.user import User
 from services.app_version import get_version, version_sort_key
 from services.file_mapper_service import FileMapperService
@@ -109,6 +110,17 @@ _MASTER_BACKFILL = (
     "INSERT INTO main.users (id, username, password_hash, avatar, created_at) "
     "SELECT 1, username, password_hash, ?, created_at "
     f"FROM {_SOURCE_SCHEMA}.{_MASTER_TABLE} ORDER BY id LIMIT 1"
+)
+
+_ACCOUNT_PROVIDERS_TABLE = "account_providers"
+_ACCOUNT_PROVIDERS_BACKFILL = (
+    "INSERT INTO main.account_providers (user_id, provider_id) "
+    "SELECT u.id, COALESCE("
+    "(SELECT p.id FROM main.providers p JOIN main.settings s "
+    "ON p.id = CAST(s.value AS INTEGER) WHERE s.key = 'selected_provider_id'), "
+    "(SELECT p.id FROM main.providers p ORDER BY p.id LIMIT 1)) "
+    "FROM main.users u WHERE u.id != ? "
+    "AND EXISTS (SELECT 1 FROM main.providers)"
 )
 
 _ROWID = "rowid"
@@ -286,6 +298,12 @@ class VersionedDatabaseService:
             ):
                 self._backfill_table(
                     conn, _USERS_TABLE, _MASTER_BACKFILL, source, (User.random_avatar(),)
+                )
+            if _ACCOUNT_PROVIDERS_TABLE in self._table_names(conn, "main") and (
+                _ACCOUNT_PROVIDERS_TABLE not in source_tables
+            ):
+                self._backfill_table(
+                    conn, _ACCOUNT_PROVIDERS_TABLE, _ACCOUNT_PROVIDERS_BACKFILL, source, (MASTER_USER_ID,)
                 )
             for table, module in self._virtual_tables(conn, "main").items():
                 if module == _FTS5_MODULE and not self._rebuild_index(conn, table):

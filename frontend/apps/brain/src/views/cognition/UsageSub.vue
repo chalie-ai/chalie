@@ -44,6 +44,22 @@ function selectAccount(id: string): void {
   void reload();
 }
 
+interface AccountOption {
+  value: string;
+  label: string;
+}
+
+const accountSelectOptions = computed((): AccountOption[] => {
+  if (!accountStore.isMaster) {
+    const me = accountStore.account;
+    return me ? [{ value: String(me.id), label: me.name || me.username }] : [];
+  }
+  return [
+    { value: 'all', label: 'Everyone' },
+    ...accountOptions.value.map((a) => ({ value: String(a.id), label: a.name || a.username })),
+  ];
+});
+
 const bucketMap = computed((): Record<string, BucketValue> => {
   const entries = data.value?.entries ?? [];
   const map: Record<string, BucketValue> = {};
@@ -160,15 +176,14 @@ const chartColumns = computed((): ChartColumn[] => {
         </button>
       </div>
       <select
-        v-if="accountStore.isMaster"
+        v-if="accountSelectOptions.length > 1"
         class="usage-account-select"
         aria-label="Account"
         :value="usageAccount"
         @change="selectAccount(($event.target as HTMLSelectElement).value)"
       >
-        <option value="all">Everyone</option>
-        <option v-for="a in accountOptions" :key="a.id" :value="String(a.id)">
-          {{ a.name || a.username }}
+        <option v-for="opt in accountSelectOptions" :key="opt.value" :value="opt.value">
+          {{ opt.label }}
         </option>
       </select>
     </div>

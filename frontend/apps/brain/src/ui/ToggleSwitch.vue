@@ -3,6 +3,7 @@ const props = defineProps<{
   modelValue: boolean;
   label?: string;
   id?: string;
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -16,6 +17,7 @@ const emit = defineEmits<{
       :id="props.id"
       type="checkbox"
       :checked="props.modelValue"
+      :disabled="props.disabled"
       @change="emit('update:modelValue', ($event.target as HTMLInputElement).checked)"
     />
     <span class="switch-track"></span>

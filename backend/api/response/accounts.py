@@ -17,6 +17,7 @@ class AccountResponse(Response):
     uploaded_avatar: str | None
     active: bool
     is_master: bool
+    provider_ids: list[int]
     created_at: datetime | None
 
 

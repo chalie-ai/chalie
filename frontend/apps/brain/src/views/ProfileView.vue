@@ -7,11 +7,14 @@ import { accounts } from '../api/accounts';
 import { apiErrorMessage } from '../api/http';
 import type { ProfileDetails } from '../api/profile';
 import { profile } from '../api/profile';
+import type { Provider } from '../api/providers';
+import { providers } from '../api/providers';
 import { useConfirm } from '../composables/useConfirm';
 import AvatarPicker from '../ui/AvatarPicker.vue';
 import ChangePasswordModal from '../ui/ChangePasswordModal.vue';
 import DateOfBirthInput from '../ui/DateOfBirthInput.vue';
 import PasswordModal, { openPasswordModal } from '../ui/PasswordModal.vue';
+import ToggleSwitch from '../ui/ToggleSwitch.vue';
 import DeleteAccountModal from './accounts/DeleteAccountModal.vue';
 
 interface AccountSource {
@@ -53,6 +56,10 @@ const heldAvatar = ref<Blob | null>(null);
 const showPasswordModal = ref(false);
 const showDelete = ref(false);
 
+const providerList = ref<Provider[]>([]);
+const providerError = ref<string | null>(null);
+const providerSaving = ref(false);
+
 function emptyAccount(): Account {
   return {
     id: 0,
@@ -64,12 +71,13 @@ function emptyAccount(): Account {
     uploaded_avatar: null,
     active: true,
     is_master: false,
+    provider_ids: [],
     created_at: null,
   };
 }
 
 function toAccount(d: ProfileDetails): Account {
-  return { ...d, active: true, created_at: null };
+  return { ...d, provider_ids: [], active: true, created_at: null };
 }
 
 function selfSource(): AccountSource {
@@ -177,10 +185,20 @@ async function init(): Promise<void> {
   avatarError.value = null;
   aboutError.value = null;
   heldAvatar.value = null;
+  providerList.value = [];
+  providerError.value = null;
+  providerSaving.value = false;
   showPasswordModal.value = false;
   showDelete.value = false;
   try {
     applyAccount(await source.value.load());
+    if (mode.value === 'member') {
+      try {
+        providerList.value = await providers.list();
+      } catch (e) {
+        providerError.value = apiErrorMessage(e, 'Failed to load the providers');
+      }
+    }
   } catch (e) {
     loadError.value = apiErrorMessage(e, 'Failed to load the profile');
   } finally {
@@ -308,6 +326,35 @@ function onChangePassword(): void {
 function onAccountDeleted(): void {
   router.push('/accounts');
 }
+
+function providerOn(id: number): boolean {
+  const current = account.value;
+  return current !== null && current.provider_ids.includes(id);
+}
+
+function providerDisabled(id: number): boolean {
+  const current = account.value;
+  if (current === null || providerSaving.value) return true;
+  return providerOn(id) && current.provider_ids.length <= 1;
+}
+
+async function toggleProvider(p: Provider, enabled: boolean): Promise<void> {
+  const current = account.value;
+  if (current === null || providerSaving.value) return;
+  providerError.value = null;
+  const previous = current.provider_ids;
+  const next = enabled ? [...previous, p.id] : previous.filter((pid) => pid !== p.id);
+  providerSaving.value = true;
+  account.value = { ...current, provider_ids: next };
+  try {
+    account.value = await accounts.setProviders(current.id, next);
+  } catch (e) {
+    account.value = { ...current, provider_ids: previous };
+    providerError.value = apiErrorMessage(e, 'Could not update the providers');
+  } finally {
+    providerSaving.value = false;
+  }
+}
 </script>
 
 <template>
@@ -380,6 +427,25 @@ function onAccountDeleted(): void {
         </button>
       </div>
       <p v-if="aboutError" class="form-alert" role="alert">{{ aboutError }}</p>
+
+      <template v-if="source.canManage">
+        <h3 class="section-head">Providers</h3>
+        <p v-if="providerList.length === 0 && providerError === null" class="form-hint">
+          No providers configured.
+        </p>
+        <div v-for="p in providerList" :key="p.id" class="provider-access-row">
+          <div class="provider-access-info">
+            <div class="provider-name">{{ p.name }}</div>
+            <div class="provider-meta">{{ p.model || p.platform }}</div>
+          </div>
+          <ToggleSwitch
+            :model-value="providerOn(p.id)"
+            :disabled="providerDisabled(p.id)"
+            @update:model-value="toggleProvider(p, $event)"
+          />
+        </div>
+        <p v-if="providerError" class="form-alert" role="alert">{{ providerError }}</p>
+      </template>
     </template>
 
     <ChangePasswordModal v-model="showPasswordModal" />
@@ -396,6 +462,19 @@ function onAccountDeleted(): void {
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 
 .profile-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+
+.provider-access-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  margin-bottom: var(--space-sm);
+}
+
+.provider-access-info { min-width: 0; }
 
 @media (max-width: 600px) {
   .form-row { grid-template-columns: 1fr; }

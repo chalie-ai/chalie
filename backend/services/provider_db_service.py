@@ -355,9 +355,12 @@ class ProviderDbService:
         return [role for role in ('main', 'vision', 'delegate') if role in assigned]
 
     def delete_provider(self, provider_id: int) -> bool:
+        from models.account_provider import AccountProvider  # noqa: PLC0415
+
         if self._provider_roles(provider_id):
             raise ValueError(PROVIDER_IN_USE_MSG)
         with Database.transaction():
+            AccountProvider.filter("provider_id", provider_id).delete()
             ProviderModel.filter("id", provider_id).delete()
         return True
 

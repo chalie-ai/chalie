@@ -1228,7 +1228,7 @@ class MessageProcessor:
         if thread is None:
             self.provider_id = cast("int | None", self.metadata.get("provider_id"))
             return
-        self.provider_id = cast("int | None", ProviderCacheService.chat_provider(thread.provider_id).get("id"))
+        self.provider_id = cast("int | None", ProviderCacheService.chat_provider(self.config.user_id, thread.provider_id).get("id"))
         if self.provider_id is not None and self.provider_id != thread.provider_id:
             ThreadRow.set_settings(self.channel, self.turn_id, self.provider_id, thread.thinking_level)
         level = thread.thinking_level

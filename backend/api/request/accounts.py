@@ -13,3 +13,9 @@ class AccountRequest(Request):
     gender: str | None = None
     dob: str | None = None
     avatar: str | None = None
+
+
+class AccountProviderGrant(Request):
+    """Body for POST /api/accounts/providers/<id> — the provider ids the account may use."""
+
+    provider_ids: list[int]

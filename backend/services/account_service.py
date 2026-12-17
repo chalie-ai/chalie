@@ -99,7 +99,9 @@ class AccountService:
         if user is None:
             raise RuntimeError(f"User {user_id} vanished right after create")
         get_vault_service().add_wrap(user_id, password)
+        from services.account_provider_service import AccountProviderService  # noqa: PLC0415
         from services.policy_manager import PolicyManager  # noqa: PLC0415
+        AccountProviderService().seed_account(user_id)
         PolicyManager().seed_account(user_id)
         return user, password
 
@@ -246,6 +248,7 @@ class AccountService:
             for table in (
                 "projects",
                 "user_synthesis",
+                "account_providers",
                 "policy",
                 "policy_blocked_log",
                 "tool_configs",

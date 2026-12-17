@@ -11,6 +11,7 @@ export interface Account {
   uploaded_avatar: string | null;
   active: boolean;
   is_master: boolean;
+  provider_ids: number[];
   created_at: string | null;
 }
 
@@ -48,6 +49,13 @@ export const accounts = {
 
   async update(id: string | number, input: AccountInput): Promise<Account> {
     const body = await api.post<SingleEnvelope<Account>>(`/api/accounts/${id}`, input);
+    return body.result;
+  },
+
+  async setProviders(id: string | number, providerIds: number[]): Promise<Account> {
+    const body = await api.post<SingleEnvelope<Account>>(`/api/accounts/providers/${id}`, {
+      provider_ids: providerIds,
+    });
     return body.result;
   },
 

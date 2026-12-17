@@ -10,6 +10,7 @@ from api.request.accounts import AccountRequest
 from api.response.accounts import AccountCreated, AccountResponse
 from exceptions import ConflictError, EndpointError, NotFoundError
 from models.user import User
+from services.account_provider_service import AccountProviderService
 from services.account_service import AccountService, UsernameTaken
 from services.time_utils import parse_utc
 
@@ -116,5 +117,6 @@ class Accounts(Endpoint):
             uploaded_avatar=AccountService.uploaded_avatar(cast(int, user.id), user.avatar),
             active=bool(user.active),
             is_master=user.is_master,
+            provider_ids=AccountProviderService().allowed_provider_ids(cast(int, user.id)),
             created_at=parse_utc(user.created_at) if user.created_at is not None else None,
         )
