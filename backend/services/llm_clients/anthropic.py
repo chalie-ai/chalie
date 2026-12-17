@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
@@ -31,7 +32,7 @@ from services.llm_clients.thinking_map import (
     ANTHROPIC_THINKING_BUDGETS,
     ANTHROPIC_THINKING_BINDING_BETA,
 )
-from services.llm_transport import PlainTransport, ProviderHttpError, WireRequest
+from services.llm_transport import PlainTransport, ProviderHttpError, StreamDelta, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -202,6 +203,8 @@ class AnthropicClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
+    STREAMS: ClassVar[bool] = True
+
     RATE_LIMIT_PROVIDER: ClassVar[str] = 'anthropic'
 
     TRANSPORT: ClassVar[type] = PlainTransport
@@ -338,6 +341,88 @@ class AnthropicClient(ProviderClient):
             headers=headers,
             body=body,
         )
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        return replace(wire, body={**wire.body, 'stream': True})
+
+    @staticmethod
+    def _fold_content(acc: dict[str, object]) -> list[dict[str, object]]:
+        content = acc.setdefault('content', [])
+        if not isinstance(content, list):
+            content = []
+            acc['content'] = content
+        return cast('list[dict[str, object]]', content)
+
+    @staticmethod
+    def _fold_block(acc: dict[str, object], index: object) -> Optional[dict[str, object]]:
+        if not isinstance(index, int):
+            return None
+        content = acc.get('content')
+        if not isinstance(content, list) or not 0 <= index < len(content):
+            return None
+        block = content[index]
+        return block if isinstance(block, dict) else None
+
+    @staticmethod
+    def _fold_block_delta(block: dict[str, object], delta: dict[str, object]) -> StreamDelta:
+        kind = delta.get('type')
+        if kind == 'text_delta':
+            text = delta.get('text')
+            if isinstance(text, str) and text:
+                block['text'] = str(block.get('text') or '') + text
+                return StreamDelta(text=text)
+        elif kind == 'thinking_delta':
+            part = delta.get('thinking')
+            if isinstance(part, str):
+                block['thinking'] = str(block.get('thinking') or '') + part
+                return StreamDelta(thinking=part)
+        elif kind == 'signature_delta':
+            signature = delta.get('signature')
+            if isinstance(signature, str):
+                block['signature'] = signature
+        elif kind == 'input_json_delta':
+            part = delta.get('partial_json')
+            if isinstance(part, str):
+                block['_partial_json'] = str(block.get('_partial_json') or '') + part
+        return StreamDelta()
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
+        kind = event.get('type')
+        if kind == 'message_start':
+            message = event.get('message')
+            if isinstance(message, dict):
+                acc.clear()
+                acc.update(cast('dict[str, object]', message))
+        elif kind == 'content_block_start':
+            block = event.get('content_block')
+            index = event.get('index')
+            if isinstance(block, dict) and isinstance(index, int) and index >= 0:
+                content = self._fold_content(acc)
+                while len(content) <= index:
+                    content.append({})
+                content[index] = block
+        elif kind == 'content_block_delta':
+            delta = event.get('delta')
+            block = self._fold_block(acc, event.get('index'))
+            if isinstance(delta, dict) and block is not None:
+                return self._fold_block_delta(block, cast('dict[str, object]', delta))
+        elif kind == 'content_block_stop':
+            block = self._fold_block(acc, event.get('index'))
+            if block is not None and '_partial_json' in block:
+                raw = block.pop('_partial_json')
+                try:
+                    block['input'] = json.loads(raw) if isinstance(raw, str) else {}
+                except ValueError:
+                    block['input'] = {}
+        elif kind == 'message_delta':
+            delta = event.get('delta')
+            if isinstance(delta, dict):
+                acc.update(cast('dict[str, object]', delta))
+            usage = event.get('usage')
+            base = acc.get('usage')
+            if isinstance(usage, dict) and isinstance(base, dict):
+                base.update(cast('dict[str, object]', usage))
+        return StreamDelta()
 
     def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
         from anthropic._models import construct_type  # noqa: PLC0415

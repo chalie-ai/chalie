@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount } from 'vue';
 import { ConfigType, LoadingSkeleton, useAsksStore } from '@chalie/shared';
 import type { InlineAsk } from '@chalie/shared';
 import type { ConversationMessage } from '../../api/conversation';
-import { liveTrailsFor } from '../../utils/liveActTrail';
+import { liveTextFor, liveTrailsFor } from '../../utils/liveActTrail';
 import { didWork, mergeWork, showsWork } from '../../utils/turnSteps';
 import { visionCallsByMessage } from '../../utils/visionCalls';
 import UserBubble from './UserBubble.vue';
@@ -12,6 +12,7 @@ import ActivityLine from './ActivityLine.vue';
 import BubbleFooter from './BubbleFooter.vue';
 import type { CompactionNote } from '../../stores/compaction';
 import { useTurnsStore } from '../../stores/turns';
+import { renderMarkup } from '../../composables/useMarkup';
 
 const props = withDefaults(
   defineProps<{
@@ -55,6 +56,14 @@ const liveLine = computed(() => ({
   ask: pendingAsk.value,
   repliesLate: repliesLate.value,
 }));
+
+const liveStreamText = computed(() =>
+  props.live ? liveTextFor(channel.value ?? props.type, props.threadId)?.text ?? '' : '',
+);
+
+const liveStreamThinking = computed(() =>
+  props.live ? liveTextFor(channel.value ?? props.type, props.threadId)?.thinking ?? '' : '',
+);
 
 const visionByMessage = computed(() => visionCallsByMessage(messages.value, liveLine.value.pills));
 
@@ -268,7 +277,13 @@ const showCrashNote = computed<boolean>(() =>
 
       <ChalieBubble v-else :message="(ar.row as MsgRow | ActivityRow).message" :replies-late="repliesLate">
         <template v-if="ar.row.kind === 'activity'" #step>
-          <ActivityLine v-bind="liveLine" :work="(ar.row as ActivityRow).message" />
+          <ActivityLine
+            v-bind="liveLine"
+            :work="(ar.row as ActivityRow).message"
+            :hide-thinking="liveStreamText !== ''"
+            :live-thinking="liveStreamThinking"
+          />
+          <div v-if="liveStreamText" class="activity__stream speech-form__text chalie-markup" v-html="renderMarkup(liveStreamText)" />
         </template>
       </ChalieBubble>
     </div>
@@ -323,6 +338,10 @@ const showCrashNote = computed<boolean>(() =>
   margin: 0;
   font-size: var(--fs-mono);
   color: var(--muted);
+}
+
+.activity__stream {
+  margin-top: 8px;
 }
 
 .turn-crashed,

@@ -14,7 +14,7 @@ from contracts.provider_client import ProviderClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import CODEX_REASONING_EFFORTS
-from services.llm_transport import ProviderHttpError, WireRequest
+from services.llm_transport import ProviderHttpError, StreamDelta, WireRequest
 from exceptions import (
     ContextLimit,
     ProviderResponseError,
@@ -224,6 +224,8 @@ class CodexCliClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = False
     REQUIRES_HOST: ClassVar[bool] = False
 
+    STREAMS: ClassVar[bool] = False
+
     RATE_LIMIT_PROVIDER: ClassVar[str] = 'codex_cli'
 
     TRANSPORT: ClassVar[type[CliTransport]] = CliTransport
@@ -279,6 +281,12 @@ class CodexCliClient(ProviderClient):
                 "output_file": str(outfile),
             },
         )
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        return wire
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
+        return StreamDelta()
 
     def degrade(self, wire: WireRequest, err: ProviderHttpError) -> WireRequest | None:
         return None

@@ -1,7 +1,7 @@
 import type { DelegateRef, TurnExecutionState, WsPushEvent, WsTurnExecutionEvent } from '@chalie/shared';
 import { useAsksStore } from '@chalie/shared';
 import { conversation as convoApi } from '../api/conversation';
-import { clearLiveTurn, finishLiveTool, setDelegateState, setLiveToolDelegate, startLiveTool } from './liveActTrail';
+import { clearLiveTurn, finishLiveTool, setDelegateState, setLiveText, setLiveToolDelegate, settleLiveText, startLiveTool } from './liveActTrail';
 import { reconcileCancelledTurn } from './cancelReconcile';
 import { isDelegateChannel } from './delegateChannel';
 import {
@@ -131,8 +131,11 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
   switch (status) {
     case 'updated': {
       if (turnId == null) return true;
-      const changed = (data as { turn_id?: number | null }).turn_id;
+      const signal = data as { turn_id?: number | null; stream_id?: number | null };
+      const changed = signal.turn_id;
+      const streamId = typeof signal.stream_id === 'number' ? signal.stream_id : null;
       if (channel != null) {
+        if (streamId != null) settleLiveText(channel, turnId, streamId);
         if (reloadShownTurn(changed, channel)) return true;
         if (hasDelegateSurface(channel, turnId)) void refetchDelegate(turnId, channel);
         return true;
@@ -142,8 +145,22 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
         console.warn('[driftDispatcher] turn_signal "updated" for turn', turnId, 'has no resolvable type — dropped');
         return true;
       }
+      if (streamId != null) settleLiveText(type, turnId, streamId);
       if (reloadShownTurn(changed, type)) return true;
       void refetchThread(turnId, type);
+      return true;
+    }
+    case 'streaming': {
+      if (turnId == null) return true;
+      const stream = data as { stream_id?: unknown; text?: unknown; thinking?: unknown };
+      if (typeof stream.stream_id !== 'number' || typeof stream.text !== 'string') return true;
+      const thinking = typeof stream.thinking === 'string' ? stream.thinking : '';
+      const feed = channel ?? resolveFrameType(turnId, (data as { type?: string | null }).type);
+      if (feed == null) {
+        console.warn('[driftDispatcher] turn_signal "streaming" for turn', turnId, 'has no resolvable type — dropped');
+        return true;
+      }
+      setLiveText(feed, turnId, stream.stream_id, stream.text, thinking);
       return true;
     }
     case 'deleted': {

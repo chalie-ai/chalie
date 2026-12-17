@@ -6,7 +6,7 @@ from services.llm_clients.socket_abort import SocketAbort
 from services.provider_api import ProviderApiRequest, ProviderApiResponse
 
 if TYPE_CHECKING:
-    from services.llm_transport import ProviderHttpError, WireRequest
+    from services.llm_transport import ProviderHttpError, StreamDelta, WireRequest
 
 
 class ProviderClient(Protocol):
@@ -22,6 +22,8 @@ class ProviderClient(Protocol):
 
     REQUIRES_KEY: ClassVar[bool]
     REQUIRES_HOST: ClassVar[bool]
+
+    STREAMS: ClassVar[bool]
 
     RATE_LIMIT_PROVIDER: ClassVar[str]
 
@@ -41,6 +43,12 @@ class ProviderClient(Protocol):
         ...
 
     def wire(self, dto: ProviderApiRequest) -> WireRequest:
+        ...
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        ...
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
         ...
 
     def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:

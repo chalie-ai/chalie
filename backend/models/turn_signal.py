@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 
 class TurnSignal(WsMessage):
-    """A lean transient turn-progress frame: updated, deleted, context_size, message_queue, compacting or compacted."""
+    """A lean transient turn-progress frame: streaming, updated, deleted, context_size, message_queue, compacting or compacted."""
 
     @classmethod
     def updated(cls, mp: "MessageProcessor") -> Self:
@@ -18,6 +18,19 @@ class TurnSignal(WsMessage):
             thread_id=mp.turn_id,
             turn_id=mp.execution.input_id if mp.execution is not None else None,
             type=mp.config.type_value(),
+            stream_id=mp.finished_stream_id,
+        )
+
+    @classmethod
+    def streaming(cls, mp: "MessageProcessor", stream_id: int, text: str, thinking: str) -> Self:
+        return cls(
+            status="streaming",
+            thread_id=mp.turn_id,
+            turn_id=mp.execution.input_id if mp.execution is not None else None,
+            type=mp.config.type_value(),
+            stream_id=stream_id,
+            text=text,
+            thinking=thinking,
         )
 
     @classmethod

@@ -3,7 +3,7 @@ import { defineStore } from 'pinia';
 import { conversation as convoApi } from '../api/conversation';
 import type { ConversationTurn } from '../api/conversation';
 import { preloadRichCards } from '../components/rich/richRegistry';
-import { clearLiveTurnsForToolCallsResolved } from '../utils/liveActTrail';
+import { clearLiveTurnsForToolCallsResolved, dropSettledLiveText } from '../utils/liveActTrail';
 
 export const useTurnsStore = defineStore('turns', () => {
   const byId = ref<Record<number, ConversationTurn>>({});
@@ -21,6 +21,7 @@ export const useTurnsStore = defineStore('turns', () => {
       if (sent.get(turnId) !== mine) return turn;
       delete failed.value[turnId];
       if (shown.has(turnId)) byId.value[turnId] = turn;
+      dropSettledLiveText(feed, turn.thread_id);
       clearLiveTurnsForToolCallsResolved(
         feed,
         turn.thread_id,

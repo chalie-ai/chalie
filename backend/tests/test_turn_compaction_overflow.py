@@ -19,6 +19,8 @@ _FOLD_PROMPT = TurnCompactionConfig().system_prompt.splitlines()[0]
 
 
 class _Provider:
+    STREAMS = False
+
     def __init__(self) -> None:
         self.fold_bodies: list[str] = []
 

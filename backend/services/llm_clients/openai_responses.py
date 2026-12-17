@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 from exceptions import ProviderResponseError
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
 from services.llm_clients.thinking_map import OPENAI_NONE_FALLBACK_EFFORT
-from services.llm_transport import ProviderHttpError, WireRequest
+from services.llm_transport import ProviderHttpError, StreamDelta, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -166,6 +166,24 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             headers=self._headers(),
             body=body,
         )
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        return replace(wire, body={**wire.body, 'stream': True})
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
+        kind = event.get('type')
+        delta = event.get('delta')
+        piece = delta if isinstance(delta, str) else ''
+        if kind == 'response.output_text.delta':
+            return StreamDelta(text=piece)
+        if kind in ('response.reasoning_summary_text.delta', 'response.reasoning_text.delta'):
+            return StreamDelta(thinking=piece)
+        if kind in ('response.completed', 'response.failed', 'response.incomplete'):
+            response = event.get('response')
+            if isinstance(response, dict):
+                acc.clear()
+                acc.update(cast('dict[str, object]', response))
+        return StreamDelta()
 
     def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
         from openai._models import construct_type  # noqa: PLC0415

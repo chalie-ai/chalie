@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import replace
 from typing import ClassVar, Optional, cast
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -13,7 +14,7 @@ from contracts.provider_client import ProviderClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import OLLAMA_THINK
-from services.llm_transport import PlainTransport, ProviderHttpError, WireRequest
+from services.llm_transport import PlainTransport, ProviderHttpError, StreamDelta, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -220,6 +221,31 @@ class OllamaClient(ProviderClient):
             headers=self._user_agent(),
             body=payload,
         )
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        return replace(wire, body={**wire.body, 'stream': True})
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
+        text = ''
+        thinking = ''
+        message = event.get('message')
+        if isinstance(message, dict):
+            target = cast('dict[str, object]', acc.setdefault('message', {'role': 'assistant'}))
+            content = message.get('content')
+            if isinstance(content, str) and content:
+                target['content'] = str(target.get('content') or '') + content
+                text = content
+            thinking_delta = message.get('thinking')
+            if isinstance(thinking_delta, str) and thinking_delta:
+                target['thinking'] = str(target.get('thinking') or '') + thinking_delta
+                thinking = thinking_delta
+            tool_calls = message.get('tool_calls')
+            if isinstance(tool_calls, list) and tool_calls:
+                cast('list[object]', target.setdefault('tool_calls', [])).extend(tool_calls)
+        for key, value in event.items():
+            if key != 'message' and value is not None:
+                acc[key] = value
+        return StreamDelta(text=text, thinking=thinking)
 
     def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
         parsed = _parse_chat_response(payload, self.model)

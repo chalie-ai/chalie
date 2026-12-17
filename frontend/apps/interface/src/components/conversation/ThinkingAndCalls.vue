@@ -11,6 +11,8 @@ const props = defineProps<{
   label?: string | null;
   live?: boolean;
   repliesLate?: boolean;
+  hideThinking?: boolean;
+  liveThinking?: string;
 }>();
 
 const expanded = ref(false);
@@ -20,8 +22,11 @@ const calls = computed(() => visibleCalls(props.work.tool_calls));
 const summary = computed(() => summarizeCalls(calls.value, props.repliesLate, props.live));
 const open = computed(() => callsOpen(calls.value));
 const count = computed(() => props.work.thinking?.count ?? 0);
-const unfoldable = computed(() => count.value > 0 && Boolean(props.work.id));
-const head = computed(() => stepHead(props.label, props.live, unfoldable.value));
+const showingLive = computed(() => Boolean(props.liveThinking) && !props.hideThinking);
+const unfoldable = computed(() => (count.value > 0 && Boolean(props.work.id)) || Boolean(props.liveThinking));
+const head = computed(() =>
+  props.hideThinking && !props.liveThinking ? null : stepHead(props.label, props.live, unfoldable.value),
+);
 const headWord = computed(() => head.value?.word ?? '');
 const headIcon = computed(() => head.value?.icon);
 const headTitle = computed(() => head.value?.name || undefined);
@@ -30,6 +35,10 @@ const headName = computed(() => (head.value && !head.value.word ? head.value.nam
 let newest = 0;
 let readFor = '';
 
+watch(showingLive, (on) => {
+  expanded.value = on;
+}, { immediate: true });
+
 watch(() => props.work.id, () => {
   traces.value = null;
   failed.value = false;
@@ -37,6 +46,7 @@ watch(() => props.work.id, () => {
 });
 
 watch([expanded, () => props.work.id, count], () => {
+  if (props.liveThinking) return;
   if (!expanded.value || !unfoldable.value || !props.work.id) return;
   const id = props.work.id;
   const key = `${id}:${count.value}`;
@@ -58,7 +68,7 @@ watch([expanded, () => props.work.id, count], () => {
 </script>
 
 <template>
-  <div v-if="head || calls.length" class="step">
+  <div v-if="head || calls.length || $slots.default" class="step">
     <div class="step__head">
       <button
         v-if="head"
@@ -100,10 +110,13 @@ watch([expanded, () => props.work.id, count], () => {
       :inert="!expanded"
     >
       <div v-if="expanded || traces" class="trace-body__inner">
-        <p v-if="failed" class="call-detail__note call-detail__note--error">Couldn't load this thinking.</p>
-        <LoadingSkeleton v-else-if="!traces" :rows="2" />
+        <pre v-if="liveThinking" class="step__trace">{{ liveThinking }}</pre>
         <template v-else>
-          <pre v-for="(trace, i) in traces" :key="i" class="step__trace">{{ trace }}</pre>
+          <p v-if="failed" class="call-detail__note call-detail__note--error">Couldn't load this thinking.</p>
+          <LoadingSkeleton v-else-if="!traces" :rows="2" />
+          <template v-else>
+            <pre v-for="(trace, i) in traces" :key="i" class="step__trace">{{ trace }}</pre>
+          </template>
         </template>
       </div>
     </div>

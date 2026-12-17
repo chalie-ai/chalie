@@ -252,7 +252,7 @@ export const useSessionStore = defineStore('session', {
         clearLiveTurn(type, stopId);
       }
 
-      if (handBack) {
+      if (stopId == null && handBack) {
         document.dispatchEvent(
           new CustomEvent('session:turn-interrupted', { detail: { text, turnId: dockScope } }),
         );
@@ -261,6 +261,11 @@ export const useSessionStore = defineStore('session', {
 
       if (stopId != null) {
         const removed = await reconcileCancelledTurn(stopId, type);
+        if (removed === true) {
+          document.dispatchEvent(
+            new CustomEvent('session:turn-interrupted', { detail: { text, turnId: dockScope } }),
+          );
+        }
         if (removed && isOpenPanelTurn(stopId, type)) this.closeThreadPanel();
       }
     },

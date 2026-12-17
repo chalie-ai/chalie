@@ -58,7 +58,7 @@ from services.llm_clients.thinking_map import (
     GEMINI_RETRYABLE_THINKING_LEVELS,
     GEMINI_THINKING_BUDGETS,
 )
-from services.llm_transport import PlainTransport, ProviderHttpError, WireRequest
+from services.llm_transport import PlainTransport, ProviderHttpError, StreamDelta, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -249,6 +249,8 @@ class GeminiClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
+    STREAMS: ClassVar[bool] = True
+
     RATE_LIMIT_PROVIDER: ClassVar[str] = 'gemini'
 
     TRANSPORT: ClassVar[type] = PlainTransport
@@ -365,6 +367,64 @@ class GeminiClient(ProviderClient):
             headers=self._headers(),
             body=body,
         )
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        return replace(
+            wire, url=wire.url.replace(':generateContent', ':streamGenerateContent?alt=sse'),
+        )
+
+    @staticmethod
+    def _fold_candidate(acc: dict[str, object]) -> dict[str, object]:
+        candidates = cast(
+            'list[dict[str, object]]',
+            acc.setdefault('candidates', [{'content': {'role': 'model', 'parts': []}}]),
+        )
+        return candidates[0]
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
+        for key in ('modelVersion', 'responseId', 'usageMetadata'):
+            if event.get(key) is not None:
+                acc[key] = event[key]
+        candidates = event.get('candidates')
+        if not isinstance(candidates, list) or not candidates:
+            return StreamDelta()
+        first = candidates[0]
+        if not isinstance(first, dict):
+            return StreamDelta()
+        entry = self._fold_candidate(acc)
+        finish = first.get('finishReason')
+        if finish is not None:
+            entry['finishReason'] = finish
+        content = first.get('content')
+        raw_parts = content.get('parts') if isinstance(content, dict) else None
+        if not isinstance(raw_parts, list):
+            return StreamDelta()
+        target = cast('dict[str, object]', entry.setdefault('content', {'role': 'model'}))
+        parts = cast('list[dict[str, object]]', target.setdefault('parts', []))
+        out = ''
+        thinking = ''
+        for raw in raw_parts:
+            if not isinstance(raw, dict):
+                continue
+            part = dict(raw)
+            text = part.get('text')
+            last = parts[-1] if parts else None
+            if (
+                isinstance(text, str)
+                and isinstance(last, dict)
+                and isinstance(last.get('text'), str)
+                and bool(part.get('thought')) == bool(last.get('thought'))
+            ):
+                last['text'] = str(last['text']) + text
+            else:
+                parts.append(part)
+            if not isinstance(text, str):
+                continue
+            if part.get('thought'):
+                thinking += text
+            else:
+                out += text
+        return StreamDelta(text=out, thinking=thinking)
 
     def _parse_response(self, response: "_GenResponse") -> tuple[str, Optional[list[dict[str, object]]], Optional[str], Optional[str]]:
         text_parts: list[str] = []

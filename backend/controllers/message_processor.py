@@ -69,6 +69,7 @@ from services.message_queue_service import MessageQueueService
 from services.prompt_service import PromptService
 from services.provider_cache_service import ProviderCacheService
 from services.provider_service import ProviderService
+from services.stream_sink import StreamSink
 from services.tool_call_service import ToolCallService
 from services.transcript_service import TranscriptService
 from services.turn_compaction_service import TurnCompactionService
@@ -203,6 +204,8 @@ class MessageProcessor:
         self.thinking_level: str = "low"
         self.thinking_override: str | None = None
         self.provider_id: int | None = None
+        self.finished_stream_id: int | None = None
+        self._live_sink: StreamSink | None = None
         self.turn_compacted_call_id = None
         self.seeding_turn_zero: bool = False
         self._placed_attachments: list[str] = []
@@ -260,12 +263,20 @@ class MessageProcessor:
         emit()
 
     @staticmethod
+    def _frames_reach_screen(channel: str, config: "ProcessorConfig | None") -> bool:
+        if delegate_type(channel) is not None:
+            return True
+        return config is not None and config.BROADCASTS_STATE and config.type_value() is not None
+
+    @staticmethod
     def broadcast_as(
         instance: "JsonSerializable | None", channel: str, config: "ProcessorConfig | None",
     ) -> None:
+        if not MessageProcessor._frames_reach_screen(channel, config):
+            return
         if delegate_type(channel) is not None:
             Websocket.broadcast(instance, channel=channel)
-        elif config is not None and config.BROADCASTS_STATE and config.type_value() is not None:
+        else:
             Websocket.broadcast(instance)
 
     @contextmanager
@@ -568,6 +579,7 @@ class MessageProcessor:
             while not self._settle(response):
                 response = self._step()
         except _TurnCancelled:
+            self._keep_partial_reply()
             self.turn_execution_service.finish(TurnExecution.CANCELLED)
         except Exception as exc:  # noqa: BLE001 — the drive thread is the last line of defence
             logger.exception("[MessageProcessor] turn %s crashed", self.turn_id)
@@ -858,7 +870,7 @@ class MessageProcessor:
             if not response.tool_calls:
                 if not nudge and self._interrupted_answer is not None and not (response.text or "").strip():
                     response.text, answer_row = self._interrupted_answer
-                    formatted = self._format(response.text)
+                    formatted = self.format_text(response.text)
                     if answer_row is not None:
                         self.transcript_service.settle(answer_row)
                         self.current_transcript_id = answer_row
@@ -868,7 +880,7 @@ class MessageProcessor:
                         self._interrupted_answer = (response.text, self.current_transcript_id)
                 self._capture_thinking_trace(response)
             else:
-                formatted = self._format(response.text or "")
+                formatted = self.format_text(response.text or "")
                 if not nudge and not self.config.skip_transcript:
                     self.transcript_service.settle(cast("int", self.current_transcript_id))
             if nudge:
@@ -914,9 +926,17 @@ class MessageProcessor:
     def _send_with_retry(self, request: ProviderRequest) -> ProviderResponse:
         last_exc: Exception | None = None
         attempts = 1 + len(_PROVIDER_RETRY_WAITS_S)
+        sink: StreamSink | None = (
+            StreamSink(self) if MessageProcessor._frames_reach_screen(self.channel, self.config) else None
+        )
+        self._live_sink = sink
         for attempt in range(1, attempts + 1):
             try:
-                return self.provider_service.send(request)
+                response = self.provider_service.send(request, sink)
+                if sink is not None:
+                    self.finished_stream_id = sink.stream_id
+                self._live_sink = None
+                return response
             except (ContextLimit, ProviderTimeoutError):
                 raise
             except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
@@ -1027,8 +1047,15 @@ class MessageProcessor:
         self._conversation.append({"role": "user", "content": content})
 
 
+    def _keep_partial_reply(self) -> None:
+        sink = self._live_sink
+        self._live_sink = None
+        if sink is not None and sink.text.strip():
+            self.finished_stream_id = sink.stream_id
+            self._store(sink.text, settled=True)
+
     def _store(self, text: str, *, settled: bool) -> str:
-        formatted = self._format(text or "")
+        formatted = self.format_text(text or "")
         if self.config.skip_transcript:
             return formatted
         self.current_transcript_id = self.transcript_service.append_assistant(formatted, settled=settled)
@@ -1051,7 +1078,7 @@ class MessageProcessor:
         tokens = response.tokens_thinking or 0
         TranscriptThinking.insert(transcript_id, trace, duration_ms, tokens)
 
-    def _format(self, text: str) -> str:
+    def format_text(self, text: str) -> str:
         if self.config.RENDERS_HTML:
             from services.markup import markdown_to_html, sanitize  # noqa: PLC0415
             return sanitize(markdown_to_html(text))

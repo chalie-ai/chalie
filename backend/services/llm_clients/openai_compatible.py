@@ -35,7 +35,7 @@ from services.llm_clients.thinking_map import (
     OPENAI_REASONING_EFFORTS,
 )
 from services.llm_log_service import LlmLogService
-from services.llm_transport import PlainTransport, ProviderHttpError, WireRequest
+from services.llm_transport import PlainTransport, ProviderHttpError, StreamDelta, WireRequest
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -170,6 +170,8 @@ class OpenAICompatibleClient(ProviderClient):
 
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = True
+
+    STREAMS: ClassVar[bool] = True
 
     RATE_LIMIT_PROVIDER: ClassVar[str] = 'openai'
 
@@ -348,6 +350,79 @@ class OpenAICompatibleClient(ProviderClient):
             headers=self._headers(),
             body=body,
         )
+
+    def streamed(self, wire: WireRequest) -> WireRequest:
+        return replace(
+            wire,
+            body={**wire.body, 'stream': True, 'stream_options': {'include_usage': True}},
+        )
+
+    @staticmethod
+    def _fold_choice(acc: dict[str, object]) -> dict[str, object]:
+        choices = acc.setdefault('choices', [{}])
+        entry = cast('dict[str, object]', cast('list[object]', choices)[0])
+        entry.setdefault('index', 0)
+        return entry
+
+    @staticmethod
+    def _fold_tool_call(assembled: "list[dict[str, object]]", piece: dict[str, object]) -> None:
+        index = piece.get('index', 0)
+        position = index if isinstance(index, int) and index >= 0 else 0
+        while len(assembled) <= position:
+            assembled.append({'id': '', 'type': 'function', 'function': {'name': '', 'arguments': ''}})
+        call = assembled[position]
+        if piece.get('id'):
+            call['id'] = piece['id']
+        if piece.get('type'):
+            call['type'] = piece['type']
+        function = piece.get('function')
+        if isinstance(function, dict):
+            target = cast('dict[str, object]', call.setdefault('function', {}))
+            for field in ('name', 'arguments'):
+                part = function.get(field)
+                if isinstance(part, str):
+                    target[field] = str(target.get(field) or '') + part
+
+    def fold(self, acc: dict[str, object], event: dict[str, object]) -> StreamDelta:
+        for key in ('id', 'model', 'usage', 'timings'):
+            if event.get(key) is not None:
+                acc[key] = event[key]
+        chunks = event.get('choices')
+        if not isinstance(chunks, list) or not chunks:
+            return StreamDelta()
+        entry = cast('dict[str, object]', chunks[0])
+        choice = self._fold_choice(acc)
+        if entry.get('finish_reason') is not None:
+            choice['finish_reason'] = entry['finish_reason']
+        raw_delta = entry.get('delta')
+        if not isinstance(raw_delta, dict):
+            return StreamDelta()
+        delta = cast('dict[str, object]', raw_delta)
+        message = cast(
+            'dict[str, object]',
+            choice.setdefault('message', {'role': 'assistant', 'content': ''}),
+        )
+        role = delta.get('role')
+        if isinstance(role, str) and role:
+            message['role'] = role
+        text = ''
+        thinking = ''
+        content = delta.get('content')
+        if isinstance(content, str) and content:
+            message['content'] = str(message.get('content') or '') + content
+            text = content
+        for field in ('reasoning', 'reasoning_content'):
+            part = delta.get(field)
+            if isinstance(part, str) and part:
+                message[field] = str(message.get(field) or '') + part
+                thinking += part
+        pieces = delta.get('tool_calls')
+        if isinstance(pieces, list):
+            assembled = cast('list[dict[str, object]]', message.setdefault('tool_calls', []))
+            for raw in pieces:
+                if isinstance(raw, dict):
+                    self._fold_tool_call(assembled, cast('dict[str, object]', raw))
+        return StreamDelta(text=text, thinking=thinking)
 
     def parse(self, payload: dict[str, object], latency_ms: int) -> ProviderApiResponse:
         from openai._models import construct_type  # noqa: PLC0415
