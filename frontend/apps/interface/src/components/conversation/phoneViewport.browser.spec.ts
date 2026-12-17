@@ -146,7 +146,7 @@ function serve(route: Route): Promise<void> {
   if (url.pathname === '/preview-1200.svg') {
     return route.fulfill({ contentType: 'image/svg+xml', body: PREVIEW_1200 });
   }
-  if (url.pathname === '/api/providers/all') {
+  if (url.pathname === '/api/providers/available') {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',

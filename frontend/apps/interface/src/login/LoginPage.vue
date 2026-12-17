@@ -58,7 +58,10 @@ async function handleSubmit() {
     if (err instanceof AuthError) {
       errorMsg.value = 'Invalid credentials.';
     } else if (err instanceof HttpError) {
-      errorMsg.value = 'Login failed.';
+      errorMsg.value =
+        err.status === 403 && err.error === 'account_deactivated'
+          ? 'This account is turned off. Ask the person who runs this Chalie to turn it back on.'
+          : 'Login failed.';
     } else {
       errorMsg.value = 'Network error.';
     }

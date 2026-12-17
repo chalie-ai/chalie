@@ -14,6 +14,7 @@ class McpDiscoverable(Action):
     """Action listing every discoverable (enabled+connected) MCP tool name."""
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
+    master_only: ClassVar[bool] = True
     response_dto = {"get": DocumentedResponse(DiscoverableTools)}
 
     def get(self, id: int | str) -> ResponseReturnValue:

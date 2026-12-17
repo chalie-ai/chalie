@@ -1,10 +1,12 @@
 import { api } from '@chalie/shared';
+import type { AuthAccount } from '@chalie/shared';
 
 export interface AuthStatus {
   has_master_account: boolean;
   has_providers: boolean;
   has_session: boolean;
   vault_state: 'unlocked' | 'locked' | 'uninitialized';
+  account?: AuthAccount | null;
 }
 
 export interface ReadyStatus {

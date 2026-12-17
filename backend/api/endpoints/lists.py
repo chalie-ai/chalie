@@ -1,19 +1,9 @@
-"""Lists endpoint — migrated from the legacy lists namespace.
-
-Covers the CRUD routes that the legacy module exposed:
-- GET    /api/lists/all        → get_all
-- GET    /api/lists/<id>       → get
-- POST   /api/lists/<id>       → post (create when id=-1, update otherwise)
-- DELETE /api/lists/<id>       → delete
-
-PUT routes from the legacy module are mapped to POST with id != -1.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
 from typing import cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.endpoint import DocumentedResponse, Endpoint
@@ -38,13 +28,13 @@ class Lists(Endpoint):
     }
 
     def get_all(self, page: int = 1, limit: int = 20) -> ResponseReturnValue:
-        items = [self._to_response(row) for row in ListService().get_all_lists()]
+        items = [self._to_response(row) for row in ListService().get_all_lists(cast(int, g.user_id))]
         total = len(items)
         start = (page - 1) * limit
         return ListResponse.listing(items[start : start + limit], page, limit, total)
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        row = ListService().get_list(cast(str, id))
+        row = ListService().get_list(cast(int, g.user_id), cast(str, id))
         if row is None:
             raise NotFoundError("Not found")
         return self._to_response(row).single()
@@ -56,15 +46,15 @@ class Lists(Endpoint):
             if dto.name is None:
                 raise EndpointError("name is required")
             try:
-                list_id = svc.create_list(dto.name, list_type=dto.list_type or "checklist")
+                list_id = svc.create_list(cast(int, g.user_id), dto.name, list_type=dto.list_type or "checklist")
             except ValueError:
                 return ListResponse.failure("A list with this name already exists."), 409
-            row = svc.get_list(list_id)
+            row = svc.get_list(cast(int, g.user_id), list_id)
             if row is None:
                 raise NotFoundError("Not found")
             return self._to_response(row).single(), 201
         try:
-            row = svc.update_list(cast(str, id), name=dto.name, list_type=dto.list_type)
+            row = svc.update_list(cast(int, g.user_id), cast(str, id), name=dto.name, list_type=dto.list_type)
         except ValueError:
             return ListResponse.failure("A list with this name already exists."), 409
         if row is None:
@@ -72,7 +62,7 @@ class Lists(Endpoint):
         return self._to_response(row).single()
 
     def delete(self, id: int | str) -> ResponseReturnValue:
-        if not ListService().delete_list(cast(str, id)):
+        if not ListService().delete_list(cast(int, g.user_id), cast(str, id)):
             raise NotFoundError("Not found")
         return "", 204
 

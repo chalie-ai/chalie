@@ -7,18 +7,16 @@ from services.time_utils import parse_utc
 
 logger = logging.getLogger(__name__)
 
-# parse_utc returns this when given unparseable input. A persisted timestamp
-# that decodes to the sentinel is corruption, not a value — we surface it loudly
-# rather than handing a year-0001 datetime to a gate comparison.
 _PARSE_SENTINEL = datetime.min.replace(tzinfo=timezone.utc)
 
 
 class DurableTimestamp:
 
-    def __init__(self, memory_key: str, data_graph_key: str, source: str):
+    def __init__(self, memory_key: str, data_graph_key: str, source: str, user_id: int):
         self._memory_key = memory_key
         self._data_graph_key = data_graph_key
         self._source = source
+        self._user_id = user_id
 
     def persist(self, when: datetime) -> None:
         iso = when.isoformat()
@@ -32,8 +30,6 @@ class DurableTimestamp:
         if raw is None:
             return None
         return self._decode(raw)
-
-    # ── MemoryStore path ──────────────────────────────────────────────────────
 
     def _persist_memory(self, iso: str) -> None:
         try:
@@ -61,12 +57,11 @@ class DurableTimestamp:
             )
             return None
 
-    # ── data_graph path ───────────────────────────────────────────────────────
-
     def _persist_data_graph(self, iso: str) -> None:
         try:
             from models.machine_state import MachineStateRow
             MachineStateRow.store(
+                self._user_id,
                 key=self._data_graph_key,
                 value=iso,
                 source=self._source,
@@ -80,7 +75,7 @@ class DurableTimestamp:
     def _read_data_graph(self) -> Optional[str]:
         try:
             from models.machine_state import MachineStateRow
-            row = MachineStateRow.active_by_key(self._data_graph_key)
+            row = MachineStateRow.active_by_key(self._user_id, self._data_graph_key)
             return row.value if row and row.value else None
         except Exception as exc:
             logger.debug(
@@ -88,8 +83,6 @@ class DurableTimestamp:
                 self._data_graph_key, exc,
             )
             return None
-
-    # ── Decode ────────────────────────────────────────────────────────────────
 
     def _decode(self, raw: str) -> Optional[datetime]:
         dt = parse_utc(raw)

@@ -72,10 +72,6 @@ class Model(Serializable, HasTable):
         return Query(cls)
 
     @classmethod
-    def count(cls) -> int:
-        return Query(cls).count()
-
-    @classmethod
     def get(cls: type[T], pk: object) -> T | None:
         return Query(cls).filter("id", pk).first()
 

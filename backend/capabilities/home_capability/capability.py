@@ -21,8 +21,8 @@ _K_VERIFY_SSL = "home:verify_ssl"
 
 class HomeCapability(AbstractCapability):
 
-    def __init__(self) -> None:
-        super().__init__(_MANIFEST_PATH)
+    def __init__(self, user_id: int) -> None:
+        super().__init__(_MANIFEST_PATH, user_id)
         self._ws_handler = HaWebSocketHandler(on_event=self._on_ha_event)
         self._url: str = ""
         self._token: str = ""
@@ -30,7 +30,7 @@ class HomeCapability(AbstractCapability):
 
     def _on_ha_event(self, entity_id: str, new_state: dict[str, object]) -> None:
         attributes = cast("dict[str, object]", new_state.get("attributes", {}))
-        Websocket.broadcast(WsMessage(
+        Websocket.send_to(self.user_id, WsMessage(
             type="home_state_changed",
             entity_id=entity_id,
             state=new_state.get("state"),

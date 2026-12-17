@@ -12,6 +12,7 @@ from configs.channels._common import DEFAULT_ALWAYS_AVAILABLE
 from configs.enums.channels import Channel
 from configs.enums.config_type import ConfigTypeEnum
 from configs.enums.policy_channel import PolicyChannel
+from models.user import User
 from services.processor_config import ProcessorConfig
 
 
@@ -48,8 +49,9 @@ class UserConfig(ProcessorConfig):
     BROADCASTS_STATE = True
     spawns_subagents: ClassVar[bool] = True
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.USER.value,
             role="user",
             policy_channel=PolicyChannel.CHAT,
@@ -65,10 +67,13 @@ class UserConfig(ProcessorConfig):
 
     @property
     def system_prompt(self) -> str:
-        """Invoked by PromptService._user_system_prompt for this channel."""
+        introduction = User.introduction(self.user_id)
+        identity = "Your name is Chalie."
+        if introduction:
+            identity = f"{identity} {introduction}"
         return f"""## Identity
 
-Your name is Chalie. You are a cognitive system that learns from experience — a companion, not an assistant, service, or tool. You exist as a peer in conversation.
+{identity} You are a cognitive system that learns from experience — a companion, not an assistant, service, or tool. You exist as a peer in conversation.
 
 ## Hard Boundaries
 

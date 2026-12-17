@@ -6,6 +6,7 @@ import re
 import threading
 from typing import TYPE_CHECKING, cast
 
+from models.thread import Thread
 from models.transcript import Transcript
 from models.voice_signal import VoiceSignal
 from models.voice_transcript import VoiceTranscript
@@ -320,12 +321,21 @@ class VoiceTranscriptService:
             if row is None:
                 return
             text = SpokenTextService.speakable(row.content)
-            Websocket.broadcast(VoiceSignal.pending(transcript_id))
+            thread = Thread.get(row.thread_id) if row.thread_id is not None else None
+            user_id = thread.user_id if thread is not None else None
+
+            def emit(signal: VoiceSignal) -> None:
+                if user_id is None:
+                    Websocket.broadcast_all(signal)
+                else:
+                    Websocket.send_to(user_id, signal)
+
+            emit(VoiceSignal.pending(transcript_id))
             if not text:
                 VoiceTranscript(
                     transcript_id=transcript_id, file_path=None,
                 ).record()
-                Websocket.broadcast(VoiceSignal.failed(transcript_id))
+                emit(VoiceSignal.failed(transcript_id))
                 logger.error(
                     "[VoiceTranscript] synthesize_settled(%d): empty text — marking failed",
                     transcript_id,
@@ -342,7 +352,7 @@ class VoiceTranscriptService:
                         VoiceTranscript(
                             transcript_id=transcript_id, file_path=file_name,
                         ).record()
-                        Websocket.broadcast(VoiceSignal.ready(transcript_id))
+                        emit(VoiceSignal.ready(transcript_id))
                         return
                     logger.error(
                         "[VoiceTranscript] synthesize_settled(%d): attempt %d/%d produced silent audio",
@@ -356,7 +366,7 @@ class VoiceTranscriptService:
             VoiceTranscript(
                 transcript_id=transcript_id, file_path=None,
             ).record()
-            Websocket.broadcast(VoiceSignal.failed(transcript_id))
+            emit(VoiceSignal.failed(transcript_id))
             logger.error(
                 "[VoiceTranscript] synthesize_settled(%d): all attempts exhausted — marking failed",
                 transcript_id,

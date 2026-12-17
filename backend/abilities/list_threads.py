@@ -6,13 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""ListThreadsAbility — the person's chat threads that are not archived.
-
-Newest first, each as its ``thread_id`` (the thread's ``turn_id`` on the
-person's channel) and its ``summary`` (``None`` while nothing has named it). The
-chat reads it to pick the thread a ``message_thread`` message goes to.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -61,9 +54,13 @@ class ListThreadsAbility(Ability[ListThreadsParams]):
         return self._PARAMETERS
 
     def run(self, params: ListThreadsParams) -> ToolResult:
+        mp = self.mp
+        if mp is None:
+            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
         listed = [
             {"thread_id": thread.turn_id, "summary": thread.summary}
             for thread in Thread.filter("channel", Channel.USER)
+            .filter("user_id", mp.config.user_id)
             .filter("archived", 0)
             .order_by("turn_id DESC")
             .get()

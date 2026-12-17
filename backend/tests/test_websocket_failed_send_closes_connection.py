@@ -13,7 +13,7 @@ class _HalfOpenClient:
     def __init__(self) -> None:
         self.closed = False
 
-    def send(self, _data: str) -> None:
+    def send(self, data: str) -> None:
         raise BrokenPipeError("peer stopped reading")
 
     def close(self) -> None:
@@ -34,8 +34,8 @@ class _HealthyClient:
 @pytest.fixture
 def clients() -> Iterator[tuple[_HalfOpenClient, _HealthyClient]]:
     broken, healthy = _HalfOpenClient(), _HealthyClient()
-    Websocket._connect(broken)
-    Websocket._connect(healthy)
+    Websocket._connect(broken, 1)
+    Websocket._connect(healthy, 1)
     yield broken, healthy
     Websocket._disconnect(broken)
     Websocket._disconnect(healthy)
@@ -47,12 +47,12 @@ def test_a_failed_send_closes_that_connection_and_keeps_serving_the_rest(
 ) -> None:
     broken, healthy = clients
 
-    Websocket.broadcast(WsMessage(type="ping"))
+    Websocket.broadcast_all(WsMessage(type="ping"))
 
     assert broken.closed, "the unwritable connection was left open, so its browser never reconnects"
     assert broken not in Websocket._connections
     assert [f["type"] for f in healthy.frames] == ["ping"]
 
-    Websocket.broadcast(WsMessage(type="ping"))
+    Websocket.broadcast_all(WsMessage(type="ping"))
 
     assert [f["type"] for f in healthy.frames] == ["ping", "ping"]

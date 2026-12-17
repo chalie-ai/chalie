@@ -6,25 +6,15 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""The ``items`` parameter accepts both shapes the tool contract declares.
-
-``items`` is schema-typed as an untyped array (``{"type": "array", "items": {}}``)
-and its description gives create/add/remove a string array but ``check`` an
-object array. Taking only strings therefore rejected schema-valid input: a model
-that sent the ``{"content": ...}`` object form — the same form ``check`` demands
-and the REST item endpoint speaks — got ``'items' must contain at least one
-non-empty string`` on every attempt and looped until the runaway guard fired.
-
-These drive the real ability against the real database, so they prove the rows
-actually land rather than that a helper returned a list.
-"""
-
 from typing import cast
 
 import pytest
 
 from abilities.list import ListAbility
+from configs.channels.user import UserConfig
+from contracts.constants.auth import MASTER_USER_ID
 from contracts.params.list_params_bag import ListParamsBag
+from controllers.message_processor import MessageProcessor
 from services.list_service import ListService
 from tests._tool_result_harness import built
 
@@ -32,17 +22,17 @@ pytestmark = pytest.mark.unit
 
 
 def _run(params: dict[str, object]) -> object:
-    return ListAbility().run(built(ListParamsBag.from_params(params)))
+    mp = MessageProcessor(UserConfig(MASTER_USER_ID))
+    return ListAbility(mp).run(built(ListParamsBag.from_params(params)))
 
 
 @pytest.fixture
 def list_id(db: object) -> str:
-    """The ``db`` fixture binds the real test database the ability writes through."""
-    return ListService().create_list("Shopping List")
+    return ListService().create_list(MASTER_USER_ID, "Shopping List")
 
 
 def _contents(list_id: str) -> list[str]:
-    return [cast(str, i["content"]) for i in (ListService().get_items(list_id) or [])]
+    return [cast(str, i["content"]) for i in (ListService().get_items(MASTER_USER_ID, list_id) or [])]
 
 
 class TestAddAcceptsBothItemShapes:
@@ -56,8 +46,6 @@ class TestAddAcceptsBothItemShapes:
         assert _contents(list_id) == ["olives", "capers"]
 
     def test_object_form_with_checked_flag_lands_rows(self, list_id: str) -> None:
-        """The exact payload the model sent when it looped — ``checked`` rides
-        along on an ``add`` and must not disqualify the item."""
         _run({
             "action": "add",
             "list": "Shopping List",
@@ -101,7 +89,7 @@ class TestCreateAndRemoveAcceptObjectForm:
             "name": "Groceries",
             "items": [{"content": "olives"}, {"content": "capers"}],
         })
-        created = next(lst for lst in ListService().get_all_lists() if lst["name"] == "Groceries")
+        created = next(lst for lst in ListService().get_all_lists(MASTER_USER_ID) if lst["name"] == "Groceries")
         assert _contents(cast(str, created["id"])) == ["olives", "capers"]
 
     def test_remove_matches_object_form(self, list_id: str) -> None:

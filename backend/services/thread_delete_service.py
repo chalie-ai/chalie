@@ -26,7 +26,7 @@ class ThreadDeleteService:
     """Hard-removes a thread and everything that exists only for it."""
 
     @staticmethod
-    def remove(channel: str, turn_id: int, guard: Callable[[str, int], None]) -> None:
+    def remove(channel: str, turn_id: int, user_id: int, guard: Callable[[str, int], None]) -> None:
         with Database.transaction():
             guard(channel, turn_id)
             lanes = ThreadDeleteService._lanes(channel, turn_id)
@@ -34,7 +34,7 @@ class ThreadDeleteService:
                 ThreadDeleteService._purge(lane_channel, lane_turn)
             Transcript.retire_turn_id(channel, turn_id)
             if channel == ScheduledItem.SCHEDULE_CHANNEL:
-                delete_scheduled_item(turn_id)
+                delete_scheduled_item(turn_id, user_id)
         logger.info("[THREAD DELETE] channel=%s turn=%d removed lanes=%d", channel, turn_id, len(lanes))
 
     @staticmethod

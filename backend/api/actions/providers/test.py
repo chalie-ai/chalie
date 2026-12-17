@@ -18,6 +18,7 @@ class ProviderTest(Action):
     """Action running a live connectivity test against a provider config."""
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = ProviderTestRequest
     response_dto = {"post": DocumentedResponse(ProviderTestResult)}
 

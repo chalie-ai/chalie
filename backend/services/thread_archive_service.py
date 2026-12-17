@@ -6,9 +6,7 @@ from datetime import timedelta
 from typing import ClassVar
 
 from abilities.message_subagent import awaits_reply
-from configs.channels import config_for
 from configs.enums.channels import Channel
-from configs.enums.config_type import ConfigTypeEnum
 from models.setting import Setting
 from models.thread import Thread
 from models.turn_execution import TurnExecution
@@ -26,7 +24,7 @@ class AutoArchiveResult:
 
 
 def thread_list_channels() -> tuple[str, ...]:
-    return tuple(sorted({config_for(config_type).channel for config_type in ConfigTypeEnum}))
+    return tuple(sorted({Channel.USER.value, Channel.SCHEDULE.value}))
 
 
 class ThreadArchiveService:
@@ -76,7 +74,7 @@ class ThreadArchiveService:
         if days is None:
             return AutoArchiveResult(days=None, archived=0)
         archived = 0
-        for channel, turn_id in Thread.idle_candidates(timedelta(days=days), thread_list_channels()):
+        for channel, turn_id, _user_id in Thread.idle_candidates(timedelta(days=days), thread_list_channels()):
             if self.archive_refusal(channel, turn_id) is not None:
                 continue
             if Thread.set_archived(channel, turn_id, True):

@@ -50,7 +50,10 @@ class BackgroundThread:
         )
         mp.result()
         if self._turn_key is not None and turn_id is None:
-            MachineStateRow.store(key=self._turn_key, value=str(mp.turn_id), source=self._source)
+            MachineStateRow.store(
+                self._config().user_id,
+                key=self._turn_key, value=str(mp.turn_id), source=self._source,
+            )
         return mp
 
     def completed(self, mp: MessageProcessor, label: str) -> bool:
@@ -98,7 +101,7 @@ class BackgroundThread:
     def _load_turn_id(self) -> int | None:
         if self._turn_key is None:
             return None
-        row = MachineStateRow.newest_active_by_key(self._turn_key)
+        row = MachineStateRow.newest_active_by_key(self._config().user_id, self._turn_key)
         if row is None or not row.value:
             return None
         try:

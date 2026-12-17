@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -20,6 +21,9 @@ class AsksOpen(Action):
     }
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        dtos = [OpenAskResponse.model_validate(ask.to_dict()) for ask in AskUser.open_asks()]
+        dtos = [
+            OpenAskResponse.model_validate(ask.to_dict())
+            for ask in AskUser.open_asks_for(cast(int, g.user_id))
+        ]
         total = len(dtos)
         return Response.listing(dtos, page=1, limit=max(total, 1), total=total)

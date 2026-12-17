@@ -6,7 +6,7 @@ from typing import ClassVar
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
-from .auth import require_auth, require_auth_url_token
+from .auth import require_auth, require_auth_url_token, require_master
 from .endpoint import Endpoint
 
 _VERB_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -36,7 +36,12 @@ class Action(Endpoint):
             description=f"{self.slug} {self.verb} action",
         )
         action = self
-        auth = require_auth_url_token if self.url_token_auth else require_auth
+        if self.master_only:
+            auth = require_master
+        elif self.url_token_auth:
+            auth = require_auth_url_token
+        else:
+            auth = require_auth
 
         class VerbResource(Resource):
             """Generated id-less routes — dispatched with the ``-1`` sentinel."""

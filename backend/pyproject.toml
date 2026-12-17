@@ -1,6 +1,6 @@
 [project]
 name = "chalie"
-version = "1.4.261216"
+version = "1.5.261217"
 description = "An open-source personal AI that runs on your own machine"
 requires-python = ">=3.11"
 
@@ -38,7 +38,7 @@ dependencies = [
     "huggingface-hub>=0.30",
     # tokenizers loads the embedding model's tokenizer.json directly (the Rust
     # tokenizer behind the model card) — the only thing transformers was used for.
-    "tokenizers>=0.21,<1",
+    "tokenizers>=0.21",
     # Voice (TTS/STT): downloaded models live in resources/voice-models/,
     # fetched once at install time (installer/install.sh / the Docker build).
     # VAD runs the bundled silero_vad.onnx through the onnxruntime wheel above

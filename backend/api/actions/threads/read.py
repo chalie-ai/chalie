@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -28,6 +29,8 @@ class ThreadsRead(Action):
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
         channel = ThreadScope.from_query().channel
         turn_id = cast("int", id)
+        if Thread.owned(channel, turn_id, cast(int, g.user_id)) is None:
+            raise NotFoundError("Thread not found")
         if not Thread.mark_read(channel, turn_id):
             raise NotFoundError("Thread not found")
         return ThreadRead(thread_id=turn_id, unread=False).single()

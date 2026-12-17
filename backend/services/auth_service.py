@@ -1,42 +1,61 @@
 import logging
+from dataclasses import dataclass
 
 from werkzeug.security import check_password_hash
 
 logger = logging.getLogger(__name__)
 
+OUTCOME_UNLOCKED = "unlocked"
+OUTCOME_LOCKED = "locked"
+OUTCOME_DEACTIVATED = "deactivated"
+
+
+@dataclass(frozen=True)
+class LoginResult:
+    """Credential-check outcome for one account."""
+
+    user_id: int
+    outcome: str
+
 
 class AuthService:
-    """Master-account login. Database, vault and capability imports are
-    function-local: this module is imported before those subsystems are wired."""
+    """Account login. Database, vault and capability imports are function-local."""
 
-    def login(self, username: str, password: str) -> str | None:
-        from services.database import Database
+    def login(self, username: str, password: str) -> LoginResult | None:
+        from models.user import User
         from services.vault_service import (
-            get_vault_service, OUTCOME_UNLOCKED, OUTCOME_RESTORED,
+            get_vault_service,
+            OUTCOME_UNLOCKED as VAULT_OUTCOME_UNLOCKED,
+            OUTCOME_RESTORED as VAULT_OUTCOME_RESTORED,
         )
 
-        row = Database.conn().execute(
-            "SELECT password_hash FROM master_account WHERE username = :username COLLATE NOCASE",
-            {"username": username},
-        ).fetchone()
-        if not row or not check_password_hash(row[0], password):
+        user = User.by_username(username)
+        if (
+            user is None
+            or user.id is None
+            or not check_password_hash(user.password_hash, password)
+        ):
             return None
+        user_id = int(user.id)
+
+        if user.active == 0:
+            return LoginResult(user_id=user_id, outcome=OUTCOME_DEACTIVATED)
 
         try:
-            outcome = get_vault_service().unlock_or_restore(password)
+            vault_outcome = get_vault_service().unlock_or_restore(user_id, password)
         except Exception as exc:
             logger.error("[Auth] Vault open failed unexpectedly during login: %s", exc)
-            return "locked"
+            return LoginResult(user_id=user_id, outcome=OUTCOME_LOCKED)
 
-        if outcome not in (OUTCOME_UNLOCKED, OUTCOME_RESTORED):
+        if vault_outcome not in (VAULT_OUTCOME_UNLOCKED, VAULT_OUTCOME_RESTORED):
             logger.error(
                 "[Auth] Vault did not open (%s) — the account and its key backups "
-                "are left intact; this needs operator intervention.", outcome,
+                "are left intact; this needs operator intervention.", vault_outcome,
             )
-            return "locked"
+            return LoginResult(user_id=user_id, outcome=OUTCOME_LOCKED)
 
         self._after_unlock()
-        return "unlocked"
+        return LoginResult(user_id=user_id, outcome=OUTCOME_UNLOCKED)
 
     def unlock_at_start(self) -> bool:
         try:
@@ -67,17 +86,13 @@ class AuthService:
 
     def _reconnect_capabilities(self) -> None:
         try:
-            from capabilities import load_capabilities
+            from capabilities import connect_all_accounts
 
-            capabilities = load_capabilities()
-            reconnected = 0
-            for cap in capabilities.values():
-                if cap.connect():
-                    reconnected += 1
+            connected, total = connect_all_accounts()
             logger.info(
                 "[Auth] Post-unlock capability reconnect: %d/%d capabilities active",
-                reconnected,
-                len(capabilities),
+                connected,
+                total,
             )
         except Exception as exc:
             logger.warning("[Auth] Post-unlock capability reconnect failed: %s", exc)

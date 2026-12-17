@@ -437,7 +437,7 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
             cache_prefix=False,
             max_tokens=256,
         )
-        ProviderService.call(test_config, dto)
+        ProviderService.call(test_config, dto, user_id=None)
         latency_ms = int((time.time() - start) * 1000)
         return ProviderTestOutcome(success=True, model=model, latency_ms=latency_ms, message="Connected successfully")
     except Exception as e:

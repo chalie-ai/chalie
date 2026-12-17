@@ -4,10 +4,11 @@ import os
 import sqlite3
 from typing import TYPE_CHECKING, cast
 
-from flask import request
+from flask import g, request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
+from exceptions import EndpointError
 from models.memory import MemoryRow
 from models.tool_call import ToolCall
 from services.turn_compaction_service import COMPACTIONS
@@ -16,7 +17,7 @@ from services.llm_log_service import LlmLogService, VALID_WINDOWS
 from services.time_utils import utc_now
 from services.update_service import UpdateService
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH
-from .auth import require_auth
+from .auth import require_auth, require_master, requested_account
 from .dto import Error, expects, register_dto, responds
 from .dto.boundary import error
 from .dto.health import ClientTelemetry, Health
@@ -77,9 +78,9 @@ def _health() -> Health:
     return Health(status="ok", version=APP_VERSION)
 
 
-def _persist_heartbeat(data: dict[str, object]) -> None:
+def _persist_heartbeat(data: dict[str, object], user_id: int) -> None:
     from services.client_context_service import ClientContextService
-    ClientContextService().save(data)
+    ClientContextService().save(data, user_id)
 
 
 @health_ns.route("/health")
@@ -100,7 +101,7 @@ class HealthResource(Resource):
         data = dto.model_dump(mode="json")
         try:
             if data:
-                _persist_heartbeat(data)
+                _persist_heartbeat(data, cast(int, g.user_id))
         except Exception as e:
             logger.warning(f"[HEALTH] Failed to save client context: {e}")
         return _health()
@@ -122,9 +123,10 @@ class ReadinessResource(Resource):
 
 @health_ns.route("/metrics")
 class MetricsResource(Resource):
-    @require_auth
+    @require_master
     @health_ns.doc(description="Metrics dashboard — raw passthrough of the service-owned shape.")
     @health_ns.response(200, "Metrics dashboard (opaque service-owned body)")
+    @health_ns.response(403, "Master account required", model=_H["Error"])
     @health_ns.response(500, "Failed to retrieve metrics", model=_H["Error"])
     @responds(code=200)
     def get(self) -> ResponseReturnValue:
@@ -162,7 +164,7 @@ class SystemStatusResource(Resource):
                 memory_store_error = str(e)
 
             try:
-                storage["memories"] = MemoryRow.count()
+                storage["memories"] = MemoryRow.count(cast(int, g.user_id))
             except sqlite3.OperationalError as e:
                 logger.warning(f"[SYSTEM] Count query failed for 'memories': {e}")
                 storage["memories"] = -1
@@ -205,7 +207,9 @@ class ObservabilityRecordsResource(Resource):
 
             q = (request.args.get("q", "") or "").strip()[:200] or None
 
-            records, has_more = MemoryRow.records_page(offset, _RECORDS_LIMIT, q)
+            records, has_more = MemoryRow.records_page(
+                cast(int, g.user_id), offset, _RECORDS_LIMIT, q
+            )
             rows: list[dict[str, object]] = [
                 {
                     "id": record.id,
@@ -246,7 +250,7 @@ class ObservabilityToolsResource(Resource):
     @responds(ToolUsageList, code=200)
     def get(self) -> ToolUsageList | ResponseReturnValue:
         try:
-            rows = ToolCall.usage_counts(_USAGE_EXCLUDED_TOOLS)
+            rows = ToolCall.usage_counts(cast(int, g.user_id), _USAGE_EXCLUDED_TOOLS)
             return ToolUsageList(
                 generated_at=utc_now(),
                 tools=[
@@ -267,6 +271,7 @@ class ObservabilityToolsResource(Resource):
 class ObservabilityTokenUsageResource(Resource):
     @require_auth
     @system_ns.param("window", "hour | day | week | month | lifetime (default day)", _in="query")
+    @system_ns.param("account", "user id or 'all' — master only; defaults to the master's own usage", _in="query")
     @system_ns.response(200, "Token usage (opaque service-owned body)")
     @system_ns.response(422, "Invalid window", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve token usage data", model=_S["Error"])
@@ -277,7 +282,12 @@ class ObservabilityTokenUsageResource(Resource):
         if window not in VALID_WINDOWS:
             return error(f"Invalid window '{window}'. Use: {', '.join(sorted(VALID_WINDOWS))}", 422)
         try:
-            return LlmLogService.token_usage(window=window)
+            user_id = requested_account(allow_all=True)
+        except EndpointError as exc:
+            return error(str(exc), exc.status)
+        all_accounts = user_id is None
+        try:
+            return LlmLogService.token_usage(window=window, user_id=user_id, all_accounts=all_accounts)
         except Exception as e:
             logger.exception(f"[REST API] observability/token-usage error: {e}")
             return error("Failed to retrieve token usage data", 500)
@@ -295,11 +305,12 @@ class ObservabilityWorldStateResource(Resource):
             from services.prompt_service import PromptService
             from services.telemetry_service import TelemetryService
 
+            user_id = cast(int, g.user_id)
             return {
                 "inputs": {
-                    "telemetry": TelemetryService.read().as_dict(),
+                    "telemetry": TelemetryService.read(user_id).as_dict(),
                 },
-                "rendered": PromptService.locale_line(),
+                "rendered": PromptService.locale_line(user_id),
             }
         except Exception:
             logger.exception("[REST API] observability/world-state error")
@@ -308,8 +319,9 @@ class ObservabilityWorldStateResource(Resource):
 
 @system_ns.route("/observability/write-queue")
 class ObservabilityWriteQueueResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(200, "Write queue stats", model=_S["WriteQueueStats"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve write queue stats", model=_S["Error"])
     @system_ns.doc(description="Write queue runtime statistics: backlog, completed writes, error count.")
     @responds(WriteQueueStats, code=200)
@@ -357,8 +369,9 @@ def _tail_error_lines() -> list[dict[str, object]]:
 
 @system_ns.route("/observability/errors")
 class ObservabilityErrorsResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(200, "Recent error log lines", model=_S["ErrorsList"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve error log", model=_S["Error"])
     @system_ns.doc(description="Recent ERROR and CRITICAL log lines, newest first.")
     @responds(ErrorsList, code=200)
@@ -382,8 +395,9 @@ class ObservabilityErrorsResource(Resource):
 @system_ns.route("/settings/<key>")
 @system_ns.param("key", "Setting key", _in="path")
 class SettingsResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(200, "Setting value", model=_S["Setting"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(500, "Failed to get setting", model=_S["Error"])
     @system_ns.doc(description="Read an opaque setting by key.")
     @responds(Setting, code=200)
@@ -395,8 +409,9 @@ class SettingsResource(Resource):
             logger.exception(f"[REST API] get setting error: {e}")
             return error("Failed to get setting", 500)
 
-    @require_auth
+    @require_master
     @system_ns.expect(_S["SettingWrite"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(200, "Setting written (value or null on delete)", model=_S["Setting"])
     @system_ns.response(500, "Failed to save setting", model=_S["Error"])
     @responds(Setting, code=200)
@@ -446,8 +461,9 @@ def _store_tls_material(cert: "FileStorage", key: "FileStorage") -> bool:
 
 @system_ns.route("/network")
 class NetworkResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(200, "Current deployment domain + TLS state", model=_S["NetworkState"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(500, "Failed to read network settings", model=_S["Error"])
     @system_ns.doc(description="Current deployment domain + TLS state for the System page.")
     @responds(NetworkState, code=200)
@@ -463,8 +479,9 @@ class NetworkResource(Resource):
             logger.exception("[REST API] network state error")
             return error("Failed to read network settings", 500)
 
-    @require_auth
+    @require_master
     @system_ns.expect(_S["NetworkUpdate"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(200, "Saved — restarting to apply", model=_S["NetworkUpdateResult"])
     @system_ns.response(422, "Invalid certificate/key, or SSL enabled without one", model=_S["Error"])
     @system_ns.response(500, "Failed to save network settings", model=_S["Error"])
@@ -498,8 +515,9 @@ class NetworkResource(Resource):
 
 @system_ns.route("/update")
 class UpdateResource(Resource):
-    @require_auth
+    @require_master
     @system_ns.response(202, "Update started — the server restarts itself", model=_S["UpdateResult"])
+    @system_ns.response(403, "Master account required", model=_S["Error"])
     @system_ns.response(409, "No chalie command installed", model=_S["UpdateResult"])
     @system_ns.response(500, "Failed to start the update", model=_S["Error"])
     @responds(UpdateResult, code=202)

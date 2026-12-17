@@ -80,7 +80,7 @@ class ArtifactAgentAbility(DelegateAbility[ArtifactParamsBag]):
 
     @classmethod
     def child_config(cls, caller: "ProcessorConfig") -> ArtifactAgentConfig:
-        return ArtifactAgentConfig(caller.policy_channel)
+        return ArtifactAgentConfig(caller.user_id, caller.policy_channel)
 
     def run(self, params: ArtifactParamsBag) -> ToolResult:
         try:

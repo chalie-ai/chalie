@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Sequence
 from typing import ClassVar, cast
 
-from flask import request
+from flask import g, request
 from flask.typing import ResponseReturnValue
 
 from api.endpoint import DocumentedResponse, Endpoint
@@ -14,7 +14,7 @@ from api.response.response import Response
 from api.response.threads import ThreadSummary, ThreadBlock, TurnExecution, TurnSendResult, TurnStopResult
 from api.thread_page import ThreadPage
 from api.thread_scope import ThreadScope
-from exceptions import EndpointError
+from exceptions import EndpointError, NotFoundError
 from models.thread import Thread
 from models.transcript import Transcript
 from services.turn_execution_service import TurnExecutionService
@@ -33,15 +33,16 @@ class ThreadsEndpoint(Endpoint):
 
     response_dto = {
         "get_all": DocumentedResponse(ThreadSummary, listing=True),
-        "get": DocumentedResponse(ThreadBlock, not_found=False),
+        "get": DocumentedResponse(ThreadBlock, extras=((404, "Thread not found"),)),
         "post": DocumentedResponse(
             TurnSendResult,
             extras=(
+                (404, "Thread not found"),
                 (422, "Empty message and no files"),
                 (500, "Failed to open turn execution"),
             ),
         ),
-        "delete": DocumentedResponse(TurnStopResult, not_found=False),
+        "delete": DocumentedResponse(TurnStopResult, extras=((404, "Thread not found"),)),
     }
 
     _EXCLUDE_ROLES = ("subagent_return", "memory")
@@ -60,8 +61,10 @@ class ThreadsEndpoint(Endpoint):
             raise EndpointError("archived must be 0 or 1")
         archived = None if raw is None else raw == "1"
         project = self._project_filter()
+        user_id = cast(int, g.user_id)
         threads = Transcript.recent_threads(
             scope.channel,
+            user_id=user_id,
             exclude_roles=self._EXCLUDE_ROLES,
             limit=limit,
             offset=(page - 1) * limit,
@@ -70,23 +73,32 @@ class ThreadsEndpoint(Endpoint):
             project=project,
         )
         total = Transcript.count_turns(
-            scope.channel, exclude_roles=self._EXCLUDE_ROLES, query=query, archived=archived,
-            project=project,
+            scope.channel, user_id=user_id, exclude_roles=self._EXCLUDE_ROLES, query=query,
+            archived=archived, project=project,
         )
         return ThreadSummary.listing(
-            self._summaries(threads, scope), page=page, limit=limit, total=total,
+            self._summaries(threads, scope, user_id), page=page, limit=limit, total=total,
         )
 
     def get(self, id: int | str) -> ResponseReturnValue:
         channel, config_type = ThreadScope.turn_target()
         page = ThreadPage.from_query()
-        block = _serializer().serialize(channel, cast("int", id), config_type, page.limit, page.before)
+        user_id = cast(int, g.user_id)
+        if Thread.owned(channel, cast("int", id), user_id) is None:
+            raise NotFoundError("Thread not found")
+        block = _serializer().serialize(
+            channel, cast("int", id), config_type, page.limit, page.before, user_id=user_id,
+        )
         return ThreadBlock.model_validate(block).single()
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
         scope = ThreadScope.from_form()
+        if not self.is_create(id) and Thread.owned(
+            scope.channel, cast("int", id), cast(int, g.user_id)
+        ) is None:
+            raise NotFoundError("Thread not found")
         files = [f for f in request.files.getlist("files")[:self._MAX_FILES] if f.filename]
         text = request.form.get("text", "").strip()
         if not text and not files:
@@ -108,6 +120,8 @@ class ThreadsEndpoint(Endpoint):
 
     def delete(self, id: int | str) -> ResponseReturnValue:
         channel, _config_type = ThreadScope.turn_target()
+        if Thread.owned(channel, cast("int", id), cast(int, g.user_id)) is None:
+            raise NotFoundError("Thread not found")
         if TurnExecutionService.cancel_turn(channel, cast("int", id)) is None:
             return TurnStopResult(reason="no_active_turn").single()
         logger.info("[Threads API] cancel requested for turn %s channel=%s", id, channel)
@@ -125,13 +139,15 @@ class ThreadsEndpoint(Endpoint):
         except ValueError as exc:
             raise EndpointError("project must be none or a project id") from exc
 
-    def _summaries(self, threads: list[dict[str, object]], scope: ThreadScope) -> list[ThreadSummary]:
+    def _summaries(
+        self, threads: list[dict[str, object]], scope: ThreadScope, user_id: int,
+    ) -> list[ThreadSummary]:
         if not threads:
             return []
 
         turn_ids = [cast("int", t["turn_id"]) for t in threads if t.get("turn_id") is not None]
         gists = _serializer().bulk_gists(scope.channel, turn_ids)
-        states = Thread.feed_states(scope.channel, turn_ids)
+        states = Thread.feed_states(scope.channel, turn_ids, user_id)
         summaries: list[ThreadSummary] = []
         for t in threads:
             turn_id = cast("int | None", t.get("turn_id"))

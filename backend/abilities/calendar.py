@@ -1,12 +1,15 @@
 import logging
 from datetime import datetime, timezone
-from typing import ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._capability import CapabilityAbility
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from abilities._result import ToolResult
 from contracts.params.capability_params_bag import CapabilityParamsBag
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 logger = logging.getLogger(__name__)
 LOG_PREFIX = "[CALENDAR ABILITY]"
@@ -171,8 +174,16 @@ class CalendarAbility(CapabilityAbility):
         action = self._resolve_action(params)
         handler_params = dict(params.extra)
 
+        not_connected = self._not_connected(action)
+        if not_connected is not None:
+            return not_connected
+
+        user_id = cast("MessageProcessor", self.mp).config.user_id
+
         if action == "list_events":
-            err = _normalise_datetimes(handler_params, (Keys.date_from, Keys.date_to))
+            err = _normalise_datetimes(
+                handler_params, (Keys.date_from, Keys.date_to), user_id
+            )
             if err is not None:
                 return err
             result = self._dispatch(action, handler_params)
@@ -187,7 +198,7 @@ class CalendarAbility(CapabilityAbility):
         if action == "get_event":
             return self._dispatch(action, handler_params)
 
-        err = _normalise_datetimes(handler_params, (Keys.dtstart, Keys.dtend))
+        err = _normalise_datetimes(handler_params, (Keys.dtstart, Keys.dtend), user_id)
         if err is not None:
             return err
 
@@ -198,15 +209,29 @@ class CalendarAbility(CapabilityAbility):
 
         return self._dispatch(action, handler_params)
 
+    def _not_connected(self, action: str) -> ToolResult | None:
+        from capabilities import load_capabilities
 
-def _parse_dt(value: str) -> datetime | None:
+        mp = self.mp
+        cap = load_capabilities(mp.config.user_id).get(self.CAPABILITY_KEY) if mp is not None else None
+        if cap is None or not cap.is_connected():
+            return ToolResult.err(
+                f"{self.NAME.capitalize()} capability not connected.",
+                code="not-connected",
+                hint=self.NOT_CONNECTED_HINT,
+                action=action,
+            )
+        return None
+
+
+def _parse_dt(value: str, user_id: int) -> datetime | None:
     import dateparser
     from services.locale_service import get_timezone_name, local_now
 
     parsed = dateparser.parse(
         value,
         settings={
-            "TIMEZONE": get_timezone_name(),
+            "TIMEZONE": get_timezone_name(user_id),
             "TO_TIMEZONE": "UTC",
             "RETURN_AS_TIMEZONE_AWARE": True,
             "RELATIVE_BASE": local_now(),
@@ -219,7 +244,7 @@ def _parse_dt(value: str) -> datetime | None:
 
 
 def _normalise_datetimes(
-    params: dict[str, object], fields: tuple[str, ...]
+    params: dict[str, object], fields: tuple[str, ...], user_id: int
 ) -> ToolResult | None:
     for field in fields:
         raw = params.get(field)
@@ -228,7 +253,7 @@ def _normalise_datetimes(
         text = str(raw).strip()
         if not text:
             continue
-        resolved = _parse_dt(text)
+        resolved = _parse_dt(text, user_id)
         if resolved is None:
             return ToolResult.err(
                 f"Could not understand the {field} {text!r}.",

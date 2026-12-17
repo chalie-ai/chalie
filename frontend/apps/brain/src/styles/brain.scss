@@ -812,7 +812,11 @@ input[type='checkbox'] {
 
     &::after { transform: translateX(18px); background: var(--on-pink); }
   }
+
+  input:disabled + .switch-track { opacity: 0.5; }
 }
+
+.switch:has(input:disabled) { cursor: default; }
 
 .switch-track {
   width: 40px;
@@ -838,6 +842,9 @@ input[type='checkbox'] {
   display: flex;
   align-items: center;
   justify-content: center;
+  background: rgb(14 11 16 / 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .modal {
@@ -896,6 +903,16 @@ input[type='checkbox'] {
 
 .form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .form-hint { color: var(--muted); margin-top: 2px; }
+
+.form-alert {
+  padding: var(--space-sm) var(--space-md);
+  margin: var(--space-sm) 0 0;
+  background: color-mix(in srgb, var(--deny) 12%, transparent);
+  border: 1px solid var(--deny);
+  border-radius: var(--radius);
+  color: var(--deny-text);
+  font-size: var(--fs-body);
+}
 
 .input-group {
   display: flex;
