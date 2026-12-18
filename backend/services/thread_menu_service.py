@@ -13,6 +13,13 @@ from services.websocket import Websocket
 _PROJECT_MISSING = "That project doesn't exist."
 
 
+def _signal(config: ProcessorConfig, turn_id: int) -> None:
+    type_value = config.type_value()
+    if type_value is None:
+        raise RuntimeError("A thread config always has a type")
+    Websocket.send_to(config.user_id, TurnSignal.upserted(type_value, turn_id))
+
+
 def thread_name(value: str) -> str:
     stripped = value.strip()
     if not stripped:
@@ -27,23 +34,19 @@ class ThreadMenuService:
 
     @staticmethod
     def rename(config: ProcessorConfig, turn_id: int, name: str) -> str:
-        type_value = config.type_value()
-        if type_value is None:
-            raise RuntimeError("A thread config always has a type")
         name = thread_name(name)
         thread = Thread.owned(config.channel, turn_id, config.user_id)
-        if thread is not None and thread.archived:
+        if thread is None:
+            raise NotFoundError("Thread not found")
+        if thread.archived:
             raise ThreadArchived(config.channel, turn_id)
         if not Thread.set_summary(config.channel, turn_id, name):
             raise NotFoundError("Thread not found")
-        Websocket.send_to(config.user_id, TurnSignal.upserted(type_value, turn_id))
+        _signal(config, turn_id)
         return name
 
     @staticmethod
     def archive(config: ProcessorConfig, turn_id: int, archived: bool) -> None:
-        type_value = config.type_value()
-        if type_value is None:
-            raise RuntimeError("A thread config always has a type")
         if Thread.owned(config.channel, turn_id, config.user_id) is None:
             raise NotFoundError("Thread not found")
         if archived:
@@ -52,13 +55,10 @@ class ThreadMenuService:
                 raise ConflictError(reason)
         if not Thread.set_archived(config.channel, turn_id, archived):
             raise NotFoundError("Thread not found")
-        Websocket.send_to(config.user_id, TurnSignal.upserted(type_value, turn_id))
+        _signal(config, turn_id)
 
     @staticmethod
     def set_project(config: ProcessorConfig, turn_id: int, project_id: int | None) -> None:
-        type_value = config.type_value()
-        if type_value is None:
-            raise RuntimeError("A thread config always has a type")
         thread = Thread.owned(config.channel, turn_id, config.user_id)
         if thread is None:
             raise NotFoundError("Thread not found")
@@ -68,14 +68,10 @@ class ThreadMenuService:
             raise NotFoundError(_PROJECT_MISSING)
         if not Thread.set_project(config.channel, turn_id, project_id):
             raise NotFoundError("Thread not found")
-        Websocket.send_to(config.user_id, TurnSignal.upserted(type_value, turn_id))
+        _signal(config, turn_id)
 
     @staticmethod
     def fork(config: ProcessorConfig, turn_id: int) -> ThreadForkResult:
-        type_value = config.type_value()
-        if type_value is None:
-            raise RuntimeError("A thread config always has a type")
-
         def guard(source_channel: str, source_turn_id: int) -> Thread:
             thread = Thread.owned(source_channel, source_turn_id, config.user_id)
             if thread is None:
@@ -86,5 +82,5 @@ class ThreadMenuService:
             return thread
 
         forked = ThreadForkService.copy(config.channel, turn_id, guard)
-        Websocket.send_to(config.user_id, TurnSignal.upserted(type_value, forked.turn_id))
+        _signal(config, forked.turn_id)
         return forked

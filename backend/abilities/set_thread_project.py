@@ -84,7 +84,11 @@ class SetThreadProjectAbility(Ability[SetThreadProjectParams]):
         project_name = ""
         if wanted:
             projects = Project.for_user(mp.config.user_id)
-            match = next((p for p in projects if p.name.strip().lower() == wanted.lower()), None)
+            match = next((p for p in projects if p.name.strip() == wanted), None)
+            if match is None:
+                match = next(
+                    (p for p in projects if p.name.strip().lower() == wanted.lower()), None
+                )
             if match is None:
                 listed = ", ".join(p.name for p in projects) or "none yet"
                 return ToolResult.err(
@@ -96,7 +100,7 @@ class SetThreadProjectAbility(Ability[SetThreadProjectParams]):
             project_name = match.name
         try:
             ThreadMenuService.set_project(UserConfig(mp.config.user_id), turn_id, project_id)
-        except (NotFoundError, ConflictError, ValueError) as exc:
+        except (NotFoundError, ConflictError) as exc:
             return refused(exc, turn_id)
         if project_id is None:
             return ToolResult.ok(f"Thread {label(turn_id)} is no longer filed under a project.")

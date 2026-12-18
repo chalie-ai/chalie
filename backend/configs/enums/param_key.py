@@ -17,6 +17,7 @@ class Keys(StrEnum):
     active_only = "active_only"
     agent_id = "agent_id"
     answers = "answers"
+    archived = "archived"
     area = "area"
     args = "args"
     attachments = "attachments"

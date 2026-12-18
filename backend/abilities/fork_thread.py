@@ -77,7 +77,7 @@ class ForkThreadAbility(Ability[ForkThreadParams]):
             return turn_id
         try:
             forked = ThreadMenuService.fork(UserConfig(mp.config.user_id), turn_id)
-        except (NotFoundError, ConflictError, ValueError) as exc:
+        except (NotFoundError, ConflictError) as exc:
             return refused(exc, turn_id)
         row = Thread.of(Channel.USER, forked.turn_id)
         return ToolResult.ok({

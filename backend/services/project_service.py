@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import sqlite3
 
+from api.response.projects import ProjectResponse
 from exceptions.exception import ProjectRefused
 from models.project import Project
+from models.ws_message import WsMessage
+from services.websocket import Websocket
 
 _MAX_NAME_CHARS = 40
 
@@ -26,6 +29,11 @@ class ProjectService:
         if colour is None or colour not in Project.COLOURS:
             raise ProjectRefused(_BAD_COLOUR, 422)
         try:
-            return Project.create(name=stripped, colour=colour, user_id=user_id)
+            project = Project.create(name=stripped, colour=colour, user_id=user_id)
         except sqlite3.IntegrityError:
             raise ProjectRefused(NAME_TAKEN, 409) from None
+        Websocket.send_to(
+            user_id,
+            WsMessage(type="project_created", project=ProjectResponse.from_model(project).model_dump(mode="json")),
+        )
+        return project

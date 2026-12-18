@@ -75,6 +75,6 @@ class ArchiveThreadAbility(Ability[ArchiveThreadParams]):
             return turn_id
         try:
             ThreadMenuService.archive(UserConfig(mp.config.user_id), turn_id, True)
-        except (NotFoundError, ConflictError, ValueError) as exc:
+        except (NotFoundError, ConflictError) as exc:
             return refused(exc, turn_id)
         return ToolResult.ok(f"Thread {label(turn_id)} is archived.")

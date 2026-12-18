@@ -17,6 +17,7 @@ from abilities.memory_write import MemoryWrite
 from abilities.message_thread import MessageThreadAbility
 from abilities.question import QuestionAbility
 from abilities.rename_thread import RenameThreadAbility
+from abilities.restore_thread import RestoreThreadAbility
 from abilities.set_thread_project import SetThreadProjectAbility
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
@@ -41,7 +42,7 @@ INTERNAL = frozenset({
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "news", "pim_agent", "plan", QuestionAbility.NAME, "read",
-    RenameThreadAbility.NAME, "review_tool_calls", "review_transcript",
+    RenameThreadAbility.NAME, RestoreThreadAbility.NAME, "review_tool_calls", "review_transcript",
     "save_synthesis", "search", SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
     "web_fetch", "web_agent",
 })

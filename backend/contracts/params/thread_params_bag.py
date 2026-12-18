@@ -10,11 +10,15 @@ from contracts.params.param_bag import ParamBag
 
 @dataclass(frozen=True, slots=True)
 class ListThreadsParams(ParamBag):
-    """Empty bag — ``list_threads`` accepts no parameters."""
+    """``archived`` — when true, list the person's archived chat threads instead."""
+
+    archived: bool
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        return cls()
+        if isinstance(archived := cls.bool_default(params, Keys.archived, default=False), ToolResult):
+            return archived
+        return cls(archived=archived)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +62,19 @@ class ArchiveThreadParams(ParamBag):
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
         if isinstance(thread_id := cls.opt_int(params, Keys.thread_id, lo=1), ToolResult):
+            return thread_id
+        return cls(thread_id=thread_id)
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreThreadParams(ParamBag):
+    """``thread_id`` — the archived thread to restore."""
+
+    thread_id: int
+
+    @classmethod
+    def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
+        if isinstance(thread_id := cls.require_int(params, Keys.thread_id, lo=1), ToolResult):
             return thread_id
         return cls(thread_id=thread_id)
 
