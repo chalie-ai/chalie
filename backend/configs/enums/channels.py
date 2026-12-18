@@ -28,6 +28,7 @@ class Channel(str, Enum):
     MEMORY_CONVERSION = "memory_conversion"
     USER_SYNTHESIS    = "user_synthesis"
     COMPACTION      = "compaction"
+    GOAL_CRITIC     = "goal_critic"
     DELEGATE_PIM_AGENT     = "delegate:pim_agent"
     DELEGATE_THREAD_GIST = "delegate:thread_gist"
     DELEGATE_BROWSER_AGENT = "delegate:browser_agent"
