@@ -1,22 +1,5 @@
-"""
-ReviewTranscriptAbility — Read back recent conversation transcript rows.
-
-Lets the LLM re-read actual user/assistant messages from earlier in the
-conversation when the compacted summary doesn't include a detail it needs
-(e.g. a drafted email, a quoted price, exact wording the user approved).
-Returns transcript rows within ±N minutes of a given timestamp.
-
-When include_subagent_transcripts is true, rows from the 'subagent' channel
-are included alongside the 'user' channel — useful for reviewing what a past
-subagent task found or produced.
-
-All retrieval/window/error logic lives in ``ReviewWindowAbility``; this class
-declares only the clamped buffer, the windowed ``transcript`` SELECT, and the
-structured row shape.
-"""
-
 from datetime import datetime
-from typing import ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from configs.enums.param_key import Keys
 from abilities._review_window import ReviewWindowAbility
@@ -28,6 +11,9 @@ from contracts.params.review_transcript_params_bag import (
     ReviewTranscriptParamsBag,
 )
 from configs.enums.ability_category import AbilityCategory
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 
 class ReviewTranscriptAbility(ReviewWindowAbility[ReviewTranscriptParamsBag]):
@@ -90,45 +76,28 @@ class ReviewTranscriptAbility(ReviewWindowAbility[ReviewTranscriptParamsBag]):
     def get_parameters(self) -> "dict[str, object]":
         return self._PARAMETERS
 
-    # ── ReviewWindowAbility hooks ──────────────────────────────────────────────
-
     def _buffer(self, params: ReviewTranscriptParamsBag) -> int:
         return params.buffer_minutes
 
     def _bound(self, moment: datetime) -> str:
-        # transcript.created_at takes the schema default datetime('now') — naive
-        # UTC, space-separated — unlike tool_calls, which stores isoformat(). The
-        # base's ISO-T default would match no row at all.
         return moment.strftime("%Y-%m-%d %H:%M:%S")
 
     def _fetch(self, lo: str, hi: str, params: ReviewTranscriptParamsBag) -> "list[dict[str, object]]":
         from models.transcript import Transcript
 
+        mp = cast("MessageProcessor", self.mp)
         channels = (
             [Channel.USER.value, "subagent"]
             if params.include_subagent_transcripts
             else [Channel.USER.value]
         )
-        records = (
-            Transcript.filter_in("channel", channels)
-            .filter("created_at", lo, ">=")
-            .filter("created_at", hi, "<=")
-            .order_by("created_at ASC, id ASC")
-            .select("channel", "role", "content", "created_at")
-        )
-        # An assistant row with no text is a provider call that only made tool
-        # calls: there is no wording in it to re-read.
+        records = Transcript.in_window(channels, lo, hi, mp.config.user_id)
         return [
             rec for rec in records
             if rec["role"] != "assistant" or str(rec["content"] or "").strip()
         ]
 
     def _row(self, rec: "dict[str, object]", ordinal: int) -> "dict[str, object]":
-        # Content is NOT clipped: this tool exists so the model can re-read EXACT
-        # wording lost to compaction (a drafted email, a quoted price, approved
-        # phrasing). Clipping would defeat that purpose, and the window is already
-        # bounded (±30 min max). Only newlines are flattened so each row stays a
-        # single structured line.
         content = cast(str, rec.get("content") or "").replace("\n", " ")
         return {
             "iter": ordinal,
