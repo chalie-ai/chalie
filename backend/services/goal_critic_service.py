@@ -9,6 +9,7 @@ from abilities.message_thread import MessageThreadAbility
 from configs.channels.goal_critic import GoalCriticConfig
 from configs.enums.config_type import ConfigTypeEnum
 from configs.enums.param_key import Keys
+from configs.enums.plan_task_status import PlanTaskStatus
 from models.goal import Goal
 from models.thread import Thread
 from services.background_turn import BackgroundThread
@@ -64,6 +65,12 @@ class GoalCriticService:
         label = f"goal {goal.goal_id} critic"
         if not background.completed(mp, label):
             logger.warning("%s skipping goal %s — its critic turn did not settle", _LOG, goal.goal_id)
+            return
+        current = Goal.in_thread(goal.thread_id, goal.goal_id)
+        if current is None or current.status in (
+            PlanTaskStatus.DONE.value,
+            PlanTaskStatus.CANCELLED.value,
+        ):
             return
         verdict = mp.result()
         met = verdict.strip(string.punctuation + string.whitespace).lower() == _PASS
