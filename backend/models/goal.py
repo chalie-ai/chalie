@@ -10,10 +10,18 @@ from __future__ import annotations
 
 from typing import ClassVar, Self, cast
 
+from configs.enums.channels import Channel
 from configs.enums.plan_task_status import PlanTaskStatus
 from models.model import Model
+from models.thread import Thread
 
-NO_THREAD = "This turn has no thread row to attach goals to."
+NOT_A_CHAT_THREAD = "Goals belong to chat threads; this turn is not on one."
+
+
+def chat_thread(channel: str, turn_id: int) -> Thread | None:
+    if channel != Channel.USER:
+        return None
+    return Thread.of(channel, turn_id)
 
 
 class Goal(Model):

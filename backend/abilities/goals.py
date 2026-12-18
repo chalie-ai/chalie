@@ -16,8 +16,7 @@ from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.goal_params_bag import GoalsParams
 from contracts.params.param_bag import ParamBag
-from models.goal import NO_THREAD, Goal
-from models.thread import Thread
+from models.goal import NOT_A_CHAT_THREAD, Goal, chat_thread
 
 _NO_GOALS = "This thread has no goals yet."
 
@@ -64,9 +63,9 @@ class GoalsAbility(Ability[GoalsParams]):
         mp = self.mp
         if mp is None:
             raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-        thread = Thread.of(mp.channel, mp.turn_id)
+        thread = chat_thread(mp.channel, mp.turn_id)
         if thread is None:
-            return ToolResult.err(NO_THREAD, code="no-thread")
+            return ToolResult.err(NOT_A_CHAT_THREAD, code="not-a-chat-thread")
         thread_id = cast("int", thread.id)
         if params.goal_id is not None:
             goal = Goal.in_thread(thread_id, params.goal_id)

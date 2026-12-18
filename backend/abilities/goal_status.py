@@ -18,8 +18,7 @@ from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
 from contracts.params.goal_params_bag import GoalStatusParams
 from contracts.params.param_bag import ParamBag
-from models.goal import NO_THREAD, Goal
-from models.thread import Thread
+from models.goal import NOT_A_CHAT_THREAD, Goal, chat_thread
 from services.database import Database
 
 
@@ -72,9 +71,9 @@ class GoalStatusAbility(Ability[GoalStatusParams]):
         mp = self.mp
         if mp is None:
             raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-        thread = Thread.of(mp.channel, mp.turn_id)
+        thread = chat_thread(mp.channel, mp.turn_id)
         if thread is None:
-            return ToolResult.err(NO_THREAD, code="no-thread")
+            return ToolResult.err(NOT_A_CHAT_THREAD, code="not-a-chat-thread")
         thread_id = cast("int", thread.id)
         goal = Goal.in_thread(thread_id, params.goal_id)
         if goal is None:
