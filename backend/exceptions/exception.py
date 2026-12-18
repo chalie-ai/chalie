@@ -103,6 +103,13 @@ class ThreadArchived(ConflictError):
         self.turn_id = turn_id
 
 
+class ProjectRefused(ChalieException):
+
+    def __init__(self, message: str, status: int) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 class UnroutedPromptChannel(ChalieException):
 
     def __init__(self, channel: str) -> None:

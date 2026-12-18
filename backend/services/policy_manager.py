@@ -4,8 +4,11 @@ import threading
 from collections.abc import Callable
 from typing import cast
 
+from abilities.archive_thread import ArchiveThreadAbility
 from abilities.artifact_agent import ArtifactAgentAbility
 from abilities.artifact_share import ArtifactShareAbility
+from abilities.create_project import CreateProjectAbility
+from abilities.fork_thread import ForkThreadAbility
 from abilities.list_threads import ListThreadsAbility
 from abilities.memory_delete import MemoryDelete
 from abilities.memory_read import MemoryRead
@@ -13,6 +16,9 @@ from abilities.memory_search import MemorySearch
 from abilities.memory_write import MemoryWrite
 from abilities.message_thread import MessageThreadAbility
 from abilities.question import QuestionAbility
+from abilities.rename_thread import RenameThreadAbility
+from abilities.restore_thread import RestoreThreadAbility
+from abilities.set_thread_project import SetThreadProjectAbility
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
 from configs.enums.policy_channel import PolicyChannel
@@ -30,13 +36,14 @@ VALID_CHANNELS = {c.value for c in CHANNEL}
 VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 
 INTERNAL = frozenset({
-    ArtifactAgentAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "browser_agent", "chalie_docs", ThreadCompaction.NAME, "code_agent",
-    "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
+    ArchiveThreadAbility.NAME, ArtifactAgentAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "browser_agent", "chalie_docs",
+    ThreadCompaction.NAME, "code_agent", CreateProjectAbility.NAME,
+    "find_tools", ForkThreadAbility.NAME, "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "news", "pim_agent", "plan", QuestionAbility.NAME, "read",
-    "review_tool_calls", "review_transcript",
-    "save_synthesis", "search", "stop_subagent", "subtask_agent", TurnCompaction.NAME,
+    RenameThreadAbility.NAME, RestoreThreadAbility.NAME, "review_tool_calls", "review_transcript",
+    "save_synthesis", "search", SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
     "web_fetch", "web_agent",
 })
 

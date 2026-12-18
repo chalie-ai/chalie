@@ -32,7 +32,7 @@ RECEIVED = (
 )
 
 _SELF = "Thread {thread_id} is this thread. Send to another thread_id from {list_threads}."
-_NOT_FOUND = "No thread with thread_id {thread_id}. Call {list_threads} for the ids."
+NOT_FOUND = "No thread with thread_id {thread_id}. Call {list_threads} for the ids."
 _ARCHIVED = "Thread {thread} is archived. It takes no messages until the person restores it."
 
 
@@ -90,7 +90,7 @@ class MessageThreadAbility(Ability[MessageThreadParams]):
         target = Thread.of(Channel.USER, params.thread_id)
         if target is None or target.user_id != mp.config.user_id:
             return ToolResult.err(
-                _NOT_FOUND.format(thread_id=params.thread_id, list_threads=ListThreadsAbility.NAME),
+                NOT_FOUND.format(thread_id=params.thread_id, list_threads=ListThreadsAbility.NAME),
                 code="thread-not-found",
             )
         if self.tool_call_id is None:
