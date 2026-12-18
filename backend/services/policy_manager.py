@@ -72,7 +72,7 @@ class PolicyManager:
         if should_stop is None or not should_stop():
             if setting == "deny":
                 reason = "deny"
-            elif setting == "ask":
+            elif setting == "ask" and not can_ask:
                 reason = "ask_not_allowed"
             else:
                 reason = "user_denied"
