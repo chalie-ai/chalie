@@ -321,6 +321,7 @@ class MessageProcessor:
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
         wait: Literal[True],
+        thinking_level: str | None = None,
     ) -> MessageProcessor: ...
 
     @overload
@@ -337,6 +338,7 @@ class MessageProcessor:
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
         wait: Literal[False] = False,
+        thinking_level: str | None = None,
     ) -> MessageProcessor | None: ...
 
     @classmethod
@@ -352,12 +354,16 @@ class MessageProcessor:
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
         wait: bool = False,
+        thinking_level: str | None = None,
     ) -> MessageProcessor | None:
         from services.vault_service import get_vault_service
 
         mp = cls(
             config, turn_id=thread_id if thread_id > 0 else -1, raw_input=text,
-            metadata={"tool_call_id": tool_call_id, "origin": origin, "response_id": response_id},
+            metadata={
+                "tool_call_id": tool_call_id, "origin": origin, "response_id": response_id,
+                "thinking_level": thinking_level,
+            },
         )
         waiter: _Waiter | None = None
         queued = idle = False
@@ -511,7 +517,12 @@ class MessageProcessor:
         self.uid = self._open_input_row()
         level = self.metadata.get("thinking_level")
         if isinstance(level, str) and self.provider_type() is ProviderType.CHAT:
-            ThreadRow.set_settings(self.channel, self.turn_id, cast("int | None", self.metadata.get("provider_id")), level)
+            provider_id = cast("int | None", self.metadata.get("provider_id"))
+            if provider_id is None:
+                thread = ThreadRow.of(self.channel, self.turn_id)
+                if thread is not None:
+                    provider_id = thread.provider_id
+            ThreadRow.set_settings(self.channel, self.turn_id, provider_id, level)
         self.current_transcript_id = self.uid
         if self.uid is not None:
             self._consumed_through = self.uid

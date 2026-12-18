@@ -389,12 +389,13 @@ export class WebSocketService {
     files: File[] = [],
     threadId: number | null = null,
     type: string = ConfigType.USER,
+    thinkingLevel?: string,
   ): Promise<TurnSendResult | null> {
     if (!this.isConnected) {
       onSendFailure();
       return Promise.resolve(null);
     }
-    return this.postChat(text, files, threadId, onSendFailure, type);
+    return this.postChat(text, files, threadId, onSendFailure, type, thinkingLevel);
   }
 
   private postChat(
@@ -403,10 +404,12 @@ export class WebSocketService {
     threadId: number | null,
     onSendFailure: () => void,
     type: string = ConfigType.USER,
+    thinkingLevel?: string,
   ): Promise<TurnSendResult | null> {
     const form = new FormData();
     form.append('text', text);
     form.append('type', type);
+    if (thinkingLevel != null) form.append('thinking_level', thinkingLevel);
     for (const file of files) form.append('files', file, file.name);
     const path = `/api/threads/${threadId ?? -1}`;
     return this.http

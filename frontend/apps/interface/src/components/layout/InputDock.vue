@@ -102,6 +102,7 @@ const footerRef = ref<HTMLElement | null>(null);
 type Level = (typeof EFFORT_STEPS)[number]['level'];
 
 const level = ref<Level>('medium');
+const latestLevel = ref<Level>('medium');
 const providerId = ref<number | null>(null);
 const hasThread = ref(false);
 const canPick = computed(() => props.turnId != null || hasThread.value);
@@ -165,7 +166,11 @@ async function handleSend(): Promise<void> {
   blocks.value = [];
   await nextTick();
 
-  await session.sendMessage(encodeQuoteBlocks(quoted, trimmed), files, turnId, type);
+  await session.sendMessage(
+    encodeQuoteBlocks(quoted, trimmed), files, turnId, type,
+    startsThread ? level.value : undefined,
+  );
+  if (startsThread) level.value = 'medium';
   if (props.turnId == null) void loadSettings();
 
   attachments.clear();
@@ -194,7 +199,8 @@ function onFileInputChange(e: Event): void {
 async function loadSettings(): Promise<void> {
   try {
     const r = await system.threadSettings(props.type, props.turnId ?? -1);
-    level.value = asLevel(r.thinking_level);
+    latestLevel.value = asLevel(r.thinking_level);
+    if (!startsThread) level.value = latestLevel.value;
     providerId.value = r.provider_id;
     hasThread.value = r.thread_id != null;
   } catch {
@@ -251,14 +257,15 @@ async function pickModel(model: Provider): Promise<void> {
   closeMenu();
   triggerRef.value?.focus();
   const saved = await system
-    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: level.value })
+    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: startsThread ? latestLevel.value : level.value })
     .catch((err: unknown) => {
       console.warn('[InputDock] model save failed', err);
       return null;
     });
   if (!saved) return;
   providerId.value = saved.provider_id;
-  level.value = asLevel(saved.thinking_level);
+  latestLevel.value = asLevel(saved.thinking_level);
+  if (!startsThread) level.value = latestLevel.value;
 }
 
 async function onEffortChange(e: Event): Promise<void> {
@@ -266,6 +273,7 @@ async function onEffortChange(e: Event): Promise<void> {
   const step = EFFORT_STEPS[Number(input.value)];
   const previous = level.value;
   level.value = step.level;
+  if (startsThread) return;
   const id = providerId.value ?? pickedProvider.value?.id;
   if (id == null) return;
   const saved = await system
