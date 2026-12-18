@@ -1,5 +1,3 @@
-"""Inbound DTO for the thread-settings action."""
-
 from __future__ import annotations
 
 from typing import Literal
@@ -16,7 +14,7 @@ class ThreadSettingsChange(Request):
     level the thread runs on from its next message."""
 
     provider_id: int
-    thinking_level: Literal["auto", "medium", "high"]
+    thinking_level: Literal["none", "low", "medium", "high", "max"]
 
 
 class ThreadArchiveChange(Request):
@@ -27,17 +25,14 @@ class ThreadArchiveChange(Request):
 
 
 class ThreadRenameChange(Request):
-    """Body for POST /api/threads/rename/<turn_id> — the thread's new name.
-
-    Held to ``MAX_SUMMARY_WORDS``, the ceiling the generated names keep to.
-    A longer name is refused, never shortened."""
+    """Body for POST /api/threads/rename/<turn_id> — the thread's new name,
+    held to ``MAX_SUMMARY_WORDS``; a longer name is refused, never shortened."""
 
     name: str
 
     @field_validator("name", mode="before")
     @classmethod
     def _strip(cls, value: object) -> object:
-        """Trim the name, rejecting one that is empty or over the ceiling."""
         if not isinstance(value, str):
             return value
         stripped = value.strip()
@@ -50,18 +45,13 @@ class ThreadRenameChange(Request):
 
 class ThreadQueueEditChange(Request):
     """Body for POST /api/threads/edit/<turn_id> — the new text of the message
-    that is waiting on that thread's lane.
-
-    The blank check is the handler's, not a field validator: a shape error is a
-    422, and an empty message is a refusal the front end can show (400)."""
+    waiting on the thread's lane; a blank message is the handler's refusal (400)."""
 
     message: str
 
 
 class ThreadProjectChange(Request):
     """Body for POST /api/threads/project/<turn_id> — the project the thread is
-    filed under. ``null`` files it under none, which is how the front end's
-    Uncategorised entry works; an unknown id is the handler's refusal, not a
-    shape error, so the field stays unvalidated here."""
+    filed under; ``null`` means none, unknown ids are the handler's refusal."""
 
     project_id: int | None

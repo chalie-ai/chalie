@@ -73,6 +73,6 @@ class ThreadsSettings(Action):
         provider = ProviderCacheService.chat_provider(user_id, thread.provider_id if thread else None)
         return ThreadSettings(
             provider_id=cast("int | None", provider.get("id")),
-            thinking_level=thread.thinking_level if thread else "auto",
+            thinking_level=thread.thinking_level if thread else "medium",
             thread_id=thread.turn_id if thread else None,
         ).single()

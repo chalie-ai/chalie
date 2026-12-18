@@ -75,7 +75,7 @@ class DelegateAbility(Ability[B], ABC):
                     context_id=mp.uid,
                 ),
                 "provider_id": mp.provider_id,
-                "thinking_level": mp.thinking_override or "auto",
+                "thinking_level": mp.thinking_override or mp.thinking_level,
             },
         )
         mp.tool_call_service.reemit(self.tool_call_id)

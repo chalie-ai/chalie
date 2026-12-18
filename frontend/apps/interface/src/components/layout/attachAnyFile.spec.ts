@@ -20,7 +20,7 @@ function json(body: unknown, status = 200): Response {
 async function fakeBackend(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input), 'http://chalie.test');
   if (url.pathname.startsWith('/api/threads/settings/')) {
-    return json({ success: true, result: { provider_id: 1, thinking_level: 'auto', thread_id: null } });
+    return json({ success: true, result: { provider_id: 1, thinking_level: 'medium', thread_id: null } });
   }
   if (init?.method === 'POST' && /^\/api\/threads\/-?\d+$/.test(url.pathname)) {
     const form = init.body as FormData;

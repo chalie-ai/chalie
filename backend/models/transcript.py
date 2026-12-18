@@ -22,7 +22,7 @@ class Transcript(Model):
 
     __columns__: ClassVar[tuple[str, ...]] = (
         "id", "channel", "role", "content", "tool_call_id", "tool_name",
-        "internal", "deliberation_score", "created_at", "xml_migrated",
+        "internal", "created_at", "xml_migrated",
         "turn_id", "settled", "joined", "thread_id",
     )
 
@@ -36,7 +36,6 @@ class Transcript(Model):
     tool_call_id: str | None
     tool_name: str | None
     internal: int
-    deliberation_score: float | None
     created_at: str
     xml_migrated: int
     turn_id: int | None
@@ -155,10 +154,6 @@ class Transcript(Model):
             .order_by("id ASC")
             .get()
         )
-
-    def set_deliberation_score(self, score: float) -> Self:
-        self.deliberation_score = score
-        return self.save()
 
     @classmethod
     def last_user_message_at(cls) -> str | None:

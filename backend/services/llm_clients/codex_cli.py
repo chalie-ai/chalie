@@ -12,6 +12,7 @@ from typing import ClassVar, Optional, cast
 
 from contracts.provider_client import ProviderClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.thinking_map import CODEX_REASONING_EFFORTS
 from exceptions import (
     ContextLimit,
@@ -175,6 +176,7 @@ class CodexCliClient(ProviderClient):
     CONTENT_FIELD_LABEL: ClassVar[str] = "item.completed.text"
 
     PLATFORM: ClassVar[str] = 'codex_cli'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'openai'
     LABEL: ClassVar[str] = 'Codex CLI (OpenAI)'
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REQUIRES_KEY: ClassVar[bool] = False
@@ -217,7 +219,11 @@ class CodexCliClient(ProviderClient):
         ]
         if self.model:
             argv += ["-m", self.model]
-        effort = CODEX_REASONING_EFFORTS.get(dto.thinking_mode)
+        effort = (
+            effort_for(self.MODELS_DEV_PROVIDER, self.model, dto.thinking_mode)
+            if self.model
+            else None
+        ) or CODEX_REASONING_EFFORTS.get(dto.thinking_mode)
         if effort:
             argv += ["-c", f"model_reasoning_effort={effort}"]
         argv.append("-")
