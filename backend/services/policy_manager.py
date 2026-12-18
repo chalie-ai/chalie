@@ -60,16 +60,23 @@ class PolicyManager:
         should_stop: "Callable[[], bool] | None" = None,
         origin: dict[str, object] | None = None,
         summary: str = "",
+        can_ask: bool = True,
     ) -> str:
         if permission.split(".", 1)[0] in INTERNAL:
             return callback()
         setting = Policy.get_or_create_default(user_id, channel.value, permission)
         if setting in ("internal", "allow"):
             return callback()
-        if setting == "ask" and self._ask_user(permission, channel.value, origin, summary, should_stop):
+        if setting == "ask" and can_ask and self._ask_user(permission, channel.value, origin, summary, should_stop):
             return callback()
         if should_stop is None or not should_stop():
-            self._log_blocked(user_id, channel.value, permission, setting if setting == "deny" else "user_denied")
+            if setting == "deny":
+                reason = "deny"
+            elif setting == "ask":
+                reason = "ask_not_allowed"
+            else:
+                reason = "user_denied"
+            self._log_blocked(user_id, channel.value, permission, reason)
         return error.format(permission=permission)
 
     def _ask_user(

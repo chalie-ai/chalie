@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from abilities.find_tools import FindToolsAbility
+from abilities.artifact_search import ArtifactSearchAbility
+from abilities.read import ReadAbility
+from abilities.search_files import SearchFilesAbility
+from abilities.vision import VisionAbility
+from abilities.web_fetch import WebFetchAbility
 from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
 from services.processor_config import ProcessorConfig
@@ -14,6 +18,7 @@ class GoalCriticConfig(ProcessorConfig):
 
     BROADCASTS_STATE = False
     RENDERS_HTML = False
+    CAN_ASK = False
 
     def __init__(self, user_id: int) -> None:
         super().__init__(
@@ -21,7 +26,13 @@ class GoalCriticConfig(ProcessorConfig):
             channel=Channel.GOAL_CRITIC.value,
             role="goal_critic",
             policy_channel=PolicyChannel.CHAT,
-            always_available=[FindToolsAbility.NAME],
+            always_available=[
+                ReadAbility.NAME,
+                SearchFilesAbility.NAME,
+                VisionAbility.NAME,
+                ArtifactSearchAbility.NAME,
+                WebFetchAbility.NAME,
+            ],
             memory_seed=False,
             skip_transcript=False,
             skip_input_row=False,
