@@ -341,6 +341,20 @@ CREATE TABLE IF NOT EXISTS plan_tasks (
     UNIQUE (transcript_id, position)
 );
 
+CREATE TABLE IF NOT EXISTS goals (
+    goal_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id    INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    name         TEXT    NOT NULL,
+    description  TEXT    NOT NULL,
+    status       TEXT    NOT NULL DEFAULT 'todo'
+                 CHECK (status IN ('todo', 'in_progress', 'done', 'cancelled')),
+    created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+    started_at   TEXT,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_goals_thread ON goals(thread_id, status);
+
 CREATE TABLE IF NOT EXISTS agents (
     agent_id           INTEGER PRIMARY KEY AUTOINCREMENT,
     spawned_by_channel TEXT    NOT NULL,
