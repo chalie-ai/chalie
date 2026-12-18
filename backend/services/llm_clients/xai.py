@@ -9,6 +9,7 @@ from services.llm_clients.thinking_map import XAI_REASONING_EFFORTS
 
 class XaiClient(OpenAIResponsesClient):
     PLATFORM: ClassVar[str] = 'xai'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'xai'
     LABEL: ClassVar[str] = 'xAI (Grok)'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.x.ai/v1'
 

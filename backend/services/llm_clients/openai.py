@@ -66,6 +66,7 @@ class OpenAIClient(OpenAIResponsesClient):
     """api.openai.com — the SDK's own default base URL."""
 
     PLATFORM: ClassVar[str] = 'openai'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'openai'
     LABEL: ClassVar[str] = 'OpenAI'
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REQUIRES_KEY: ClassVar[bool] = True

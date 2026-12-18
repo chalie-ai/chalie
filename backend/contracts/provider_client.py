@@ -19,6 +19,8 @@ class ProviderClient(Protocol):
     REQUIRES_KEY: ClassVar[bool]
     REQUIRES_HOST: ClassVar[bool]
 
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = None
+
     def __init__(self, config: dict[str, object]) -> None:
         ...
 

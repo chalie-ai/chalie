@@ -70,6 +70,7 @@ from exceptions import (
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
@@ -262,6 +263,7 @@ class GeminiClient(ProviderClient):
     CONTENT_FIELD_LABEL: ClassVar[str] = "candidates[].content.parts[].text"
 
     PLATFORM: ClassVar[str] = 'gemini'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'google'
     LABEL: ClassVar[str] = 'Google Gemini'
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REQUIRES_KEY: ClassVar[bool] = True
@@ -306,7 +308,7 @@ class GeminiClient(ProviderClient):
     def _thinking_native(self, genai: "_Genai", level: ThinkingLevel, cfg: "_GenCfg") -> None:
         if self._uses_thinking_levels():
             levels = GEMINI_3_PRO_THINKING_LEVELS if '-pro' in self.model else GEMINI_3_THINKING_LEVELS
-            native_level = levels.get(level)
+            native_level = effort_for(self.MODELS_DEV_PROVIDER, self.model, level) or levels.get(level)
             if native_level is not None:
                 cfg['thinking_config'] = genai.types.ThinkingConfig(
                     thinking_level=native_level, include_thoughts=True,

@@ -55,7 +55,7 @@ class Thread(Model):
             "INSERT INTO threads (user_id, channel, turn_id, provider_id, thinking_level, read_row_id) "
             "VALUES (?, ?, ?, "
             "(SELECT provider_id FROM threads WHERE channel = ? ORDER BY turn_id DESC LIMIT 1), "
-            "COALESCE((SELECT thinking_level FROM threads WHERE channel = ? ORDER BY turn_id DESC LIMIT 1), 'auto'), 0) "
+            "COALESCE((SELECT thinking_level FROM threads WHERE channel = ? ORDER BY turn_id DESC LIMIT 1), 'medium'), 0) "
             "ON CONFLICT(channel, turn_id) DO NOTHING",
             (user_id, channel, turn_id, channel, channel),
         )

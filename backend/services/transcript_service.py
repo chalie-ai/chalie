@@ -84,10 +84,6 @@ class TranscriptService:
             return None
         return Transcript.filter("id", self.mp.uid).first()
 
-    def deliberation_score(self) -> float:
-        row = self.anchor_row()
-        return float(row.deliberation_score) if row and row.deliberation_score is not None else 0.0
-
     def allocate_turn(self) -> int:
         requested = self.mp.turn_id
         return Transcript.next_turn_id(requested if requested >= 0 else None, self.mp.channel)
@@ -119,11 +115,6 @@ class TranscriptService:
         Transcript.filter("id", row_id).update(settled=1)
         self.mp.push_websocket(TurnSignal.updated(self.mp))
 
-    def set_deliberation_score(self, score: float) -> None:
-        row = self.anchor_row()
-        if row is not None:
-            row.set_deliberation_score(score)
-
     def _append(
         self, content: str, *, role: str, settled: int,
         tool_call_id: str | None = None, joined: bool = False,
@@ -133,7 +124,6 @@ class TranscriptService:
             turn_id=self.mp.turn_id,
             thread_id=Thread.ensure(self.mp.channel, self.mp.turn_id, self.mp.config.user_id),
             settled=settled, xml_migrated=1,
-            deliberation_score=0.0,
             tool_call_id=tool_call_id, joined=int(joined),
         ).save()
         return cast("int", row.id)

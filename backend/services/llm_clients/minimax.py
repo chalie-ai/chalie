@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from configs.enums.thinking_level import ThinkingLevel
 from services.llm_clients.anthropic import AnthropicClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.thinking_map import ANTHROPIC_EFFORTS
 
 
@@ -13,6 +14,7 @@ class MiniMaxClient(AnthropicClient):
     """MiniMax over its Anthropic-compatible endpoint."""
 
     PLATFORM: ClassVar[str] = 'minimax'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'minimax'
     LABEL: ClassVar[str] = 'MiniMax'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.minimax.io/anthropic'
     REQUIRES_KEY: ClassVar[bool] = True
@@ -31,7 +33,9 @@ class MiniMaxClient(AnthropicClient):
             return {'thinking': {'type': 'disabled'}}
         return {
             'thinking': {'type': 'adaptive'},
-            'output_config': {'effort': ANTHROPIC_EFFORTS[level]},
+            'output_config': {
+                'effort': effort_for(self.MODELS_DEV_PROVIDER, self.model, level) or ANTHROPIC_EFFORTS[level],
+            },
         }
 
     def get_context_limit(self) -> int | None:

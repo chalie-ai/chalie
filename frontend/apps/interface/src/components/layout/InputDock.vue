@@ -70,10 +70,12 @@ const questionNow = useWaitClock(() => questions.value.length);
 const { available: voiceAvailable, recorderState, dictating } = storeToRefs(voiceStore);
 const percentShown = ref(false);
 
-const THINKING_ITEMS = [
-  { level: 'auto', label: 'Auto' },
+const EFFORT_STEPS = [
+  { level: 'none', label: 'Off' },
+  { level: 'low', label: 'Low' },
   { level: 'medium', label: 'Medium' },
   { level: 'high', label: 'High' },
+  { level: 'max', label: 'Max' },
 ] as const;
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
@@ -97,9 +99,9 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 
 const footerRef = ref<HTMLElement | null>(null);
 
-type Level = (typeof THINKING_ITEMS)[number]['level'];
+type Level = (typeof EFFORT_STEPS)[number]['level'];
 
-const level = ref<Level>('auto');
+const level = ref<Level>('medium');
 const providerId = ref<number | null>(null);
 const hasThread = ref(false);
 const canPick = computed(() => props.turnId != null || hasThread.value);
@@ -111,12 +113,8 @@ const sharedModels = computed(() => {
   return shared;
 });
 const modelName = (m: Provider): string => (sharedModels.value.has(m.model) ? `${m.model} (${m.name})` : m.model);
-const levelLabel = (l: string): string => THINKING_ITEMS.find((i) => i.level === l)?.label ?? l;
-const triggerLabel = computed(() => {
-  const picked = models.value?.find((m) => m.id === providerId.value);
-  return picked ? `${modelName(picked)} · ${levelLabel(level.value)}` : levelLabel(level.value);
-});
 const pickedProvider = computed(() => models.value?.find((m) => m.id === providerId.value) ?? models.value?.[0] ?? null);
+const triggerLabel = computed(() => (pickedProvider.value ? modelName(pickedProvider.value) : ''));
 const attachLimit = computed(() => pickedProvider.value?.attach_limit ?? MAX_ATTACHMENTS);
 const canAttach = computed(() => attachLimit.value > 0);
 watch(attachLimit, (limit) => attachments.applyLimit(limit));
@@ -131,10 +129,19 @@ const ringLevel = computed(() => {
 });
 
 const menuOpen = ref(false);
-const menuModel = ref<Provider | null>(null);
 const selectWrapRef = ref<HTMLDivElement | null>(null);
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const menuRef = ref<HTMLDivElement | null>(null);
+
+const effortIndex = computed(() => EFFORT_STEPS.findIndex((s) => s.level === level.value));
+const effortStep = computed(() => EFFORT_STEPS[effortIndex.value]);
+const effortDisabled = computed(
+  () => models.value == null || models.value.length === 0 || !canPick.value,
+);
+const effortStyle = computed(() => ({
+  '--effort-color': `color-mix(in srgb, var(--pink) ${effortIndex.value * 25}%, var(--project-blue))`,
+  '--effort-fill': `${effortIndex.value * 25}%`,
+}));
 
 const canSend = computed(
   () =>
@@ -191,7 +198,7 @@ async function loadSettings(): Promise<void> {
     providerId.value = r.provider_id;
     hasThread.value = r.thread_id != null;
   } catch {
-    level.value = 'auto';
+    level.value = 'medium';
   }
 }
 
@@ -204,7 +211,7 @@ async function loadModels(): Promise<void> {
 }
 
 function asLevel(v: string): Level {
-  return v === 'medium' || v === 'high' ? v : 'auto';
+  return EFFORT_STEPS.some((s) => s.level === v) ? (v as Level) : 'medium';
 }
 
 function focusMenuRow(): void {
@@ -217,7 +224,6 @@ function focusMenuRow(): void {
 
 function closeMenu(): void {
   menuOpen.value = false;
-  menuModel.value = null;
 }
 
 function toggleMenu(): void {
@@ -226,20 +232,9 @@ function toggleMenu(): void {
   focusMenuRow();
 }
 
-function openLevels(model: Provider): void {
-  menuModel.value = model;
-  focusMenuRow();
-}
-
-function backToModels(): void {
-  menuModel.value = null;
-  focusMenuRow();
-}
-
 function onMenuKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation();
-    if (menuModel.value) return backToModels();
     closeMenu();
     triggerRef.value?.focus();
     return;
@@ -252,20 +247,34 @@ function onMenuKeydown(e: KeyboardEvent): void {
   rows[(at + step + rows.length) % rows.length]?.focus();
 }
 
-async function selectLevel(next: Level): Promise<void> {
-  const model = menuModel.value;
+async function pickModel(model: Provider): Promise<void> {
   closeMenu();
   triggerRef.value?.focus();
-  if (!model) return;
   const saved = await system
-    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: next })
+    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: level.value })
     .catch((err: unknown) => {
-      console.warn('[InputDock] model or thinking level save failed', err);
+      console.warn('[InputDock] model save failed', err);
       return null;
     });
   if (!saved) return;
   providerId.value = saved.provider_id;
   level.value = asLevel(saved.thinking_level);
+}
+
+async function onEffortChange(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement;
+  const step = EFFORT_STEPS[Number(input.value)];
+  const previous = level.value;
+  level.value = step.level;
+  const id = providerId.value ?? pickedProvider.value?.id;
+  if (id == null) return;
+  const saved = await system
+    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: id, thinking_level: step.level })
+    .catch((err: unknown) => {
+      console.warn('[InputDock] effort save failed', err);
+      return null;
+    });
+  if (!saved) level.value = previous;
 }
 
 function onDocumentClick(e: MouseEvent): void {
@@ -468,7 +477,6 @@ onBeforeUnmount(() => {
           ref="triggerRef"
           class="model-select__trigger"
           type="button"
-          aria-haspopup="menu"
           :aria-expanded="menuOpen"
           :disabled="models == null || !canPick"
           @click.stop="toggleMenu"
@@ -483,46 +491,41 @@ onBeforeUnmount(() => {
           ref="menuRef"
           class="menu-panel model-select__menu"
           role="menu"
-          :aria-label="menuModel ? `${modelName(menuModel)} thinking levels` : 'Models'"
+          aria-label="Models"
           @keydown="onMenuKeydown"
         >
-          <template v-if="menuModel">
-            <button class="menu-item model-select__item model-select__item--back" type="button" role="menuitem" @click="backToModels">
-              <Icon name="chevron-left" :size="16" />
-              <span class="model-select__name">{{ modelName(menuModel) }}</span>
-            </button>
-            <button
-              v-for="item in THINKING_ITEMS"
-              :key="item.level"
-              class="menu-item model-select__item"
-              :class="menuModel.id === providerId && level === item.level ? ['active', 'menu-item--current'] : null"
-              :data-level="item.level"
-              type="button"
-              role="menuitemradio"
-              :aria-checked="menuModel.id === providerId && level === item.level"
-              @click="selectLevel(item.level)"
-            >
-              {{ item.label }}
-            </button>
-          </template>
-          <template v-else>
-            <button
-              v-for="model in models"
-              :key="model.id"
-              class="menu-item model-select__item"
-              :class="model.id === providerId ? ['active', 'menu-item--current'] : null"
-              :data-model="model.id"
-              type="button"
-              role="menuitem"
-              aria-haspopup="menu"
-              @click="openLevels(model)"
-            >
-              <span class="model-select__name">{{ modelName(model) }}</span>
-              <Icon name="chevron-right" :size="16" />
-            </button>
-          </template>
+          <button
+            v-for="model in models"
+            :key="model.id"
+            class="menu-item model-select__item"
+            :class="model.id === providerId ? ['active', 'menu-item--current'] : null"
+            :data-model="model.id"
+            type="button"
+            role="menuitem"
+            @click="pickModel(model)"
+          >
+            <span class="model-select__name">{{ modelName(model) }}</span>
+          </button>
         </div>
       </div>
+      <label class="effort">
+        <span class="effort__label">Effort</span>
+        <input
+          id="effortSlider"
+          class="effort__range"
+          type="range"
+          min="0"
+          max="4"
+          step="1"
+          :value="effortIndex"
+          :style="effortStyle"
+          aria-label="Effort"
+          :aria-valuetext="effortStep.label"
+          :title="`Effort: ${effortStep.label}`"
+          :disabled="effortDisabled"
+          @change="onEffortChange"
+        />
+      </label>
       <div v-if="compacting" class="context-ring context-ring__meter" role="status">
         <span class="context-ring__loader" aria-hidden="true" />
         <span class="context-ring__compacting">compacting...</span>

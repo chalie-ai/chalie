@@ -1199,8 +1199,6 @@ class MessageProcessor:
             self._offer_replying_tools([anchor])
         self._read_thread_settings()
         self._preemptive_compaction()
-        if self.channel == Channel.USER:
-            self._run_thinking_gate()
         self._seed_turn_zero()
         if anchor is not None:
             follow_on = reply_follow_on(anchor, cast("int | None", self.metadata.get("response_id")))
@@ -1232,25 +1230,7 @@ class MessageProcessor:
         if self.provider_id is not None and self.provider_id != thread.provider_id:
             ThreadRow.set_settings(self.channel, self.turn_id, self.provider_id, thread.thinking_level)
         level = thread.thinking_level
-        self.thinking_override = level if level in ("medium", "high") else None
-
-    def _run_thinking_gate(self) -> None:
-        if self.thinking_override:
-            self.thinking_level = self.thinking_override
-            return
-        try:
-            from services.deliberation_score_service import DeliberationScoreService  # noqa: PLC0415
-            from services.deliberation_ema_service import DeliberationEmaService  # noqa: PLC0415
-            scalar = DeliberationScoreService().classify(self.raw_input)
-            if scalar is None:
-                self.thinking_level = "low"
-                return
-            _, bucket = DeliberationEmaService().update_and_bucket(scalar)
-            self.thinking_level = bucket
-            self.transcript_service.set_deliberation_score(scalar)
-        except Exception:  # noqa: BLE001 — thinking selection must never fail the turn
-            logger.exception("[MessageProcessor] thinking gate failed — defaulting to low")
-            self.thinking_level = "low"
+        self.thinking_override = level if level in {item.value for item in ThinkingLevel} else None
 
     def _seed_turn_zero(self) -> None:
         self.seeding_turn_zero = True
