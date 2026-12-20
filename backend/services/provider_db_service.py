@@ -1,12 +1,13 @@
 import logging
+import time
 from typing import Dict, Optional, List, cast
 
-from exceptions import ProviderError, VaultLockedError
+from exceptions import EndpointError, ProviderError, VaultLockedError
 from models.provider import Provider as ProviderModel
 from models.setting import Setting
 from services.database import Database
 from services.log_utils import safe
-from services.provider_api import MAX_CONTEXT_WINDOW
+from services.provider_api import DEFAULT_WINDOW_CAP, MAX_CONTEXT_WINDOW
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,26 @@ class ProviderDbService:
         if client.REQUIRES_KEY and not data.get("api_key"):
             raise ValueError(missing_key_msg(platform))
 
+    @staticmethod
+    def _check_connection(
+        platform: str, model: str, host: Optional[str], api_key: Optional[str],
+    ) -> None:
+        from services.provider_probe import (  # noqa: PLC0415
+            check_api_provider,
+            check_codex_provider,
+            check_ollama_provider,
+        )
+
+        start = time.time()
+        if platform == 'ollama':
+            outcome = check_ollama_provider(host or '', model, start)
+        elif platform == 'codex_cli':
+            outcome = check_codex_provider(model, start)
+        else:
+            outcome = check_api_provider(api_key, host, platform, model, start)
+        if not outcome.success:
+            raise EndpointError(outcome.error or "Provider connection check failed")
+
     def create_provider(self, data: Dict[str, object]) -> Optional[Dict[str, object]]:
         default_model = data.get("model")
         if not isinstance(default_model, str) or not default_model:
@@ -126,6 +147,10 @@ class ProviderDbService:
         self._reject_unconfigurable(platform, data)
 
         api_key_val = cast(Optional[str], data.get("api_key"))
+        self._check_connection(
+            platform, default_model,
+            cast(Optional[str], data.get("host")), api_key_val,
+        )
         encrypted_key = self._seal_api_key(api_key_val) if api_key_val else None
 
         vision: int
@@ -200,34 +225,49 @@ class ProviderDbService:
             eff_model = data.get('model', current.get('model', ''))
             eff_host = data.get('host', current.get('host'))
             eff_api_key = data['api_key'] if 'api_key' in data else current.get('api_key')
-            if eff_platform == 'codex_cli':
-                updates["supports_vision"] = 0
-                updates["image_limit"] = 0
-            elif self._requires_key(eff_platform) and not eff_api_key:
-                logger.warning(
-                    "[Provider] Skipping vision re-probe for id=%s — no api_key available",
-                    provider_id,
-                )
-                updates["supports_vision"] = 0
-                updates["image_limit"] = 0
-            else:
-                from services.vision_probe import probe_image_limit, probe_provider
-                probe_config = {
-                    'platform': eff_platform, 'model': eff_model,
-                    'api_key': eff_api_key, 'host': eff_host,
-                    'name': current.get('name'),
-                }
-                quality = probe_provider(probe_config)
-                updates["supports_vision"] = 1 if quality else 0
-                updates["image_limit"] = probe_image_limit(probe_config) if quality else 0
-
-            if "context_window" not in data:
-                probed = self._probe_context_window(
+            payload_key = data.get('api_key')
+            connection_changed = (
+                eff_platform != str(current.get('platform', '') or '')
+                or eff_model != current.get('model', '')
+                or (str(eff_host or '').strip().rstrip('/') != str(current.get('host') or '').strip().rstrip('/'))
+                or (isinstance(payload_key, str) and payload_key and payload_key != current.get('api_key'))
+            )
+            if connection_changed:
+                self._check_connection(
                     eff_platform, cast(str, eff_model),
                     cast(Optional[str], eff_host), cast(Optional[str], eff_api_key),
                 )
-                if probed is not None:
-                    updates["context_window"] = probed
+                if eff_platform == 'codex_cli':
+                    updates["supports_vision"] = 0
+                    updates["image_limit"] = 0
+                elif self._requires_key(eff_platform) and not eff_api_key:
+                    logger.warning(
+                        "[Provider] Skipping vision re-probe for id=%s — no api_key available",
+                        provider_id,
+                    )
+                    updates["supports_vision"] = 0
+                    updates["image_limit"] = 0
+                else:
+                    from services.vision_probe import probe_image_limit, probe_provider
+                    probe_config = {
+                        'platform': eff_platform, 'model': eff_model,
+                        'api_key': eff_api_key, 'host': eff_host,
+                        'name': current.get('name'),
+                    }
+                    quality = probe_provider(probe_config)
+                    updates["supports_vision"] = 1 if quality else 0
+                    updates["image_limit"] = probe_image_limit(probe_config) if quality else 0
+
+                if "context_window" not in data:
+                    probed = self._probe_context_window(
+                        eff_platform, cast(str, eff_model),
+                        cast(Optional[str], eff_host), cast(Optional[str], eff_api_key),
+                    )
+                    if probed is not None:
+                        updates["context_window"] = probed
+            elif eff_platform == 'codex_cli':
+                updates["supports_vision"] = 0
+                updates["image_limit"] = 0
 
         if "api_key" in data:
             if data["api_key"] is None:
@@ -311,7 +351,7 @@ class ProviderDbService:
                 platform, model,
             )
             return None
-        return min(window, MAX_CONTEXT_WINDOW)
+        return min(window, DEFAULT_WINDOW_CAP)
 
     @staticmethod
     def _validate_context_window(value: object) -> int:

@@ -1,0 +1,69 @@
+.pv-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: var(--radius);
+  background: var(--cell);
+  color: var(--muted);
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+
+.pv-avatar--sm {
+  width: 28px;
+  height: 28px;
+}
+
+.pv-avatar--lg {
+  width: 36px;
+  height: 36px;
+}
+
+.pv-avatar--pink {
+  background: var(--pink);
+  color: var(--on-pink);
+}
+
+.pv-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--cell);
+  color: var(--text);
+  font-size: var(--fs-mono);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pv-pill--main {
+  background: var(--pink);
+  color: var(--on-pink);
+}
+
+.pv-msg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: var(--fs-body);
+}
+
+.pv-msg--bad {
+  color: var(--deny-text);
+}
+
+.pv-msg--muted {
+  color: var(--muted);
+}
+
+.pv-msg--help {
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.pv-msg--empty {
+  margin: 0;
+}

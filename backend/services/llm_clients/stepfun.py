@@ -13,6 +13,9 @@ _REGIONS: tuple[tuple[str, str], ...] = (
 class StepFunClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'stepfun'
     LABEL: ClassVar[str] = 'StepFun'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
+    ALIASES: ClassVar[tuple[str, ...]] = ('step plan',)
     DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
