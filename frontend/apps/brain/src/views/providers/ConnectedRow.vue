@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
 import type { Provider } from '../../api/providers';
-import { avatarLetter, eyeTitle } from './format';
+import { eyeTitle } from './format';
+import ProviderLogo from './ProviderLogo.vue';
 
 defineProps<{ provider: Provider; roles: string[] }>();
 
@@ -10,7 +11,7 @@ const emit = defineEmits<{ edit: [] }>();
 
 <template>
   <button type="button" class="pv-row" @click="emit('edit')">
-    <span class="pv-avatar pv-avatar--sm">{{ avatarLetter(provider.name) }}</span>
+    <span class="pv-avatar pv-avatar--sm"><ProviderLogo :platform="provider.platform" /></span>
     <span class="pv-row-name">{{ provider.name }}</span>
     <span class="pv-row-model">{{ provider.model || 'no model' }}</span>
     <span class="pv-row-eye" :title="eyeTitle(provider)">

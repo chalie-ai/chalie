@@ -47,7 +47,7 @@ def _native_entries(base: str) -> list[dict[str, object]]:
 
 class LmStudioClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'lm_studio'
-    LABEL: ClassVar[str] = 'LM Studio (local)'
+    LABEL: ClassVar[str] = 'LM Studio'
     GROUP: ClassVar[str] = 'local'
     DESCRIPTION: ClassVar[str] = 'Runs on your computer'
     DEFAULT_BASE_URL: ClassVar[str] = 'http://localhost:1234/v1'

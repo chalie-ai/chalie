@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class LlamaCppClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'llama_cpp'
-    LABEL: ClassVar[str] = 'llama.cpp (self-hosted)'
+    LABEL: ClassVar[str] = 'llama.cpp'
     GROUP: ClassVar[str] = 'local'
     DESCRIPTION: ClassVar[str] = 'Your own server'
     DEFAULT_BASE_URL: ClassVar[str] = 'http://localhost:8080/v1'

@@ -1,10 +1,5 @@
 import type { Provider } from '../../api/providers';
 
-export function avatarLetter(name: string | null | undefined): string {
-  const s = (name ?? '').trim();
-  return s ? s[0].toUpperCase() : '?';
-}
-
 export function eyeTitle(p: Provider): string {
   if (p.supports_vision && p.image_limit > 0) {
     return `Sees images (${p.image_limit} per request)`;

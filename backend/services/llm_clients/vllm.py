@@ -10,7 +10,7 @@ from services.llm_clients.thinking_map import VLLM_REASONING_EFFORTS
 
 class VllmClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'vllm'
-    LABEL: ClassVar[str] = 'vLLM (self-hosted)'
+    LABEL: ClassVar[str] = 'vLLM'
     GROUP: ClassVar[str] = 'local'
     DESCRIPTION: ClassVar[str] = 'Your own server'
     DEFAULT_BASE_URL: ClassVar[str] = 'http://localhost:8000/v1'

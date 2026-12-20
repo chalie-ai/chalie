@@ -11,7 +11,9 @@ import type {
 } from '../../api/providers';
 import { providers } from '../../api/providers';
 import { apiErrorMessage } from '../../api/http';
-import { avatarLetter, eyeTitle, formatTokens } from './format';
+import { eyeTitle, formatTokens } from './format';
+import InfoTip from '../../ui/InfoTip.vue';
+import ProviderLogo from './ProviderLogo.vue';
 
 const props = defineProps<{
   preset: CatalogEntry;
@@ -20,7 +22,7 @@ const props = defineProps<{
   heldRoles: string[];
 }>();
 
-const emit = defineEmits<{ saved: []; deleted: []; cancel: [] }>();
+const emit = defineEmits<{ saved: []; deleted: [] }>();
 
 const MODEL_FETCH_DEBOUNCE_MS = 600;
 const DEFAULT_WINDOW_CAP = 256000;
@@ -306,7 +308,7 @@ async function doDelete(): Promise<void> {
   <form class="pv-form" autocomplete="off" @submit.prevent="save">
     <div class="pv-form-title">
       <span class="pv-avatar pv-avatar--lg pv-avatar--pink">
-        {{ avatarLetter(editing?.name ?? preset.name) }}
+        <ProviderLogo :platform="preset.platform" :size="20" />
       </span>
       <div>
         <h3>{{ isEdit ? editing?.name : `Connect ${preset.name}` }}</h3>
@@ -467,15 +469,18 @@ async function doDelete(): Promise<void> {
     </div>
 
     <div class="pv-actions">
-      <button type="submit" class="btn btn-primary pv-actions-main" :disabled="saveDisabled || saving">
-        <Icon v-if="saving" name="loader-circle" :size="16" class="spinning" />
-        {{ saving ? 'Checking…' : isEdit ? 'Save' : 'Connect' }}
-      </button>
       <button type="button" class="btn" :disabled="testing || modelsLocked || !formModel" @click="testConnection">
         {{ testing ? 'Testing…' : 'Test' }}
       </button>
-      <button type="button" class="btn pv-ghost" @click="emit('cancel')">Cancel</button>
       <span class="pv-spacer" />
+      <InfoTip
+        v-if="!isEdit"
+        text="When you connect, Chalie checks the model: context window, image support and image limit. This can take a while."
+      />
+      <button type="submit" class="btn btn-primary" :disabled="saveDisabled || saving">
+        <Icon v-if="saving" name="loader-circle" :size="16" class="spinning" />
+        {{ saving ? 'Checking…' : isEdit ? 'Save' : 'Connect' }}
+      </button>
       <button
         v-if="isEdit"
         type="button"
@@ -533,11 +538,6 @@ async function doDelete(): Promise<void> {
         </p>
       </div>
     </template>
-
-    <p v-if="!isEdit" class="pv-msg pv-msg--muted">
-      When you connect, Chalie checks the model: context window, image support and image limit.
-      This can take a while.
-    </p>
   </form>
 </template>
 
@@ -728,10 +728,6 @@ input[type='range'] {
 @media (max-width: 640px) {
   .pv-actions {
     flex-wrap: wrap;
-  }
-
-  .pv-actions-main {
-    flex: 1 0 100%;
   }
 }
 </style>

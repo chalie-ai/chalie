@@ -128,7 +128,7 @@ class OllamaClient(ProviderClient):
     CONTENT_FIELD_LABEL: ClassVar[str] = "message.content"
 
     PLATFORM: ClassVar[str] = 'ollama'
-    LABEL: ClassVar[str] = 'Ollama (local)'
+    LABEL: ClassVar[str] = 'Ollama'
     GROUP: ClassVar[str] = 'local'
     DESCRIPTION: ClassVar[str] = 'Runs on your computer'
     DEFAULT_BASE_URL: ClassVar[str] = 'http://localhost:11434'

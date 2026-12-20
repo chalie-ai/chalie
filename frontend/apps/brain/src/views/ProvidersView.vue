@@ -290,7 +290,6 @@ function backToList(): void {
           :editing="null"
           :held-roles="[]"
           @saved="onSaved"
-          @cancel="backToList"
         />
         <div v-else class="pv-hint-card">
           <span class="pv-hint-tile">
@@ -325,7 +324,6 @@ function backToList(): void {
       :held-roles="roleLabels(editing.id)"
       @saved="onSaved"
       @deleted="onDeleted"
-      @cancel="backToList"
     />
   </div>
 </template>

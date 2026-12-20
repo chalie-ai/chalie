@@ -2,7 +2,7 @@
 import { Icon } from '@chalie/shared';
 import { computed, ref } from 'vue';
 import type { CatalogEntry, CatalogGroup, CatalogRegion } from '../../api/providers';
-import { avatarLetter } from './format';
+import ProviderLogo from './ProviderLogo.vue';
 
 const props = defineProps<{ catalog: CatalogEntry[]; selectedId: string | null }>();
 
@@ -110,7 +110,7 @@ function pickCustom(): void {
           :class="['pv-picker-row', { selected: row.entry.id === selectedId }]"
           @click="emit('pick', row.entry, row.region)"
         >
-          <span class="pv-avatar pv-avatar--sm">{{ avatarLetter(row.entry.name) }}</span>
+          <span class="pv-avatar pv-avatar--sm"><ProviderLogo :platform="row.entry.platform" /></span>
           <span class="pv-picker-name">{{ row.entry.name }}</span>
           <span class="pv-picker-desc">
             <template v-if="row.region">
