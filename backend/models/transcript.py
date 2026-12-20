@@ -115,6 +115,20 @@ class Transcript(Model):
         return int(row[0]) if row and row[0] is not None else None
 
     @classmethod
+    def project_summary_rows(cls, project_id: int, above: int) -> list[Transcript]:
+        rows = cls._bound_connection().execute(
+            "SELECT transcript.* FROM transcript "
+            "JOIN threads ON threads.channel = transcript.channel "
+            "AND threads.turn_id = transcript.turn_id "
+            "WHERE threads.project_id = ? AND transcript.id > ? AND transcript.internal = 0 "
+            "AND ((transcript.role = 'user' AND transcript.tool_call_id IS NULL) "
+            "OR (transcript.role = 'assistant' AND transcript.settled = 1)) "
+            "ORDER BY transcript.id",
+            (project_id, above),
+        ).fetchall()
+        return [cls.hydrate(row) for row in rows]
+
+    @classmethod
     def ids_for_turn(cls, channel: str, turn_id: int) -> list[int]:
         rows = cls._bound_connection().execute(
             "SELECT id FROM transcript WHERE channel = ? AND turn_id = ? ORDER BY id",

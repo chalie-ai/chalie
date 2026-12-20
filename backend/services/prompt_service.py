@@ -26,6 +26,8 @@ from configs.enums.policy_channel import PolicyChannel
 from exceptions import UnroutedPromptChannel
 from models.agent import Agent
 from models.memory import MemoryRow
+from models.project import Project
+from models.thread import Thread
 from models.transcript import Transcript
 from models.transcript_file import TranscriptFile
 from models.transcript_thinking import TranscriptThinking
@@ -55,6 +57,7 @@ _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
+_CHANNEL_PROJECT_SUMMARY = Channel.DELEGATE_PROJECT_SUMMARY
 
 _CONTENT_FIELD_PLACEHOLDER = "{{provider_content_field_name}}"
 _MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
@@ -157,6 +160,8 @@ class PromptService:
             base += _PLAIN_TEXT_REPLY if subagent else _RESPONSE_FORMAT
         if locale := self.locale_line(self.mp.config.user_id):
             base += f"\n\n{locale}"
+        if project_section := self._project_section():
+            base += project_section
         return self._substitute_content_field(base)
 
     def _can_call_bash(self) -> bool:
@@ -210,6 +215,7 @@ class PromptService:
             _CHANNEL_VISION,
             _CHANNEL_COMPACTION,
             _CHANNEL_USER_SYNTHESIS,
+            _CHANNEL_PROJECT_SUMMARY,
         ):
             return self.mp.raw_input
         raise UnroutedPromptChannel(channel)
@@ -326,6 +332,20 @@ class PromptService:
         if mp.agent is not None and isinstance(mp.metadata.get("agent"), Agent):
             return first_turn(mp.agent, mp.raw_input)
         return chat_turn(cast("int | None", mp.metadata.get("tool_call_id")), mp.raw_input)
+
+    def _project_section(self) -> str:
+        config = self.mp.config
+        thread = Thread.owned(config.channel, self.mp.turn_id, config.user_id)
+        if thread is None or thread.project_id is None:
+            return ""
+        names = Project.name_and_summary(thread.project_id, config.user_id)
+        if names is None:
+            return ""
+        name, summary = names
+        summary = summary.strip()
+        if not summary:
+            return ""
+        return f"\n\n## Project: {name}\n\n{summary}"
 
     def _user_system_prompt(self) -> str:
         try:

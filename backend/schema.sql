@@ -235,10 +235,13 @@ CREATE INDEX IF NOT EXISTS idx_mcp_client_servers_enabled
     ON mcp_client_servers(enabled);
 
 CREATE TABLE IF NOT EXISTS projects (
-    id      INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
-    name    TEXT NOT NULL COLLATE NOCASE,
-    colour  TEXT NOT NULL,
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id            INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
+    name               TEXT NOT NULL COLLATE NOCASE,
+    colour             TEXT NOT NULL,
+    summary            TEXT NOT NULL DEFAULT '',
+    summary_through_id INTEGER NOT NULL DEFAULT 0,
+    summary_pending_since TEXT,
     UNIQUE(user_id, name)
 );
 
