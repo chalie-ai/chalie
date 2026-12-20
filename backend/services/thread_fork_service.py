@@ -38,7 +38,7 @@ class ThreadForkService:
                 thread.turn_id,
                 into,
                 row_id,
-                before_id=execution.input_id if execution is not None else None,
+                through_id=execution.input_id if execution is not None else None,
             )
             Thread.filter("id", row_id).update(
                 summary=ThreadForkService._summary(thread),

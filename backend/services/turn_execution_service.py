@@ -101,6 +101,25 @@ class TurnExecutionService:
         cls.propagate_cancel(cancelled)
         return cancelled.execution
 
+    @classmethod
+    def cancel_subagents(cls, channel: str, turn_id: int) -> None:
+        from abilities.message_subagent import running_subagents  # noqa: PLC0415
+
+        agents = running_subagents(channel, turn_id)
+        if not agents:
+            return
+        stamped: list[CancelledTurn] = []
+        with Database.transaction():
+            for agent in agents:
+                MessageQueue.filter("channel", agent.channel).delete()
+                cancelled = cls.stamp_cancelled(agent.channel, agent.turn_id, STOP_REASON_PARENT_STOPPED)
+                if cancelled is not None:
+                    stamped.append(cancelled)
+                else:
+                    AgentService.cancel(agent.agent_id)
+        for cancelled in stamped:
+            cls.propagate_cancel(cancelled)
+
     @staticmethod
     def stamp_cancelled(channel: str, turn_id: int, stop_reason: str | None) -> CancelledTurn | None:
         execution = TurnExecution.open_turn(channel, turn_id)

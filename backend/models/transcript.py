@@ -131,14 +131,14 @@ class Transcript(Model):
         turn_id: int,
         into_turn_id: int,
         thread_id: int,
-        before_id: int | None = None,
+        through_id: int | None = None,
     ) -> int:
         copied = ", ".join(name for name in cls.__columns__ if name not in cls._COPY_EXCLUDED)
         table = cls.get_table()
         conn = cls._bound_connection()
-        cutoff = " AND id < ?" if before_id is not None else ""
+        cutoff = " AND id <= ?" if through_id is not None else ""
         scope: tuple[object, ...] = (
-            (channel, turn_id, before_id) if before_id is not None else (channel, turn_id)
+            (channel, turn_id, through_id) if through_id is not None else (channel, turn_id)
         )
         newest = conn.execute(
             f"SELECT CAST((julianday('now') - MAX(julianday(created_at))) * 86400 AS INTEGER) "

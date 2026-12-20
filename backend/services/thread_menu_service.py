@@ -56,6 +56,7 @@ class ThreadMenuService:
             from services.turn_execution_service import TurnExecutionService  # noqa: PLC0415
 
             TurnExecutionService.cancel_turn(config.channel, turn_id)
+            TurnExecutionService.cancel_subagents(config.channel, turn_id)
         if not Thread.set_archived(config.channel, turn_id, archived):
             raise NotFoundError("Thread not found")
         _signal(config, turn_id)
