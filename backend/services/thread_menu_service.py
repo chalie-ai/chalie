@@ -9,9 +9,11 @@ from services.gist_service import MAX_SUMMARY_WORDS
 from services.processor_config import ProcessorConfig
 from services.thread_archive_service import ThreadArchiveService
 from services.thread_fork_service import ThreadForkResult, ThreadForkService
+from services.transcript_service import TranscriptService
 from services.websocket import Websocket
 
 _PROJECT_MISSING = "That project doesn't exist."
+_ARCHIVE_NOTE = "This thread was archived, so its turn stopped here."
 
 
 def _signal(config: ProcessorConfig, turn_id: int) -> None:
@@ -55,8 +57,12 @@ class ThreadMenuService:
                 raise ConflictError(ThreadArchiveService.SCHEDULE)
             from services.turn_execution_service import TurnExecutionService  # noqa: PLC0415
 
-            TurnExecutionService.cancel_turn(config.channel, turn_id)
+            stopped = TurnExecutionService.cancel_turn(config.channel, turn_id)
             TurnExecutionService.cancel_subagents(config.channel, turn_id)
+            if stopped is not None:
+                TranscriptService.append_settled(
+                    config.channel, turn_id, config.user_id, _ARCHIVE_NOTE,
+                )
         if not Thread.set_archived(config.channel, turn_id, archived):
             raise NotFoundError("Thread not found")
         _signal(config, turn_id)
