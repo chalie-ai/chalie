@@ -1,0 +1,19 @@
+from __future__ import annotations
+
+from typing import ClassVar
+
+from services.llm_clients.openai_compatible import OpenAICompatibleClient
+
+_REGIONS: tuple[tuple[str, str], ...] = (
+    ('API', 'https://api.stepfun.ai/v1'),
+    ('Step Plan', 'https://api.stepfun.ai/step_plan/v1'),
+)
+
+
+class StepFunClient(OpenAICompatibleClient):
+    PLATFORM: ClassVar[str] = 'stepfun'
+    LABEL: ClassVar[str] = 'StepFun'
+    DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
+
+    WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()

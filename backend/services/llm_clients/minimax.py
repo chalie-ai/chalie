@@ -8,13 +8,19 @@ from services.llm_clients.anthropic import AnthropicClient
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.thinking_map import ANTHROPIC_EFFORTS
 
+_REGIONS: tuple[tuple[str, str], ...] = (
+    ('Global', 'https://api.minimax.io/anthropic'),
+    ('China', 'https://api.minimax.cn/anthropic'),
+)
+
 
 class MiniMaxClient(AnthropicClient):
     """MiniMax over its Anthropic-compatible endpoint."""
 
     PLATFORM: ClassVar[str] = 'minimax'
     LABEL: ClassVar[str] = 'MiniMax'
-    DEFAULT_BASE_URL: ClassVar[str] = 'https://api.minimax.io/anthropic'
+    DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = True
 
