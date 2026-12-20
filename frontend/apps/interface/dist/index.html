@@ -11,12 +11,9 @@
     <meta name="theme-color" content="#1B1620" />
     <script>
       (function () {
-        function osTheme() {
-          return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-        }
         function pickTheme(saved) {
           if (saved === 'light' || saved === 'dark') return saved;
-          return osTheme();
+          return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
         function applyThemeColor(theme) {
           var meta = document.querySelector('meta[name="theme-color"]');
@@ -34,11 +31,11 @@
         }
       })();
     </script>
-    <script type="module" crossorigin src="/assets/main-DRqO7YGt.js"></script>
+    <script type="module" crossorigin src="/assets/main-D52rfH5c.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/system-DUjfv-8A.js">
     <link rel="modulepreload" crossorigin href="/assets/_plugin-vue_export-helper-DlAUqK2U.js">
     <link rel="stylesheet" crossorigin href="/assets/system-WoqNbf9z.css">
-    <link rel="stylesheet" crossorigin href="/assets/main-C89-_PiS.css">
+    <link rel="stylesheet" crossorigin href="/assets/main-K2jJ4I8l.css">
   </head>
   <body>
     <div id="app"></div>

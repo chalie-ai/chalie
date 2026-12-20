@@ -11,12 +11,9 @@
     <meta name="theme-color" content="#1B1620" />
     <script>
       (function () {
-        function osTheme() {
-          return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-        }
         function pickTheme(saved) {
           if (saved === 'light' || saved === 'dark') return saved;
-          return osTheme();
+          return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
         }
         function applyThemeColor(theme) {
           var meta = document.querySelector('meta[name="theme-color"]');

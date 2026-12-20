@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { Icon } from '@chalie/shared';
+import { AccountMenu, ChalieMark, ConfigType, Icon, useAccountStore, webPlatformAdapter } from '@chalie/shared';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useSessionStore } from '../../stores/session';
 import { useBrowserStore } from '../../stores/browser';
 import { useAgentsStore } from '../../stores/agents';
 import { useArtifactsStore } from '../../stores/artifacts';
-import { useAccountStore } from '@chalie/shared';
-import { AccountMenu, ChalieMark, ConfigType, webPlatformAdapter } from '@chalie/shared';
 import { hasDoneScheduled, isAnyTurnWorking } from '../../utils/turnDom';
 
 const hasSchedulerActivity = ref(hasDoneScheduled());
