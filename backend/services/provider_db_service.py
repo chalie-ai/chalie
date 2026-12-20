@@ -237,34 +237,37 @@ class ProviderDbService:
                     eff_platform, cast(str, eff_model),
                     cast(Optional[str], eff_host), cast(Optional[str], eff_api_key),
                 )
-            if eff_platform == 'codex_cli':
-                updates["supports_vision"] = 0
-                updates["image_limit"] = 0
-            elif self._requires_key(eff_platform) and not eff_api_key:
-                logger.warning(
-                    "[Provider] Skipping vision re-probe for id=%s — no api_key available",
-                    provider_id,
-                )
-                updates["supports_vision"] = 0
-                updates["image_limit"] = 0
-            else:
-                from services.vision_probe import probe_image_limit, probe_provider
-                probe_config = {
-                    'platform': eff_platform, 'model': eff_model,
-                    'api_key': eff_api_key, 'host': eff_host,
-                    'name': current.get('name'),
-                }
-                quality = probe_provider(probe_config)
-                updates["supports_vision"] = 1 if quality else 0
-                updates["image_limit"] = probe_image_limit(probe_config) if quality else 0
+                if eff_platform == 'codex_cli':
+                    updates["supports_vision"] = 0
+                    updates["image_limit"] = 0
+                elif self._requires_key(eff_platform) and not eff_api_key:
+                    logger.warning(
+                        "[Provider] Skipping vision re-probe for id=%s — no api_key available",
+                        provider_id,
+                    )
+                    updates["supports_vision"] = 0
+                    updates["image_limit"] = 0
+                else:
+                    from services.vision_probe import probe_image_limit, probe_provider
+                    probe_config = {
+                        'platform': eff_platform, 'model': eff_model,
+                        'api_key': eff_api_key, 'host': eff_host,
+                        'name': current.get('name'),
+                    }
+                    quality = probe_provider(probe_config)
+                    updates["supports_vision"] = 1 if quality else 0
+                    updates["image_limit"] = probe_image_limit(probe_config) if quality else 0
 
-            if "context_window" not in data:
-                probed = self._probe_context_window(
-                    eff_platform, cast(str, eff_model),
-                    cast(Optional[str], eff_host), cast(Optional[str], eff_api_key),
-                )
-                if probed is not None:
-                    updates["context_window"] = probed
+                if "context_window" not in data:
+                    probed = self._probe_context_window(
+                        eff_platform, cast(str, eff_model),
+                        cast(Optional[str], eff_host), cast(Optional[str], eff_api_key),
+                    )
+                    if probed is not None:
+                        updates["context_window"] = probed
+            elif eff_platform == 'codex_cli':
+                updates["supports_vision"] = 0
+                updates["image_limit"] = 0
 
         if "api_key" in data:
             if data["api_key"] is None:

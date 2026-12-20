@@ -5,7 +5,7 @@ import { computed } from 'vue';
 const props = defineProps<{ platform: string; size?: number }>();
 
 const logos = import.meta.glob<string>('../../assets/provider-logos/*.svg', {
-  query: '?url',
+  query: '?url&no-inline',
   import: 'default',
   eager: true,
 });
