@@ -12,6 +12,7 @@ class ProfileDetailsResponse(Response):
     gender: str | None
     dob: str | None
     avatar: str
+    theme: str
     is_master: bool
     uploaded_avatars: list[str]
 

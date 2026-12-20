@@ -10,6 +10,7 @@ class AuthAccount(DTO):
     username: str
     name: str | None
     avatar: str
+    theme: str
     is_master: bool
 
 

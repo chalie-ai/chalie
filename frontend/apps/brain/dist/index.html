@@ -11,9 +11,12 @@
     <meta name="theme-color" content="#1B1620" />
     <script>
       (function () {
+        function osTheme() {
+          return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
         function pickTheme(saved) {
           if (saved === 'light' || saved === 'dark') return saved;
-          return globalThis.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+          return osTheme();
         }
         function applyThemeColor(theme) {
           var meta = document.querySelector('meta[name="theme-color"]');
@@ -31,8 +34,8 @@
         }
       })();
     </script>
-    <script type="module" crossorigin src="/brain/assets/index-1yMj4TSO.js"></script>
-    <link rel="stylesheet" crossorigin href="/brain/assets/index-DRXuZBps.css">
+    <script type="module" crossorigin src="/brain/assets/index-D9GTghgN.js"></script>
+    <link rel="stylesheet" crossorigin href="/brain/assets/index-BiqIJi6C.css">
   </head>
   <body>
     <div id="app"></div>

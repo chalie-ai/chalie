@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from .request import Request
@@ -13,6 +15,7 @@ class ProfileDetailsRequest(Request):
     gender: str | None = None
     dob: str | None = None
     avatar: str | None = None
+    theme: Literal["system", "light", "dark"] | None = None
 
 
 class ProfilePasswordRequest(Request):

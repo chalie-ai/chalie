@@ -6,8 +6,7 @@ import { useBrowserStore } from '../../stores/browser';
 import { useAgentsStore } from '../../stores/agents';
 import { useArtifactsStore } from '../../stores/artifacts';
 import { useAccountStore } from '@chalie/shared';
-import { AccountMenu, ChalieMark, ConfigType, webPlatformAdapter, useTheme } from '@chalie/shared';
-import { emit } from '../../composables/useEventBus';
+import { AccountMenu, ChalieMark, ConfigType, webPlatformAdapter } from '@chalie/shared';
 import { hasDoneScheduled, isAnyTurnWorking } from '../../utils/turnDom';
 
 const hasSchedulerActivity = ref(hasDoneScheduled());
@@ -27,13 +26,6 @@ const auth = useAccountStore();
 function toggleBrowser(): void {
   if (browser.open) browser.closePanel();
   else browser.openPanel();
-}
-
-const { toggle, theme } = useTheme();
-
-function handleThemeToggle(): void {
-  toggle();
-  emit('chalie:theme-changed', { theme: theme.value });
 }
 
 function handleSettings(): void {
@@ -114,16 +106,6 @@ onBeforeUnmount(() => {
       </button>
       <button id="settingsBtn" class="btn-icon" aria-label="Settings" @click="handleSettings">
         <Icon name="brain" :size="16" />
-      </button>
-      <button
-        id="themeBtn"
-        class="btn-icon"
-        aria-label="Toggle light or dark theme"
-        title="Toggle light / dark"
-        @click="handleThemeToggle"
-      >
-        <Icon v-if="theme === 'dark'" name="moon" :size="16" />
-        <Icon v-else name="sun" :size="16" />
       </button>
       <AccountMenu v-if="auth.account" :account="auth.account" />
     </div>
