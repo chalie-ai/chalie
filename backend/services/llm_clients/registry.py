@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contracts.provider_client import ProviderClient
+from contracts.provider_client import PROVIDER_GROUPS, ProviderClient
 from services.llm_clients.actual import ActualClient
 from services.llm_clients.alibaba import AlibabaClient
 from services.llm_clients.anthropic import AnthropicClient
@@ -101,6 +101,29 @@ def _check_regions(client: type[ProviderClient]) -> None:
         )
 
 
+def _check_groups() -> None:
+    blocks: list[str] = []
+    for client in PROVIDER_CLASSES:
+        group = client.GROUP
+        if group not in PROVIDER_GROUPS:
+            raise RuntimeError(
+                f"Provider {client.__name__}: GROUP {group!r} is not one of {PROVIDER_GROUPS!r}"
+            )
+        if not blocks or blocks[-1] != group:
+            if group in blocks:
+                raise RuntimeError(
+                    f"Provider {client.__name__}: group {group!r} must appear as one "
+                    f"contiguous block in the order {PROVIDER_GROUPS!r}"
+                )
+            blocks.append(group)
+    expected = [group for group in PROVIDER_GROUPS if group in blocks]
+    if blocks != expected:
+        raise RuntimeError(
+            f"Provider groups run in the order {blocks!r}, expected the "
+            f"{PROVIDER_GROUPS!r} order {expected!r}"
+        )
+
+
 def _build_index() -> dict[str, type[ProviderClient]]:
     index: dict[str, type[ProviderClient]] = {}
     for client in PROVIDER_CLASSES:
@@ -112,6 +135,7 @@ def _build_index() -> dict[str, type[ProviderClient]]:
             )
         _check_regions(client)
         index[platform] = client
+    _check_groups()
     return index
 
 

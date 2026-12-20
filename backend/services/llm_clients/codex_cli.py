@@ -30,7 +30,7 @@ def _codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
 
 
-def list_codex_models() -> list[dict[str, str | None]]:
+def list_codex_models() -> list[dict[str, object]]:
     try:
         cache_path = _codex_home() / "models_cache.json"
         if not cache_path.is_file():
@@ -176,6 +176,8 @@ class CodexCliClient(ProviderClient):
 
     PLATFORM: ClassVar[str] = 'codex_cli'
     LABEL: ClassVar[str] = 'Codex CLI (OpenAI)'
+    GROUP: ClassVar[str] = 'frontier'
+    DESCRIPTION: ClassVar[str] = 'Runs on your computer'
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
     REQUIRES_KEY: ClassVar[bool] = False
@@ -184,7 +186,7 @@ class CodexCliClient(ProviderClient):
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_codex_models  # noqa: PLC0415
         return fetch_codex_models()
 
