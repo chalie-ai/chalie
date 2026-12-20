@@ -16,6 +16,9 @@ class CatalogEntry(Response):
     id: str
     name: str
     platform: str
+    group: str
+    description: str
+    aliases: list[str]
     host: str
     needs_key: bool
     needs_host: bool

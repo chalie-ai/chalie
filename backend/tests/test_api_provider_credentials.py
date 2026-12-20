@@ -79,16 +79,25 @@ class TestProviderCredentials:
         _vault_state.dek = None
         _vault_mod._vault_service_instance = None
 
-    def _create(self, client: FlaskClient, host: str = '', key: str = _STORED_KEY) -> int:
-        resp = client.post('/api/providers/-1', json={
-            'name': 'Editable Provider',
-            'platform': 'minimax',
-            'host': host,
-            'api_key': key,
-            'model': 'abacus-1',
-        })
-        assert resp.status_code == 201, resp.get_json()
-        return cast(int, _result(resp)['id'])
+    def _create(self, host: str = '', key: str = _STORED_KEY) -> int:
+        from models.provider import Provider as ProviderModel
+        from services.database import Database
+        from services.provider_db_service import ProviderDbService
+
+        with Database.transaction():
+            provider = ProviderModel(
+                name='Editable Provider',
+                platform='minimax',
+                model='abacus-1',
+                host=host,
+                api_key=ProviderDbService._seal_api_key(key),
+                dimensions=None,
+                timeout=120,
+                supports_vision=0,
+                image_limit=0,
+                context_window=None,
+            ).save()
+        return cast(int, provider.id)
 
     # Bug reported on 2026-08-18: renaming a provider without re-entering its API key wiped the stored key
     def test_saving_without_the_key_field_keeps_the_stored_credential(
@@ -96,7 +105,7 @@ class TestProviderCredentials:
     ) -> None:
         client, _db, _store = authed_client
         _unlock_vault()
-        provider_id = self._create(client)
+        provider_id = self._create()
 
         update = client.post(f'/api/providers/{provider_id}', json={
             'name': 'Renamed Provider',

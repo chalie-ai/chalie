@@ -14,6 +14,9 @@ _REGIONS: tuple[tuple[str, str], ...] = (
 class TencentTokenHubClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'tencent_tokenhub'
     LABEL: ClassVar[str] = 'Tencent TokenHub'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
+    ALIASES: ClassVar[tuple[str, ...]] = ('hunyuan', 'china')
     DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 

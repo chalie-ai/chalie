@@ -19,6 +19,9 @@ class MiniMaxClient(AnthropicClient):
 
     PLATFORM: ClassVar[str] = 'minimax'
     LABEL: ClassVar[str] = 'MiniMax'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
+    ALIASES: ClassVar[tuple[str, ...]] = ('china', 'global')
     DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
     REQUIRES_KEY: ClassVar[bool] = True
@@ -27,7 +30,7 @@ class MiniMaxClient(AnthropicClient):
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_openai_compatible_models  # noqa: PLC0415
         origin = urlsplit(host or cls.DEFAULT_BASE_URL)
         return fetch_openai_compatible_models(f"{origin.scheme}://{origin.netloc}/v1", api_key)
