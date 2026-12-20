@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import time
@@ -36,7 +35,10 @@ if TYPE_CHECKING:
         output: "list[_Item]"
 
 from exceptions import ProviderResponseError
-from services.llm_clients.openai_compatible import OpenAICompatibleClient
+from services.llm_clients.openai_compatible import (
+    OpenAICompatibleClient,
+    stable_conversation_key,
+)
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -94,7 +96,6 @@ def _is_reasoning_rejection(exc: BaseException, create_kwargs: dict[str, object]
 
 
 class OpenAIResponsesClient(OpenAICompatibleClient):
-    """OpenAI / xAI Responses-API client; Chat Completions stay on the base client."""
 
     def _build_responses_tools(self, tools: "list[_Msg]") -> "list[_Msg]":
         return [
@@ -155,9 +156,7 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             create_kwargs['reasoning'] = {'effort': effort, 'summary': 'auto'}
             create_kwargs['include'] = ['reasoning.encrypted_content']
         if dto.cache_prefix:
-            create_kwargs['prompt_cache_key'] = hashlib.sha256(
-                f"{self.model}\n{dto.system}".encode()
-            ).hexdigest()[:32]
+            create_kwargs['prompt_cache_key'] = stable_conversation_key(self.model, dto.system)
 
         with self._get_client() as client:
             response = cast("_Response", self._invoke_create(client, create_kwargs))
