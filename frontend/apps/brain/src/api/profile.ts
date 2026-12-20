@@ -1,4 +1,5 @@
 import { api } from '@chalie/shared';
+import type { ThemePreference } from '@chalie/shared';
 
 export interface ProfileDetails {
   id: number;
@@ -9,6 +10,7 @@ export interface ProfileDetails {
   avatar: string;
   is_master: boolean;
   uploaded_avatars: string[];
+  theme: ThemePreference;
 }
 
 export interface ProfileDetailsInput {
@@ -17,6 +19,7 @@ export interface ProfileDetailsInput {
   gender: string | null;
   dob: string | null;
   avatar: string | null;
+  theme?: ThemePreference;
 }
 
 interface SingleEnvelope<T> {

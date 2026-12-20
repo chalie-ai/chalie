@@ -13,13 +13,13 @@ class User(Model):
 
     __columns__: ClassVar[tuple[str, ...]] = (
         "id", "username", "password_hash", "active", "name", "gender",
-        "dob", "avatar", "personality", "created_at",
+        "dob", "avatar", "personality", "theme", "created_at",
     )
 
     _AVATAR_PRESETS: ClassVar[tuple[str, ...]] = tuple(f"a{index}" for index in range(12))
 
     _UPDATABLE_COLUMNS: ClassVar[frozenset[str]] = frozenset(
-        ("username", "name", "gender", "dob", "avatar", "personality", "active")
+        ("username", "name", "gender", "dob", "avatar", "personality", "active", "theme")
     )
 
     @classmethod
@@ -34,6 +34,7 @@ class User(Model):
     dob: str | None
     avatar: str
     personality: str | None
+    theme: str
     created_at: str | None
 
     @property
