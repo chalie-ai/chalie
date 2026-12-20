@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable
-
+from configs.enums.channels import Channel
 from exceptions import ConflictError, NotFoundError, ThreadArchived
 from models.project import Project
 from models.thread import Thread
@@ -13,11 +11,7 @@ from services.thread_archive_service import ThreadArchiveService
 from services.thread_fork_service import ThreadForkResult, ThreadForkService
 from services.websocket import Websocket
 
-logger = logging.getLogger(__name__)
-
 _PROJECT_MISSING = "That project doesn't exist."
-
-_after_turn: dict[tuple[str, int], dict[str, Callable[[], None]]] = {}
 
 
 def _signal(config: ProcessorConfig, turn_id: int) -> None:
@@ -57,59 +51,14 @@ class ThreadMenuService:
         if Thread.owned(config.channel, turn_id, config.user_id) is None:
             raise NotFoundError("Thread not found")
         if archived:
-            reason = ThreadArchiveService.archive_refusal(config.channel, turn_id)
-            if reason is not None:
-                raise ConflictError(reason)
+            if config.channel == Channel.SCHEDULE.value:
+                raise ConflictError(ThreadArchiveService.SCHEDULE)
+            from services.turn_execution_service import TurnExecutionService  # noqa: PLC0415
+
+            TurnExecutionService.cancel_turn(config.channel, turn_id)
         if not Thread.set_archived(config.channel, turn_id, archived):
             raise NotFoundError("Thread not found")
         _signal(config, turn_id)
-
-    @staticmethod
-    def archive_after_turn(config: ProcessorConfig, turn_id: int) -> None:
-        if Thread.owned(config.channel, turn_id, config.user_id) is None:
-            raise NotFoundError("Thread not found")
-        reason = ThreadArchiveService.schedule_refusal(config.channel)
-        if reason is None:
-            reason = ThreadArchiveService.subagent_refusal(config.channel, turn_id)
-        if reason is not None:
-            raise ConflictError(reason)
-
-        def run() -> None:
-            ThreadMenuService.archive(config, turn_id, True)
-
-        _after_turn.setdefault((config.channel, turn_id), {})["archive"] = run
-
-    @staticmethod
-    def fork_after_turn(config: ProcessorConfig, turn_id: int) -> None:
-        if Thread.owned(config.channel, turn_id, config.user_id) is None:
-            raise NotFoundError("Thread not found")
-        reason = ThreadArchiveService.subagent_refusal(config.channel, turn_id, "Fork")
-        if reason is not None:
-            raise ConflictError(reason)
-
-        def run() -> None:
-            ThreadMenuService.fork(config, turn_id)
-
-        _after_turn.setdefault((config.channel, turn_id), {})["fork"] = run
-
-    @staticmethod
-    def run_after_turn(channel: str, turn_id: int) -> None:
-        actions = _after_turn.pop((channel, turn_id), None)
-        if not actions:
-            return
-        for name, run in actions.items():
-            try:
-                run()
-            except ConflictError as exc:
-                logger.warning(
-                    "[thread_menu] deferred %s of %s thread %s refused after its turn: %s",
-                    name, channel, turn_id, exc,
-                )
-            except Exception:
-                logger.exception(
-                    "[thread_menu] deferred %s of %s thread %s failed after its turn",
-                    name, channel, turn_id,
-                )
 
     @staticmethod
     def set_project(config: ProcessorConfig, turn_id: int, project_id: int | None) -> None:
@@ -130,9 +79,6 @@ class ThreadMenuService:
             thread = Thread.owned(source_channel, source_turn_id, config.user_id)
             if thread is None:
                 raise NotFoundError("Thread not found")
-            reason = ThreadArchiveService.refusal(source_channel, source_turn_id, "Fork")
-            if reason is not None:
-                raise ConflictError(reason)
             return thread
 
         forked = ThreadForkService.copy(config.channel, turn_id, guard)

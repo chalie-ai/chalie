@@ -20,7 +20,7 @@ class ThreadsFork(Action):
     response_dto = {
         "post": DocumentedResponse(
             ThreadFork,
-            extras=((404, "Thread not found"), (409, "Thread is still working")),
+            extras=((404, "Thread not found"),),
         ),
     }
 

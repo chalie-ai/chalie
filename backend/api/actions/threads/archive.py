@@ -10,6 +10,7 @@ from api.request import Request
 from api.request.thread_settings import ThreadArchiveChange
 from api.response.threads import ThreadArchive
 from api.thread_scope import ThreadScope
+from services.thread_archive_service import ThreadArchiveService
 from services.thread_menu_service import ThreadMenuService
 
 
@@ -22,7 +23,7 @@ class ThreadsArchive(Action):
     response_dto = {
         "post": DocumentedResponse(
             ThreadArchive,
-            extras=((404, "Thread not found"), (409, "Thread is still working or belongs to a schedule")),
+            extras=((404, "Thread not found"), (409, ThreadArchiveService.SCHEDULE)),
         ),
     }
 

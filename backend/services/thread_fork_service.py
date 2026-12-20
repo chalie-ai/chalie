@@ -7,6 +7,7 @@ from typing import ClassVar
 
 from models.thread import Thread
 from models.transcript import Transcript
+from models.turn_execution import TurnExecution
 from services.database import Database
 
 logger = logging.getLogger(__name__)
@@ -29,9 +30,16 @@ class ThreadForkService:
     def copy(channel: str, turn_id: int, guard: Callable[[str, int], Thread]) -> ThreadForkResult:
         with Database.transaction():
             thread = guard(channel, turn_id)
+            execution = TurnExecution.open_turn(channel, turn_id)
             into = Transcript.next_turn_id(None, channel)
             row_id = Thread.ensure(channel, into, thread.user_id)
-            row_count = Transcript.copy_turn(channel, thread.turn_id, into, row_id)
+            row_count = Transcript.copy_turn(
+                channel,
+                thread.turn_id,
+                into,
+                row_id,
+                before_id=execution.input_id if execution is not None else None,
+            )
             Thread.filter("id", row_id).update(
                 summary=ThreadForkService._summary(thread),
                 project_id=thread.project_id,

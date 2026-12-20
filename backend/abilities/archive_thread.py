@@ -12,7 +12,7 @@ from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
-from abilities._thread_target import is_calling_thread, label, refused, target_thread
+from abilities._thread_target import label, refused, target_thread
 from abilities.list_threads import ListThreadsAbility
 from configs.channels import UserConfig
 from configs.enums.ability_category import AbilityCategory
@@ -73,14 +73,8 @@ class ArchiveThreadAbility(Ability[ArchiveThreadParams]):
         turn_id = target_thread(mp, params.thread_id)
         if isinstance(turn_id, ToolResult):
             return turn_id
-        calling = is_calling_thread(mp, turn_id)
         try:
-            if calling:
-                ThreadMenuService.archive_after_turn(UserConfig(mp.config.user_id), turn_id)
-            else:
-                ThreadMenuService.archive(UserConfig(mp.config.user_id), turn_id, True)
+            ThreadMenuService.archive(UserConfig(mp.config.user_id), turn_id, True)
         except (NotFoundError, ConflictError) as exc:
             return refused(exc, turn_id)
-        if calling:
-            return ToolResult.ok("This thread will be archived as soon as this reply finishes.")
         return ToolResult.ok(f"Thread {label(turn_id)} is archived.")

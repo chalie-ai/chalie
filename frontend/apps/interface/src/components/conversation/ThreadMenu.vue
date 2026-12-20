@@ -235,8 +235,6 @@ onBeforeUnmount(() => {
           class="menu-item thread-menu__item"
           role="menuitem"
           data-menu-key="a"
-          :disabled="!archived && working"
-          :title="!archived && working ? 'Archive once it finishes' : undefined"
           @click="chooseArchive"
         >
           <Icon v-if="archived" name="rotate-ccw" :size="16" />
@@ -262,8 +260,6 @@ onBeforeUnmount(() => {
           class="menu-item thread-menu__item"
           role="menuitem"
           data-menu-key="f"
-          :disabled="working"
-          :title="working ? 'Fork once it finishes' : undefined"
           @click="chooseFork"
         >
           <Icon name="git-fork" :size="16" />
