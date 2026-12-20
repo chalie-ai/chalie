@@ -55,10 +55,6 @@ export interface ProviderInput {
   context_window?: number | null;
 }
 
-export interface TestInput extends Omit<ProviderInput, 'name'> {
-  provider_id?: number;
-}
-
 interface SingleEnvelope<T> {
   success: true;
   result: T;
@@ -140,15 +136,6 @@ export const providers = {
       '/api/providers/list-models',
       body,
     );
-    return res.result;
-  },
-
-  async test(
-    body: TestInput,
-  ): Promise<{ success: boolean; message?: string; error?: string; hint?: string }> {
-    const res = await api.post<
-      SingleEnvelope<{ success: boolean; message?: string; error?: string; hint?: string }>
-    >('/api/providers/test', body);
     return res.result;
   },
 };

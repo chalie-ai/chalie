@@ -1,7 +1,8 @@
 import logging
+import time
 from typing import Dict, Optional, List, cast
 
-from exceptions import ProviderError, VaultLockedError
+from exceptions import EndpointError, ProviderError, VaultLockedError
 from models.provider import Provider as ProviderModel
 from models.setting import Setting
 from services.database import Database
@@ -117,6 +118,26 @@ class ProviderDbService:
         if client.REQUIRES_KEY and not data.get("api_key"):
             raise ValueError(missing_key_msg(platform))
 
+    @staticmethod
+    def _check_connection(
+        platform: str, model: str, host: Optional[str], api_key: Optional[str],
+    ) -> None:
+        from services.provider_probe import (  # noqa: PLC0415
+            check_api_provider,
+            check_codex_provider,
+            check_ollama_provider,
+        )
+
+        start = time.time()
+        if platform == 'ollama':
+            outcome = check_ollama_provider(host or '', model, start)
+        elif platform == 'codex_cli':
+            outcome = check_codex_provider(model, start)
+        else:
+            outcome = check_api_provider(api_key, host, platform, model, start)
+        if not outcome.success:
+            raise EndpointError(outcome.error or "Provider connection check failed")
+
     def create_provider(self, data: Dict[str, object]) -> Optional[Dict[str, object]]:
         default_model = data.get("model")
         if not isinstance(default_model, str) or not default_model:
@@ -126,6 +147,10 @@ class ProviderDbService:
         self._reject_unconfigurable(platform, data)
 
         api_key_val = cast(Optional[str], data.get("api_key"))
+        self._check_connection(
+            platform, default_model,
+            cast(Optional[str], data.get("host")), api_key_val,
+        )
         encrypted_key = self._seal_api_key(api_key_val) if api_key_val else None
 
         vision: int
@@ -200,6 +225,18 @@ class ProviderDbService:
             eff_model = data.get('model', current.get('model', ''))
             eff_host = data.get('host', current.get('host'))
             eff_api_key = data['api_key'] if 'api_key' in data else current.get('api_key')
+            payload_key = data.get('api_key')
+            connection_changed = (
+                eff_platform != str(current.get('platform', '') or '')
+                or eff_model != current.get('model', '')
+                or (str(eff_host or '').strip().rstrip('/') != str(current.get('host') or '').strip().rstrip('/'))
+                or (isinstance(payload_key, str) and payload_key and payload_key != current.get('api_key'))
+            )
+            if connection_changed:
+                self._check_connection(
+                    eff_platform, cast(str, eff_model),
+                    cast(Optional[str], eff_host), cast(Optional[str], eff_api_key),
+                )
             if eff_platform == 'codex_cli':
                 updates["supports_vision"] = 0
                 updates["image_limit"] = 0

@@ -7,7 +7,6 @@ import type {
   ModelInfo,
   Provider,
   ProviderInput,
-  TestInput,
 } from '../../api/providers';
 import { providers } from '../../api/providers';
 import { apiErrorMessage } from '../../api/http';
@@ -69,8 +68,6 @@ const modelError = ref('');
 let modelFetchTimer: ReturnType<typeof setTimeout> | null = null;
 let modelFetchSeq = 0;
 
-const testing = ref(false);
-const testOutcome = ref<{ ok: boolean; message: string } | null>(null);
 const saving = ref(false);
 const saveError = ref('');
 
@@ -90,6 +87,12 @@ const canDelete = computed(() => props.heldRoles.length === 0);
 
 const selectedModelInfo = computed(() =>
   models.value.find((m) => m.id === formModel.value) ?? null,
+);
+
+const checkTip = computed(
+  () =>
+    `When you ${isEdit.value ? 'save' : 'connect'}, Chalie checks the model answers, ` +
+    'then its context window, image support and image limit. This can take a while.',
 );
 
 const contextMax = computed(() => selectedModelInfo.value?.context_window ?? null);
@@ -230,30 +233,6 @@ function onCtxInput(event: Event): void {
   const max = contextMax.value;
   if (max != null && max - v < WINDOW_STEP) v = max;
   formContextWindow.value = v;
-}
-
-async function testConnection(): Promise<void> {
-  if (testing.value) return;
-  testing.value = true;
-  testOutcome.value = null;
-
-  const body: TestInput = {
-    platform: props.preset.platform,
-    model: formModel.value,
-  };
-  if (needsHost.value) body.host = formHost.value.trim();
-  if (needsKey.value && formKey.value.trim()) body.api_key = formKey.value.trim();
-  if (props.editing) body.provider_id = props.editing.id;
-
-  try {
-    const res = await providers.test(body);
-    testOutcome.value = res.success
-      ? { ok: true, message: 'Connected. The model answered.' }
-      : { ok: false, message: res.error || res.message || 'Test failed' };
-  } catch (e: unknown) {
-    testOutcome.value = { ok: false, message: apiErrorMessage(e, 'Test failed') };
-  }
-  testing.value = false;
 }
 
 async function save(): Promise<void> {
@@ -469,14 +448,8 @@ async function doDelete(): Promise<void> {
     </div>
 
     <div class="pv-actions">
-      <button type="button" class="btn" :disabled="testing || modelsLocked || !formModel" @click="testConnection">
-        {{ testing ? 'Testing…' : 'Test' }}
-      </button>
       <span class="pv-spacer" />
-      <InfoTip
-        v-if="!isEdit"
-        text="When you connect, Chalie checks the model: context window, image support and image limit. This can take a while."
-      />
+      <InfoTip :text="checkTip" />
       <button type="submit" class="btn btn-primary" :disabled="saveDisabled || saving">
         <Icon v-if="saving" name="loader-circle" :size="16" class="spinning" />
         {{ saving ? 'Checking…' : isEdit ? 'Save' : 'Connect' }}
@@ -492,19 +465,6 @@ async function doDelete(): Promise<void> {
         Delete
       </button>
     </div>
-
-    <p
-      class="pv-msg pv-msg--result"
-      :class="{
-        'pv-msg--empty': testOutcome == null,
-        'pv-msg--ok': testOutcome?.ok === true,
-        'pv-msg--bad': testOutcome != null && !testOutcome.ok,
-      }"
-      aria-live="polite"
-    >
-      <Icon v-if="testOutcome" :name="testOutcome.ok ? 'check' : 'triangle-alert'" :size="16" />
-      {{ testOutcome?.message ?? '' }}
-    </p>
 
     <p
       class="pv-msg pv-msg--bad"

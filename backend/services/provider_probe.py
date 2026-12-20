@@ -351,7 +351,7 @@ def map_api_error(error_str: str, platform: str, model: str) -> str:
 
 
 @dataclass
-class ProviderTestOutcome:
+class ConnectionCheck:
 
     success: bool
     model: str | None = None
@@ -361,13 +361,13 @@ class ProviderTestOutcome:
     hint: str | None = None
 
 
-def test_ollama_provider(host: str, model: str, start: float) -> ProviderTestOutcome:
+def check_ollama_provider(host: str, model: str, start: float) -> ConnectionCheck:
     import time
     available, err = fetch_ollama_models(host)
     latency_ms = int((time.time() - start) * 1000)
 
     if err is not None:
-        return ProviderTestOutcome(success=False, error=err)
+        return ConnectionCheck(success=False, error=err)
 
     available_names = [cast(str, m['id']) for m in (available or [])]
     model_base = model.split(':')[0]
@@ -377,19 +377,19 @@ def test_ollama_provider(host: str, model: str, start: float) -> ProviderTestOut
     )
 
     if not model_found and not available_names:
-        return ProviderTestOutcome(
+        return ConnectionCheck(
             success=True, model=model, latency_ms=latency_ms,
             message="Connected to Ollama (no models installed yet)",
         )
 
     if not model_found:
-        return ProviderTestOutcome(
+        return ConnectionCheck(
             success=False,
             error=f"Model '{model}' not found on this Ollama instance.",
             hint=f"Run: ollama pull {model}  ·  Available: {', '.join(available_names[:5])}",
         )
 
-    return ProviderTestOutcome(
+    return ConnectionCheck(
         success=True, model=model, latency_ms=latency_ms,
         message=f"Connected · {len(available_names)} model(s) available",
     )
@@ -409,15 +409,15 @@ def _provider_error_text(exc: BaseException) -> str:
     return ' | '.join(parts)
 
 
-def test_api_provider(api_key: str | None, host: str | None, platform: str, model: str, start: float) -> ProviderTestOutcome:
+def check_api_provider(api_key: str | None, host: str | None, platform: str, model: str, start: float) -> ConnectionCheck:
     import time
 
     from services.llm_clients.registry import platform_requires_key
 
     if not api_key and platform_requires_key(platform):
-        return ProviderTestOutcome(
+        return ConnectionCheck(
             success=False,
-            error="API key is required to test this provider",
+            error="API key is required for this provider",
             hint="Enter your API key in the field above",
         )
 
@@ -439,11 +439,11 @@ def test_api_provider(api_key: str | None, host: str | None, platform: str, mode
         )
         ProviderService.call(test_config, dto, user_id=None)
         latency_ms = int((time.time() - start) * 1000)
-        return ProviderTestOutcome(success=True, model=model, latency_ms=latency_ms, message="Connected successfully")
+        return ConnectionCheck(success=True, model=model, latency_ms=latency_ms, message="Connected successfully")
     except Exception as e:
-        return ProviderTestOutcome(success=False, error=map_api_error(_provider_error_text(e), platform, model))
+        return ConnectionCheck(success=False, error=map_api_error(_provider_error_text(e), platform, model))
 
-def test_codex_provider(model: str, start: float) -> ProviderTestOutcome:
+def check_codex_provider(model: str, start: float) -> ConnectionCheck:
     import os
     import subprocess
     import time
@@ -455,27 +455,27 @@ def test_codex_provider(model: str, start: float) -> ProviderTestOutcome:
             [binary, "--version"], capture_output=True, text=True, timeout=10,
         )
     except (FileNotFoundError, subprocess.SubprocessError):
-        return ProviderTestOutcome(
+        return ConnectionCheck(
             success=False,
             error="Codex CLI not found",
             hint="Install the codex CLI and ensure it is on PATH",
         )
     if proc.returncode != 0:
-        return ProviderTestOutcome(
+        return ConnectionCheck(
             success=False,
             error="Codex CLI not found",
             hint="Install the codex CLI and ensure it is on PATH",
         )
 
     if not (_codex_home() / "auth.json").exists():
-        return ProviderTestOutcome(
+        return ConnectionCheck(
             success=False,
             error="Codex CLI is not logged in",
             hint="Run `codex login`",
         )
 
     latency_ms = int((time.time() - start) * 1000)
-    return ProviderTestOutcome(
+    return ConnectionCheck(
         success=True, model=model, latency_ms=latency_ms,
         message=f"Codex CLI ready ({(proc.stdout or '').strip()})",
     )

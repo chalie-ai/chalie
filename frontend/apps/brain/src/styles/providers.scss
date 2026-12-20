@@ -55,10 +55,6 @@
   color: var(--deny-text);
 }
 
-.pv-msg--ok {
-  color: var(--allow-text);
-}
-
 .pv-msg--muted {
   color: var(--muted);
 }
@@ -66,10 +62,6 @@
 .pv-msg--help {
   color: var(--muted);
   margin-top: 4px;
-}
-
-.pv-msg--result {
-  margin-top: 12px;
 }
 
 .pv-msg--empty {
