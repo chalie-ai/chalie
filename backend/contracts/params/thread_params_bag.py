@@ -122,3 +122,22 @@ class ForkThreadParams(ParamBag):
         if isinstance(thread_id := cls.opt_int(params, Keys.thread_id, lo=1), ToolResult):
             return thread_id
         return cls(thread_id=thread_id)
+
+
+@dataclass(frozen=True, slots=True)
+class CreateThreadParams(ParamBag):
+    """``message`` — the first message the new thread works on; ``name`` — the thread's name; ``project`` — the project's name to file it under."""
+
+    message: str
+    name: str | None
+    project: str | None
+
+    @classmethod
+    def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
+        if isinstance(message := cls.require_str(params, Keys.message), ToolResult):
+            return message
+        if isinstance(name := cls.opt_str(params, Keys.name_), ToolResult):
+            return name
+        if isinstance(project := cls.opt_str(params, Keys.project), ToolResult):
+            return project
+        return cls(message=message, name=name, project=project)

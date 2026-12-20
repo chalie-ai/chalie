@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from configs.enums.channels import Channel
-from exceptions import ConflictError, NotFoundError, ThreadArchived
+from exceptions import ConflictError, NotFoundError, ThreadArchived, ThreadQueued
 from models.project import Project
 from models.thread import Thread
 from models.turn_signal import TurnSignal
@@ -91,3 +91,27 @@ class ThreadMenuService:
         forked = ThreadForkService.copy(config.channel, turn_id, guard)
         _signal(config, forked.turn_id)
         return forked
+
+    @staticmethod
+    def create(
+        config: ProcessorConfig, message: str, role: str, name: str | None,
+        project_id: int | None, tool_call_id: int,
+    ) -> tuple[int, str | None]:
+        if name is not None:
+            name = thread_name(name)
+        if project_id is not None and Project.owned(project_id, config.user_id) is None:
+            raise NotFoundError(_PROJECT_MISSING)
+        from controllers.message_processor import MessageProcessor  # noqa: PLC0415
+
+        mp = MessageProcessor.deliver(config, message, role=role, thread_id=0, tool_call_id=tool_call_id)
+        if mp is None:
+            raise ThreadQueued()
+        new_turn_id = mp.turn_id
+        if name is not None:
+            if not Thread.set_summary(config.channel, new_turn_id, name):
+                raise NotFoundError("Thread not found")
+        if project_id is not None:
+            if not Thread.set_project(config.channel, new_turn_id, project_id):
+                raise NotFoundError("Thread not found")
+        _signal(config, new_turn_id)
+        return new_turn_id, name

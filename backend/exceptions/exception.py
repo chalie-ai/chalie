@@ -103,6 +103,10 @@ class ThreadArchived(ConflictError):
         self.turn_id = turn_id
 
 
+class ThreadQueued(ChalieException):
+    pass
+
+
 class ProjectRefused(ChalieException):
 
     def __init__(self, message: str, status: int) -> None:

@@ -8,6 +8,7 @@ from abilities.archive_thread import ArchiveThreadAbility
 from abilities.artifact_agent import ArtifactAgentAbility
 from abilities.artifact_share import ArtifactShareAbility
 from abilities.create_project import CreateProjectAbility
+from abilities.create_thread import CreateThreadAbility
 from abilities.fork_thread import ForkThreadAbility
 from abilities.list_threads import ListThreadsAbility
 from abilities.memory_delete import MemoryDelete
@@ -37,7 +38,7 @@ VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 
 INTERNAL = frozenset({
     ArchiveThreadAbility.NAME, ArtifactAgentAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "browser_agent", "chalie_docs",
-    ThreadCompaction.NAME, "code_agent", CreateProjectAbility.NAME,
+    ThreadCompaction.NAME, "code_agent", CreateProjectAbility.NAME, CreateThreadAbility.NAME,
     "find_tools", ForkThreadAbility.NAME, "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,

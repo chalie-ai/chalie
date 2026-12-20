@@ -8,12 +8,11 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, cast
+from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
-from abilities._thread_target import label, refused, target_thread
-from abilities.create_project import CreateProjectAbility
+from abilities._thread_target import label, project_target, refused, target_thread
 from abilities.list_threads import ListThreadsAbility
 from configs.channels import UserConfig
 from configs.enums.ability_category import AbilityCategory
@@ -21,7 +20,6 @@ from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.thread_params_bag import SetThreadProjectParams
 from exceptions import ConflictError, NotFoundError
-from models.project import Project
 from services.thread_menu_service import ThreadMenuService
 
 
@@ -79,25 +77,10 @@ class SetThreadProjectAbility(Ability[SetThreadProjectParams]):
         turn_id = target_thread(mp, params.thread_id)
         if isinstance(turn_id, ToolResult):
             return turn_id
-        wanted = (params.project or "").strip()
-        project_id: int | None = None
-        project_name = ""
-        if wanted:
-            projects = Project.for_user(mp.config.user_id)
-            match = next((p for p in projects if p.name.strip() == wanted), None)
-            if match is None:
-                match = next(
-                    (p for p in projects if p.name.strip().lower() == wanted.lower()), None
-                )
-            if match is None:
-                listed = ", ".join(p.name for p in projects) or "none yet"
-                return ToolResult.err(
-                    f"No project named {wanted}. Your projects: {listed}. "
-                    f"Create one with {CreateProjectAbility.NAME}.",
-                    code="project-not-found",
-                )
-            project_id = cast("int", match.id)
-            project_name = match.name
+        target = project_target(mp.config.user_id, params.project)
+        if isinstance(target, ToolResult):
+            return target
+        project_id, project_name = target
         try:
             ThreadMenuService.set_project(UserConfig(mp.config.user_id), turn_id, project_id)
         except (NotFoundError, ConflictError) as exc:

@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from abilities._agents import label
 from abilities._delegate import DelegateAbility, replies_late, reply_label
 from abilities._result import ToolResult
+from abilities.create_thread import THREAD_TOOLS
 from abilities.message_parent import MessageParentAbility, sender
-from abilities.message_thread import MessageThreadAbility, speaker_label
+from abilities.message_thread import speaker_label
 from abilities.message_thread import sender as thread_sender
 from configs.channels import (
     EAMPConfig,
@@ -130,7 +131,7 @@ def speaker(row: Transcript, *, interface: bool = False) -> str | None:
             return "Reply from a delegate"
         if call.tool_name == MessageParentAbility.NAME:
             return f"Message from {label(sender(call))}"
-        if call.tool_name == MessageThreadAbility.NAME:
+        if call.tool_name in THREAD_TOOLS:
             return speaker_label(thread_sender(call))
         call_id = cast("int", call.id)
         entry = Transcript.delegate_turns(
@@ -153,7 +154,7 @@ def reply_from(tool_call_id: str | None, channel: str) -> dict[str, str | None] 
     if call.tool_name == MessageParentAbility.NAME:
         agent = sender(call)
         return {"tool_name": agent.type, "summary": AgentService.summary(agent), "kind": "message"}
-    if call.tool_name == MessageThreadAbility.NAME:
+    if call.tool_name in THREAD_TOOLS:
         who = thread_sender(call)
-        return {"tool_name": MessageThreadAbility.NAME, "summary": who.summary or "", "kind": who.kind}
+        return {"tool_name": call.tool_name, "summary": who.summary or "", "kind": who.kind}
     return {"tool_name": call.tool_name, "summary": call.summary or "", "kind": "reply"}

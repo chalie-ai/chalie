@@ -98,7 +98,7 @@ class MessageThreadAbility(Ability[MessageThreadParams]):
         try:
             MessageProcessor.deliver(
                 UserConfig(mp.config.user_id), params.message,
-                role=_role(mp.channel, mp.turn_id), thread_id=params.thread_id,
+                role=sender_role(mp.channel, mp.turn_id), thread_id=params.thread_id,
                 tool_call_id=self.tool_call_id,
             )
         except ThreadArchived:
@@ -143,7 +143,7 @@ def thread_label(thread: Thread) -> str:
     return thread.summary if thread.summary is not None else f"#{thread.turn_id}"
 
 
-def _role(channel: str, turn_id: int) -> str:
+def sender_role(channel: str, turn_id: int) -> str:
     return f"thread:{turn_id}" if channel == Channel.USER else f"{channel}:{turn_id}"
 
 
