@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar, Self, cast
 
@@ -212,6 +213,17 @@ class Transcript(Model):
             (channel, user_id),
         ).fetchone()
         return cls.hydrate(row) if row is not None else None
+
+    @classmethod
+    def in_window(cls, channels: Sequence[str], lo: str, hi: str, user_id: int) -> list[dict[str, object]]:
+        rows = cls._bound_connection().execute(
+            f"SELECT channel, role, content, created_at FROM {cls.get_table()} "
+            f"WHERE channel IN ({cls._placeholders(len(channels))}) "
+            f"AND created_at >= ? AND created_at <= ?{cls._OWNER_FILTER} "
+            "ORDER BY created_at ASC, id ASC",
+            (*channels, lo, hi, user_id),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     @classmethod
     def count_turns(cls, channel: str, *, user_id: int,

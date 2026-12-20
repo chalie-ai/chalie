@@ -135,7 +135,7 @@ function redirectToLogin(): false {
 
 router.beforeEach(async (to) => {
   const { useShellStore } = await import('./stores/shell');
-  const { useAccountStore } = await import('@chalie/shared');
+  const { useAccountStore, useThemeStore } = await import('@chalie/shared');
   const shell = useShellStore();
   const accounts = useAccountStore();
 
@@ -162,6 +162,7 @@ router.beforeEach(async (to) => {
   }
 
   accounts.setAccount(account ?? null);
+  useThemeStore().apply(account?.theme ?? 'system');
   const isMaster = accounts.isMaster;
 
   if (to.meta.masterOnly && !isMaster) {
