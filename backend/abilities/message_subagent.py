@@ -81,16 +81,10 @@ class MessageSubagentAbility(AgentAbility[AgentMessageParams]):
         return ToolResult.ok(_SENT.format(label=label(agent), reply=reply_label(agent.type, agent.agent_id)))
 
 
-def running_subagents(channel: str, turn_id: int) -> list[Agent]:
+def awaits_reply(channel: str, turn_id: int) -> bool:
     messaged = [
         cast("AgentMessageParams", AgentMessageParams.from_params(json.loads(call.params))).agent_id
         for call in ToolCall.by_turn(channel, turn_id)
         if call.tool_name == MessageSubagentAbility.NAME and call.state == ToolCall.DONE
     ]
-    return [
-        agent for agent in Agent.in_progress(channel, turn_id, messaged) if not AgentService.archived(agent)
-    ]
-
-
-def awaits_reply(channel: str, turn_id: int) -> bool:
-    return bool(running_subagents(channel, turn_id))
+    return any(not AgentService.archived(agent) for agent in Agent.in_progress(channel, turn_id, messaged))

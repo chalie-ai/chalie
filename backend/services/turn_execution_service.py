@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
+from models.agent import Agent
 from models.message_queue import MessageQueue
 from models.tool_call import ToolCall
 from models.thread import Thread as ThreadRow
@@ -20,7 +21,6 @@ from services.websocket import Websocket
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-    from models.agent import Agent
     from services.processor_config import ProcessorConfig
 
 logger = logging.getLogger(__name__)
@@ -103,9 +103,7 @@ class TurnExecutionService:
 
     @classmethod
     def cancel_subagents(cls, channel: str, turn_id: int) -> None:
-        from abilities.message_subagent import running_subagents  # noqa: PLC0415
-
-        agents = running_subagents(channel, turn_id)
+        agents = Agent.running_spawned(channel, turn_id)
         if not agents:
             return
         stamped: list[CancelledTurn] = []
