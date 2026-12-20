@@ -8,4 +8,6 @@ from services.llm_clients.openai_compatible import OpenAICompatibleClient
 class VercelClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'vercel'
     LABEL: ClassVar[str] = 'Vercel AI Gateway'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key · many vendors'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://ai-gateway.vercel.sh/v1'

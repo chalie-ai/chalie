@@ -4,6 +4,8 @@ from typing import ClassVar, Protocol
 
 from services.provider_api import ProviderApiRequest, ProviderApiResponse
 
+PROVIDER_GROUPS: tuple[str, ...] = ('frontier', 'hosted', 'local', 'other')
+
 
 class ProviderClient(Protocol):
     """Thin client, one per provider platform: turns a ProviderApiRequest into its wire call and the reply back."""
@@ -13,6 +15,12 @@ class ProviderClient(Protocol):
     PLATFORM: ClassVar[str]
 
     LABEL: ClassVar[str]
+
+    GROUP: ClassVar[str]
+
+    DESCRIPTION: ClassVar[str]
+
+    ALIASES: ClassVar[tuple[str, ...]] = ()
 
     DEFAULT_BASE_URL: ClassVar[str]
 
@@ -27,7 +35,7 @@ class ProviderClient(Protocol):
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         ...
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
