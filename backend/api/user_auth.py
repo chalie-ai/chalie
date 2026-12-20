@@ -55,7 +55,7 @@ _APP_REDIRECT_URI = "chalie://auth"
 
 @user_auth_ns.route('/status')
 class AuthStatusResource(Resource):
-    @user_auth_ns.doc(description="Check whether master account exists, providers are configured, and the caller holds a valid bearer token; returns vault_state and, when a valid user token is presented, the signed-in account (id, username, name, avatar, is_master).")
+    @user_auth_ns.doc(description="Check whether master account exists, providers are configured, and the caller holds a valid bearer token; returns vault_state and, when a valid user token is presented, the signed-in account (id, username, name, avatar, theme, is_master).")
     @user_auth_ns.response(200, "Auth status", _m["AuthStatus"])
     @user_auth_ns.response(401, "Invalid bearer token", _m["Error"])
     @user_auth_ns.response(500, "Failed to check auth status", _m["Error"])
@@ -105,6 +105,7 @@ class AuthStatusResource(Resource):
                         username=user.username,
                         name=user.name,
                         avatar=user.avatar,
+                        theme=user.theme,
                         is_master=user.is_master,
                     )
 

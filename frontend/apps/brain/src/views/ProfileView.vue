@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Icon, LoadingSkeleton, useAccountStore } from '@chalie/shared';
+import { Icon, LoadingSkeleton, useAccountStore, useThemeStore } from '@chalie/shared';
+import type { ThemePreference } from '@chalie/shared';
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import type { Account, AccountInput } from '../api/accounts';
@@ -17,18 +18,25 @@ import PasswordModal, { openPasswordModal } from '../ui/PasswordModal.vue';
 import ToggleSwitch from '../ui/ToggleSwitch.vue';
 import DeleteAccountModal from './accounts/DeleteAccountModal.vue';
 
+type ProfileInput = AccountInput & { theme?: ThemePreference };
+
+interface ProfileAccount extends Account {
+  theme?: ThemePreference;
+}
+
 interface AccountSource {
   canManage: boolean;
   canChangePassword: boolean;
-  load(): Promise<Account>;
-  save(input: AccountInput): Promise<Account>;
-  uploadAvatar(blob: Blob): Promise<Account>;
-  submit(input: AccountInput): Promise<Account>;
+  load(): Promise<ProfileAccount>;
+  save(input: ProfileInput): Promise<ProfileAccount>;
+  uploadAvatar(blob: Blob): Promise<ProfileAccount>;
+  submit(input: ProfileInput): Promise<ProfileAccount>;
 }
 
 const route = useRoute();
 const router = useRouter();
 const accountStore = useAccountStore();
+const themeStore = useThemeStore();
 const { confirm } = useConfirm();
 
 const mode = computed(() => {
@@ -37,7 +45,7 @@ const mode = computed(() => {
   return 'self';
 });
 
-const account = ref<Account | null>(null);
+const account = ref<ProfileAccount | null>(null);
 const loading = ref(true);
 const loadError = ref<string | null>(null);
 const actionError = ref<string | null>(null);
@@ -49,6 +57,7 @@ const name = ref('');
 const gender = ref<string | null>(null);
 const dob = ref('');
 const username = ref('');
+const theme = ref<ThemePreference>('system');
 const saving = ref(false);
 const aboutError = ref<string | null>(null);
 
@@ -81,7 +90,7 @@ function toAccount(d: ProfileDetails): Account {
 }
 
 function selfSource(): AccountSource {
-  const save = async (input: AccountInput): Promise<Account> =>
+  const save = async (input: ProfileInput): Promise<Account> =>
     toAccount(await profile.update(input));
   return {
     canManage: false,
@@ -160,13 +169,14 @@ const headerTitle = computed(() => {
   return 'Profile';
 });
 
-function applyAccount(a: Account): void {
+function applyAccount(a: ProfileAccount): void {
   account.value = a;
   avatar.value = a.avatar;
   name.value = a.name ?? '';
   gender.value = a.gender;
   dob.value = a.dob ?? '';
   username.value = a.username;
+  theme.value = a.theme ?? 'system';
   if (mode.value === 'self') {
     accountStore.setAccount({
       id: Number(a.id),
@@ -174,6 +184,7 @@ function applyAccount(a: Account): void {
       name: a.name,
       avatar: a.avatar,
       is_master: a.is_master,
+      theme: theme.value,
     });
   }
 }
@@ -248,15 +259,16 @@ async function saveAbout(): Promise<void> {
   aboutError.value = null;
   try {
     const trimmed = name.value.trim();
-    applyAccount(
-      await source.value.submit({
-        username: trimmedUsername,
-        name: trimmed === '' ? null : trimmed,
-        gender: gender.value,
-        dob: dob.value === '' ? null : dob.value,
-        avatar: avatar.value,
-      }),
-    );
+    const input: ProfileInput = {
+      username: trimmedUsername,
+      name: trimmed === '' ? null : trimmed,
+      gender: gender.value,
+      dob: dob.value === '' ? null : dob.value,
+      avatar: avatar.value,
+    };
+    if (mode.value === 'self') input.theme = theme.value;
+    applyAccount(await source.value.submit(input));
+    if (mode.value === 'self') themeStore.apply(theme.value);
   } catch (e) {
     aboutError.value = apiErrorMessage(e, 'Could not save your details');
   } finally {
@@ -414,6 +426,14 @@ async function toggleProvider(p: Provider, enabled: boolean): Promise<void> {
           <label for="profileDob">Date of birth (optional)</label>
           <DateOfBirthInput id="profileDob" v-model="dob" />
         </div>
+      </div>
+      <div v-if="mode === 'self'" class="form-group">
+        <label for="profileTheme">Theme</label>
+        <select id="profileTheme" v-model="theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
       </div>
       <div class="profile-actions">
         <button type="button" class="btn btn-primary" :disabled="saving" @click="saveAbout">
