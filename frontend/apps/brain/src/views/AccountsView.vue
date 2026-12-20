@@ -49,7 +49,7 @@ function openCreate(): void {
   </div>
 
   <p class="panel-desc">
-    Everyone here shares this Chalie's providers, MCP servers and files. Threads, memories,
+    Everyone here shares this Chalie's providers, MCP servers, skills and files. Threads, memories,
     connections, lists, schedules, policies and personality are each person's own.
   </p>
 

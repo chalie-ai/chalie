@@ -24,6 +24,7 @@ def profile_details(user: User) -> ProfileDetailsResponse:
         gender=user.gender,
         dob=user.dob,
         avatar=user.avatar,
+        theme=user.theme,
         is_master=user.is_master,
         uploaded_avatars=AccountService.uploaded_avatars(user_id),
     )
@@ -64,6 +65,7 @@ class ProfileDetailsAction(Action):
                 gender=(dto.gender.strip() or None) if dto.gender is not None else None,
                 dob=(dto.dob.strip() or None) if dto.dob is not None else None,
                 avatar=dto.avatar if dto.avatar is not None else user.avatar,
+                theme=dto.theme,
             )
         except UsernameTaken as exc:
             raise ConflictError(str(exc)) from exc
