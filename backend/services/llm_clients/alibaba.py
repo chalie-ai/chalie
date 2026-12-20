@@ -18,6 +18,9 @@ _REGIONS: tuple[tuple[str, str], ...] = (
 class AlibabaClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'alibaba'
     LABEL: ClassVar[str] = 'Alibaba Model Studio (Qwen)'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
+    ALIASES: ClassVar[tuple[str, ...]] = ('qwen', 'dashscope', 'china', 'international', 'coding plan', 'token plan')
     DEFAULT_BASE_URL: ClassVar[str] = _REGIONS[0][1]
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
