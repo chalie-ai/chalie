@@ -179,6 +179,7 @@ class CodexCliClient(ProviderClient):
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'openai'
     LABEL: ClassVar[str] = 'Codex CLI (OpenAI)'
     DEFAULT_BASE_URL: ClassVar[str] = ''
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
     REQUIRES_KEY: ClassVar[bool] = False
     REQUIRES_HOST: ClassVar[bool] = False
 

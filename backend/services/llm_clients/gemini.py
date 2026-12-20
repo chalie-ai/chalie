@@ -266,6 +266,7 @@ class GeminiClient(ProviderClient):
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'google'
     LABEL: ClassVar[str] = 'Google Gemini'
     DEFAULT_BASE_URL: ClassVar[str] = ''
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 

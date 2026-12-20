@@ -188,6 +188,7 @@ class AnthropicClient(ProviderClient):
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'anthropic'
     LABEL: ClassVar[str] = 'Anthropic'
     DEFAULT_BASE_URL: ClassVar[str] = ''
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 

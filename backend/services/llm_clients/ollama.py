@@ -130,6 +130,7 @@ class OllamaClient(ProviderClient):
     PLATFORM: ClassVar[str] = 'ollama'
     LABEL: ClassVar[str] = 'Ollama (local)'
     DEFAULT_BASE_URL: ClassVar[str] = 'http://localhost:11434'
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
     REQUIRES_KEY: ClassVar[bool] = False
     REQUIRES_HOST: ClassVar[bool] = True
 
