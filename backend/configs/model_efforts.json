@@ -198,6 +198,13 @@
     "medium",
     "high"
    ],
+   "gemini-helium": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
    "gemini-pro-latest": [
     "low",
     "medium",
@@ -539,6 +546,46 @@
     "max"
    ]
   },
+  "arcee": {
+   "deepseek/deepseek-v4-flash-latest": [
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4-pro-0813": [
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash": [
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1017": [
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.2": [
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.3": [
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.3-flash": [
+    "high",
+    "max"
+   ]
+  },
   "baseten": {
    "deepseek-ai/deepseek-v4-flash-0731": [
     "none",
@@ -653,6 +700,589 @@
     "max"
    ],
    "zai-org/glm-5.4": [
+    "low",
+    "high",
+    "max"
+   ]
+  },
+  "commandcode": {
+   "claude-fable-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-fable-5-1": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-haiku-5-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-opus-4-7": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-opus-4-8": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-opus-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-opus-5-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-sonnet-4-6": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "claude-sonnet-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-sonnet-5-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "deepseek/deepseek-v4-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4-flash-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4-flash-vision-exp": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "google/gemini-3.1-flash-lite": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.5-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.5-flash-lite": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.6-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.7-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.8-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-4-argon": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gpt-5.3-codex": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.4": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.4-mini": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.6-luna": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-5.6-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-5.6-terra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6-luna": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6.1-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6.1-terra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "inclusionai/ling-3.1-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "meta/muse-ember-1.1": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-spark-1.1": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-spark-1.2": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-spark-1.3": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-spark-open": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-wonder-1.0": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax/minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "mistral/mistral-large-4": [
+    "high"
+   ],
+   "moonshotai/kimi-k3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "qwen/qwen3.8-27b": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-flash": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-max": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-max-0902": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-omni-flash": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "sakana/fugu-ultra": [
+    "high",
+    "xhigh"
+   ],
+   "stealth/glyph-cluster:free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "stepfun/step-3.5-flash": [
+    "low",
+    "high"
+   ],
+   "stepfun/step-3.7-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "stepfun/step-5-preview": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "tencent/hy3-paid": [
+    "low",
+    "high"
+   ],
+   "tencent/hy4": [
+    "high"
+   ],
+   "tencent/hy4-flash": [
+    "none",
+    "high"
+   ],
+   "tencent/hy4-preview": [
+    "high"
+   ],
+   "thinkingmachines/inkling": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-small": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "xai/grok-4.5": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "xai/grok-4.6": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "xai/grok-4.7": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "z-ai/glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "z-ai/glm-5.3-flashx": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.2": [
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.2-fast": [
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ]
+  },
+  "deepinfra": {
+   "anthropic/claude-fable-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "bytedance/seed-2.0-code": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "bytedance/seed-2.0-pro": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "deepseek-ai/deepseek-v4-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4-flash-0731": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4-flash-vision-exp": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4-pro-0813": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4.1-flash": [
+    "none",
+    "low",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4.1-flash-1017": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4.1-flash-1214": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "meta-models/muse-glimmer-1.5-30b": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta-models/muse-glimmer-30b": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "moonshotai/kimi-k3": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "nvidia/nvidia-nemotron-3-super-120b-a12b": [
+    "none",
+    "low",
+    "high"
+   ],
+   "nvidia/nvidia-nemotron-3-ultra-550b-a55b": [
+    "none",
+    "medium",
+    "high"
+   ],
+   "nvidia/nvidia-nemotron-3.5-super-vl": [
+    "none",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-120b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-120b-ultra": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-20b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "qwen/qwen3.8-27b": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen4-35b-a3b": [
+    "none",
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "qwen/qwen4-max": [
+    "none",
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "radixark/daisyrose-27b": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "tencent/hy4": [
+    "none",
+    "high"
+   ],
+   "tencent/hy4-flash": [
+    "none",
+    "high"
+   ],
+   "thinkingmachines/inkling-2-mini": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-2-small": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-small": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.2": [
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.3-flash": [
     "low",
     "high",
     "max"
@@ -793,6 +1423,11 @@
     "high",
     "xhigh"
    ],
+   "accounts/fireworks/models/ultramarine-1-flash": [
+    "low",
+    "high",
+    "max"
+   ],
    "accounts/fireworks/models/ultramarine-1-flash-us": [
     "low",
     "high",
@@ -834,6 +1469,11 @@
     "max"
    ],
    "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex": [
+    "low",
+    "high",
+    "max"
+   ],
+   "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot": [
     "low",
     "high",
     "max"
@@ -895,6 +1535,11 @@
     "max"
    ],
    "accounts/fireworks/routers/glm-5p3-flash-spot": [
+    "low",
+    "high",
+    "max"
+   ],
+   "accounts/fireworks/routers/glm-5p3-flash-ultrafast": [
     "low",
     "high",
     "max"
@@ -1026,6 +1671,13 @@
     "medium",
     "high"
    ],
+   "accounts/fireworks/routers/minimax-m3p1-flash-spot": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
    "accounts/fireworks/routers/muse-spark-open-spot": [
     "low",
     "medium",
@@ -1050,6 +1702,33 @@
     "xhigh"
    ]
   },
+  "gmicloud": {
+   "anthropic/claude-opus-4.7": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-4.8": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "zai-org/glm-5.2-fp8": [
+    "high",
+    "max"
+   ]
+  },
   "groq": {
    "openai/gpt-oss-120b": [
     "low",
@@ -1072,6 +1751,2223 @@
     "low",
     "medium",
     "high"
+   ]
+  },
+  "huggingface": {
+   "amazon-fmr/ergo": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4-flash": [
+    "none",
+    "high",
+    "xhigh"
+   ],
+   "deepseek-ai/deepseek-v4-flash-0731": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4-flash-vision-exp": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4-pro": [
+    "none",
+    "high",
+    "xhigh"
+   ],
+   "deepseek-ai/deepseek-v4-pro-0813": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4.1-flash": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4.1-flash-1017": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4.1-flash-1214": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "ibm-granite/granite-4.2-8b": [
+    "none",
+    "low",
+    "high"
+   ],
+   "meta-models/muse-glimmer-1.5-30b": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta-models/muse-glimmer-30b": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta-models/muse-spark-open-816b-a42b": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "minimaxai/minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "mistralai/mistral-large-4-1t-a52b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "mistralai/nemochonk-flash-422b-a24b-preview": [
+    "low",
+    "high",
+    "max"
+   ],
+   "mistralai/nemochonk-nano-95b-a7b-preview": [
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "nvidia/nvidia-nemotron-3-super-120b-a12b-fp8": [
+    "none",
+    "low",
+    "medium"
+   ],
+   "nvidia/nvidia-nemotron-3-ultra-550b-a55b-bf16": [
+    "none",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-120b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-20b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-safeguard-20b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "primeintellect/intellect-4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "qwen/qwen3.5-397b-a17b": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "qwen/qwen3.8-2.4t-a95b": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-27b": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen4-35b-a3b": [
+    "none",
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "radixark/daisyrose-27b": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "reflection/beam-1.0-501b-a23b": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "tencent/hy4": [
+    "none",
+    "high"
+   ],
+   "tencent/hy4-flash": [
+    "none",
+    "high"
+   ],
+   "thinkingmachines/inkling": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-2-mini": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-2-small": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-small": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "xiaomimimo/mimo-v2.6-flash-mopd": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "xiaomimimo/mimo-v2.6-flash-rl": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "xiaomimimo/mimo-v2.6-pro-rl": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "zai-org/glm-5.2": [
+    "none",
+    "high",
+    "xhigh"
+   ],
+   "zai-org/glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ]
+  },
+  "kilo": {
+   "aion-labs/aion-2.0": [
+    "high"
+   ],
+   "aion-labs/aion-3.0": [
+    "high"
+   ],
+   "aion-labs/aion-3.0-mini": [
+    "high"
+   ],
+   "aion-labs/aion-3.5": [
+    "low",
+    "high",
+    "max"
+   ],
+   "aion-labs/aion-3.5-mini": [
+    "low",
+    "high",
+    "max"
+   ],
+   "amazon/ergo-1.0": [
+    "high"
+   ],
+   "amazon/ergo-1.0:tee": [
+    "high"
+   ],
+   "amazon/nova-2-lite-v1": [
+    "none",
+    "high"
+   ],
+   "anthropic/claude-fable-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-fable-5.1": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-fable-5.2": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-haiku-4.5": [
+    "none",
+    "high"
+   ],
+   "anthropic/claude-haiku-5.5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-mythos-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-mythos-5.1": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-mythos-5.2": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-4.1": [
+    "none",
+    "high"
+   ],
+   "anthropic/claude-opus-4.5": [
+    "none",
+    "high"
+   ],
+   "anthropic/claude-opus-4.6": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "anthropic/claude-opus-4.7": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-4.8": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-5.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-sonnet-4.5": [
+    "none",
+    "high"
+   ],
+   "anthropic/claude-sonnet-4.6": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "anthropic/claude-sonnet-5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-sonnet-5.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "baidu/ernie-5.5-flash-preview": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "baidu/ernie-light-dt-1.0-intl": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "bytedance-seed/seed-2-1-turbo": [
+    "none",
+    "high"
+   ],
+   "bytedance-seed/seed-2.0-lite": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "bytedance-seed/seed-2.0-mini": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "callstack/apex": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "cohere/command-a-plus": [
+    "none",
+    "high"
+   ],
+   "deepseek/deepseek-chat-v3.1": [
+    "none",
+    "high"
+   ],
+   "deepseek/deepseek-r1": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-r1-0528": [
+    "high"
+   ],
+   "deepseek/deepseek-v3.1-terminus": [
+    "none",
+    "high"
+   ],
+   "deepseek/deepseek-v3.2": [
+    "none",
+    "high"
+   ],
+   "deepseek/deepseek-v3.2-exp": [
+    "none",
+    "high"
+   ],
+   "deepseek/deepseek-v3.2-thinking": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "deepseek/deepseek-v4-flash": [
+    "none",
+    "high",
+    "xhigh"
+   ],
+   "deepseek/deepseek-v4-flash-0731": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4-flash-vision-exp": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4-pro": [
+    "none",
+    "high",
+    "xhigh"
+   ],
+   "deepseek/deepseek-v4-pro-0813": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1017": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1017-fast": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1017-ultrafast": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1017:tee": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1214": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1214-fast": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1214:tee": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-fast": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "elorian/glimpse": [
+    "none",
+    "high"
+   ],
+   "fireworks/ember-1": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "google/gemini-2.5-flash": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-2.5-flash-lite": [
+    "none",
+    "high"
+   ],
+   "google/gemini-2.5-pro": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-2.5-pro-preview": [
+    "high"
+   ],
+   "google/gemini-3-flash": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3-flash-preview": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3-pro-image": [
+    "high"
+   ],
+   "google/gemini-3-pro-image-preview": [
+    "high"
+   ],
+   "google/gemini-3.1-flash-image": [
+    "none",
+    "minimal",
+    "high"
+   ],
+   "google/gemini-3.1-flash-image-preview": [
+    "none",
+    "minimal",
+    "high"
+   ],
+   "google/gemini-3.1-flash-lite": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.1-flash-lite-image": [
+    "none",
+    "minimal",
+    "high"
+   ],
+   "google/gemini-3.1-flash-lite-preview": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.1-pro-preview": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.1-pro-preview-customtools": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.5-flash": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.5-flash-lite": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.6-flash": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.7-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.8-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-4-argon": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-4-carbon": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-4-hydrogen": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "google/gemini-4-neon": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "google/gemini-4-neon-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "google/gemini-helium": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "google/gemini-nano-banana-2.1": [
+    "none",
+    "minimal",
+    "high"
+   ],
+   "google/gemini-nano-banana-3": [
+    "none",
+    "minimal",
+    "high"
+   ],
+   "google/gemini-omni-1.1-flash": [
+    "low",
+    "high"
+   ],
+   "google/gemini-omni-1.2-flash": [
+    "low",
+    "high"
+   ],
+   "google/gemini-omni-flash-preview": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemma-4-26b-a4b-it": [
+    "none",
+    "high"
+   ],
+   "google/gemma-4-26b-a4b-it:tee": [
+    "none",
+    "high"
+   ],
+   "google/gemma-4-31b-it": [
+    "none",
+    "high"
+   ],
+   "google/gemma-4-31b-it:tee": [
+    "none",
+    "high"
+   ],
+   "humansand/ampersand-v0.1": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "ibm-granite/granite-4.2-8b": [
+    "none",
+    "low",
+    "high"
+   ],
+   "inclusionai/ling-3.0-flash": [
+    "none",
+    "high"
+   ],
+   "inclusionai/ling-3.0-flash-fin": [
+    "none",
+    "high"
+   ],
+   "inclusionai/ling-3.0-flash-sante": [
+    "none",
+    "high"
+   ],
+   "inclusionai/ling-3.0-flash-vl": [
+    "none",
+    "high"
+   ],
+   "inclusionai/ling-3.1-flash": [
+    "none",
+    "high"
+   ],
+   "inclusionai/ling-3.1-flash-1019": [
+    "none",
+    "high"
+   ],
+   "inclusionai/ling-3.2-air": [
+    "none",
+    "high"
+   ],
+   "inclusionai/ling-3.2-flash": [
+    "none",
+    "high"
+   ],
+   "inclusionai/lingsante-3.1-air-vl": [
+    "none",
+    "high"
+   ],
+   "interfaze/interfaze-beta": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "kt/midm-k-3.0-pro": [
+    "none",
+    "high"
+   ],
+   "liquid/lfm-2.5-24b-a2b": [
+    "high"
+   ],
+   "liquid/lfm-3-1.7b": [
+    "high"
+   ],
+   "liquid/lfm-3-1.7b:free": [
+    "high"
+   ],
+   "meituan/longcat-2.5": [
+    "none",
+    "high"
+   ],
+   "meta/muse-ember": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-ember-1.1": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-glimmer-1.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-glimmer-30b": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-spark-1.1": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-spark-1.2": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-spark-1.3": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-spark-open": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-wonder": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax/minimax-m2.1": [
+    "none",
+    "high"
+   ],
+   "minimax/minimax-m2.5": [
+    "high"
+   ],
+   "minimax/minimax-m2.7": [
+    "high"
+   ],
+   "minimax/minimax-m3": [
+    "none",
+    "high"
+   ],
+   "minimax/minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax/minimax-m4": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "mistralai/mistral-5-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "mistralai/mistral-5-nano": [
+    "low",
+    "high",
+    "max"
+   ],
+   "mistralai/mistral-large-4-0": [
+    "none",
+    "high"
+   ],
+   "mistralai/mistral-medium-3-5": [
+    "none",
+    "high"
+   ],
+   "mistralai/mistral-small-2603": [
+    "none",
+    "high"
+   ],
+   "moonshotai/kimi-k2.5": [
+    "none",
+    "high"
+   ],
+   "moonshotai/kimi-k2.6": [
+    "none",
+    "high"
+   ],
+   "moonshotai/kimi-k2.7-code": [
+    "high"
+   ],
+   "moonshotai/kimi-k2.7-code-highspeed": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "moonshotai/kimi-k3": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro-highspeed": [
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3:tee": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "motif-technologies/motif-3": [
+    "none",
+    "high"
+   ],
+   "nex-agi/nex-ic": [
+    "none",
+    "high"
+   ],
+   "nousresearch/hermes-4-405b": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-3-nano-30b-a3b": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-3-super-120b-a12b": [
+    "none",
+    "low",
+    "medium"
+   ],
+   "nvidia/nemotron-3-ultra-550b-a55b": [
+    "none",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-3-ultra-550b-a55b:free": [
+    "none",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-3.5-lightning": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-3.5-lightning:free": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-3.5-super-vl": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-3.5-super-vl:free": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-nano-12b-v2-vl": [
+    "none",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-nano-9b-v2": [
+    "none",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5-codex": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5-mini": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5-nano": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1-codex": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1-codex-max": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.1-codex-mini": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1-thinking": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1-thinking-fast": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.2": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.2-codex": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.2-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.2-pro": [
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.3-codex": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.3-codex-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-image-2": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-mini": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-mini-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-nano": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-pro": [
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.5-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.5-pro": [
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.6-luna": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-luna-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-luna-pro": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-sol": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-sol-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-sol-pro": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-terra": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-terra-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-terra-pro": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-astra-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-astra-pro": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-luna": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-luna-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-luna-pro": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-sol": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-sol-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-sol-pro": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-sol-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-sol-pro": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-terra": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-terra-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-terra-pro": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-astra-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-astra-pro": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-sol-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-sol-pro": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.3-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.3-astra-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-oss-120b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-20b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-safeguard-120b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-safeguard-20b": [
+    "high"
+   ],
+   "openai/o3-mini": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "paperinstruments/ultramarine-1-flash": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "particle-ai/particle-1": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "particle/particle-1": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "perceptron/perceptron-mk1": [
+    "none",
+    "high"
+   ],
+   "perceptron/perceptron-mk1.5": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "perplexity/sonar-deep-research": [
+    "high"
+   ],
+   "perplexity/sonar-pro-search": [
+    "high"
+   ],
+   "perplexity/sonar-reasoning-pro": [
+    "high"
+   ],
+   "prime-intellect/intellect-4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "prime-intellect/intellect-4:free": [
+    "low",
+    "high",
+    "max"
+   ],
+   "prism-ml/ternary-bonsai-2-27b": [
+    "none",
+    "medium",
+    "xhigh"
+   ],
+   "prism-ml/ternary-bonsai-2-9b": [
+    "none",
+    "high"
+   ],
+   "quiverai/arrow-2": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "quiverai/arrow-2-telos": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "quiverai/arrow-2.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "quiverai/arrow-2.5-telos": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "qwen/qwen3-14b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3-30b-a3b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3-32b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-122b-a10b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-27b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-27b:tee": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-35b-a3b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-397b-a17b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-9b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-flash": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "qwen/qwen3.5-flash-02-23": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-plus": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "qwen/qwen3.5-plus-02-15": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.5-plus-20260420": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.6-27b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.6-27b:tee": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.6-35b-a3b": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.6-flash": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.6-plus": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.7-flash": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.7-max": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.7-plus": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.8-2.4t-a95b": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-27b": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-27b:tee": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-flash": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen3.8-max": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-max-0902": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-max-prime": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "qwen/qwen3.8-omni-flash": [
+    "none",
+    "high"
+   ],
+   "qwen/qwen4-35b-a3b": [
+    "none",
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "qwen/qwen4-35b-a3b:tee": [
+    "none",
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "qwen/qwen4-max": [
+    "none",
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "radixark/daisyrose-27b": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "recursive/flint-v1.1": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "recursive/flint-v1.1:free": [
+    "high"
+   ],
+   "reflection/beam-1.0-501b-a23b": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "rekaai/reka-flash-3": [
+    "high"
+   ],
+   "ricursiveai/ripple-65b-preview": [
+    "none",
+    "high"
+   ],
+   "sakana/fugu-max": [
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "sakana/fugu-ultra": [
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "sakana/fugu-ultra-v2": [
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "sakana/sakana-namazu": [
+    "none",
+    "high"
+   ],
+   "stealth/glyph-cluster": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "stepfun/step-3.7-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "stepfun/step-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "stepfun/step-5-preview": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "subquadratic/subq-savant-1.4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "tencent/hy3": [
+    "none",
+    "low",
+    "high"
+   ],
+   "tencent/hy4": [
+    "none",
+    "low",
+    "high"
+   ],
+   "tencent/hy4-flash": [
+    "none",
+    "high"
+   ],
+   "tencent/hy4-preview": [
+    "none",
+    "high"
+   ],
+   "thinkingmachines/inkling": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-2-mini": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-2-mini:tee": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-2-small": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "thinkingmachines/inkling-small": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "tngtech/deepseek-r1t2-chimera": [
+    "high"
+   ],
+   "upstage/solar-mini-4-5": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "upstage/solar-mini-4-5-free": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "upstage/solar-pro-4-contributor": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "upstage/solar-pro4": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "x-ai/grok-4.20": [
+    "none",
+    "high"
+   ],
+   "x-ai/grok-4.20-multi-agent": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "x-ai/grok-4.20-multi-agent-beta": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "x-ai/grok-4.20-reasoning": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "x-ai/grok-4.20-reasoning-beta": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "x-ai/grok-4.3": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "x-ai/grok-4.5": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "x-ai/grok-4.6": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "x-ai/grok-4.7": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "xiaomi/mimo-v2.6-flash": [
+    "none",
+    "high"
+   ],
+   "xiaomi/mimo-v2.6-flash-mopd": [
+    "none",
+    "high"
+   ],
+   "xiaomi/mimo-v2.6-pro": [
+    "none",
+    "high"
+   ],
+   "xiaomi/mimo-v2.6-pro-ultraspeed": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-4.5": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-4.5-air": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-4.5v": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-4.6": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-4.6v": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-4.7": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-4.7-flash": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-4.7-flashx": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "z-ai/glm-5": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-5-turbo": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "z-ai/glm-5.1": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-5.1:tee": [
+    "none",
+    "high"
+   ],
+   "z-ai/glm-5.2": [
+    "none",
+    "high",
+    "xhigh"
+   ],
+   "z-ai/glm-5.2-fast": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "z-ai/glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "z-ai/glm-5.3-fast": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "z-ai/glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "z-ai/glm-5.3-flash:tee": [
+    "low",
+    "high",
+    "max"
+   ],
+   "z-ai/glm-5.3-flashx": [
+    "low",
+    "high",
+    "max"
+   ],
+   "z-ai/glm-5.3-flashx-legal": [
+    "low",
+    "high",
+    "max"
+   ],
+   "z-ai/glm-5.3-prime": [
+    "low",
+    "high",
+    "max"
+   ],
+   "z-ai/glm-5.4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "z-ai/glm-5v-turbo": [
+    "none",
+    "high"
+   ],
+   "~anthropic/claude-fable-latest": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "~anthropic/claude-haiku-latest": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "~anthropic/claude-opus-latest": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "~anthropic/claude-sonnet-latest": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "~deepseek/deepseek-flash-latest": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "~deepseek/deepseek-flash-latest:tee": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "~deepseek/deepseek-pro-latest": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "~deepseek/deepseek-v4-flash-latest": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "~google/gemini-carbon-latest": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "~google/gemini-flash-latest": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "~google/gemini-helium-latest": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "~google/gemini-neon-latest": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "~google/gemini-pro-latest": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "~moonshotai/kimi-latest": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "~moonshotai/kimi-latest:tee": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "~moonshotai/kimi-pro-latest": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "~openai/gpt-astra-latest": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "~openai/gpt-luna-latest": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "~openai/gpt-mini-latest": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "~openai/gpt-sol-latest": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "~openai/gpt-terra-latest": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "~recursive/flint-latest:free": [
+    "high"
+   ],
+   "~x-ai/grok-latest": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "~z-ai/glm-flash-latest": [
+    "low",
+    "high",
+    "max"
+   ],
+   "~z-ai/glm-flash-latest:tee": [
+    "low",
+    "high",
+    "max"
+   ],
+   "~z-ai/glm-latest": [
+    "low",
+    "high",
+    "max"
    ]
   },
   "minimax": {
@@ -1112,6 +4008,16 @@
    "magistral-medium-latest": [
     "none",
     "high"
+   ],
+   "mistral-5-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "mistral-5-nano": [
+    "low",
+    "high",
+    "max"
    ],
    "mistral-large-4": [
     "low",
@@ -1167,6 +4073,114 @@
     "max"
    ],
    "kimi-k3.1-pro-highspeed": [
+    "low",
+    "high",
+    "max"
+   ]
+  },
+  "nebius": {
+   "deepseek-ai/deepseek-v4-pro-0813": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4.1-flash-1017": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-ai/deepseek-v4.1-flash-1017-fast": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "meta-models/muse-spark-open": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "minimaxai/minimax-m3.1-flash": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "moonshotai/kimi-k3": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "nvidia/nemotron-3-ultra-550b-a55b": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-3.5-super-vl": [
+    "none",
+    "high"
+   ],
+   "nvidia/nemotron-3_5-lightning": [
+    "none",
+    "high"
+   ],
+   "openai/gpt-oss-120b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "qwen/qwen3.8-27b": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "reflection/beam": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "thinkingmachines/inkling-2-small": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "zai-org/glm-5.2": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai-org/glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai-org/glm-5.4": [
     "low",
     "high",
     "max"
@@ -1365,6 +4379,11 @@
     "medium",
     "high"
    ],
+   "nvidia/nemotron-3.5-super-vl-120b-a12b": [
+    "none",
+    "low",
+    "high"
+   ],
    "stepfun-ai/step-5-preview": [
     "none",
     "minimal",
@@ -1397,6 +4416,1029 @@
     "max"
    ]
   },
+  "ollama-cloud": {
+   "beam": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "deepseek-v4-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4-pro:0813": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash:1017": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash:1214": [
+    "low",
+    "high",
+    "max"
+   ],
+   "ergo": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "glm-5.2": [
+    "high",
+    "max"
+   ],
+   "glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "gpt-oss:120b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gpt-oss:20b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "hy4": [
+    "none",
+    "high"
+   ],
+   "inkling-2-small": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "kimi-k3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "kimi-k3.1-pro": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "minimax-m3": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "mistral-large-4": [
+    "none",
+    "high"
+   ],
+   "muse-spark-open": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ]
+  },
+  "opencode-go": {
+   "beam-contributor": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "beam-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "cat-jam-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-haiku-5-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "crouton-alpha-free": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "deepseek-v4-pro": [
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "gemini-4-argon": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-4-argon-contributor": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "glm-5.2": [
+    "high",
+    "max"
+   ],
+   "glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.3-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "gpt-5.6-luna": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6-luna": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "grok-4.7": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "hy3": [
+    "none",
+    "low",
+    "high"
+   ],
+   "hy4": [
+    "none",
+    "high"
+   ],
+   "hy4-flash": [
+    "none",
+    "high"
+   ],
+   "hy4-preview": [
+    "none",
+    "high"
+   ],
+   "kimi-k3": [
+    "max"
+   ],
+   "kimi-k3.1-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "kimi-k3.1-pro-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax-m3.1-flash-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax-m4": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "muse-ember-1.1": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "muse-ember-1.1-free": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "muse-spark-1.2-contributor": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "muse-spark-1.3-contributor": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "qwen3.8-flash": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen3.8-max": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen4-max": [
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "space-bunny": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "step-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "step-5-preview": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "step-5-preview-free": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "subq-savant-1.4-free": [
+    "low",
+    "high",
+    "max"
+   ]
+  },
+  "opencode": {
+   "amazon-ergo-1.0": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "beam-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "cat-jam-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-fable-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-fable-5-1": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-fable-5-2": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-haiku-5-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-opus-4-5": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "claude-opus-4-6": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "claude-opus-4-7": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-opus-4-8": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-opus-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-opus-5-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-sonnet-4-6": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "claude-sonnet-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "claude-sonnet-5-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "crouton-alpha-free": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "deepseek-v4-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4-flash-free": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4-flash-vision-exp": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4-pro": [
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash-free": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash-ultra-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "exo-free": [
+    "high"
+   ],
+   "fledge-alpha-free": [
+    "low",
+    "high",
+    "max"
+   ],
+   "flint-40b-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gemini-3-flash": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-3-pro": [
+    "low",
+    "high"
+   ],
+   "gemini-3.1-pro": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-3.5-flash": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-3.5-flash-lite": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-3.6-flash": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-3.7-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-3.8-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-4-argon": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-4-carbon": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gemini-4-hydrogen": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gemini-4-neon": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gemini-helium": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "glm-5.2": [
+    "high",
+    "max"
+   ],
+   "glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.3-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.3-flash-free": [
+    "low",
+    "high",
+    "max"
+   ],
+   "gpt-5": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "gpt-5-codex": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gpt-5-nano": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "gpt-5.1": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "gpt-5.1-codex": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gpt-5.1-codex-max": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.1-codex-mini": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "gpt-5.2": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.2-codex": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.3-codex": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.3-codex-spark": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.4": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.4-mini": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.4-nano": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.4-pro": [
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.5-pro": [
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "gpt-5.6-luna": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-5.6-sol": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-5.6-terra": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6-luna": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6-sol": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6.1-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6.2-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6.2-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "gpt-6.3-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "grok-4.5": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "grok-4.6": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "grok-4.7": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "hy3-free": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "hy4": [
+    "none",
+    "high"
+   ],
+   "hy4-flash-free": [
+    "none",
+    "high"
+   ],
+   "inkling-2-small-free": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "kimi-k3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "kimi-k3.1-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "kimi-k3.1-pro-fast": [
+    "low",
+    "high",
+    "max"
+   ],
+   "laguna-s-2.1-free": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "ling-3.0-flash-free": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "ll-alpha-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax-m3.1-flash-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "mistral-large-4": [
+    "none",
+    "high"
+   ],
+   "muse-ember-1.0": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "muse-ember-1.1": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "muse-ember-1.1-free": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "muse-spark-1.2": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "muse-spark-1.2-contributor-free": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "muse-spark-1.3": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "muse-spark-1.3-contributor-free": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "muse-wonder-1.0": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "nemotron-3.5-super-vl-free": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "north-mini-code-free": [
+    "none",
+    "high"
+   ],
+   "pulse-alpha-free": [
+    "low",
+    "high",
+    "max"
+   ],
+   "qwen3.8-flash": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen3.8-max": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen3.8-omni-flash": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "qwen4-max-free": [
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "ring-2.6-1t-free": [
+    "high",
+    "xhigh"
+   ],
+   "seaglass-alpha-free": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "space-bunny-free": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "step-5-preview-free": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "subq-savant-1.4-free": [
+    "low",
+    "high",
+    "max"
+   ],
+   "tidepool-alpha-free": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "tinsel-alpha-free": [
+    "max"
+   ],
+   "x-preview-f-free": [
+    "low",
+    "high",
+    "max"
+   ]
+  },
   "openrouter": {
    "aion-labs/aion-3.5": [
     "low",
@@ -1406,20 +5448,6 @@
    "aion-labs/aion-3.5-mini": [
     "low",
     "high",
-    "max"
-   ],
-   "amazon/ergo-1.0": [
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max"
-   ],
-   "amazon/ergo-1.0:tee": [
-    "low",
-    "medium",
-    "high",
-    "xhigh",
     "max"
    ],
    "anthropic/claude-fable-5": [
@@ -1589,6 +5617,12 @@
     "high",
     "max"
    ],
+   "deepseek/deepseek-v4.1-flash-1214:tee": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
    "fireworks/ember-1": [
     "none",
     "low",
@@ -1691,6 +5725,13 @@
     "high",
     "xhigh"
    ],
+   "google/gemini-helium": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
    "google/gemini-nano-banana-2.1": [
     "none",
     "minimal",
@@ -1730,6 +5771,12 @@
     "xhigh",
     "max"
    ],
+   "meta/muse-glimmer-1.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
    "meta/muse-glimmer-30b": [
     "low",
     "medium",
@@ -1750,22 +5797,7 @@
     "high",
     "xhigh"
    ],
-   "meta/muse-spark-1.2-contributor": [
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh"
-   ],
    "meta/muse-spark-1.3": [
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max"
-   ],
-   "meta/muse-spark-1.3-contributor": [
     "minimal",
     "low",
     "medium",
@@ -1831,6 +5863,12 @@
     "max"
    ],
    "moonshotai/kimi-k3.1-pro": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3:tee": [
     "none",
     "low",
     "high",
@@ -2150,6 +6188,16 @@
     "medium",
     "high"
    ],
+   "prime-intellect/intellect-4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "prime-intellect/intellect-4:free": [
+    "low",
+    "high",
+    "max"
+   ],
    "prism-ml/ternary-bonsai-2-27b": [
     "none",
     "medium",
@@ -2452,12 +6500,14 @@
     "high"
    ],
    "~google/gemini-flash-latest": [
+    "minimal",
     "low",
     "medium",
     "high",
     "xhigh"
    ],
-   "~google/gemini-hydrogen-latest": [
+   "~google/gemini-helium-latest": [
+    "minimal",
     "low",
     "medium",
     "high",
@@ -2475,6 +6525,12 @@
     "high"
    ],
    "~moonshotai/kimi-latest": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "~moonshotai/kimi-latest:tee": [
     "none",
     "low",
     "high",
@@ -2545,6 +6601,1546 @@
     "max"
    ]
   },
+  "stepfun-ai": {
+   "step-3.5-flash": [
+    "low",
+    "high"
+   ],
+   "step-3.5-flash-2603": [
+    "low",
+    "high"
+   ],
+   "step-3.7-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "step-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "step-5-preview": [
+    "low",
+    "medium",
+    "high"
+   ]
+  },
+  "tencent-tokenhub": {
+   "deepseek-v4-pro": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4-pro-0813": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash-1017": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash-1214": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek-v4.1-flash-economy": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.2": [
+    "high",
+    "max"
+   ],
+   "glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.3-flashx": [
+    "low",
+    "high",
+    "max"
+   ],
+   "glm-5.4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "hy3": [
+    "none",
+    "low",
+    "high"
+   ],
+   "hy4": [
+    "none",
+    "high"
+   ],
+   "hy4-flash": [
+    "none",
+    "high"
+   ],
+   "kimi-k2.8-preview": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "kimi-k3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "kimi-k3.1-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "kimi-k3.1-pro-highspeed": [
+    "low",
+    "high",
+    "max"
+   ],
+   "minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax-m4": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax-m4-highspeed": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "step-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "step-5-preview": [
+    "low",
+    "medium",
+    "high"
+   ]
+  },
+  "upstage": {
+   "solar-mini-4-5": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "solar-mini4": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "solar-pro4": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ]
+  },
+  "vercel": {
+   "alibaba/qwen-3-32b": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "alibaba/qwen3.5-flash": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "alibaba/qwen3.5-plus": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "alibaba/qwen3.6-plus": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "alibaba/qwen3.7-flash": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "alibaba/qwen3.7-max": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "alibaba/qwen3.7-plus": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "alibaba/qwen3.8-2.4t-a95b": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "alibaba/qwen3.8-27b": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "alibaba/qwen3.8-flash": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "alibaba/qwen3.8-max": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "alibaba/qwen3.8-max-0902": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "alibaba/qwen3.8-max-prime": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "alibaba/qwen3.8-omni-flash": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "alibaba/qwen4-35b-a3b": [
+    "none",
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "alibaba/qwen4-max": [
+    "none",
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "amazon/ergo-1.0": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "amazon/nova-2-lite": [
+    "low",
+    "medium"
+   ],
+   "anthropic/claude-fable-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-fable-5.1": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-fable-5.2": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-fable-5.2-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-haiku-5.5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-4.5": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "anthropic/claude-opus-4.6": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "anthropic/claude-opus-4.7": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-4.8": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-4.8-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-5-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-5.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-opus-5.5-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-sonnet-4.6": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "anthropic/claude-sonnet-5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "anthropic/claude-sonnet-5.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "bytedance/seed-2.1-turbo": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "callstack/apex": [
+    "none",
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "deepseek/deepseek-v3.1": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "deepseek/deepseek-v3.2-thinking": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "deepseek/deepseek-v4-flash": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "deepseek/deepseek-v4-flash-0731": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "deepseek/deepseek-v4-flash-vision-exp": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "deepseek/deepseek-v4-pro": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4-pro-0813": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1017": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1017-fast": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1017-ultrafast": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1214": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-1214-fast": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "deepseek/deepseek-v4.1-flash-fast": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "elorian/glimpse": [
+    "low",
+    "medium",
+    "xhigh"
+   ],
+   "fireworks/ember-1": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-2.5-flash": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-2.5-flash-lite": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-2.5-pro": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3-flash": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.1-flash-image": [
+    "minimal",
+    "high"
+   ],
+   "google/gemini-3.1-flash-lite": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.1-flash-lite-image": [
+    "minimal",
+    "high"
+   ],
+   "google/gemini-3.1-pro-preview": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.5-flash": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.5-flash-lite": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.6-flash": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.7-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.8-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.8-live": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-3.8-live-extended-thinking": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-4-argon": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-4-carbon": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-4-hydrogen": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "google/gemini-4-neon": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "google/gemini-4-neon-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "google/gemini-helium": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "google/gemini-nano-banana-2.1": [
+    "minimal",
+    "medium",
+    "high"
+   ],
+   "google/gemini-nano-banana-3": [
+    "minimal",
+    "medium",
+    "high"
+   ],
+   "google/gemini-omni-1.2-flash": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "google/gemini-omni-flash-preview": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "humansand/ampersand-v0.1": [
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "interfaze/interfaze-beta": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "liquid/lfm2.5-24b-a2b": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-ember": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-ember-1.1": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-glimmer-1.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-glimmer-30b": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "meta/muse-spark-1.1": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-spark-1.2": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-spark-1.3": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "meta/muse-spark-open": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "meta/muse-wonder-1.0": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax/minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "minimax/minimax-m4": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "mistral/mistral-5-flash": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "mistral/mistral-5-nano": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "mistral/mistral-large-4": [
+    "none",
+    "high"
+   ],
+   "mistral/mistral-medium-3.5": [
+    "none",
+    "high"
+   ],
+   "moonshotai/kimi-k2.5": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "moonshotai/kimi-k2.7-code": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "moonshotai/kimi-k2.7-code-highspeed": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "moonshotai/kimi-k3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro": [
+    "low",
+    "high",
+    "max"
+   ],
+   "moonshotai/kimi-k3.1-pro-highspeed": [
+    "low",
+    "high",
+    "max"
+   ],
+   "nvidia/nemotron-3-super-120b-a12b": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-3-ultra-550b-a55b": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-3.5-lightning": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-3.5-lightning-free": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-3.5-super-vl": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-nano-12b-v2-vl": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "nvidia/nemotron-nano-9b-v2": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5-codex": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5-mini": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5-nano": [
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1-codex": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1-codex-max": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.1-codex-mini": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1-thinking": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.1-thinking-fast": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-5.2": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.2-codex": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.2-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.2-pro": [
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.3-codex": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.3-codex-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-mini": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-mini-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-nano": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.4-pro": [
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.5": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.5-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.5-pro": [
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-5.6-luna": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-luna-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-sol": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-sol-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-terra": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-5.6-terra-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-astra-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-luna": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-luna-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-sol": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6-sol-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-sol-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-terra": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.1-terra-fast": [
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-astra-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-sol": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.2-sol-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.3-astra": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-6.3-astra-fast": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "openai/gpt-oss-120b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-20b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-safeguard-120b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-oss-safeguard-20b": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "openai/gpt-realtime-2": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/gpt-realtime-2.1": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "openai/o3-mini": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "paperinstruments/ultramarine-1-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "particle/particle-1": [
+    "none",
+    "low",
+    "high",
+    "max"
+   ],
+   "perplexity/sonar": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "quiverai/arrow-2": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "quiverai/arrow-2-telos": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "quiverai/arrow-2.5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "quiverai/arrow-2.5-telos": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "recursive/flint-v1.1": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "reflection/beam": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "reflection/beam-contributor": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "sakana/fugu-max": [
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "sakana/fugu-ultra": [
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "sakana/fugu-ultra-v2": [
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "sakana/namazu": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "spacexai/grok-4.20-multi-agent": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "spacexai/grok-4.20-multi-agent-beta": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "spacexai/grok-4.20-reasoning": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "spacexai/grok-4.20-reasoning-beta": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "spacexai/grok-4.3": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "spacexai/grok-4.5": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "spacexai/grok-4.6": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "spacexai/grok-4.7": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "stealth/glyph-cluster": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "stepfun/step-3.7-flash": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "stepfun/step-5": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "stepfun/step-5-preview": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "subquadratic/subq-savant-1.4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "tencent/hy3": [
+    "none",
+    "low",
+    "high"
+   ],
+   "tencent/hy4": [
+    "none",
+    "high"
+   ],
+   "tencent/hy4-flash": [
+    "none",
+    "high"
+   ],
+   "tencent/hy4-preview": [
+    "none",
+    "high"
+   ],
+   "thinkingmachines/inkling-2-mini": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "thinkingmachines/inkling-2-small": [
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "thinkingmachines/inkling-small": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "xiaomi/mimo-v2.6-flash": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "xiaomi/mimo-v2.6-pro": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "xiaomi/mimo-v2.6-pro-ultraspeed": [
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-4.7": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-4.7-flash": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-4.7-flashx": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-5": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-5-turbo": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-5.1": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-5.2": [
+    "none",
+    "high",
+    "max"
+   ],
+   "zai/glm-5.2-fast": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-5.3": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai/glm-5.3-fast": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ],
+   "zai/glm-5.3-flash": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai/glm-5.3-flashx": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai/glm-5.3-flashx-legal": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai/glm-5.4": [
+    "low",
+    "high",
+    "max"
+   ],
+   "zai/glm-5v-turbo": [
+    "none",
+    "low",
+    "medium",
+    "high"
+   ]
+  },
   "xai": {
    "grok-4.20-multi-agent-0309": [
     "low",
@@ -2578,6 +8174,7 @@
     "xhigh"
    ]
   },
+  "xiaomi": {},
   "zhipuai": {
    "glm-5.2": [
     "high",
