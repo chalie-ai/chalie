@@ -68,6 +68,8 @@ class OpenAIClient(OpenAIResponsesClient):
     PLATFORM: ClassVar[str] = 'openai'
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'openai'
     LABEL: ClassVar[str] = 'OpenAI'
+    GROUP: ClassVar[str] = 'frontier'
+    DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = ''
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
@@ -77,7 +79,7 @@ class OpenAIClient(OpenAIResponsesClient):
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_openai_models  # noqa: PLC0415
         return fetch_openai_models(api_key)
 

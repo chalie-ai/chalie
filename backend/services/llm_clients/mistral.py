@@ -11,6 +11,8 @@ class MistralClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'mistral'
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'mistral'
     LABEL: ClassVar[str] = 'Mistral'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.mistral.ai/v1'
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ('max_context_length',)

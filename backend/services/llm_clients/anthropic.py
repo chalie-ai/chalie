@@ -187,14 +187,17 @@ class AnthropicClient(ProviderClient):
     PLATFORM: ClassVar[str] = 'anthropic'
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'anthropic'
     LABEL: ClassVar[str] = 'Anthropic'
+    GROUP: ClassVar[str] = 'frontier'
+    DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = ''
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
-    ) -> tuple[list[dict[str, str | None]] | None, str | None]:
+    ) -> tuple[list[dict[str, object]] | None, str | None]:
         from services.provider_probe import fetch_anthropic_models  # noqa: PLC0415
         return fetch_anthropic_models(api_key)
 

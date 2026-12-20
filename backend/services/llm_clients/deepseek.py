@@ -11,6 +11,8 @@ class DeepSeekClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'deepseek'
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'deepseek'
     LABEL: ClassVar[str] = 'DeepSeek'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.deepseek.com'
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()

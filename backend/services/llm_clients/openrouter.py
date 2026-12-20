@@ -9,6 +9,8 @@ class OpenRouterClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'openrouter'
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'openrouter'
     LABEL: ClassVar[str] = 'OpenRouter'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key · many vendors'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://openrouter.ai/api/v1'
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = (

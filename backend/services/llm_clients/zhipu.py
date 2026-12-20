@@ -11,6 +11,9 @@ class ZhipuClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'zhipu'
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'zhipuai'
     LABEL: ClassVar[str] = 'Zhipu AI (GLM)'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
+    ALIASES: ClassVar[tuple[str, ...]] = ('glm', 'china')
     DEFAULT_BASE_URL: ClassVar[str] = 'https://open.bigmodel.cn/api/paas/v4'
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()

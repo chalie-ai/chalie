@@ -9,6 +9,8 @@ class NovitaClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'novita'
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'novita-ai'
     LABEL: ClassVar[str] = 'Novita AI'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.novita.ai/openai/v1'
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ('context_size',)

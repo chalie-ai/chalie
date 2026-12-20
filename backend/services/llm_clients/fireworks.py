@@ -9,6 +9,8 @@ class FireworksClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'fireworks'
     MODELS_DEV_PROVIDER: ClassVar[str | None] = 'fireworks-ai'
     LABEL: ClassVar[str] = 'Fireworks AI'
+    GROUP: ClassVar[str] = 'hosted'
+    DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.fireworks.ai/inference/v1'
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()
