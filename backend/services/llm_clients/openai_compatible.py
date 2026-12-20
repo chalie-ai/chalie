@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -67,7 +68,7 @@ def _as_dict(entry: object) -> dict[str, object]:
     if callable(dump):
         try:
             dumped = dump()
-        except Exception:  # noqa: BLE001 - a vendor extra must never break a probe
+        except Exception:  # noqa: BLE001
             dumped = None
         if isinstance(dumped, dict):
             data.update(dumped)
@@ -166,6 +167,10 @@ def _native_message(msg: "_ChatMessage") -> "_Msg":
     return native
 
 
+def stable_conversation_key(model: str, system: str) -> str:
+    return hashlib.sha256(f"{model}\n{system}".encode()).hexdigest()[:32]
+
+
 class OpenAICompatibleClient(ProviderClient):
 
     CONTENT_FIELD_LABEL: ClassVar[str] = "choices[].message.content"
@@ -174,6 +179,7 @@ class OpenAICompatibleClient(ProviderClient):
 
     LABEL: ClassVar[str] = 'OpenAI-compatible (custom host)'
     DEFAULT_BASE_URL: ClassVar[str] = ''
+    REGIONS: ClassVar[tuple[tuple[str, str], ...]] = ()
 
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = True
@@ -307,6 +313,9 @@ class OpenAICompatibleClient(ProviderClient):
         from services.llm_service import _is_thinking_rejection  # noqa: PLC0415
         return _is_thinking_rejection(exc, create_kwargs)
 
+    def _extra_create_kwargs(self, system: str) -> dict[str, object]:
+        return {}
+
     def _invoke_create(self, client: "_openai_mod.OpenAI", create_kwargs: dict[str, object]) -> object:
         import openai as openai_mod  # noqa: PLC0415
         create = self._create_callable(client)
@@ -388,6 +397,7 @@ class OpenAICompatibleClient(ProviderClient):
             extra_body.update(self.NO_CACHE_BODY)
         if extra_body:
             create_kwargs['extra_body'] = extra_body
+        create_kwargs.update(self._extra_create_kwargs(dto.system))
 
         with self._get_client() as client:
             response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
@@ -507,6 +517,7 @@ class OpenAICompatibleClient(ProviderClient):
                         "content": "Do NOT think, answer immediately with 'pong'.",
                     }],
                     max_tokens=5,
+                    **self._extra_create_kwargs(''),
                 )
         except openai_mod.APIStatusError as exc:
             window = DEFAULT_WINDOW
