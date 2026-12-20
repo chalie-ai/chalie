@@ -34,7 +34,7 @@ export type { AuthAccount } from './types/account';
 export { logout } from './services/logout';
 export { useAccountStore } from './stores/account';
 export { useThemeStore } from './stores/theme';
-export type { Theme } from './stores/theme';
+export type { Theme, ThemePreference } from './stores/theme';
 export { useAsksStore, readOrigin } from './stores/asks';
 export type {
   Ask,

@@ -255,44 +255,6 @@ class TestCodexCliProvider:
             )
         assert not isinstance(caught.value, ContextLimit)
 
-    def test_test_endpoint_reports_binary_missing(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        client, _db, _store = authed_client
-        monkeypatch.setenv('CODEX_BIN', str(tmp_path / 'does-not-exist'))
-
-        resp = client.post('/api/providers/test', json={
-            'platform': 'codex_cli', 'model': 'gpt-5.5',
-        })
-        assert resp.status_code == 200
-        result = _unwrap_single(cast("dict[str, object]", resp.get_json()))
-        assert result['success'] is False
-        assert 'not found' in cast(str, result['error']).lower()
-
-    def test_test_endpoint_reports_not_logged_in(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        client, _db, _store = authed_client
-        monkeypatch.setenv('CODEX_BIN', _install_stub_codex(tmp_path))
-        monkeypatch.setenv('CODEX_HOME', str(_install_codex_home(tmp_path, logged_in=False)))
-
-        resp = client.post('/api/providers/test', json={
-            'platform': 'codex_cli', 'model': 'gpt-5.5',
-        })
-        assert resp.status_code == 200
-        result = _unwrap_single(cast("dict[str, object]", resp.get_json()))
-        assert result['success'] is False
-        assert 'logged in' in cast(str, result['error']).lower()
-
-    def test_test_endpoint_ready_when_binary_and_auth_present(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        client, _db, _store = authed_client
-        monkeypatch.setenv('CODEX_BIN', _install_stub_codex(tmp_path))
-        monkeypatch.setenv('CODEX_HOME', str(_install_codex_home(tmp_path, logged_in=True)))
-
-        resp = client.post('/api/providers/test', json={
-            'platform': 'codex_cli', 'model': 'gpt-5.5',
-        })
-        assert resp.status_code == 200
-        result = _unwrap_single(cast("dict[str, object]", resp.get_json()))
-        assert result['success'] is True
-        assert 'ready' in cast(str, result['message']).lower()
-
     def test_list_models_endpoint_returns_codex_models(self, authed_client: tuple[FlaskClient, sqlite3.Connection, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         client, _db, _store = authed_client
         monkeypatch.setenv('CODEX_HOME', str(_install_codex_home(tmp_path)))

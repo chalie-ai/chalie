@@ -2,7 +2,7 @@
 import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ChalieMark, useTheme } from '@chalie/shared';
+import { ChalieMark } from '@chalie/shared';
 import { useAccountStore } from '@chalie/shared';
 import { useShellStore } from '../stores/shell';
 import { NAV, isItemVisible, visibleSubs, type NavItem, type SubItem } from './nav';
@@ -11,7 +11,6 @@ const shell = useShellStore();
 const accounts = useAccountStore();
 const route = useRoute();
 const router = useRouter();
-const { theme, toggle: toggleTheme } = useTheme();
 
 const NAV_GROUPS: { title: string; group: NavItem['group'] }[] = [
   { title: 'Cognition', group: 'cognition' },
@@ -98,16 +97,5 @@ function isExpanded(item: NavItem): boolean {
         </template>
       </div>
     </nav>
-
-    <div class="sidebar-footer">
-      <button
-        type="button"
-        class="icon-btn theme-toggle"
-        aria-label="Toggle theme"
-        @click="toggleTheme"
-      >
-        <Icon :name="theme === 'dark' ? 'sun' : 'moon'" :size="16" />
-      </button>
-    </div>
   </aside>
 </template>

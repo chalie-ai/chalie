@@ -1,3 +1,5 @@
+@use './providers';
+
 :root {
   --sidebar-w: 248px;
   --sidebar-w-collapsed: 64px;
@@ -243,14 +245,6 @@ tr:hover > .row-actions .icon-btn,
 }
 
 .sidebar-scroll { flex: 1; overflow-y: auto; padding: 8px 0; }
-
-.sidebar-footer {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px;
-}
 
 .nav-group { margin-bottom: 4px; }
 
@@ -504,7 +498,6 @@ tr:hover > .row-actions .icon-btn,
   }
 }
 
-.provider-card,
 .schedule-item,
 .cap-card,
 .task-card,
@@ -521,86 +514,11 @@ tr:hover > .row-actions .icon-btn,
   position: relative;
 }
 
-.provider-card:hover,
 .schedule-item:hover,
 .cap-card:hover,
 .list-card:hover {
   background: var(--cell);
 }
-
-.provider-card.selected {
-  background: var(--surface-2);
-}
-
-.provider-card.selected .badge { background: var(--cell); }
-
-.provider-host {
-  margin-top: 2px;
-  font: var(--fs-mono) var(--font-ui);
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.providers-list { display: flex; flex-direction: column; gap: 4px; }
-
-.provider-radio {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  flex-shrink: 0;
-
-  input[type='radio'] { display: none; }
-
-  input:checked + .radio-dot {
-    border-color: var(--pink);
-    background: var(--pink);
-
-    &::after {
-      content: '';
-      position: absolute;
-      top: 3px;
-      left: 3px;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--on-pink);
-    }
-  }
-}
-
-.radio-dot {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 2px solid var(--control);
-  background: transparent;
-  position: relative;
-}
-
-.provider-info { flex: 1; min-width: 0; }
-
-.provider-name {
-  font-weight: 500;
-  font-size: var(--fs-body);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.provider-meta {
-  font-family: var(--font-ui);
-  font-size: var(--fs-mono);
-  color: var(--muted);
-  margin-top: 2px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.provider-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.provider-warn { color: var(--ask-text); }
 
 .badge {
   display: inline-flex;
@@ -1043,7 +961,6 @@ input[type='checkbox'] {
 
 .switch-label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); color: var(--muted); cursor: pointer; }
 
-.provider-wizard { width: 100%; }
 .wizard-hint { font-size: var(--fs-body); color: var(--muted); margin: 0 0 18px; line-height: 1.5; }
 .wizard-error { color: var(--deny-text); }
 .setup-code {
@@ -1058,69 +975,6 @@ input[type='checkbox'] {
   user-select: all;
 }
 .setup-code--card { margin: 0; padding: var(--space-sm) var(--space-md); font-size: var(--fs-title); }
-
-.provider-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: var(--space-md);
-}
-
-.provider-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 14px;
-  background: var(--surface);
-  cursor: pointer;
-  text-align: left;
-  color: var(--text);
-
-  &:hover { background: var(--cell); }
-}
-
-.provider-tile-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  background: var(--surface-2);
-  color: var(--pink-text);
-  font-size: var(--fs-body);
-  font-weight: 600;
-}
-
-.provider-tile-name { font-size: var(--fs-body); font-weight: 600; line-height: 1.2; }
-.provider-tile-platform { font-size: var(--fs-body); color: var(--muted); }
-
-.wizard-form { max-width: 460px; }
-.wizard-step[hidden] { display: none; }
-
-.model-status {
-  font-size: var(--fs-body);
-  display: block;
-  margin-top: 2px;
-
-  &.loading { color: var(--muted); }
-  &.ok  { color: var(--allow-text); }
-  &.err { color: var(--deny-text); }
-}
-
-.label-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-
-  label { margin: 0; }
-}
-
-.model-reload-btn {
-  width: var(--control-h);
-  height: var(--control-h);
-
-  &:disabled { cursor: default; opacity: 0.6; }
-}
 
 .spinning { animation: spin 800ms linear infinite; }
 
