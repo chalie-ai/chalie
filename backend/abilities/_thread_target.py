@@ -39,6 +39,10 @@ def target_thread(mp: MessageProcessor, thread_id: int | None) -> int | ToolResu
     return thread_id
 
 
+def is_calling_thread(mp: MessageProcessor, turn_id: int) -> bool:
+    return mp.channel == Channel.USER and turn_id == mp.turn_id
+
+
 def refused(exc: Exception, turn_id: int) -> ToolResult:
     if isinstance(exc, NotFoundError):
         return ToolResult.err(

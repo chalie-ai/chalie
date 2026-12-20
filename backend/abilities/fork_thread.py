@@ -12,7 +12,7 @@ from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
-from abilities._thread_target import refused, target_thread
+from abilities._thread_target import is_calling_thread, refused, target_thread
 from abilities.list_threads import ListThreadsAbility
 from configs.channels import UserConfig
 from configs.enums.ability_category import AbilityCategory
@@ -75,6 +75,15 @@ class ForkThreadAbility(Ability[ForkThreadParams]):
         turn_id = target_thread(mp, params.thread_id)
         if isinstance(turn_id, ToolResult):
             return turn_id
+        if is_calling_thread(mp, turn_id):
+            try:
+                ThreadMenuService.fork_after_turn(UserConfig(mp.config.user_id), turn_id)
+            except (NotFoundError, ConflictError) as exc:
+                return refused(exc, turn_id)
+            return ToolResult.ok(
+                "This thread will be forked as soon as this reply finishes; "
+                "the copy will appear in the thread list."
+            )
         try:
             forked = ThreadMenuService.fork(UserConfig(mp.config.user_id), turn_id)
         except (NotFoundError, ConflictError) as exc:

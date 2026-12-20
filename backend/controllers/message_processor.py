@@ -69,6 +69,7 @@ from services.message_queue_service import MessageQueueService
 from services.prompt_service import PromptService
 from services.provider_cache_service import ProviderCacheService
 from services.provider_service import ProviderService
+from services.thread_menu_service import ThreadMenuService
 from services.tool_call_service import ToolCallService
 from services.transcript_service import TranscriptService
 from services.turn_compaction_service import TurnCompactionService
@@ -575,6 +576,7 @@ class MessageProcessor:
             self._post_turn()
         self._close_browser_tab()
         self._report_to_caller(answer)
+        ThreadMenuService.run_after_turn(self.channel, self.turn_id)
         self.drain(self.channel)
 
     def _step(self) -> "ProviderResponse":

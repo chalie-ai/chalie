@@ -38,14 +38,25 @@ class ThreadArchiveService:
     def refusal(channel: str, turn_id: int, verb: str = "Archive") -> str | None:
         if TurnExecution.open_turn(channel, turn_id) is not None:
             return ThreadArchiveService.WORKING.format(verb=verb)
+        return ThreadArchiveService.subagent_refusal(channel, turn_id, verb)
+
+    @staticmethod
+    def subagent_refusal(channel: str, turn_id: int, verb: str = "Archive") -> str | None:
         if awaits_reply(channel, turn_id):
             return ThreadArchiveService.SUBAGENT.format(verb=verb)
         return None
 
     @staticmethod
-    def archive_refusal(channel: str, turn_id: int) -> str | None:
+    def schedule_refusal(channel: str) -> str | None:
         if channel == Channel.SCHEDULE.value:
             return ThreadArchiveService.SCHEDULE
+        return None
+
+    @staticmethod
+    def archive_refusal(channel: str, turn_id: int) -> str | None:
+        reason = ThreadArchiveService.schedule_refusal(channel)
+        if reason is not None:
+            return reason
         return ThreadArchiveService.refusal(channel, turn_id)
 
     @staticmethod
