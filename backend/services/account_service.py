@@ -114,6 +114,7 @@ class AccountService:
         gender: str | None,
         dob: str | None,
         avatar: str,
+        theme: str | None = None,
     ) -> None:
         AccountService._validate_profile(gender, dob, avatar)
         if avatar is not None and AccountService._UPLOADED_AVATAR.fullmatch(avatar):
@@ -125,7 +126,16 @@ class AccountService:
         existing = User.by_username(username)
         if existing is not None and existing.id != user_id:
             raise UsernameTaken(f"username '{username}' is already taken")
-        User.update(user_id, username=username, name=name, gender=gender, dob=dob, avatar=avatar)
+        fields = {
+            "username": username,
+            "name": name,
+            "gender": gender,
+            "dob": dob,
+            "avatar": avatar,
+        }
+        if theme is not None:
+            fields["theme"] = theme
+        User.update(user_id, **fields)
 
     @staticmethod
     def change_password(user_id: int, current: str, new: str) -> None:

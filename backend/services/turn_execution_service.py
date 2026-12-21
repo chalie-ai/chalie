@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
+from models.agent import Agent
 from models.message_queue import MessageQueue
 from models.tool_call import ToolCall
 from models.thread import Thread as ThreadRow
@@ -20,7 +21,6 @@ from services.websocket import Websocket
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-    from models.agent import Agent
     from services.processor_config import ProcessorConfig
 
 logger = logging.getLogger(__name__)
@@ -100,6 +100,23 @@ class TurnExecutionService:
             return None
         cls.propagate_cancel(cancelled)
         return cancelled.execution
+
+    @classmethod
+    def cancel_subagents(cls, channel: str, turn_id: int) -> None:
+        agents = Agent.running_spawned(channel, turn_id)
+        if not agents:
+            return
+        stamped: list[CancelledTurn] = []
+        with Database.transaction():
+            for agent in agents:
+                MessageQueue.filter("channel", agent.channel).delete()
+                cancelled = cls.stamp_cancelled(agent.channel, agent.turn_id, STOP_REASON_PARENT_STOPPED)
+                if cancelled is not None:
+                    stamped.append(cancelled)
+                else:
+                    AgentService.cancel(agent.agent_id)
+        for cancelled in stamped:
+            cls.propagate_cancel(cancelled)
 
     @staticmethod
     def stamp_cancelled(channel: str, turn_id: int, stop_reason: str | None) -> CancelledTurn | None:

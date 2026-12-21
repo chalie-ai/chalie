@@ -139,3 +139,15 @@ class ToolCall(Model):
             params,
         )
         return [dict(row) for row in cursor.fetchall()]
+
+    @classmethod
+    def in_window(cls, lo: str, hi: str, user_id: int) -> list[dict[str, object]]:
+        rows = cls._bound_connection().execute(
+            "SELECT tool_name, params, result, created_at FROM tool_calls "
+            "WHERE created_at >= ? AND created_at <= ? AND tool_name != ? "
+            "AND transcript_id IN (SELECT id FROM transcript "
+            "WHERE thread_id IN (SELECT id FROM threads WHERE user_id = ?)) "
+            "ORDER BY created_at ASC, id ASC",
+            (lo, hi, "narration", user_id),
+        ).fetchall()
+        return [dict(row) for row in rows]

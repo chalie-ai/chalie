@@ -281,7 +281,7 @@ class MessageProcessor:
 
     @property
     def fork_view(self) -> bool:
-        return self._forked or self.channel == Channel.USER
+        return self._forked or self.channel in (Channel.USER, Channel.SCHEDULE)
 
     @property
     def history_turn_id(self) -> int:

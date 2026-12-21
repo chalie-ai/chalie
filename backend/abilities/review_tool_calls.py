@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from configs.enums.param_key import Keys
 from abilities._result import ToolResult
@@ -7,6 +7,9 @@ from contracts.params.param_bag import ParamBag
 from contracts.params.review_window_params_bag import ReviewWindowParamsBag
 from models.tool_call import ToolCall
 from configs.enums.ability_category import AbilityCategory
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 _PARAMS_SUMMARY_CHARS = 120
 
@@ -67,13 +70,8 @@ class ReviewToolCallsAbility(ReviewWindowAbility[ReviewWindowParamsBag]):
         return self._PARAMETERS
 
     def _fetch(self, lo: str, hi: str, params: ReviewWindowParamsBag) -> list[dict[str, object]]:
-        return (
-            ToolCall.filter("created_at", lo, ">=")
-            .filter("created_at", hi, "<=")
-            .filter("tool_name", "narration", "!=")
-            .order_by("created_at ASC, id ASC")
-            .select("tool_name", "params", "result", "created_at")
-        )
+        mp = cast("MessageProcessor", self.mp)
+        return ToolCall.in_window(lo, hi, mp.config.user_id)
 
     def _row(self, rec: dict[str, object], ordinal: int) -> dict[str, object]:
         params_str = str(rec.get("params") or "{}")

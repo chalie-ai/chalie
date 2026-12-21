@@ -21,7 +21,9 @@ import { useVoiceTranscriptsStore } from '../stores/voiceTranscripts';
 import { usePendingStore } from '../stores/pending';
 import { useAgentsStore } from '../stores/agents';
 import { useTurnsStore } from '../stores/turns';
+import { useProjectsStore } from '../stores/projects';
 import type { Agent } from '../api/agents';
+import type { Project } from '../api/projects';
 
 export interface SessionHooks {
   getPanelThreadId(): number | null;
@@ -319,6 +321,9 @@ function _dispatchSimpleEvent(data: WsPushEvent): boolean {
       return true;
     case 'agent_changed':
       useAgentsStore().apply((data as unknown as { agent: Agent }).agent);
+      return true;
+    case 'project_created':
+      useProjectsStore().apply((data as unknown as { project: Project }).project);
       return true;
     default:
       return false;
