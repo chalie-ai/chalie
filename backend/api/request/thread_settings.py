@@ -14,7 +14,7 @@ class ThreadSettingsChange(Request):
     level the thread runs on from its next message."""
 
     provider_id: int
-    thinking_level: Literal["none", "low", "medium", "high", "max"]
+    thinking_level: Literal["none", "low", "medium", "high", "max", "swarm"]
 
 
 class ThreadArchiveChange(Request):

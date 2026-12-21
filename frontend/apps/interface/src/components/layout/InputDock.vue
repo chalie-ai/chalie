@@ -76,7 +76,11 @@ const EFFORT_STEPS = [
   { level: 'medium', label: 'Medium' },
   { level: 'high', label: 'High' },
   { level: 'max', label: 'Max' },
+  { level: 'swarm', label: 'Swarm' },
 ] as const;
+
+const EFFORT_MAX = EFFORT_STEPS.length - 1;
+const EFFORT_STEP_PCT = 100 / EFFORT_MAX;
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const sendBtnRef = ref<HTMLButtonElement | null>(null);
@@ -140,8 +144,8 @@ const effortDisabled = computed(
   () => models.value == null || models.value.length === 0 || !canPick.value,
 );
 const effortStyle = computed(() => ({
-  '--effort-color': `color-mix(in srgb, var(--pink) ${effortIndex.value * 25}%, var(--project-blue))`,
-  '--effort-fill': `${effortIndex.value * 25}%`,
+  '--effort-color': `color-mix(in srgb, var(--pink) ${effortIndex.value * EFFORT_STEP_PCT}%, var(--project-blue))`,
+  '--effort-fill': `${effortIndex.value * EFFORT_STEP_PCT}%`,
 }));
 
 const canSend = computed(
@@ -523,7 +527,7 @@ onBeforeUnmount(() => {
           class="effort__range"
           type="range"
           min="0"
-          max="4"
+          :max="EFFORT_MAX"
           step="1"
           :value="effortIndex"
           :style="effortStyle"

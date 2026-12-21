@@ -106,7 +106,7 @@ _LEVEL_BACKFILL = (
 
 _LEVEL_NORMALIZE = (
     "UPDATE main.threads SET thinking_level = 'medium' "
-    "WHERE thinking_level NOT IN ('none', 'low', 'medium', 'high', 'max')"
+    "WHERE thinking_level NOT IN ('none', 'low', 'medium', 'high', 'max', 'swarm')"
 )
 
 _MASTER_TABLE = "master_account"

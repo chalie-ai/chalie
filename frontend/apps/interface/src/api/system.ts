@@ -15,7 +15,7 @@ export interface ReadyStatus {
 
 const NO_REDIRECT = { redirectOnAuthError: false } as const;
 
-export type ThinkingLevel = 'none' | 'low' | 'medium' | 'high' | 'max';
+export type ThinkingLevel = 'none' | 'low' | 'medium' | 'high' | 'max' | 'swarm';
 
 export interface ThreadSettings {
   provider_id: number | null;

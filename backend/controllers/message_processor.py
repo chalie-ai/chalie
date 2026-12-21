@@ -971,6 +971,8 @@ class MessageProcessor:
             level = ThinkingLevel(thinking_str or "low")
         except ValueError:
             level = ThinkingLevel.LOW
+        if level is ThinkingLevel.SWARM:
+            level = ThinkingLevel.MAX
         if not self._conversation:
             self._system = self.prompt_service.system_prompt()
         return ProviderRequest(
