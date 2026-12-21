@@ -42,6 +42,7 @@ const KINDS: CallKind[] = [
   { ...times('goal_status', 'list-todo', 'updated a goal'), hidden: true },
   { ...times('goals', 'list-todo', 'checked goals'), hidden: true },
   { ...times('swarm', 'list-todo', 'registered the task'), hidden: true },
+  kind('swarm_review', 'list-checks', 'reviewed the work', '{n} reviews'),
   { ...kind('bash', 'square-terminal', 'ran 1 command', 'ran {n} commands'), view: 'command' },
   { ...kind('write_file', 'file-plus', 'wrote 1 file', 'wrote {n} files', 'path'), view: 'write' },
   { ...kind('edit_file', 'file-pen-line', 'edited 1 file', 'edited {n} files', 'path'), view: 'edit' },

@@ -105,6 +105,7 @@ class Keys(StrEnum):
     recurrence = "recurrence"
     replace_ = "replace"
     replaces = "replaces"
+    role = "role"
     rule = "rule"
     rule_id = "rule_id"
     search = "search"

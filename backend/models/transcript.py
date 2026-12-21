@@ -115,6 +115,15 @@ class Transcript(Model):
         return int(row[0]) if row and row[0] is not None else None
 
     @classmethod
+    def last_user_start_id(cls, channel: str, turn_id: int) -> int | None:
+        row = cls._bound_connection().execute(
+            "SELECT MAX(id) FROM transcript WHERE channel = ? AND turn_id = ? "
+            "AND role = 'user' AND tool_call_id IS NULL AND joined = 0",
+            (channel, turn_id),
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
+    @classmethod
     def ids_for_turn(cls, channel: str, turn_id: int) -> list[int]:
         rows = cls._bound_connection().execute(
             "SELECT id FROM transcript WHERE channel = ? AND turn_id = ? ORDER BY id",

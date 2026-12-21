@@ -16,7 +16,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
@@ -32,12 +32,14 @@ from abilities.plan import PlanAbility, plans
 from abilities._result import ToolResult, download
 from abilities.read import ReadAbility
 from abilities.swarm import SwarmAbility
+from abilities.swarm_review import SwarmReviewAbility
 from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
 from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
 from configs.enums.provider_type import ProviderType
+from configs.enums.swarm_role import SwarmRole
 from configs.enums.thinking_level import ThinkingLevel
 from exceptions import (
     CompactionFailed,
@@ -70,6 +72,7 @@ from services.message_queue_service import MessageQueueService
 from services.prompt_service import PromptService
 from services.provider_cache_service import ProviderCacheService
 from services.provider_service import ProviderService
+from services.swarm_service import SwarmService
 from services.tool_call_service import ToolCallService
 from services.transcript_service import TranscriptService
 from services.turn_compaction_service import TurnCompactionService
@@ -97,6 +100,12 @@ _EMPTY_COMPLETION_STEER = (
     "Your previous reply was empty — no message and no tool calls. An empty "
     "reply is never a valid answer. Address the user's request now: call the "
     "tools you need, or write your reply."
+)
+
+_SWARM_REVIEWED = (
+    "Your work was reviewed and the feedback is below. Adjust your result if necessary. "
+    f"To keep working, call `{SwarmAbility.NAME}` again with the updated definitions; "
+    "if nothing is left to do, do not call it."
 )
 
 _CLOSED_TASK = (PlanTaskStatus.DONE, PlanTaskStatus.CANCELLED)
@@ -565,6 +574,11 @@ class MessageProcessor:
             if self.uid is not None:
                 TranscriptFile(transcript_id=self.uid, path=rel).link()
 
+    def latest_reply(self) -> str:
+        if self.last_response is not None and (self.last_response.text or "").strip():
+            return self.last_response.text
+        return "" if self._interrupted_answer is None else self._interrupted_answer[0]
+
     def result(self) -> str:
         if self._thread is not None:
             self._thread.join()
@@ -868,34 +882,55 @@ class MessageProcessor:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
             nudge = self._owes_nudge() and not self._blocks_waiting()
+            roles = (
+                () if nudge or self._blocks_waiting() or awaits_reply(self.channel, self.turn_id)
+                else SwarmService(self).due_roles()
+            )
+            held = nudge or bool(roles)
             if not response.tool_calls:
-                if not nudge and self._interrupted_answer is not None and not (response.text or "").strip():
+                if not held and self._interrupted_answer is not None and not (response.text or "").strip():
                     response.text, answer_row = self._interrupted_answer
                     formatted = self._format(response.text)
                     if answer_row is not None:
                         self.transcript_service.settle(answer_row)
                         self.current_transcript_id = answer_row
                 else:
-                    formatted = self._store(response.text, settled=not nudge)
-                    if nudge and (response.text or "").strip():
+                    formatted = self._store(response.text, settled=not held)
+                    if held and (response.text or "").strip():
                         self._interrupted_answer = (response.text, self.current_transcript_id)
                 self._capture_thinking_trace(response)
             else:
                 formatted = self._format(response.text or "")
-                if not nudge and not self.config.skip_transcript:
+                if held and (response.text or "").strip():
+                    self._interrupted_answer = (response.text, self.current_transcript_id)
+                elif not held and not self.config.skip_transcript:
                     self.transcript_service.settle(cast("int", self.current_transcript_id))
             if nudge:
                 self.transcript_service.append_input(PLAN_NUDGE, joined=True)
                 self._idle_since_nudge = True
-            else:
+            elif not held:
                 closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)
                 if closed is None and self.execution is not None:
                     raise RuntimeError("the turn's execution could not be closed")
         if nudge:
             self._consume_joined()
             return False
+        if roles:
+            self._review(roles)
+            return False
         self._result_text = formatted
         return True
+
+    def _review(self, roles: tuple[SwarmRole, ...]) -> None:
+        reviews: list[dict[str, object]] = [{Keys.role: role.value} for role in roles]
+        with ThreadPoolExecutor(max_workers=len(reviews)) as pool:
+            reports = list(pool.map(partial(self.dispatch_service.dispatch, SwarmReviewAbility.NAME), reviews))
+        if self.turn_execution_service.should_stop():
+            raise _TurnCancelled()
+        self._append(_SWARM_REVIEWED)
+        self._append_calls([
+            (SwarmReviewAbility.NAME, params, report) for params, report in zip(reviews, reports, strict=True)
+        ])
 
     def _consume_joined(self) -> None:
         rows = Transcript.joined_since(self.channel, self.turn_id, self._consumed_through)
@@ -1145,19 +1180,22 @@ class MessageProcessor:
         while self._follow_ons:
             name, params = self._follow_ons.pop(0)
             rendered = self.dispatch_service.dispatch(name, params)
-            if not self._conversation:
-                continue
-            call_id = f"{name}_{uuid.uuid4().hex}"
-            self._conversation.append({
-                "role": "assistant", "content": "", "tool_calls": [
-                    {"id": call_id, "name": name, "input": params},
-                ],
-            })
-            self._conversation.append({
-                "role": "tool", "tool_call_id": call_id, "name": name, "content": rendered,
-            })
+            if self._conversation:
+                self._append_calls([(name, params, rendered)])
         if self._conversation:
             self._flush_images()
+
+    def _append_calls(self, calls: list[tuple[str, dict[str, object], str]]) -> None:
+        identified = [(f"{name}_{uuid.uuid4().hex}", name, params, rendered) for name, params, rendered in calls]
+        self._conversation.append({
+            "role": "assistant", "content": "", "tool_calls": [
+                {"id": call_id, "name": name, "input": params} for call_id, name, params, _ in identified
+            ],
+        })
+        self._conversation.extend(
+            {"role": "tool", "tool_call_id": call_id, "name": name, "content": rendered}
+            for call_id, name, _, rendered in identified
+        )
 
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
         for call in tool_calls:
@@ -1278,7 +1316,6 @@ class MessageProcessor:
         try:
             attachments = list(self._placed_attachments)
             if attachments:
-                from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
                 with ThreadPoolExecutor(max_workers=min(len(attachments), 8)) as pool:
                     list(pool.map(self._seed_upload_attachment, attachments))
         finally:

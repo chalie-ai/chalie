@@ -58,6 +58,7 @@ _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
 _CHANNEL_GOAL_CRITIC = Channel.GOAL_CRITIC
+_CHANNEL_SWARM_REVIEW = Channel.DELEGATE_SWARM_REVIEW
 
 _CONTENT_FIELD_PLACEHOLDER = "{{provider_content_field_name}}"
 _MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
@@ -228,6 +229,7 @@ class PromptService:
             _CHANNEL_COMPACTION,
             _CHANNEL_USER_SYNTHESIS,
             _CHANNEL_GOAL_CRITIC,
+            _CHANNEL_SWARM_REVIEW,
         ):
             return self.mp.raw_input
         raise UnroutedPromptChannel(channel)

@@ -24,6 +24,7 @@ from abilities.restore_thread import RestoreThreadAbility
 from abilities.set_goal import SetGoalAbility
 from abilities.set_thread_project import SetThreadProjectAbility
 from abilities.swarm import SwarmAbility
+from abilities.swarm_review import SwarmReviewAbility
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
 from configs.enums.policy_channel import PolicyChannel
@@ -48,7 +49,7 @@ INTERNAL = frozenset({
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "news", "pim_agent", "plan", QuestionAbility.NAME, "read",
     RenameThreadAbility.NAME, RestoreThreadAbility.NAME, "review_tool_calls", "review_transcript",
-    "save_synthesis", "search", SetGoalAbility.NAME, SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", SwarmAbility.NAME, TurnCompaction.NAME,
+    "save_synthesis", "search", SetGoalAbility.NAME, SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", SwarmAbility.NAME, SwarmReviewAbility.NAME, TurnCompaction.NAME,
     "web_fetch", "web_agent",
 })
 
