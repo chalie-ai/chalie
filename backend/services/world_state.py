@@ -26,13 +26,14 @@ class Signal:
 class WorldState:
     """In-process singleton; sole owner of world-state data, lock-protected."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
         self._store: dict[str, object] = {}
         self._lock = threading.Lock()
         self._user_msg_clock = DurableTimestamp(
             memory_key=_STORE_KEY_LAST_USER_MESSAGE,
             data_graph_key=_DG_KEY_LAST_USER_MESSAGE,
             source=_SOURCE_LAST_USER_MESSAGE,
+            user_id=user_id,
         )
         self._hydrate_last_user_message_at()
 
@@ -71,6 +72,3 @@ class WorldState:
             return {
                 "last_user_message_at": parse_utc(cast("str", raw_msg)) if raw_msg is not None else None,
             }
-
-
-world_state = WorldState()

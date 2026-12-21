@@ -34,8 +34,8 @@ class UserSubtaskAgentConfig(UserConfig):
     spawns_subagents = False
     uses_delegate_provider = True
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, user_id: int) -> None:
+        super().__init__(user_id)
         _as_subtask_agent(self)
 
     def type(self) -> None:
@@ -50,8 +50,8 @@ class ScheduledSubtaskAgentConfig(ScheduledConfig):
     spawns_subagents = False
     uses_delegate_provider = True
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, user_id: int) -> None:
+        super().__init__(user_id)
         _as_subtask_agent(self)
 
     def type(self) -> None:
@@ -66,6 +66,6 @@ class ExternalAgentSubtaskAgentConfig(EAMPConfig):
     spawns_subagents = False
     uses_delegate_provider = True
 
-    def __init__(self, agent_name: str, project: str) -> None:
-        super().__init__(agent_name, project)
+    def __init__(self, user_id: int, agent_name: str, project: str) -> None:
+        super().__init__(user_id, agent_name, project)
         _as_subtask_agent(self)

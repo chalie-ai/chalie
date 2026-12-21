@@ -6,33 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""The browser's open tabs — what the live view lists, streams and steers.
-
-A tab is one page target with an attached session: a browsing run's page
-(opener ``chalie``) or a page the user opened, including a popup kept as its
-own tab (opener ``user``). A run's page, and a popup kept from it, carry the
-run's origin — the interactive turn it belongs to, the same shape as an
-ask's — so the interface can show the tab where the user is; the user's
-own tabs, and a run's on no conversation the user sees, carry none. The pool
-thread registers and closes tabs; the CDP reader thread keeps each tab's url,
-title, newest screencast frame and liveness current through
-:meth:`Tab.observe`; any thread reads them.
-
-Every change to the list — a tab opening or closing, a navigation, a new
-title — sends one ``browser_tabs_changed`` frame on the main socket, from a
-worker thread so a slow socket never stalls the reader or the pool; the same
-thread looks up a page's title once its document loads.
-
-A hand-off parks a browsing run on its tab until the user says they are done
-(:func:`hand_off`): it is an ``AskUser`` hand-off ask, the run's thread waits
-on it, and the browser stays up while it is open.
-
-A page refused for its certificate leaves the tab where it was, and the tab
-lists the refusal — the site, the browser's error code and the url — until
-the tab commits another page or the user goes back. The interface shows it as
-a warning page; only the user's choice there lets the browser proceed.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -53,14 +26,14 @@ logger = logging.getLogger(__name__)
 
 Opener = Literal["chalie", "user"]
 
-VIEWPORT_WIDTH = 1280      # CSS px a new tab renders at, until a viewer sizes it
+VIEWPORT_WIDTH = 1280
 VIEWPORT_HEIGHT = 720
 
 _GONE = frozenset({"Target.targetDestroyed", "Target.targetCrashed", "Target.detachedFromTarget"})
 _LOADED = frozenset({"Page.domContentEventFired", "Page.loadEventFired"})
-_PARK_POLL = 0.25          # seconds between stop checks while a hand-off waits
-_INFO_TIMEOUT = 5.0        # seconds — the url/title lookup after a document loads
-_PAGE = "page"             # what a navigation nobody drove is put down to; a page's own request names its reason
+_PARK_POLL = 0.25
+_INFO_TIMEOUT = 5.0
+_PAGE = "page"
 
 
 @dataclass(frozen=True)
@@ -92,25 +65,16 @@ class Tab:
         self.url = ""
         self.title = ""
         self.viewers = 0
-        self.frame = ""            # newest screencast frame, base64 JPEG
-        self.frames = 0            # bumped per frame
-        self.metas = 0             # bumped per url, title or size change
-        self.width, self.height = VIEWPORT_WIDTH, VIEWPORT_HEIGHT  # the page's window, CSS px
-        self.scale = 1.0           # device px per CSS px
+        self.frame = ""
+        self.frames = 0
+        self.metas = 0
+        self.width, self.height = VIEWPORT_WIDTH, VIEWPORT_HEIGHT
+        self.scale = 1.0
         self.closed = False
         self.changed = threading.Condition()
-        # What the navigation line reads: the url the main frame last committed (kept apart from
-        # ``url``, which the browser may move to the next page before that page's commit arrives),
-        # what the next commit is put down to, and the verb a run has in flight here. The pool
-        # thread writes them and the reader thread reads and clears them with no lock: a race
-        # costs one line its attribution, never the tab its state. A navigation a page requests
-        # and then cancels leaves its cause on the next commit.
         self.committed = ""
         self.cause: str | None = None
         self.acting: str | None = None
-        # The main frame's newest document request (loader id, url, following redirects) — what tells
-        # a certificate error for the page apart from one for what it loads — and the refusal the tab
-        # shows, if any. The reader thread writes both; going back clears the refusal from the pool.
         self.document = ("", "")
         self.blocked: CertBlock | None = None
 
@@ -119,7 +83,6 @@ class Tab:
         return not self.closed and self.browser.connected
 
     def describe(self, url: str, title: str) -> None:
-        """Record the page's url and title, announcing a change."""
         with self.changed:
             if (url, title) == (self.url, self.title):
                 return
@@ -129,13 +92,9 @@ class Tab:
         announce()
 
     def resize(self, width: int, height: int, scale: float) -> bool:
-        """Make the page's window *width* x *height* CSS px at *scale* device px each, as resizing
-        a browser window does: the page lays itself out again. The last size set wins; returns
-        whether the size changed."""
         with self.changed:
             if (width, height, scale) == (self.width, self.height, self.scale):
                 return False
-            # Sent under the lock, so the browser applies sizes in the order they are recorded.
             self.browser.post("Emulation.setDeviceMetricsOverride",
                               {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False},
                               session_id=self.session_id)
@@ -145,17 +104,14 @@ class Tab:
         return True
 
     def unblock(self) -> None:
-        """Stop showing the refusal, if any: the tab shows the page it stayed on."""
         if self.blocked is not None:
             self.blocked = None
             announce()
 
     def expect(self, cause: str) -> None:
-        """Put the main frame's next commit down to *cause*: the driver is about to navigate."""
         self.cause = cause
 
     def close(self, by: str = "browser") -> None:
-        """Mark the tab gone and drop it from the list; idempotent. *by* is who closed it, for the log."""
         with self.changed:
             if self.closed:
                 return
@@ -165,7 +121,6 @@ class Tab:
         _unregister(self)
 
     def observe(self, event: Event) -> None:
-        """Reader thread: ack and keep the newest frame, track url and title, log navigations, notice the end."""
         params = event.params
         if event.method == "Page.screencastFrame":
             self.browser.post("Page.screencastFrameAck", {"sessionId": params.get("sessionId")},
@@ -178,7 +133,6 @@ class Tab:
                     self.changed.notify_all()
             return
         if event.method == "Page.frameRequestedNavigation":
-            # The page asking to leave: unless the driver already said why, that request is the cause.
             if (params.get("frameId") == self.id and params.get("disposition") == "currentTab"
                     and self.cause is None):
                 self.cause = f"{_PAGE} ({params.get('reason', 'unknown')})"
@@ -207,7 +161,6 @@ class Tab:
             self.close()
 
     def _committed(self, frame: dict[str, object]) -> None:
-        """Log the main frame's commit, from the page it left, and put down what caused it."""
         unreachable = frame.get("unreachableUrl")
         to = f"{unreachable} (did not load)" if unreachable else str(frame.get("url", ""))
         by = self.cause or _PAGE
@@ -217,7 +170,6 @@ class Tab:
         self.committed, self.cause = to, None
 
     def _refused(self, url: str, error: str) -> None:
-        """A certificate error: when it is for the page itself and the browser refused it, list the refusal."""
         loader, document = self.document
         where = site(url)
         if url != document or self.browser.allows(where):
@@ -227,8 +179,6 @@ class Tab:
         announce()
 
     def _refresh(self) -> None:
-        """Re-read the url and title: the browser reports a new url as a target change, but not
-        the title the page sets once it parses."""
         if not self.live:
             return
         try:
@@ -250,14 +200,11 @@ class Tab:
         }
 
 
-# ── Registry ─────────────────────────────────────────────────────────────────
-
 _lock = threading.Lock()
 _tabs: dict[str, Tab] = {}
 
 
 def register(tab: Tab) -> None:
-    """List *tab*, unless it already closed while it was being set up."""
     with _lock:
         if tab.closed:
             return
@@ -274,7 +221,6 @@ def _unregister(tab: Tab) -> None:
 
 
 def drop(browser: Browser) -> None:
-    """Forget every tab of a browser that has closed: its pages went with it."""
     with _lock:
         gone = [tab for tab in _tabs.values() if tab.browser is browser]
     for tab in gone:
@@ -282,21 +228,18 @@ def drop(browser: Browser) -> None:
 
 
 def get(tab_id: str) -> Tab | None:
-    """The live tab *tab_id*, or ``None``."""
     with _lock:
         tab = _tabs.get(tab_id)
     return tab if tab is not None and tab.live else None
 
 
 def listing() -> list[dict[str, object]]:
-    """Every live tab, in the order they opened. Never starts the browser."""
     with _lock:
         tabs = list(_tabs.values())
     return [tab.to_dict() for tab in tabs if tab.live]
 
 
 def busy() -> bool:
-    """Whether the browser must stay up: a tab is watched, the user's, or handed off."""
     with _lock:
         tabs = list(_tabs.values())
     return any(
@@ -305,14 +248,7 @@ def busy() -> bool:
     )
 
 
-# ── Hand-off ─────────────────────────────────────────────────────────────────
-
 def hand_off(tab: Tab, reason: str, origin: dict[str, object] | None, should_stop: Callable[[], bool]) -> bool:
-    """Hand *tab* to the user through ``AskUser`` and park the caller until they finish.
-
-    True once the user says they are done; False when the ask is dismissed,
-    the run is stopped or the tab closes first.
-    """
     done = threading.Event()
     outcome: dict[str, bool] = {}
 
@@ -327,7 +263,7 @@ def hand_off(tab: Tab, reason: str, origin: dict[str, object] | None, should_sto
     )
     ask_id = AskUser.handoff(ask, on_reply)
     logger.info("[BROWSER] hand-off started tab=%s url=%s ask_id=%s reason=%s", tab.id, tab.url, ask_id, reason)
-    how = "failed"  # stays so only when an exception ends the wait
+    how = "failed"
     try:
         while not done.wait(_PARK_POLL):
             if should_stop():
@@ -342,13 +278,9 @@ def hand_off(tab: Tab, reason: str, origin: dict[str, object] | None, should_sto
             how = "dismissed"
         return outcome["finished"]
     finally:
-        # An exception out of the wait still closes the ask; once it is
-        # answered or cancelled this is a no-op.
         AskUser.cancel(ask_id)
         logger.info("[BROWSER] hand-off ended tab=%s url=%s ask_id=%s how=%s", tab.id, tab.url, ask_id, how)
 
-
-# ── Change frames ────────────────────────────────────────────────────────────
 
 _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="browser-tabs")
 _announce_lock = threading.Lock()
@@ -356,7 +288,6 @@ _announce_queued = False
 
 
 def announce() -> None:
-    """Queue one ``browser_tabs_changed`` frame; changes made before it goes out share it."""
     global _announce_queued
     with _announce_lock:
         if _announce_queued:
@@ -370,6 +301,6 @@ def _send_changed() -> None:
     with _announce_lock:
         _announce_queued = False
     try:
-        Websocket.broadcast(WsMessage(type="browser_tabs_changed"))
+        Websocket.broadcast_all(WsMessage(type="browser_tabs_changed"))
     except Exception:
         logger.exception("[BROWSER] browser_tabs_changed broadcast failed")

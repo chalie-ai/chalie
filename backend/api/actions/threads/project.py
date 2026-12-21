@@ -10,11 +10,7 @@ from api.request import Request
 from api.request.thread_settings import ThreadProjectChange
 from api.response.threads import ThreadProject
 from api.thread_scope import ThreadScope
-from exceptions import NotFoundError, ThreadArchived
-from models.project import Project
-from models.thread import Thread
-
-_PROJECT_MISSING = "That project doesn't exist."
+from services.thread_menu_service import ThreadMenuService
 
 
 class ThreadsProject(Action):
@@ -34,16 +30,8 @@ class ThreadsProject(Action):
     }
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
-        channel = ThreadScope.from_query().channel
+        scope = ThreadScope.from_query()
         change = cast("ThreadProjectChange", data)
         turn_id = cast("int", id)
-        thread = Thread.of(channel, turn_id)
-        if thread is None:
-            raise NotFoundError("Thread not found")
-        if thread.archived:
-            raise ThreadArchived(channel, turn_id)
-        if change.project_id is not None and Project.get(change.project_id) is None:
-            return ThreadProject.failure(_PROJECT_MISSING), 422
-        if not Thread.set_project(channel, turn_id, change.project_id):
-            raise NotFoundError("Thread not found")
+        ThreadMenuService.set_project(scope.config, turn_id, change.project_id)
         return ThreadProject(thread_id=turn_id, project_id=change.project_id).single()

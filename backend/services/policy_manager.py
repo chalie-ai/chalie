@@ -4,8 +4,12 @@ import threading
 from collections.abc import Callable
 from typing import cast
 
+from abilities.archive_thread import ArchiveThreadAbility
 from abilities.artifact_agent import ArtifactAgentAbility
 from abilities.artifact_share import ArtifactShareAbility
+from abilities.create_project import CreateProjectAbility
+from abilities.create_thread import CreateThreadAbility
+from abilities.fork_thread import ForkThreadAbility
 from abilities.list_threads import ListThreadsAbility
 from abilities.memory_delete import MemoryDelete
 from abilities.memory_read import MemoryRead
@@ -13,11 +17,16 @@ from abilities.memory_search import MemorySearch
 from abilities.memory_write import MemoryWrite
 from abilities.message_thread import MessageThreadAbility
 from abilities.question import QuestionAbility
+from abilities.rename_thread import RenameThreadAbility
+from abilities.restore_thread import RestoreThreadAbility
+from abilities.set_thread_project import SetThreadProjectAbility
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
 from configs.enums.policy_channel import PolicyChannel
+from contracts.constants.auth import MASTER_USER_ID
 from models.policy import Policy
 from models.policy_blocked_log import PolicyBlockedLog
+from models.user import User
 from services.ask_user import AskReply, AskUser, Origin, PermissionAsk
 from services.time_utils import utc_now
 
@@ -28,13 +37,14 @@ VALID_CHANNELS = {c.value for c in CHANNEL}
 VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 
 INTERNAL = frozenset({
-    ArtifactAgentAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "browser_agent", "chalie_docs", ThreadCompaction.NAME, "code_agent",
-    "find_tools", "image_preview", "list_agents", ListThreadsAbility.NAME,
+    ArchiveThreadAbility.NAME, ArtifactAgentAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "browser_agent", "chalie_docs",
+    ThreadCompaction.NAME, "code_agent", CreateProjectAbility.NAME, CreateThreadAbility.NAME,
+    "find_tools", ForkThreadAbility.NAME, "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "news", "pim_agent", "plan", QuestionAbility.NAME, "read",
-    "review_tool_calls", "review_transcript",
-    "save_synthesis", "search", "stop_subagent", "subtask_agent", TurnCompaction.NAME,
+    RenameThreadAbility.NAME, RestoreThreadAbility.NAME, "review_tool_calls", "review_transcript",
+    "save_synthesis", "search", SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
     "web_fetch", "web_agent",
 })
 
@@ -47,6 +57,7 @@ class PolicyManager:
 
     def authorize(
         self,
+        user_id: int,
         channel: PolicyChannel,
         permission: str,
         callback: Callable[[], str],
@@ -57,17 +68,14 @@ class PolicyManager:
     ) -> str:
         if permission.split(".", 1)[0] in INTERNAL:
             return callback()
-        setting = Policy.get_or_create_default(channel.value, permission)
+        setting = Policy.get_or_create_default(user_id, channel.value, permission)
         if setting in ("internal", "allow"):
             return callback()
         if setting == "ask" and self._ask_user(permission, channel.value, origin, summary, should_stop):
             return callback()
         if should_stop is None or not should_stop():
-            self._log_blocked(channel.value, permission, setting if setting == "deny" else "user_denied")
+            self._log_blocked(user_id, channel.value, permission, setting if setting == "deny" else "user_denied")
         return error.format(permission=permission)
-
-    def _setting(self, channel: str, permission: str) -> str:
-        return Policy.get_or_create_default(channel, permission)
 
     def _ask_user(
         self,
@@ -102,53 +110,71 @@ class PolicyManager:
             AskUser.cancel(ask_id)
         return outcome["allowed"]
 
-    def _log_blocked(self, channel: str, permission: str, reason: str) -> None:
+    def _log_blocked(self, user_id: int, channel: str, permission: str, reason: str) -> None:
         PolicyBlockedLog.log_blocked(
+            user_id=user_id,
             action_id=permission,
             context=channel,
             reason=reason,
             created_at=utc_now().isoformat(),
         )
 
-    def get_all(self) -> list[dict[str, str]]:
+    def get_all(self, user_id: int) -> list[dict[str, str]]:
         rows = (
-            Policy.filter("setting", "internal", "!=")
+            Policy.filter("user_id", user_id)
+            .filter("setting", "internal", "!=")
             .order_by("channel, permission")
             .select("channel", "permission", "setting")
         )
         return [{k: str(v) for k, v in row.items()} for row in rows]
 
-    def upsert(self, channel: str, permission: str, setting: str) -> int:
+    def upsert(self, user_id: int, channel: str, permission: str, setting: str) -> int:
         if channel not in VALID_CHANNELS or setting not in VALID_SETTINGS:
             return 0
         if permission.split(".", 1)[0] in INTERNAL:
             return 0
-        return Policy.upsert(channel, permission, setting)
+        return Policy.upsert(user_id, channel, permission, setting)
 
-    def get_blocked_log(self, limit: int = 50) -> list[dict[str, str]]:
+    def get_blocked_log(self, user_id: int, limit: int = 50) -> list[dict[str, str]]:
         rows = (
-            PolicyBlockedLog.order_by("created_at DESC")
+            PolicyBlockedLog.filter("user_id", user_id)
+            .order_by("created_at DESC")
             .limit(limit)
             .select("action_id", "context", "reason", "created_at")
         )
         return [{k: str(v) for k, v in row.items()} for row in rows]
 
-    def clear_blocked_log(self) -> int:
-        return PolicyBlockedLog.clear_all()
+    def clear_blocked_log(self, user_id: int) -> int:
+        return PolicyBlockedLog.clear_all(user_id)
 
-    def apply_seed(self) -> int:
+    def _load_seed(self) -> list[dict[str, str]]:
         from services.file_mapper_service import FileMapperService
         with open(FileMapperService.get_policy_defaults_path()) as f:
-            seed = cast(list[dict[str, str]], json.load(f))
+            return cast(list[dict[str, str]], json.load(f))
+
+    def _seed_user(self, user_id: int, seed: list[dict[str, str]]) -> int:
         inserted = 0
         for r in seed:
-            inserted += Policy.insert_or_ignore(r["channel"], r["permission"], r["setting"])
-        seed_permissions = {r["permission"] for r in seed}
-        reaped = Policy.delete_unseeded(seed_permissions)
-        if reaped:
-            logger.info("[PolicyManager] reaped %d stale policy rows", reaped)
+            if r["channel"] == CHANNEL.EXTERNAL_AGENT.value and user_id != MASTER_USER_ID:
+                continue
+            inserted += Policy.insert_or_ignore(user_id, r["channel"], r["permission"], r["setting"])
         return inserted
 
-    def reset_to_defaults(self) -> int:
-        Policy.clear_all()
-        return self.apply_seed()
+    def apply_seed(self) -> int:
+        seed = self._load_seed()
+        seed_permissions = {r["permission"] for r in seed}
+        inserted = 0
+        for user in User.ordered():
+            account_id = cast(int, user.id)
+            inserted += self._seed_user(account_id, seed)
+            reaped = Policy.delete_unseeded(account_id, seed_permissions)
+            if reaped:
+                logger.info("[PolicyManager] reaped %d stale policy rows for account %d", reaped, account_id)
+        return inserted
+
+    def seed_account(self, user_id: int) -> int:
+        return self._seed_user(user_id, self._load_seed())
+
+    def reset_to_defaults(self, user_id: int) -> int:
+        Policy.clear_all(user_id)
+        return self.seed_account(user_id)

@@ -39,8 +39,6 @@ _MAP_SQL = "SELECT id, contents, cues, created_at FROM memory_map ORDER BY id"
 
 logger = logging.getLogger(__name__)
 
-_THREAD = BackgroundThread(MemoryConversionConfig, _LOG, _SOURCE, _TURN_ID_KEY)
-
 
 def _text(value: object) -> str:
     return "" if value is None else str(value)
@@ -90,15 +88,18 @@ def render_episode(record_id: str, contents: str, cues: str, created_at: str) ->
 class MemoryConversionService:
     """First-boot conversion driver: old records in, memories out, in batches."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
+        self._user_id = user_id
+        self._config = MemoryConversionConfig(user_id)
+        self._thread = BackgroundThread(lambda: self._config, _LOG, _SOURCE, _TURN_ID_KEY)
         self._done = False
         self._pin_checked = False
 
     def pin_source(self) -> None:
         if self._pin_checked:
             return
-        done = MachineStateRow.newest_active_by_key(_DONE_KEY)
-        pinned = MachineStateRow.newest_active_by_key(_SOURCE_KEY)
+        done = MachineStateRow.newest_active_by_key(self._user_id, _DONE_KEY)
+        pinned = MachineStateRow.newest_active_by_key(self._user_id, _SOURCE_KEY)
         if not (done is not None and done.value) and not (pinned is not None and pinned.value):
             self._pin()
         self._pin_checked = True
@@ -106,20 +107,20 @@ class MemoryConversionService:
     def due(self) -> bool:
         if self._done:
             return False
-        done = MachineStateRow.newest_active_by_key(_DONE_KEY)
+        done = MachineStateRow.newest_active_by_key(self._user_id, _DONE_KEY)
         if done is not None and done.value:
             self._done = True
             return False
         return not self._crash_backoff_active()
 
     def tick(self) -> str:
-        done = MachineStateRow.newest_active_by_key(_DONE_KEY)
+        done = MachineStateRow.newest_active_by_key(self._user_id, _DONE_KEY)
         if done is not None and done.value:
             self._done = True
             return "already converted"
 
         converted = self._converted()
-        pinned = MachineStateRow.newest_active_by_key(_SOURCE_KEY)
+        pinned = MachineStateRow.newest_active_by_key(self._user_id, _SOURCE_KEY)
         name = pinned.value if pinned is not None else None
         if name:
             source = FileMapperService.get_data_path() / name
@@ -152,9 +153,9 @@ class MemoryConversionService:
         while converted < total:
             batch = records[converted:converted + _BATCH_SIZE]
             first, last = converted + 1, converted + len(batch)
-            written = MemoryRow.count()
-            mp = _THREAD.run("\n".join(batch))
-            if not _THREAD.completed(mp, f"records {first}-{last} of {source.name}"):
+            written = MemoryRow.count(self._user_id)
+            mp = self._thread.run("\n".join(batch))
+            if not self._thread.completed(mp, f"records {first}-{last} of {source.name}"):
                 logger.error(
                     "%s records %d-%d of %s did not convert — the offset stays at record %d",
                     _LOG,
@@ -164,7 +165,7 @@ class MemoryConversionService:
                     converted,
                 )
                 return self._back_off(f"crashed at records {first}-{last} of {total}")
-            if MemoryRow.count() <= written:
+            if MemoryRow.count(self._user_id) <= written:
                 logger.warning(
                     "%s records %d-%d of %s completed a turn that wrote no memory",
                     _LOG,
@@ -173,13 +174,12 @@ class MemoryConversionService:
                     source.name,
                 )
             converted = last
-            MachineStateRow.store(key=_CONVERTED_KEY, value=str(converted), source=_SOURCE)
+            MachineStateRow.store(self._user_id, key=_CONVERTED_KEY, value=str(converted), source=_SOURCE)
             batches += 1
 
         return self._mark_done(f"converted={total} batches={batches}")
 
-    @staticmethod
-    def _pin() -> Path | str | None:
+    def _pin(self) -> Path | str | None:
         try:
             found = VersionedDatabaseService().previous_database(
                 FileMapperService.get_data_path(), get_version()
@@ -188,15 +188,15 @@ class MemoryConversionService:
             logger.error("%s cannot tell which version is running: %s", _LOG, exc)
             return "version unreadable"
         if found is not None:
-            MachineStateRow.store(key=_SOURCE_KEY, value=found.name, source=_SOURCE)
+            MachineStateRow.store(self._user_id, key=_SOURCE_KEY, value=found.name, source=_SOURCE)
         return found
 
     def _back_off(self, status: str) -> str:
-        MachineStateRow.store(key=_CRASHED_AT_KEY, value=utc_now().isoformat(), source=_SOURCE)
+        MachineStateRow.store(self._user_id, key=_CRASHED_AT_KEY, value=utc_now().isoformat(), source=_SOURCE)
         return status
 
     def _mark_done(self, status: str) -> str:
-        MachineStateRow.store(key=_DONE_KEY, value=utc_now().isoformat(), source=_SOURCE)
+        MachineStateRow.store(self._user_id, key=_DONE_KEY, value=utc_now().isoformat(), source=_SOURCE)
         self._done = True
         return status
 
@@ -223,7 +223,7 @@ class MemoryConversionService:
             conn.close()
 
     def _converted(self) -> int:
-        row = MachineStateRow.newest_active_by_key(_CONVERTED_KEY)
+        row = MachineStateRow.newest_active_by_key(self._user_id, _CONVERTED_KEY)
         value = row.value if row is not None else None
         if value is None or not value:
             return 0
@@ -238,7 +238,7 @@ class MemoryConversionService:
         return converted
 
     def _crash_backoff_active(self) -> bool:
-        row = MachineStateRow.newest_active_by_key(_CRASHED_AT_KEY)
+        row = MachineStateRow.newest_active_by_key(self._user_id, _CRASHED_AT_KEY)
         value = row.value if row is not None else None
         if value is None or not value:
             return False

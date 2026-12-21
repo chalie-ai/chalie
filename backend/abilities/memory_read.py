@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
@@ -9,6 +9,9 @@ from configs.enums.param_key import Keys
 from contracts.params.memory_read_params_bag import MemoryReadParamsBag
 from contracts.params.param_bag import ParamBag
 from models.memory import MemoryPointer, MemoryRow
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 
 class MemoryRead(Ability[MemoryReadParamsBag]):
@@ -48,8 +51,8 @@ class MemoryRead(Ability[MemoryReadParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: MemoryReadParamsBag) -> ToolResult:
-        """Invoked by DispatchService._run on tool dispatch."""
-        record = MemoryRow.read(params.memory_id)
+        mp = cast("MessageProcessor", self.mp)
+        record = MemoryRow.read(mp.config.user_id, params.memory_id)
         if record is None:
             return ToolResult.err(
                 f"No memory with id {params.memory_id}.",

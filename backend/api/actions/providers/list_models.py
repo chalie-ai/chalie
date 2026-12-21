@@ -18,6 +18,7 @@ class ProviderListModels(Action):
     """Action fetching the live model list for a platform+credentials pair."""
 
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"post"})
+    master_only: ClassVar[bool] = True
     request_dto: ClassVar[type[Request] | None] = ListModelsRequest
     response_dto = {"post": DocumentedResponse(ListModelsResult)}
 
@@ -44,7 +45,11 @@ class ProviderListModels(Action):
             return ListModelsResult(models=[], error=err).single()
         return ListModelsResult(
             models=[
-                ModelInfo(id=cast(str, m['id']), display_name=m.get('display_name'))
+                ModelInfo(
+                    id=cast(str, m['id']),
+                    display_name=cast(str | None, m.get('display_name')),
+                    context_window=cast(int | None, m.get('context_window')),
+                )
                 for m in (models or [])
             ],
         ).single()

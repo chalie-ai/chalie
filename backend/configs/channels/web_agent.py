@@ -40,9 +40,10 @@ class WebAgentConfig(ProcessorConfig):
 
     thinking_mode: ClassVar[str] = "low"
 
-    def __init__(self, policy_channel: "PolicyChannel") -> None:
+    def __init__(self, user_id: int, policy_channel: "PolicyChannel") -> None:
         tools = list(_WEB_AGENT_TOOLS)
         super().__init__(
+            user_id=user_id,
             channel=Channel.DELEGATE_WEB_AGENT.value,
             role="web_agent",
             policy_channel=policy_channel,

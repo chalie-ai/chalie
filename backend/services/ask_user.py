@@ -9,7 +9,10 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
+from configs.enums.channels import Channel
+from configs.enums.config_type import ConfigTypeEnum
 from exceptions import AskReplyInvalid
+from models.thread import Thread
 from models.ws_message import WsMessage
 from services.time_utils import utc_now
 from services.websocket import Websocket
@@ -135,6 +138,29 @@ class OpenAsk:
         }
 
 
+_ORIGIN_CHANNELS: dict[str, str] = {
+    ConfigTypeEnum.USER.value: Channel.USER.value,
+    ConfigTypeEnum.SCHEDULED.value: Channel.SCHEDULE.value,
+}
+
+
+def _origin_user(origin: Origin | None) -> int | None:
+    if origin is None:
+        return None
+    channel = _ORIGIN_CHANNELS.get(origin.type)
+    if channel is None:
+        return None
+    thread = Thread.of(channel, origin.thread_id)
+    return thread.user_id if thread is not None else None
+
+
+def _emit(user_id: int | None, message: WsMessage) -> None:
+    if user_id is None:
+        Websocket.broadcast_all(message)
+    else:
+        Websocket.send_to(user_id, message)
+
+
 def _accepts(ask: OpenAsk, value: object) -> bool:
     if isinstance(ask.data, PermissionAsk):
         return isinstance(value, bool)
@@ -157,7 +183,7 @@ def _accepts(ask: OpenAsk, value: object) -> bool:
 class AskUser:
     """Open asks, keyed by ask id in the order they opened. Process-global."""
 
-    _open: ClassVar[dict[str, tuple[OpenAsk, AskCallback]]] = {}
+    _open: ClassVar[dict[str, tuple[OpenAsk, AskCallback, int | None]]] = {}
     _lock: ClassVar[threading.Lock] = threading.Lock()
 
     @classmethod
@@ -200,7 +226,21 @@ class AskUser:
     @classmethod
     def open_asks(cls) -> list[OpenAsk]:
         with cls._lock:
-            return [ask for ask, _ in cls._open.values()]
+            return [ask for ask, _, _ in cls._open.values()]
+
+    @classmethod
+    def open_asks_for(cls, user_id: int) -> list[OpenAsk]:
+        with cls._lock:
+            return [
+                ask for ask, _, owner in cls._open.values()
+                if owner is None or owner == user_id
+            ]
+
+    @classmethod
+    def owner_of(cls, ask_id: str) -> int | None:
+        with cls._lock:
+            entry = cls._open.get(ask_id)
+            return None if entry is None else entry[2]
 
     @classmethod
     def open_handoff_on(cls, tab_id: str) -> bool:
@@ -224,10 +264,11 @@ class AskUser:
             data=params,
             asked_at=utc_now().isoformat(timespec="seconds"),
         )
+        user_id = _origin_user(params.origin)
         with cls._lock:
-            cls._open[ask.ask_id] = (ask, callback)
+            cls._open[ask.ask_id] = (ask, callback, user_id)
         try:
-            Websocket.broadcast(WsMessage(type="ask_opened", **ask.to_dict()))
+            _emit(user_id, WsMessage(type="ask_opened", **ask.to_dict()))
         except BaseException:
             with cls._lock:
                 cls._open.pop(ask.ask_id, None)
@@ -236,11 +277,11 @@ class AskUser:
         return ask.ask_id
 
     @staticmethod
-    def _close(entry: tuple[OpenAsk, AskCallback], reply: AskReply, how: str) -> None:
-        ask, callback = entry
+    def _close(entry: tuple[OpenAsk, AskCallback, int | None], reply: AskReply, how: str) -> None:
+        ask, callback, user_id = entry
         logger.info("[AskUser] %s ask_id=%s kind=%s", how, ask.ask_id, ask.kind)
         try:
-            Websocket.broadcast(WsMessage(type="ask_closed", ask_id=ask.ask_id))
+            _emit(user_id, WsMessage(type="ask_closed", ask_id=ask.ask_id))
         finally:
             try:
                 callback(reply)

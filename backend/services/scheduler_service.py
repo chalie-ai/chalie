@@ -9,10 +9,11 @@ logger = logging.getLogger(__name__)
 LOG_PREFIX = "[SCHEDULER]"
 
 
-def delete_scheduled_item(item_id: int) -> int:
+def delete_scheduled_item(item_id: int, user_id: int) -> int:
     with Database.transaction():
-        affected = ScheduledItem.filter("id", item_id).delete()
-        ScheduledItem.delete_embedding(item_id)
+        affected = ScheduledItem.filter("id", item_id).filter("user_id", user_id).delete()
+        if affected:
+            ScheduledItem.delete_embedding(item_id)
         return affected
 
 

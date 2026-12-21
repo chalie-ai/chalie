@@ -1,11 +1,12 @@
-"""Blocked log action — read and clear the blocked-action audit log."""
-
 from __future__ import annotations
+
+from typing import ClassVar, cast
 
 from flask import request
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
+from api.auth import requested_account
 from api.endpoint import DocumentedResponse
 from exceptions import EndpointError
 from api.response.policies import BlockedEntryResponse
@@ -17,8 +18,8 @@ from services.time_utils import parse_utc
 class BlockedAction(Action):
     """Action to read or clear the blocked-action log."""
 
-    # id is ignored on both verbs (reads/clears the whole log, no per-id
-    # lookup to miss), so neither can ever emit 404.
+    master_only: ClassVar[bool] = True
+
     response_dto = {
         "get": DocumentedResponse(BlockedEntryResponse, listing=True, not_found=False),
         "delete": DocumentedResponse(not_found=False),
@@ -28,11 +29,6 @@ class BlockedAction(Action):
         return PolicyManager()
 
     def get(self, id: int | str) -> ResponseReturnValue:
-        """List recent blocked-action log entries.
-
-        Accepts a `limit` query parameter (1-500, default 50), matching the
-        legacy BlockedQuery DTO validation.
-        """
         limit_str = request.args.get("limit", "50")
         try:
             limit = int(limit_str)
@@ -40,7 +36,7 @@ class BlockedAction(Action):
             raise EndpointError("Invalid limit parameter")
         limit = max(1, min(limit, 500))
 
-        entries = self._service().get_blocked_log(limit=limit)
+        entries = self._service().get_blocked_log(cast(int, requested_account()), limit=limit)
         dtos = [
             BlockedEntryResponse(
                 action_id=entry["action_id"],
@@ -54,6 +50,5 @@ class BlockedAction(Action):
         return Response.listing(dtos, page=1, limit=max(total, 1), total=total)
 
     def delete(self, id: int | str) -> ResponseReturnValue:
-        """Clear all entries from the blocked log."""
-        self._service().clear_blocked_log()
+        self._service().clear_blocked_log(cast(int, requested_account()))
         return "", 204

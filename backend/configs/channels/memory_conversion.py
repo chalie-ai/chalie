@@ -17,8 +17,9 @@ class MemoryConversionConfig(ProcessorConfig):
     BROADCASTS_STATE = False
     RENDERS_HTML = False
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.MEMORY_CONVERSION.value,
             role="memory_conversion",
             policy_channel=PolicyChannel.SUBCONSCIOUS,

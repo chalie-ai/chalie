@@ -87,7 +87,7 @@ class TurnCompaction(Ability[CompactionParamsBag]):
         )
         while True:
             sub = MessageProcessor.process(
-                TurnCompactionConfig(),
+                TurnCompactionConfig(mp.config.user_id),
                 raw_input=self._body(mp, folding),
                 metadata={"provider_id": mp.provider_id},
             )

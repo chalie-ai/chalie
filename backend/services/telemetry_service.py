@@ -1,12 +1,3 @@
-"""Telemetry service — JSON-file cache of the last client heartbeat.
-
-The single write path is POST /health (the client heartbeat, every ~5
-min). Telemetry is advisory context, so a read degrades to an empty
-snapshot when the file is missing or corrupt — the next heartbeat
-self-heals the file. ``FileMapperService`` precedent: classmethods only,
-no instances are created.
-"""
-
 import json
 import logging
 import os
@@ -20,49 +11,29 @@ logger = logging.getLogger(__name__)
 
 
 class TelemetryService:
-    """Classmethod-only access to the telemetry snapshot
-    (``data/telemetry.json``).
+    """Per-account JSON-file snapshot of the last client heartbeat."""
 
-    A class-level cache mirrors the file for the read hot path; a
-    class-level lock serialises writes so the tmp-file + ``os.replace``
-    persist and the cache swap never interleave with another write.
-    """
-
-    _cache: Telemetry | None = None
+    _cache: dict[int, Telemetry] = {}
     _lock = threading.Lock()
 
     @classmethod
-    def write(cls, ctx: dict[str, object]) -> None:
-        """Stamp, persist, and cache the snapshot.
-
-        Persistence is atomic — write a sibling ``.tmp`` file, then
-        ``os.replace`` it over the target; never truncate-in-place, so a
-        crash mid-write can never leave a torn file. The cache swap
-        happens under the same lock, after the file is durable.
-        """
+    def write(cls, user_id: int, ctx: dict[str, object]) -> None:
         ctx["saved_at"] = time.time()
-        path = FileMapperService.get_telemetry_json_path()
+        path = FileMapperService.get_telemetry_json_path(user_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         with cls._lock:
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(ctx, fh)
             os.replace(tmp, path)
-            cls._cache = Telemetry(ctx)
+            cls._cache[user_id] = Telemetry(ctx)
 
     @classmethod
-    def read(cls) -> Telemetry:
-        """The cached snapshot; on cold start, load it from the JSON file.
-
-        A missing file degrades silently to an empty ``Telemetry``; an
-        unreadable or invalid file (not a JSON object) logs a warning
-        with the path and error, then degrades the same way — advisory
-        data must never break a caller.
-        """
-        cache = cls._cache
-        if cache is not None:
-            return cache
-        path = FileMapperService.get_telemetry_json_path()
+    def read(cls, user_id: int) -> Telemetry:
+        cached = cls._cache.get(user_id)
+        if cached is not None:
+            return cached
+        path = FileMapperService.get_telemetry_json_path(user_id)
         try:
             raw: object = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -73,5 +44,6 @@ class TelemetryService:
         if not isinstance(raw, dict):
             logger.warning(f"[TELEMETRY] {path} is not a JSON object; ignoring it")
             raw = {}
-        cls._cache = Telemetry(raw)
-        return cls._cache
+        telemetry = Telemetry(raw)
+        cls._cache[user_id] = telemetry
+        return telemetry

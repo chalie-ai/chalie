@@ -133,13 +133,13 @@ def _without_echoed_calls(text: str, tool_calls: list[dict[str, object]]) -> str
     return text if len(kept) == len(lines) else "\n".join(kept).strip()
 
 
-def _queued_config(channel: str) -> ProcessorConfig:
+def _queued_config(channel: str, user_id: int) -> ProcessorConfig:
     agent = AgentService.of_channel(channel)
     if agent is not None:
-        return agent_config(agent)
+        return agent_config(agent, user_id)
     for config_type in ConfigTypeEnum:
         try:
-            config = config_for(config_type)
+            config = config_for(config_type, user_id)
         except ValueError:
             continue
         if config.channel == channel:
@@ -248,10 +248,10 @@ class MessageProcessor:
 
 
     def push_websocket(self, instance: "JsonSerializable | None") -> None:
-        self._send(partial(self.broadcast_as, instance, self.channel, self.config))
+        self._send(partial(self.broadcast_as, instance, self.channel))
 
     def announce(self, instance: "JsonSerializable") -> None:
-        self._send(partial(Websocket.broadcast, instance))
+        self._send(partial(Websocket.send_to, self.config.user_id, instance))
 
     def _send(self, emit: "Callable[[], None]") -> None:
         held = self._held
@@ -260,14 +260,11 @@ class MessageProcessor:
             return
         emit()
 
-    @staticmethod
-    def broadcast_as(
-        instance: "JsonSerializable | None", channel: str, config: "ProcessorConfig | None",
-    ) -> None:
+    def broadcast_as(self, instance: "JsonSerializable | None", channel: str) -> None:
         if delegate_type(channel) is not None:
-            Websocket.broadcast(instance, channel=channel)
-        elif config is not None and config.BROADCASTS_STATE and config.type_value() is not None:
-            Websocket.broadcast(instance)
+            Websocket.send_to(self.config.user_id, instance, channel=channel)
+        elif self.config.BROADCASTS_STATE and self.config.type_value() is not None:
+            Websocket.send_to(self.config.user_id, instance)
 
     @contextmanager
     def _atomic(self) -> Iterator[None]:
@@ -284,7 +281,7 @@ class MessageProcessor:
 
     @property
     def fork_view(self) -> bool:
-        return self._forked or self.channel == Channel.USER
+        return self._forked or self.channel in (Channel.USER, Channel.SCHEDULE)
 
     @property
     def history_turn_id(self) -> int:
@@ -376,7 +373,7 @@ class MessageProcessor:
             if busy or sealed or MessageQueue.oldest(mp.channel, thread_id) is not None:
                 queued, idle = True, not busy
                 if MessageQueueService.enqueue(
-                    mp.channel, role, thread_id, text, files=files,
+                    mp.channel, role, thread_id, text, user_id=config.user_id, files=files,
                     tool_call_id=tool_call_id, origin=origin, response_id=response_id,
                 ):
                     mp.push_websocket(TurnSignal.message_queue(mp, thread_id))
@@ -417,7 +414,7 @@ class MessageProcessor:
             if peeked is None:
                 return None
             waiter = _waiters.get(cast("int", peeked.id))
-            config = waiter.config if waiter is not None else _queued_config(channel)
+            config = waiter.config if waiter is not None else _queued_config(channel, peeked.user_id)
             mp = cls(config, turn_id=lane if lane > 0 else -1)
             with mp._atomic():
                 agent = AgentService.of_channel(channel)
@@ -458,8 +455,8 @@ class MessageProcessor:
         return mp
 
     @classmethod
-    def compact_idle(cls, channel: str, turn_id: int) -> bool:
-        mp = cls(_queued_config(channel), turn_id=turn_id)
+    def compact_idle(cls, channel: str, turn_id: int, user_id: int) -> bool:
+        mp = cls(_queued_config(channel, user_id), turn_id=turn_id)
         with mp._atomic():
             agent = AgentService.of_channel(channel)
             if _lane_busy(channel, turn_id, mp.config.type_value(), agent, mp.config.role) or (
@@ -1236,7 +1233,7 @@ class MessageProcessor:
         if thread is None:
             self.provider_id = cast("int | None", self.metadata.get("provider_id"))
             return
-        self.provider_id = cast("int | None", ProviderCacheService.chat_provider(thread.provider_id).get("id"))
+        self.provider_id = cast("int | None", ProviderCacheService.chat_provider(self.config.user_id, thread.provider_id).get("id"))
         if self.provider_id is not None and self.provider_id != thread.provider_id:
             ThreadRow.set_settings(self.channel, self.turn_id, self.provider_id, thread.thinking_level)
         level = thread.thinking_level

@@ -121,5 +121,5 @@ class Ability(ABC, Generic[B]):
         return None
 
     @classmethod
-    def enrich_rich_payload(cls, payload: dict[str, object]) -> dict[str, object]:
+    def enrich_rich_payload(cls, payload: dict[str, object], user_id: int) -> dict[str, object]:
         return payload

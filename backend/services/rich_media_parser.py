@@ -48,13 +48,13 @@ def parse(content: str, calls: dict[str, tuple[int, str]]) -> list[dict[str, obj
     return segments
 
 
-def card(tool_name: str, result: str | None) -> object | None:
+def card(tool_name: str, result: str | None, user_id: int) -> object | None:
     if not result or "\n\n" not in result:
         return None
     trailer = result.split("\n\n", 1)[1]
     if f"<span id='{tool_name}_" not in trailer and f'<span id="{tool_name}_' not in trailer:
         return None
-    return _enrich_payload(tool_name, _extract_data(_unwrap_skill_tag(result).split("\n\n", 1)[0]))
+    return _enrich_payload(tool_name, _extract_data(_unwrap_skill_tag(result).split("\n\n", 1)[0]), user_id)
 
 
 def _append_leading_prose(content: str, cursor: int, match_start: int, segments: list[dict[str, object]]) -> None:
@@ -93,7 +93,7 @@ def _segment_anchor(raw: str | datetime | None) -> str | None:
     return None if parsed == PARSE_SENTINEL else parsed.isoformat()
 
 
-def _enrich_payload(tool_name: str, payload: object) -> object:
+def _enrich_payload(tool_name: str, payload: object, user_id: int) -> object:
     if not isinstance(payload, dict):
         return payload
     try:
@@ -104,7 +104,7 @@ def _enrich_payload(tool_name: str, payload: object) -> object:
     if ability is None:
         return payload
     try:
-        return ability.enrich_rich_payload(payload)
+        return ability.enrich_rich_payload(payload, user_id)
     except Exception as exc:
         logger.warning(
             "rich_media: enrich_rich_payload(%s) failed — falling back to raw payload: %s",

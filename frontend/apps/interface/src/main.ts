@@ -5,13 +5,14 @@ import './styles/conversation.scss';
 import './styles/rich-card-base.scss';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import { AuthError, HttpError, redirectToLogin } from '@chalie/shared';
+import { AuthError, HttpError, redirectToLogin, useAccountStore, useThemeStore } from '@chalie/shared';
 import App from './App.vue';
 import { system } from './api/system';
 import type { AuthStatus } from './api/system';
 import { registerAppContext } from './utils/turnDom';
 
-const app = createApp(App).use(createPinia());
+const pinia = createPinia();
+const app = createApp(App).use(pinia);
 registerAppContext(app);
 
 for (const gesture of ['gesturestart', 'gesturechange']) {
@@ -34,7 +35,12 @@ async function signInGate(): Promise<boolean> {
   if (!status.has_master_account) window.location.replace('/on-boarding/');
   else if (!status.has_session || status.vault_state === 'locked') redirectToLogin();
   else if (!status.has_providers) window.location.replace('/brain/');
-  else return true;
+  else {
+    const account = status.account ?? null;
+    useAccountStore(pinia).setAccount(account);
+    useThemeStore(pinia).apply(account?.theme ?? 'system');
+    return true;
+  }
   return false;
 }
 

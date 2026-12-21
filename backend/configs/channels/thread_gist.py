@@ -14,8 +14,9 @@ class ThreadGistConfig(ProcessorConfig):
     thinking_mode: ClassVar[str] = "none"
     caches_prefix: ClassVar[bool] = False
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.DELEGATE_THREAD_GIST.value,
             role="thread_gist",
             policy_channel=PolicyChannel.SUBCONSCIOUS,

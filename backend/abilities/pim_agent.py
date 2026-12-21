@@ -76,12 +76,13 @@ class PimAgentAbility(DelegateAbility[DelegateParamsBag]):
 
     @classmethod
     def child_config(cls, caller: "ProcessorConfig") -> PimAgentConfig:
-        return PimAgentConfig(caller.policy_channel)
+        return PimAgentConfig(caller.user_id, caller.policy_channel)
 
     def run(self, params: DelegateParamsBag) -> ToolResult:
         from capabilities import load_capabilities  # noqa: PLC0415
 
-        cap = load_capabilities().get("mail")
+        mp = self.mp
+        cap = load_capabilities(mp.config.user_id).get("mail") if mp is not None else None
         if cap is None or not cap.is_connected():
             return ToolResult.err(
                 "Personal-information tools (email, calendar, contacts) are "

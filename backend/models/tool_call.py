@@ -80,6 +80,15 @@ class ToolCall(Model):
         return [cls.hydrate(row) for row in cursor.fetchall()]
 
     @classmethod
+    def owned(cls, call_id: int, user_id: int) -> bool:
+        row = cls._bound_connection().execute(
+            "SELECT 1 FROM tool_calls tc JOIN transcript t ON tc.transcript_id = t.id "
+            "JOIN threads th ON t.thread_id = th.id WHERE tc.id = ? AND th.user_id = ?",
+            (call_id, user_id),
+        ).fetchone()
+        return row is not None
+
+    @classmethod
     def by_transcript(cls, transcript_id: int) -> list[Self]:
         return cls.filter("transcript_id", transcript_id).order_by("id").get()
 
@@ -112,18 +121,33 @@ class ToolCall(Model):
         return found
 
     @classmethod
-    def usage_counts(cls, exclude: Sequence[str] = ()) -> list[dict[str, object]]:
-        clause = ""
-        params: tuple[str, ...] = ()
+    def usage_counts(cls, user_id: int, exclude: Sequence[str] = ()) -> list[dict[str, object]]:
+        clauses = ["th.user_id = ?"]
+        params: list[object] = [user_id]
         if exclude:
             placeholders = ",".join("?" for _ in exclude)
-            clause = f"WHERE tool_name NOT IN ({placeholders}) "
-            params = tuple(exclude)
+            clauses.append(f"tc.tool_name NOT IN ({placeholders})")
+            params.extend(exclude)
         cursor = cls._bound_connection().execute(
-            "SELECT tool_name, COUNT(*) AS count, MAX(created_at) AS last_used_at "
-            f"FROM {cls.get_table()} {clause}"
-            "GROUP BY tool_name "
+            "SELECT tc.tool_name, COUNT(*) AS count, MAX(tc.created_at) AS last_used_at "
+            f"FROM {cls.get_table()} tc "
+            "JOIN transcript t ON tc.transcript_id = t.id "
+            "JOIN threads th ON t.thread_id = th.id "
+            f"WHERE {' AND '.join(clauses)} "
+            "GROUP BY tc.tool_name "
             "ORDER BY last_used_at DESC",
             params,
         )
         return [dict(row) for row in cursor.fetchall()]
+
+    @classmethod
+    def in_window(cls, lo: str, hi: str, user_id: int) -> list[dict[str, object]]:
+        rows = cls._bound_connection().execute(
+            "SELECT tool_name, params, result, created_at FROM tool_calls "
+            "WHERE created_at >= ? AND created_at <= ? AND tool_name != ? "
+            "AND transcript_id IN (SELECT id FROM transcript "
+            "WHERE thread_id IN (SELECT id FROM threads WHERE user_id = ?)) "
+            "ORDER BY created_at ASC, id ASC",
+            (lo, hi, "narration", user_id),
+        ).fetchall()
+        return [dict(row) for row in rows]

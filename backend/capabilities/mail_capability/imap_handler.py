@@ -1,5 +1,3 @@
-"""Protocol-specific IMAP logic for MailCapability."""
-
 from __future__ import annotations
 
 import email as _email_mod
@@ -49,16 +47,10 @@ _INITIAL_DAYS = 7
 _SMTP_TIMEOUT = 15
 
 _IMAP_DATE_FMT = "%d-%b-%Y"
-# Hard cap on search results. Deliberately NOT a param: a model-controlled
-# limit is unbounded mailbox dumping, so the cap is not part of the tool schema.
 _SEARCH_LIMIT = 10
 
 _IMAP_FETCH_HEADER = b"RFC822.HEADER"
 
-
-# ---------------------------------------------------------------------------
-# Module-level helpers
-# ---------------------------------------------------------------------------
 
 _SPAM_NAMES = {"junk", "spam", "[gmail]/spam", "bulk mail", "spamverdacht"}
 _DRAFTS_NAMES = {"drafts", "[gmail]/drafts", "draft", "entwürfe"}
@@ -119,8 +111,6 @@ def parse_headers(uid: int, header_bytes: bytes) -> dict[str, object]:
 
 
 def _bodystructure_has_attachments(bs: object) -> bool:
-    """Return True when an imapclient BODYSTRUCTURE contains an attachment
-    content-disposition or a filename/name parameter.  Never raises."""
     try:
         def _walk(node: object) -> bool:
             if isinstance(node, bytes):
@@ -138,8 +128,6 @@ def _bodystructure_has_attachments(bs: object) -> bool:
 
 
 def _is_attachment(part: _email_mod.message.Message) -> bool:
-    # mypy's email.Message stub lacks is_attachment; cast through Any to get
-    # past the type checker while keeping the runtime behaviour unchanged.
     _p = cast("object", part)
     is_att = getattr(_p, "is_attachment", lambda: False)()
     has_filename = part.get_filename()
@@ -162,10 +150,6 @@ def extract_body(raw_bytes: bytes) -> str:
 
 
 def _part_payload_bytes(p: _email_mod.message.Message) -> bytes:
-    """Decoded payload of an attachment part.
-
-    ``message/rfc822`` parts return ``None`` from ``get_payload(decode=True)``;
-    there the inner message is serialized whole instead."""
     if p.get_content_maintype() == "message":
         inner = p.get_payload()
         if isinstance(inner, list) and inner:
@@ -176,8 +160,6 @@ def _part_payload_bytes(p: _email_mod.message.Message) -> bytes:
 
 
 def attachment_meta(raw_bytes: bytes) -> list[dict[str, object]]:
-    """filename/size/mime of each attachment part — read-time discovery
-    metadata, computed without writing anything to disk."""
     msg = _email_mod.message_from_bytes(raw_bytes, policy=_email_mod.policy.default)
     parts = list(msg.walk()) if msg.is_multipart() else [msg]
     meta: list[dict[str, object]] = []
@@ -209,7 +191,6 @@ def extract_attachments(raw_bytes: bytes, dest_dir: str) -> list[dict[str, objec
             ext = mimetypes.guess_extension(p.get_content_type())
             if ext:
                 name += ext
-        # Handle collision within this dest_dir
         stem, ext = os.path.splitext(name)
         candidate = name
         counter = 2
@@ -232,11 +213,6 @@ def extract_attachments(raw_bytes: bytes, dest_dir: str) -> list[dict[str, objec
 
 
 def build_outgoing_message(from_addr: str, params: dict[str, object]) -> _email_mod.message.EmailMessage:
-    """Assemble an outgoing message from send-family params.
-
-    Pure builder shared by send and draft: no network, no Message-ID —
-    callers that need one (SMTP send) stamp it themselves.  Attachment
-    paths are read here, so file errors surface before any connection."""
     msg = _email_mod.message.EmailMessage()
     msg.set_content((cast(str, params.get("body")) or "").strip())
     msg["From"] = from_addr
@@ -258,14 +234,10 @@ def build_outgoing_message(from_addr: str, params: dict[str, object]) -> _email_
     return msg
 
 
-# ---------------------------------------------------------------------------
-# ImapHandler
-# ---------------------------------------------------------------------------
-
 class ImapHandler:
-    # ------------------------------------------------------------------
-    # Connections
-    # ------------------------------------------------------------------
+
+    def __init__(self, user_id: int) -> None:
+        self._user_id = user_id
 
     def open_client(self, host: str, port: int, tls: bool,
                     email: str, password: str, timeout: int = 30) -> "_ImapClient | None":
@@ -277,10 +249,6 @@ class ImapHandler:
         except Exception as exc:
             logger.exception("[imap_handler] open_client: %s", exc)
             return None
-
-    # ------------------------------------------------------------------
-    # Ingest
-    # ------------------------------------------------------------------
 
     def ingest(self, client: "_ImapClient", watermark: int | None) -> tuple[list[dict[str, object]], int | None]:
         wm = watermark or 0
@@ -302,10 +270,6 @@ class ImapHandler:
             logger.exception("[imap_handler] ingest: %s", exc)
             return [], wm or None
 
-    # ------------------------------------------------------------------
-    # Understand
-    # ------------------------------------------------------------------
-
     def understand(self, items: list[dict[str, object]]) -> None:
         if not items:
             return
@@ -315,11 +279,7 @@ class ImapHandler:
             item["triage"] = classify_email(item)
             item["is_thread"] = bool(item.get("in_reply_to"))
             if item.get("from_addr"):
-                index_person(cast(str, item["from_addr"]), cast("str | None", item.get("from_name")), source="imap")
-
-    # ------------------------------------------------------------------
-    # WorldState inbox hint
-    # ------------------------------------------------------------------
+                index_person(self._user_id, cast(str, item["from_addr"]), cast("str | None", item.get("from_name")), source="imap")
 
     def search(self, client: "_ImapClient", params: dict[str, object]) -> dict[str, object]:
         from capabilities.mail_capability.email_triage import classify_email
@@ -385,10 +345,6 @@ class ImapHandler:
             logger.exception("[imap_handler] search: %s", exc)
             return {"error": str(exc)}
 
-    # ------------------------------------------------------------------
-    # Read full body
-    # ------------------------------------------------------------------
-
     def read_email(self, client: "_ImapClient", params: dict[str, object]) -> dict[str, object]:
         uid = params.get("uid")
         if not uid:
@@ -421,10 +377,6 @@ class ImapHandler:
             logger.exception("[imap_handler] read_email: %s", exc)
             return {"error": str(exc)}
 
-    # ------------------------------------------------------------------
-    # Download attachments
-    # ------------------------------------------------------------------
-
     def download_attachments(self, client: "_ImapClient", params: dict[str, object]) -> dict[str, object]:
         uid = params.get("uid")
         if not uid:
@@ -447,18 +399,12 @@ class ImapHandler:
             logger.exception("[imap_handler] download_attachments: %s", exc)
             return {"error": str(exc)}
 
-    # ------------------------------------------------------------------
-    # Send
-    # ------------------------------------------------------------------
-
     def draft_email(self, client: "_ImapClient", *, from_addr: str, params: dict[str, object]) -> dict[str, object]:
         to = (cast(str, params.get("to")) or "").strip()
         subject = (cast(str, params.get("subject")) or "").strip()
         body = (cast(str, params.get("body")) or "").strip()
         if not to or not subject or not body:
             return {"error": "to, subject, and body are required"}
-        # The draft action does not support attachments: strip the key so the
-        # shared builder cannot attach files on this path.
         draft_params = {k: v for k, v in params.items() if k != "attachments"}
         msg = build_outgoing_message(from_addr, draft_params)
         drafts = _find_drafts_folder(client)
@@ -484,14 +430,9 @@ class ImapHandler:
         try:
             msg = build_outgoing_message(creds.from_addr, params)
         except OSError as exc:
-            # File-read failures name the offending attachment path; SMTP
-            # errors (also OSError subclasses) are handled separately below.
             logger.exception("[imap_handler] send_email: %s", exc)
             return {"error": f"attachment error: {exc}"}
 
-        # Stamp our own Message-ID: the SMTP server mints one only AFTER send
-        # when the client supplies none, so a self-stamped id is the only key
-        # knowable at send time for the emails_sent ledger.
         stamp = _email_mod.utils.make_msgid()
         msg["Message-ID"] = stamp
 
@@ -522,10 +463,6 @@ class ImapHandler:
             logger.exception("[imap_handler] send_email: %s", exc)
             return {"error": str(exc)}
 
-    # ------------------------------------------------------------------
-    # Manage
-    # ------------------------------------------------------------------
-
     def manage_email(self, client: "_ImapClient", params: dict[str, object]) -> dict[str, object]:
         uid = params.get("uid")
         if uid is None:
@@ -552,7 +489,7 @@ class ImapHandler:
                 client.select_folder("INBOX")
                 client.set_flags([uid], [b"\\Flagged"])
                 return {"success": True, "uid": uid, "operation": "mark_important"}
-            else:  # move_to_spam
+            else:
                 client.select_folder("INBOX")
                 spam = _find_spam_folder(client)
                 if not spam:

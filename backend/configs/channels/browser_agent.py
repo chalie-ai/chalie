@@ -42,8 +42,9 @@ class BrowserAgentConfig(ProcessorConfig):
     RENDERS_HTML: ClassVar[bool] = True
     uses_delegate_provider: ClassVar[bool] = True
 
-    def __init__(self, policy_channel: "PolicyChannel") -> None:
+    def __init__(self, user_id: int, policy_channel: "PolicyChannel") -> None:
         super().__init__(
+            user_id=user_id,
             channel=Channel.DELEGATE_BROWSER_AGENT.value,
             role="browser_agent",
             policy_channel=policy_channel,

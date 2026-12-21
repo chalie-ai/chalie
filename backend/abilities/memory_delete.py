@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
@@ -10,6 +10,9 @@ from configs.enums.channels import Channel
 from contracts.params.memory_delete_params_bag import MemoryDeleteParamsBag
 from contracts.params.param_bag import ParamBag
 from models.memory import MemoryRow
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 
 class MemoryDelete(Ability[MemoryDeleteParamsBag]):
@@ -64,7 +67,6 @@ class MemoryDelete(Ability[MemoryDeleteParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: MemoryDeleteParamsBag) -> ToolResult:
-        """Invoked by DispatchService._run on tool dispatch."""
         channel = self.mp.config.channel if self.mp is not None else None
         if channel != Channel.MEMORY_HYGIENE.value:
             return ToolResult.err(
@@ -73,14 +75,16 @@ class MemoryDelete(Ability[MemoryDeleteParamsBag]):
                 hint=f"rewrite the memory in place with {MemoryWrite.NAME} instead; "
                 "nothing was deleted.",
             )
+        mp = cast("MessageProcessor", self.mp)
+        user_id = mp.config.user_id
         replaced_by = params.replaced_by
-        if MemoryRow.missing_ids([params.memory_id]):
+        if MemoryRow.missing_ids(user_id, [params.memory_id]):
             return ToolResult.err(
                 f"No memory with id {params.memory_id} to delete.",
                 code="not-found",
                 hint=f"pass the id {MemorySearch.NAME} returned — nothing was deleted.",
             )
-        if replaced_by is not None and MemoryRow.missing_ids([replaced_by]):
+        if replaced_by is not None and MemoryRow.missing_ids(user_id, [replaced_by]):
             return ToolResult.err(
                 f"No memory with id {replaced_by} to re-point the links at.",
                 code="not-found",
@@ -89,7 +93,7 @@ class MemoryDelete(Ability[MemoryDeleteParamsBag]):
             )
         try:
             rewritten = MemoryRow.delete_with_replacement(
-                memory_id=params.memory_id, replaced_by=replaced_by,
+                user_id, params.memory_id, replaced_by,
             )
         except ValueError as exc:
             return ToolResult.err(

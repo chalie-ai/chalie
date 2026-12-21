@@ -15,8 +15,9 @@ from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
+from abilities.create_thread import THREAD_TOOLS
 from abilities.message_subagent import MessageSubagentAbility
-from abilities.message_thread import MessageThreadAbility, received
+from abilities.message_thread import received
 from configs.enums.channels import Channel
 from configs.enums.param_key import Keys
 from contracts.params.agent_params_bag import MessageParentParams
@@ -86,7 +87,7 @@ class MessageParentAbility(Ability[MessageParentParams]):
             raise RuntimeError(f"{self.NAME}: {mp.channel} turn {mp.turn_id} ran it without a tool_calls row")
         try:
             MessageProcessor.deliver(
-                UserConfig(), params.message, role=mp.channel, thread_id=mp.agent.spawned_in_turn,
+                UserConfig(mp.config.user_id), params.message, role=mp.channel, thread_id=mp.agent.spawned_in_turn,
                 tool_call_id=self.tool_call_id,
             )
         except ThreadArchived:
@@ -147,7 +148,7 @@ def chat_turn(opener: int | None, message: str) -> str:
         return message
     if call.tool_name == MessageParentAbility.NAME:
         return SUBAGENT_MESSAGE.format(agent_id=sender(call).agent_id, message=message)
-    if call.tool_name == MessageThreadAbility.NAME:
+    if call.tool_name in THREAD_TOOLS:
         return received(call, message)
     return message
 

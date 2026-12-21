@@ -2,25 +2,31 @@
 import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ChalieMark, useTheme } from '@chalie/shared';
+import { ChalieMark } from '@chalie/shared';
+import { useAccountStore } from '@chalie/shared';
 import { useShellStore } from '../stores/shell';
-import { NAV, type NavItem, type SubItem } from './nav';
+import { NAV, isItemVisible, visibleSubs, type NavItem, type SubItem } from './nav';
 
 const shell = useShellStore();
+const accounts = useAccountStore();
 const route = useRoute();
 const router = useRouter();
-const { theme, toggle: toggleTheme } = useTheme();
 
 const NAV_GROUPS: { title: string; group: NavItem['group'] }[] = [
   { title: 'Cognition', group: 'cognition' },
   { title: 'System', group: 'system' },
+  { title: 'YOU', group: 'you' },
 ];
 const navGroups = computed(() =>
   NAV_GROUPS.map((g) => ({
     ...g,
-    items: NAV.filter((n) => n.group === g.group),
+    items: NAV.filter((n) => n.group === g.group && isItemVisible(n, accounts.isMaster)),
   })),
 );
+
+function subsOf(item: NavItem): SubItem[] {
+  return visibleSubs(item, accounts.isMaster);
+}
 
 const activeSection = computed(() => route.path.split('/')[1] || 'providers');
 const activeSub = computed(() => route.path.split('/')[2] || '');
@@ -68,16 +74,16 @@ function isExpanded(item: NavItem): boolean {
               :class="['nav-item', { active: isActive(item) }]"
               :data-nav="item.id"
               :data-expanded="isExpanded(item)"
-              @click="navigate(item.id, item.sub ? item.sub[0].id : null)"
+              @click="navigate(item.id, subsOf(item)[0]?.id ?? null)"
             >
               <span class="nav-icon"><Icon :name="item.icon" :size="16" /></span>
               <span class="nav-label">{{ item.label }}</span>
-              <span v-if="item.sub" class="nav-chev"><Icon name="chevron-right" :size="16" /></span>
+              <span v-if="subsOf(item).length" class="nav-chev"><Icon name="chevron-right" :size="16" /></span>
             </button>
-            <div v-if="item.sub" class="nav-sublist" :data-open="isExpanded(item)">
+            <div v-if="subsOf(item).length" class="nav-sublist" :data-open="isExpanded(item)">
               <div>
                 <button
-                  v-for="sub in item.sub"
+                  v-for="sub in subsOf(item)"
                   :key="sub.id"
                   :class="['nav-sub', { active: isSubActive(item, sub) }]"
                   :data-sub="sub.id"
@@ -91,16 +97,5 @@ function isExpanded(item: NavItem): boolean {
         </template>
       </div>
     </nav>
-
-    <div class="sidebar-footer">
-      <button
-        type="button"
-        class="icon-btn theme-toggle"
-        aria-label="Toggle theme"
-        @click="toggleTheme"
-      >
-        <Icon :name="theme === 'dark' ? 'sun' : 'moon'" :size="16" />
-      </button>
-    </div>
   </aside>
 </template>
