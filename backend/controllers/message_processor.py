@@ -574,11 +574,6 @@ class MessageProcessor:
             if self.uid is not None:
                 TranscriptFile(transcript_id=self.uid, path=rel).link()
 
-    def latest_reply(self) -> str:
-        if self.last_response is not None and (self.last_response.text or "").strip():
-            return self.last_response.text
-        return "" if self._interrupted_answer is None else self._interrupted_answer[0]
-
     def result(self) -> str:
         if self._thread is not None:
             self._thread.join()

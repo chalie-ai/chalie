@@ -91,19 +91,13 @@ class DelegateAbility(Ability[B], ABC):
         child = self.spawn(config, instructions)
         if replies_late(mp.config.type()):
             return self.started(child)
-        result = self.wait_for(child, hint=hint)
+        result = wait_for(child, hint=hint)
         call = ToolCall.get(self.tool_call_id) if self.tool_call_id is not None else None
         if result.status == "success" and call is not None:
             follow_on = self.answer_follow_on(call_params(call))
             if follow_on is not None:
                 mp.queue_follow_on(*follow_on)
         return result
-
-    def wait_for(self, child: "MessageProcessor", *, hint: str) -> ToolResult:
-        answer = child.result()
-        if child.execution is not None and child.execution.state == TurnExecution.CANCELLED:
-            return ToolResult.err(USER_STOPPED_TEXT, code="delegate-stopped")
-        return delegate_result(answer, hint=hint)
 
     def started(self, child: "MessageProcessor") -> ToolResult:
         if child.agent is None:
@@ -124,6 +118,13 @@ class DelegateAbility(Ability[B], ABC):
         if self.mp is not None and replies_late(self.mp.config.type()):
             return ""
         return super().follow_up(tr, action)
+
+
+def wait_for(child: "MessageProcessor", *, hint: str) -> ToolResult:
+    answer = child.result()
+    if child.execution is not None and child.execution.state == TurnExecution.CANCELLED:
+        return ToolResult.err(USER_STOPPED_TEXT, code="delegate-stopped")
+    return delegate_result(answer, hint=hint)
 
 
 def delegate_result(result: str, *, hint: str) -> ToolResult:

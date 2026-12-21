@@ -92,7 +92,8 @@ _SWARM = (
     "\n\nWhen the user describes a task for you to perform, you must register it with "
     f"the `{SwarmAbility.NAME}` tool immediately. As the user adjusts the task or the goal, "
     f"it is critical that you call `{SwarmAbility.NAME}` again with the updated definitions. "
-    "Before you finish, call it with a handover of your work: it is reviewed from there."
+    "Before you answer, call it with a handover of your work: it is reviewed from there. "
+    "After a review, call it only to keep working."
 )
 
 _SAVING_MEMORIES = (

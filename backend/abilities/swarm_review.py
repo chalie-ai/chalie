@@ -3,14 +3,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
-from abilities._delegate import USER_STOPPED_TEXT, delegate_result
+from abilities._delegate import wait_for
 from abilities._result import ToolResult
 from configs.channels.swarm_review import SwarmReviewConfig
 from configs.enums.param_key import Keys
 from configs.enums.swarm_role import SwarmRole
 from contracts.params.param_bag import ParamBag
 from contracts.params.swarm_review_params_bag import SwarmReviewParams
-from models.turn_execution import TurnExecution
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
@@ -49,14 +48,15 @@ class SwarmReviewAbility(Ability[SwarmReviewParams]):
         from services.swarm_service import SwarmService  # noqa: PLC0415
 
         mp = cast("MessageProcessor", self.mp)
-        task = SwarmService(mp).task()
+        swarm = SwarmService(mp)
+        task = swarm.task()
         if task is None:
             raise RuntimeError(f"{self.NAME} was dispatched on turn {mp.turn_id} with no registered task")
         brief = "\n\n".join((
             f"## Task\n{task.task}",
             f"## Definition of done\n{task.definition_of_done}",
             f"## The agent's handover\n{task.handover}",
-            f"## The agent's latest reply\n{mp.latest_reply()}",
+            f"## The agent's replies\n{swarm.replies(self.tool_call_id)}",
         ))
         child = MessageProcessor.process(
             SwarmReviewConfig(mp.config.user_id, mp.config.policy_channel, params.role),
@@ -68,7 +68,4 @@ class SwarmReviewAbility(Ability[SwarmReviewParams]):
                 "thinking_level": mp.thinking_override or mp.thinking_level,
             },
         )
-        answer = child.result()
-        if child.execution is not None and child.execution.state == TurnExecution.CANCELLED:
-            return ToolResult.err(USER_STOPPED_TEXT, code="delegate-stopped")
-        return delegate_result(answer, hint="Weigh the other reviews and continue without this one.")
+        return wait_for(child, hint="Weigh the other reviews and continue without this one.")

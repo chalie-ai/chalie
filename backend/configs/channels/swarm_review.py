@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from configs.enums.policy_channel import PolicyChannel
 
 _BRIEF = (
-    "You get a task, its definition of done, the agent's handover and its latest reply. "
+    "You get a task, its definition of done, the agent's handover and its replies. "
     "Check the work yourself with your tools; do not take the agent's word for it. "
     "Answer with a concise report."
 )
