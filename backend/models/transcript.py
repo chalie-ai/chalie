@@ -126,19 +126,30 @@ class Transcript(Model):
     _COPY_EXCLUDED: ClassVar[tuple[str, ...]] = ("id", "turn_id", "thread_id")
 
     @classmethod
-    def copy_turn(cls, channel: str, turn_id: int, into_turn_id: int, thread_id: int) -> int:
+    def copy_turn(
+        cls,
+        channel: str,
+        turn_id: int,
+        into_turn_id: int,
+        thread_id: int,
+        through_id: int | None = None,
+    ) -> int:
         copied = ", ".join(name for name in cls.__columns__ if name not in cls._COPY_EXCLUDED)
         table = cls.get_table()
         conn = cls._bound_connection()
+        cutoff = " AND id <= ?" if through_id is not None else ""
+        scope: tuple[object, ...] = (
+            (channel, turn_id, through_id) if through_id is not None else (channel, turn_id)
+        )
         newest = conn.execute(
             f"SELECT CAST((julianday('now') - MAX(julianday(created_at))) * 86400 AS INTEGER) "
-            f"FROM {table} WHERE channel = ? AND turn_id = ?",
-            (channel, turn_id),
+            f"FROM {table} WHERE channel = ? AND turn_id = ?{cutoff}",
+            scope,
         ).fetchone()
         inserted = conn.execute(
             f"INSERT INTO {table} ({copied}, turn_id, thread_id) "
-            f"SELECT {copied}, ?, ? FROM {table} WHERE channel = ? AND turn_id = ? ORDER BY id",
-            (into_turn_id, thread_id, channel, turn_id),
+            f"SELECT {copied}, ?, ? FROM {table} WHERE channel = ? AND turn_id = ?{cutoff} ORDER BY id",
+            (into_turn_id, thread_id, *scope),
         )
         conn.execute(
             f"UPDATE {table} SET created_at = datetime(created_at, ?) WHERE channel = ? AND turn_id = ?",

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
-from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -10,22 +9,7 @@ from api.endpoint import DocumentedResponse
 from api.request import Request
 from api.response.threads import ThreadFork
 from api.thread_scope import ThreadScope
-from exceptions import ConflictError, NotFoundError
-from models.thread import Thread
-from models.turn_signal import TurnSignal
-from services.thread_archive_service import ThreadArchiveService
-from services.thread_fork_service import ThreadForkService
-from services.websocket import Websocket
-
-
-def _guard(channel: str, turn_id: int) -> Thread:
-    thread = Thread.owned(channel, turn_id, cast(int, g.user_id))
-    if thread is None:
-        raise NotFoundError("Thread not found")
-    reason = ThreadArchiveService.refusal(channel, turn_id, "Fork")
-    if reason is not None:
-        raise ConflictError(reason)
-    return thread
+from services.thread_menu_service import ThreadMenuService
 
 
 class ThreadsFork(Action):
@@ -36,13 +20,12 @@ class ThreadsFork(Action):
     response_dto = {
         "post": DocumentedResponse(
             ThreadFork,
-            extras=((404, "Thread not found"), (409, "Thread is still working")),
+            extras=((404, "Thread not found"),),
         ),
     }
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
         scope = ThreadScope.from_query()
         turn_id = cast("int", id)
-        forked = ThreadForkService.copy(scope.channel, turn_id, _guard)
-        Websocket.send_to(cast(int, g.user_id), TurnSignal.upserted(scope.type, forked.turn_id))
+        forked = ThreadMenuService.fork(scope.config, turn_id)
         return ThreadFork(id=forked.id, turn_id=forked.turn_id, type=scope.type).single()
