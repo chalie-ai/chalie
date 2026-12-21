@@ -6,6 +6,7 @@ from typing import ClassVar, Self, cast
 
 from configs.enums.channels import DELEGATE_CHANNEL_SPAN
 from models.model import Model
+from models.plan_task import PLAN_NUDGE
 from models.setting import Setting
 
 _CHILD_ROW_LAG = timedelta(minutes=1)
@@ -24,7 +25,7 @@ class Transcript(Model):
     __columns__: ClassVar[tuple[str, ...]] = (
         "id", "channel", "role", "content", "tool_call_id", "tool_name",
         "internal", "deliberation_score", "created_at", "xml_migrated",
-        "turn_id", "settled", "joined", "thread_id",
+        "turn_id", "settled", "joined", "thread_id", "copied",
     )
 
     @classmethod
@@ -44,6 +45,7 @@ class Transcript(Model):
     settled: int
     joined: int
     thread_id: int | None
+    copied: int
 
     _SETTLE_PREDICATE: ClassVar[str] = "role = 'assistant' AND settled = 1"
 
@@ -122,10 +124,11 @@ class Transcript(Model):
             "JOIN threads ON threads.channel = transcript.channel "
             "AND threads.turn_id = transcript.turn_id "
             "WHERE threads.project_id = ? AND transcript.id > ? AND transcript.internal = 0 "
+            "AND transcript.copied = 0 AND NOT (transcript.joined = 1 AND transcript.content = ?) "
             "AND ((transcript.role = 'user' AND transcript.tool_call_id IS NULL) "
             "OR (transcript.role = 'assistant' AND transcript.settled = 1)) "
             "ORDER BY transcript.id",
-            (project_id, above),
+            (project_id, above, PLAN_NUDGE),
         ).fetchall()
         return [cls.hydrate(row) for row in rows]
 
@@ -137,7 +140,7 @@ class Transcript(Model):
         ).fetchall()
         return [int(r[0]) for r in rows]
 
-    _COPY_EXCLUDED: ClassVar[tuple[str, ...]] = ("id", "turn_id", "thread_id")
+    _COPY_EXCLUDED: ClassVar[tuple[str, ...]] = ("id", "turn_id", "thread_id", "copied")
 
     @classmethod
     def copy_turn(
@@ -148,7 +151,7 @@ class Transcript(Model):
         thread_id: int,
         through_id: int | None = None,
     ) -> int:
-        copied = ", ".join(name for name in cls.__columns__ if name not in cls._COPY_EXCLUDED)
+        columns = ", ".join(name for name in cls.__columns__ if name not in cls._COPY_EXCLUDED)
         table = cls.get_table()
         conn = cls._bound_connection()
         cutoff = " AND id <= ?" if through_id is not None else ""
@@ -161,8 +164,8 @@ class Transcript(Model):
             scope,
         ).fetchone()
         inserted = conn.execute(
-            f"INSERT INTO {table} ({copied}, turn_id, thread_id) "
-            f"SELECT {copied}, ?, ? FROM {table} WHERE channel = ? AND turn_id = ?{cutoff} ORDER BY id",
+            f"INSERT INTO {table} ({columns}, turn_id, thread_id, copied) "
+            f"SELECT {columns}, ?, ?, 1 FROM {table} WHERE channel = ? AND turn_id = ?{cutoff} ORDER BY id",
             (into_turn_id, thread_id, *scope),
         )
         conn.execute(

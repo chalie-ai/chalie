@@ -278,7 +278,8 @@ CREATE TABLE IF NOT EXISTS transcript (
     turn_id     INTEGER,
     settled     INTEGER NOT NULL DEFAULT 0,
     joined      INTEGER NOT NULL DEFAULT 0,
-    thread_id   INTEGER REFERENCES threads(id)
+    thread_id   INTEGER REFERENCES threads(id),
+    copied      INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_transcript_channel ON transcript(channel, created_at);

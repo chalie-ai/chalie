@@ -12,8 +12,6 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 from models.model import Model
-from services.background_turn import row_stamp
-from services.time_utils import utc_now
 
 
 class Project(Model):
@@ -48,18 +46,11 @@ class Project(Model):
         return cls.filter("id", project_id).filter("user_id", user_id).first()
 
     @classmethod
-    def name_and_summary(cls, project_id: int, user_id: int) -> tuple[str, str] | None:
-        rows = cls.filter("id", project_id).filter("user_id", user_id).select("name", "summary")
-        if not rows:
-            return None
-        return str(rows[0]["name"]), str(rows[0]["summary"])
-
-    @classmethod
     def mark_summary_pending(cls, project_id: int, user_id: int) -> None:
         cls._bound_connection().execute(
-            "UPDATE projects SET summary_pending_since = ? "
+            "UPDATE projects SET summary_pending_since = datetime('now') "
             "WHERE id = ? AND user_id = ? AND summary_pending_since IS NULL",
-            (row_stamp(utc_now()), project_id, user_id),
+            (project_id, user_id),
         )
 
     @classmethod

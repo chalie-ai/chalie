@@ -11,6 +11,7 @@ from models.project import Project
 from models.thread import Thread
 from models.transcript import Transcript
 from services.background_turn import BackgroundThread, row_stamp
+from services.database import Database
 from services.llm_service import _strip_think_blocks
 from services.time_utils import utc_now
 
@@ -55,7 +56,6 @@ class ProjectSummaryJob(ScheduledJob):
         updated = failed = 0
         for project in candidates:
             project_id = cast(int, project.id)
-            Project.filter("id", project_id).update(summary_pending_since=None)
             try:
                 ok = self._refresh(project, project_id)
             except Exception:  # noqa: BLE001
@@ -71,13 +71,14 @@ class ProjectSummaryJob(ScheduledJob):
     def _refresh(self, project: Project, project_id: int) -> bool:
         rows = Transcript.project_summary_rows(project_id, project.summary_through_id)
         if not rows:
+            self._store(project_id, project.summary_through_id)
             return True
         turn = BackgroundThread(
             lambda: ProjectSummaryConfig(project.user_id, project.name, project.summary),
             _LOG, _SOURCE,
         )
         window = rows
-        while window:
+        while True:
             mp = turn.run(_render_window(window))
             if isinstance(mp.crash_exception, ContextLimit):
                 if len(window) == 1:
@@ -86,7 +87,7 @@ class ProjectSummaryJob(ScheduledJob):
                         _LOG, project_id,
                     )
                     return False
-                window = window[1:]
+                window = window[len(window) // 2:]
                 continue
             if not turn.completed(mp, "summary turn"):
                 return False
@@ -97,9 +98,14 @@ class ProjectSummaryJob(ScheduledJob):
                     _LOG, project_id,
                 )
                 return False
-            Project.filter("id", project_id).update(
-                summary=summary,
-                summary_through_id=cast(int, rows[-1].id),
-            )
+            self._store(project_id, cast(int, rows[-1].id), summary)
             return True
-        return False
+
+    def _store(self, project_id: int, through_id: int, summary: str | None = None) -> None:
+        with Database.transaction():
+            fields: dict[str, object] = {}
+            if summary is not None:
+                fields.update(summary=summary, summary_through_id=through_id)
+            newer = Transcript.project_summary_rows(project_id, through_id)
+            fields["summary_pending_since"] = row_stamp(utc_now()) if newer else None
+            Project.filter("id", project_id).update(**fields)

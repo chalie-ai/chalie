@@ -338,14 +338,13 @@ class PromptService:
         thread = Thread.owned(config.channel, self.mp.turn_id, config.user_id)
         if thread is None or thread.project_id is None:
             return ""
-        names = Project.name_and_summary(thread.project_id, config.user_id)
-        if names is None:
+        project = Project.owned(thread.project_id, config.user_id)
+        if project is None:
             return ""
-        name, summary = names
-        summary = summary.strip()
+        summary = project.summary.strip()
         if not summary:
             return ""
-        return f"\n\n## Project: {name}\n\n{summary}"
+        return f"\n\n## Project: {project.name}\n\n{summary}"
 
     def _user_system_prompt(self) -> str:
         try:
