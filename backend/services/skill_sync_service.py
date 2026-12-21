@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from configs.channels.skill_passes import SkillDescriptionConfig, SkillKeywordsConfig
+from contracts.constants.auth import MASTER_USER_ID
 from models.machine_state import MachineStateRow
 from services.background_turn import BackgroundThread
 from services.llm_service import _strip_think_blocks
@@ -51,7 +52,7 @@ def _signature(folder: Path) -> str:
 
 
 def _read_state(key: str) -> dict[str, str]:
-    row = MachineStateRow.newest_active_by_key(key)
+    row = MachineStateRow.newest_active_by_key(MASTER_USER_ID, key)
     if row is None or not row.value:
         return {}
     try:
@@ -63,7 +64,7 @@ def _read_state(key: str) -> dict[str, str]:
 
 
 def _write_state(key: str, value: dict[str, str]) -> None:
-    MachineStateRow.store(key=key, value=json.dumps(value, sort_keys=True), source=_SOURCE)
+    MachineStateRow.store(MASTER_USER_ID, key=key, value=json.dumps(value, sort_keys=True), source=_SOURCE)
 
 
 class SkillSyncService:

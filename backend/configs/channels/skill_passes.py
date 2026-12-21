@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
+from contracts.constants.auth import MASTER_USER_ID
 from services.processor_config import ProcessorConfig
 
 _KEYWORDS_PROMPT = """\
@@ -33,6 +34,7 @@ class _SkillPassConfig(ProcessorConfig):
 
     def __init__(self, channel: Channel, role: str) -> None:
         super().__init__(
+            user_id=MASTER_USER_ID,
             channel=channel.value,
             role=role,
             policy_channel=PolicyChannel.SUBCONSCIOUS,
