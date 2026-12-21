@@ -38,7 +38,7 @@ dependencies = [
     "huggingface-hub>=0.30",
     # tokenizers loads the embedding model's tokenizer.json directly (the Rust
     # tokenizer behind the model card) — the only thing transformers was used for.
-    "tokenizers>=0.21,<1",
+    "tokenizers>=0.21,<2",
     # Voice (TTS/STT): downloaded models live in resources/voice-models/,
     # fetched once at install time (installer/install.sh / the Docker build).
     # VAD runs the bundled silero_vad.onnx through the onnxruntime wheel above
@@ -90,7 +90,7 @@ dependencies = [
 # it reports, so a range lets a fresh install fail the gate on unchanged code.
 dev = [
     "pytest>=8.0.0",
-    "mypy==2.4.0",
+    "mypy==2.5.0",
 ]
 
 [tool.mypy]
