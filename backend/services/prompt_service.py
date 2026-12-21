@@ -20,6 +20,7 @@ from abilities.read import ReadAbility
 from abilities.search_files import SearchFilesAbility
 from abilities.set_goal import SetGoalAbility
 from abilities.subtask_agent import SubtaskAgentAbility, speaker
+from abilities.swarm import SwarmAbility
 from abilities.web_agent import WebAgentAbility
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
@@ -85,6 +86,12 @@ _KEEP_PLAN_CURRENT = (
 _SET_GOAL = (
     "\n\nWhen the user specifies a goal for you to meet, set it as a goal "
     f"using the `{SetGoalAbility.NAME}` tool."
+)
+_SWARM = (
+    "\n\nWhen the user describes a task for you to perform, you must register it with "
+    f"the `{SwarmAbility.NAME}` tool immediately. As the user adjusts the task or the goal, "
+    f"it is critical that you call `{SwarmAbility.NAME}` again with the updated definitions. "
+    "Before you finish, call it with a handover of your work: it is reviewed from there."
 )
 
 _SAVING_MEMORIES = (
@@ -154,6 +161,8 @@ class PromptService:
             base += _PLAN_FIRST + (_LOAD_WITH_PLAN if loads else "") + _KEEP_PLAN_CURRENT
         if self.mp.config.channel == Channel.USER and FindToolsAbility.NAME in self.mp.config.always_available:
             base += _SET_GOAL
+        if self.mp.swarms:
+            base += _SWARM
         if self.mp.config.memory_seed and MemoryWrite.NAME in self.mp.config.always_available:
             base += _SAVING_MEMORIES
         if replies_late(self.mp.config.type()):

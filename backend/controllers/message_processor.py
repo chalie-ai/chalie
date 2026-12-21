@@ -31,6 +31,7 @@ from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
 from abilities._result import ToolResult, download
 from abilities.read import ReadAbility
+from abilities.swarm import SwarmAbility
 from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
@@ -285,6 +286,10 @@ class MessageProcessor:
     @property
     def history_turn_id(self) -> int:
         return self.turn_id if self._trigger_turn_id is None else self._trigger_turn_id
+
+    @property
+    def swarms(self) -> bool:
+        return self.channel == Channel.USER and self.thinking_override == ThinkingLevel.SWARM.value
 
     @property
     def origin(self) -> dict[str, object] | None:
@@ -1232,6 +1237,8 @@ class MessageProcessor:
         if anchor is not None:
             self._offer_replying_tools([anchor])
         self._read_thread_settings()
+        if self.swarms:
+            self.active_tools.append(SwarmAbility.NAME)
         self._preemptive_compaction()
         self._seed_turn_zero()
         if anchor is not None:
