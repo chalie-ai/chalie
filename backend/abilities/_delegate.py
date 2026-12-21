@@ -140,13 +140,14 @@ def delegate_result(result: str, *, hint: str) -> ToolResult:
 def replying_tools(tool_name: str) -> tuple[str, ...]:
     from abilities._registry import AbilityRegistry  # noqa: PLC0415
 
+    from abilities.create_thread import THREAD_TOOLS  # noqa: PLC0415
     from abilities.message_parent import MessageParentAbility  # noqa: PLC0415
     from abilities.message_subagent import MessageSubagentAbility  # noqa: PLC0415
     from abilities.message_thread import MessageThreadAbility  # noqa: PLC0415
 
     if tool_name == MessageParentAbility.NAME:
         return (MessageSubagentAbility.NAME,)
-    if tool_name == MessageThreadAbility.NAME:
+    if tool_name in THREAD_TOOLS:
         return (MessageThreadAbility.NAME,)
     if not AbilityRegistry.is_watchable_delegate(tool_name):
         return ()

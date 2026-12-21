@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from typing import ClassVar, cast
 
 from flask import g
@@ -10,14 +9,9 @@ from api.endpoint import DocumentedResponse, Endpoint
 from api.request import Request
 from api.request.projects import ProjectRequest
 from api.response.projects import ProjectResponse
+from exceptions.exception import ProjectRefused
 from models.project import Project
-
-_MAX_NAME_CHARS = 40
-
-_UNNAMED = "Give the project a name."
-_NAME_TOO_LONG = "That name is too long. Try a shorter one."
-_BAD_COLOUR = "Pick one of the preset colours."
-_NAME_TAKEN = "A project with that name already exists."
+from services.project_service import NAME_TAKEN, ProjectService
 
 
 class Projects(Endpoint):
@@ -32,7 +26,7 @@ class Projects(Endpoint):
             ProjectResponse,
             extras=(
                 (405, "POST only supports the create sentinel id (-1): a project is not updatable"),
-                (409, _NAME_TAKEN),
+                (409, NAME_TAKEN),
             ),
         ),
     }
@@ -48,18 +42,9 @@ class Projects(Endpoint):
             return self.not_allowed()
 
         dto = cast(ProjectRequest, data)
-        name = (dto.name or "").strip()
-        if not name:
-            return ProjectResponse.failure(_UNNAMED), 422
-        if len(name) > _MAX_NAME_CHARS:
-            return ProjectResponse.failure(_NAME_TOO_LONG), 422
-        colour = dto.colour
-        if colour is None or colour not in Project.COLOURS:
-            return ProjectResponse.failure(_BAD_COLOUR), 422
-
         try:
-            project = Project.create(name=name, colour=colour, user_id=cast(int, g.user_id))
-        except sqlite3.IntegrityError:
-            return ProjectResponse.failure(_NAME_TAKEN), 409
+            project = ProjectService.create(cast(int, g.user_id), dto.name, dto.colour)
+        except ProjectRefused as exc:
+            return ProjectResponse.failure(str(exc)), exc.status
 
         return ProjectResponse.from_model(project).single(), 201

@@ -84,10 +84,18 @@ class Agent(Model):
         )
 
     @classmethod
+    def running_spawned(cls, channel: str, turn_id: int) -> list[Agent]:
+        return (
+            cls.filter("spawned_by_channel", channel)
+            .filter("spawned_in_turn", turn_id)
+            .filter("status", cls.RUNNING)
+            .get()
+        )
+
+    @classmethod
     def in_progress(cls, channel: str, turn_id: int, messaged: Sequence[int]) -> list[Agent]:
-        spawned = cls.filter("spawned_by_channel", channel).filter("spawned_in_turn", turn_id)
         return [
-            *spawned.filter("status", cls.RUNNING).get(),
+            *cls.running_spawned(channel, turn_id),
             *cls.filter_in("agent_id", messaged).filter("status", cls.RUNNING).get(),
         ]
 

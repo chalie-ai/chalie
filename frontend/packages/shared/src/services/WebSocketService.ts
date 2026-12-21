@@ -65,7 +65,8 @@ export type WsPushType =
   | 'ask_closed'
   | 'intent'
   | 'capability_alert'
-  | 'browser_tabs_changed';
+  | 'browser_tabs_changed'
+  | 'project_created';
 export interface WsPushEvent {
   type: WsPushType;
   [k: string]: unknown;

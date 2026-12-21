@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import ConfigDict, field_validator
 
-from services.gist_service import MAX_SUMMARY_WORDS
+from services.thread_menu_service import thread_name
 
 from .request import Request
 
@@ -26,7 +26,15 @@ class ThreadArchiveChange(Request):
 
 class ThreadRenameChange(Request):
     """Body for POST /api/threads/rename/<turn_id> — the thread's new name,
-    held to ``MAX_SUMMARY_WORDS``; a longer name is refused, never shortened."""
+    held to ``MAX_SUMMARY_WORDS``, the ceiling the generated names keep to."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "Body for POST /api/threads/rename/<turn_id> — the thread's new name.\n\n"
+            "Held to ``MAX_SUMMARY_WORDS``, the ceiling the generated names keep to.\n"
+            "A longer name is refused, never shortened."
+        }
+    )
 
     name: str
 
@@ -35,23 +43,36 @@ class ThreadRenameChange(Request):
     def _strip(cls, value: object) -> object:
         if not isinstance(value, str):
             return value
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("A thread name can't be empty")
-        if len(stripped.split()) > MAX_SUMMARY_WORDS:
-            raise ValueError(f"A thread name is at most {MAX_SUMMARY_WORDS} words")
-        return stripped
+        return thread_name(value)
 
 
 class ThreadQueueEditChange(Request):
     """Body for POST /api/threads/edit/<turn_id> — the new text of the message
-    waiting on the thread's lane; a blank message is the handler's refusal (400)."""
+    that is waiting on that thread's lane."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "Body for POST /api/threads/edit/<turn_id> — the new text of the message\n"
+            "that is waiting on that thread's lane.\n\n"
+            "The blank check is the handler's, not a field validator: a shape error is a\n"
+            "422, and an empty message is a refusal the front end can show (400)."
+        }
+    )
 
     message: str
 
 
 class ThreadProjectChange(Request):
     """Body for POST /api/threads/project/<turn_id> — the project the thread is
-    filed under; ``null`` means none, unknown ids are the handler's refusal."""
+    filed under; ``null`` files it under none."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "Body for POST /api/threads/project/<turn_id> — the project the thread is\n"
+            "filed under. ``null`` files it under none, which is how the front end's\n"
+            "Uncategorised entry works; an unknown id is the handler's refusal, not a\n"
+            "shape error, so the field stays unvalidated here."
+        }
+    )
 
     project_id: int | None

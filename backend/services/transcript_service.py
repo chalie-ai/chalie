@@ -115,15 +115,29 @@ class TranscriptService:
         Transcript.filter("id", row_id).update(settled=1)
         self.mp.push_websocket(TurnSignal.updated(self.mp))
 
-    def _append(
-        self, content: str, *, role: str, settled: int,
+    @classmethod
+    def append_settled(cls, channel: str, turn_id: int, user_id: int, content: str) -> int:
+        return cls._write(channel, turn_id, user_id, content, role="assistant", settled=1)
+
+    @classmethod
+    def _write(
+        cls, channel: str, turn_id: int, user_id: int, content: str, *, role: str, settled: int,
         tool_call_id: str | None = None, joined: bool = False,
     ) -> int:
         row = Transcript(
-            channel=self.mp.channel, role=role, content=content,
-            turn_id=self.mp.turn_id,
-            thread_id=Thread.ensure(self.mp.channel, self.mp.turn_id, self.mp.config.user_id),
+            channel=channel, role=role, content=content,
+            turn_id=turn_id,
+            thread_id=Thread.ensure(channel, turn_id, user_id),
             settled=settled, xml_migrated=1,
             tool_call_id=tool_call_id, joined=int(joined),
         ).save()
         return cast("int", row.id)
+
+    def _append(
+        self, content: str, *, role: str, settled: int,
+        tool_call_id: str | None = None, joined: bool = False,
+    ) -> int:
+        return self._write(
+            self.mp.channel, self.mp.turn_id, self.mp.config.user_id, content,
+            role=role, settled=settled, tool_call_id=tool_call_id, joined=joined,
+        )

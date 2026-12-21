@@ -359,8 +359,10 @@ export const useSessionStore = defineStore('session', {
     },
 
     async setThreadArchived(turnId: number, type: string, archived: boolean): Promise<void> {
+      const wasWorking = isTurnWorking(turnId, type);
       if (!(await this._fileThread(turnId, type, archived))) return;
       if (!archived) return;
+      if (wasWorking) await reconcileCancelledTurn(turnId, type);
       if (turnId === this.panelThreadId && type === this.panelType) {
         this.closeThreadPanel();
         this.listArchived = false;
