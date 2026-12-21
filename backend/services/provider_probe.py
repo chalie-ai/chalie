@@ -267,6 +267,62 @@ def fetch_gemini_models(api_key: str) -> tuple[list[dict[str, object]] | None, s
         return None, "Gemini API request failed"
 
 
+_COHERE_MAX_PAGES = 10
+
+
+def fetch_cohere_models(
+    base_url: str, api_key: str,
+) -> tuple[list[dict[str, object]] | None, str | None]:
+    if not api_key:
+        return None, "API key is required"
+    safe_base, err = validate_ollama_host(base_url)
+    if err is not None:
+        return None, err
+    url = cast(str, safe_base) + '/models'
+    try:
+        models: list[dict[str, object]] = []
+        page_token = None
+        for _ in range(_COHERE_MAX_PAGES):
+            params: dict[str, str | int] = {'endpoint': 'chat', 'page_size': 1000}
+            if page_token:
+                params['page_token'] = page_token
+            r = req.get(
+                url,
+                params=params,
+                headers={'Authorization': f'Bearer {api_key}'},
+                timeout=_LIST_MODELS_TIMEOUT,
+            )
+            if r.status_code in (401, 403):
+                return None, "Invalid API key"
+            if not r.ok:
+                return None, f"API returned {r.status_code}"
+            data = r.json()
+            for m in (data.get('models') or []):
+                name = m.get('name')
+                if not name:
+                    continue
+                length = m.get('context_length')
+                if isinstance(length, float):
+                    length = int(length)
+                models.append({
+                    "id": name,
+                    "display_name": None,
+                    "context_window": _positive_int(length),
+                })
+            page_token = data.get('next_page_token')
+            if not page_token:
+                break
+        models.sort(key=lambda m: cast(str, m['id']))
+        return models, None
+    except req.exceptions.ConnectionError:
+        return None, f"Cannot connect to {safe_base}"
+    except req.exceptions.Timeout:
+        return None, f"Request to {safe_base} timed out"
+    except Exception as e:
+        logger.warning(f"[Provider probe] Cohere model list failed: {type(e).__name__}: {e}")
+        return None, "Cohere API request failed"
+
+
 def _is_bad_key_body(text: str) -> bool:
     el = (text or '').lower()
     return 'incorrect api key' in el or 'invalid api key' in el
@@ -295,9 +351,7 @@ def fetch_openai_compatible_models(
         if not r.ok:
             return None, f"API returned {r.status_code}"
         data = r.json()
-        items = data.get('data') or []
-        if isinstance(data, list):
-            items = data
+        items = data if isinstance(data, list) else data.get('data') or []
         models: list[dict[str, object]] = []
         for m in items:
             if isinstance(m, str):
