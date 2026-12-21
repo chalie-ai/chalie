@@ -16,6 +16,7 @@ import {
 } from '@chalie/shared';
 import type { QuestionAsk } from '@chalie/shared';
 import { readDomContext } from '../../utils/domContext';
+import { draftKey } from '../../utils/draftKey';
 import { on } from '../../composables/useEventBus';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { useVoiceStore } from '../../stores/voice';
@@ -81,7 +82,7 @@ const sendBtnRef = ref<HTMLButtonElement | null>(null);
 const text = ref('');
 const blocks = ref<QuoteBlock[]>([]);
 
-const DRAFT_KEY = props.turnId == null ? 'chalie:draft' : `chalie:draft:t${props.turnId}`;
+const DRAFT_KEY = props.turnId == null ? 'chalie:draft' : draftKey(props.type, props.turnId);
 const stored = lsGet(DRAFT_KEY);
 if (stored) loadMessage(stored);
 const draft = computed(() => encodeQuoteBlocks(blocks.value, text.value));

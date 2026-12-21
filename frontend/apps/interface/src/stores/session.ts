@@ -12,8 +12,10 @@ import {
 } from '../utils/driftDispatcher';
 import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
+import { draftKey } from '../utils/draftKey';
 import { turnSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
+import { lsSet } from '../utils/storage';
 import {
   getTurnEl,
   isTurnWorking,
@@ -191,6 +193,7 @@ export const useSessionStore = defineStore('session', {
       const result = await getWebSocket().send(body, onFailure, files, threadId, type);
       if (threadId === NEW_THREAD_ID) clearSendEcho(threadId, type);
       if (threadId === NEW_THREAD_ID && result && !result.queued) {
+        lsSet(draftKey(type, result.thread_id), '');
         const stillOpen = this.panelThreadId === NEW_THREAD_ID && this.panelType === type;
         if (stillOpen && this.newThreadProject === projectId) this.openThreadPanel(result.thread_id, type);
         if (projectId != null) await this.setThreadProject(result.thread_id, type, projectId);
