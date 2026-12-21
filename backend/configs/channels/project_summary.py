@@ -15,7 +15,7 @@ Observe what has transpired in the recent exchanges and update the summary to ma
 Your goal is to produce the following format;
 
 ## Overview
-A 1-2 sentence overview of what this project is about
+A 1-2 sentence overview of what this project is about; name each unrelated topic
 
 ## To Do
 - terse bullet points of work left to do
@@ -28,8 +28,9 @@ A 1-2 sentence overview of what this project is about
 
 Operating Rules:
 - Do not invent facts.
-- Keep each point brief 3-10 words max.
+- Keep each point brief 3-10 words max; no ids, hashes or paths.
 - Condense points where possible, example: "Searched about cameras" and "bought cameras" become a single bullet point; "Search and bought cameras".
+- At most 8 Completed points; merge older ones to stay within it.
 """
 
 
