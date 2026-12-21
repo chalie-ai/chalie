@@ -110,5 +110,5 @@ class ReviewTranscriptAbility(ReviewWindowAbility[ReviewTranscriptParamsBag]):
     def _empty_hint(self, date_time: str, buffer: int) -> str:
         return (
             f"No transcript rows found within ±{buffer} minutes of {date_time}. "
-            "Widen buffer_minutes or try a different timestamp."
+            f"Widen buffer_minutes or try a different timestamp: {self._iso_hint()}."
         )
