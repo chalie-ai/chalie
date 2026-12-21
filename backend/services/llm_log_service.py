@@ -106,7 +106,7 @@ class LlmLogService:
         model_totals: dict[str, int] = {}
         for e in entries:
             m = cast(str, e.get('model') or 'unknown')
-            model_totals[m] = model_totals.get(m, 0) + cast(int, e['tokens_input']) + cast(int, e['tokens_output'])
+            model_totals[m] = model_totals.get(m, 0) + cast(int, e['tokens_input']) + cast(int, e['tokens_output']) + cast(int, e['tokens_cache'])
         most_active_model = max(model_totals, key=cast("Callable[[str], int]", model_totals.get)) if model_totals else None
 
         return {

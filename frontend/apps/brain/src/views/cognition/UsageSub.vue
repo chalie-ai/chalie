@@ -103,7 +103,12 @@ interface ChartBar {
   output: number;
 }
 
+const tableSlots = computed((): SlotRow[] => buildTableSlots(bucketMap.value, usageWindow.value));
+
 const chartData = computed((): ChartBar[] => {
+  if (usageWindow.value === 'lifetime') {
+    return tableSlots.value.map((s) => ({ bucket: s.label, label: s.label, input: s.input, output: s.output }));
+  }
   return Object.entries(bucketMap.value)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([bucket, v]) => ({
@@ -130,8 +135,6 @@ const chartLabel = computed((): string => {
     `Highest bar: ${peak.label}, ${fmtTokens(tokensOf(peak))} tokens.`
   );
 });
-
-const tableSlots = computed((): SlotRow[] => buildTableSlots(bucketMap.value, usageWindow.value));
 
 const tableHeader = computed((): string => tableHeaderFor(usageWindow.value));
 
