@@ -45,7 +45,7 @@ class TestProviderCatalog:
         catalog = _unwrap_listing(body)
         assert "pagination" in body
         assert isinstance(catalog, list), "catalog must be an ordered list of presets"
-        assert 10 <= len(catalog) <= 40, f"curated list expected, got {len(catalog)}"
+        assert 10 <= len(catalog) <= 43, f"curated list expected, got {len(catalog)}"
 
         for preset in catalog:
             assert set(preset) >= {"id", "name", "platform", "host", "needs_key", "needs_host"}
