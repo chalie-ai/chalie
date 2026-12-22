@@ -99,7 +99,7 @@ function openCreate(): void {
 
 .account-info { flex: 1; min-width: 0; }
 .account-name { font-weight: 600; overflow-wrap: anywhere; }
-.account-username { font-size: var(--fs-mono); color: var(--muted); }
+.account-username { font-size: var(--fs-mono); color: var(--muted); overflow-wrap: anywhere; }
 .account-chips { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
 
 .account-chevron { flex-shrink: 0; display: flex; color: var(--muted); }

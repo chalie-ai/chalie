@@ -261,6 +261,7 @@ onBeforeUnmount(() => {
   z-index: 200;
   margin-top: 6px;
   min-width: 180px;
+  max-width: min(320px, calc(100vw - 2 * var(--space-md)));
 }
 
 .artifact-preview__menu-label {
