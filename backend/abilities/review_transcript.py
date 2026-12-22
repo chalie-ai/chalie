@@ -22,6 +22,8 @@ class ReviewTranscriptAbility(ReviewWindowAbility[ReviewTranscriptParamsBag]):
     SYSTEM = True
     NAME: ClassVar[str] = "review_transcript"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.CONVERSATION
+    _RECORDS: ClassVar[str] = "transcript rows"
+    _RETRY: ClassVar[str] = "Widen buffer_minutes or try a different timestamp"
 
     def get_summary(self) -> str:
         return (
@@ -43,38 +45,31 @@ class ReviewTranscriptAbility(ReviewWindowAbility[ReviewTranscriptParamsBag]):
     def get_search_tooltip(self) -> str:
         return "review conversation history"
 
-    _PARAMETERS: "ClassVar[dict[str, object]]" = {
-        "type": "object",
-        "properties": {
-            Keys.date_time: {
-                "type": "string",
-                "description": (
-                    "ISO timestamp to anchor the search "
-                    "(e.g. 2026-04-07T14:30:00+00:00). Transcript rows within "
-                    "±buffer_minutes of this time will be returned."
-                ),
-            },
-            Keys.buffer_minutes: {
-                "type": "integer",
-                "description": (
-                    f"Half-window size in minutes (default {DEFAULT_BUFFER_MINUTES}, "
-                    f"max {MAX_BUFFER_MINUTES}). Increase to widen the search."
-                ),
-            },
-            Keys.include_subagent_transcripts: {
-                "type": "boolean",
-                "description": (
-                    "When true, include rows from the subagent channel in addition "
-                    "to the user channel. Use this to review what a past subagent "
-                    "task found or produced. Defaults to false."
-                ),
-            },
-        },
-        "required": [Keys.date_time],
-    }
-
     def get_parameters(self) -> "dict[str, object]":
-        return self._PARAMETERS
+        return {
+            "type": "object",
+            "properties": {
+                Keys.date_time: self._date_time_parameter(
+                    "Transcript rows within ±buffer_minutes"
+                ),
+                Keys.buffer_minutes: {
+                    "type": "integer",
+                    "description": (
+                        f"Half-window size in minutes (default {DEFAULT_BUFFER_MINUTES}, "
+                        f"max {MAX_BUFFER_MINUTES}). Increase to widen the search."
+                    ),
+                },
+                Keys.include_subagent_transcripts: {
+                    "type": "boolean",
+                    "description": (
+                        "When true, include rows from the subagent channel in addition "
+                        "to the user channel. Use this to review what a past subagent "
+                        "task found or produced. Defaults to false."
+                    ),
+                },
+            },
+            "required": [Keys.date_time],
+        }
 
     def _buffer(self, params: ReviewTranscriptParamsBag) -> int:
         return params.buffer_minutes
@@ -106,9 +101,3 @@ class ReviewTranscriptAbility(ReviewWindowAbility[ReviewTranscriptParamsBag]):
             "role": rec.get("role") or "unknown",
             "content": content,
         }
-
-    def _empty_hint(self, date_time: str, buffer: int) -> str:
-        return (
-            f"No transcript rows found within ±{buffer} minutes of {date_time}. "
-            "Widen buffer_minutes or try a different timestamp."
-        )
