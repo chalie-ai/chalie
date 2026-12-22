@@ -29,6 +29,7 @@ Opener = Literal["chalie", "user"]
 VIEWPORT_WIDTH = 1280
 VIEWPORT_HEIGHT = 720
 
+_QUALITY = 60
 _GONE = frozenset({"Target.targetDestroyed", "Target.targetCrashed", "Target.detachedFromTarget"})
 _LOADED = frozenset({"Page.domContentEventFired", "Page.loadEventFired"})
 _PARK_POLL = 0.25
@@ -103,6 +104,11 @@ class Tab:
             self.changed.notify_all()
         return True
 
+    def restart_screencast(self) -> None:
+        self.browser.post("Page.stopScreencast", session_id=self.session_id)
+        self.browser.post("Page.startScreencast", {"format": "jpeg", "quality": _QUALITY},
+                          session_id=self.session_id)
+
     def unblock(self) -> None:
         if self.blocked is not None:
             self.blocked = None
@@ -155,6 +161,9 @@ class Tab:
         if event.method == "Target.targetInfoChanged" and isinstance(info, dict) and info.get("targetId") == self.id:
             url, title = info.get("url"), info.get("title")
             self.describe(url if isinstance(url, str) else "", title if isinstance(title, str) else "")
+            with self.changed:
+                if self.viewers and info.get("attached"):
+                    self.restart_screencast()
         elif event.method in _LOADED:
             _worker.submit(self._refresh)
         elif event.method in _GONE and (params.get("targetId") == self.id or params.get("sessionId") == self.session_id):
