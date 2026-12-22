@@ -177,39 +177,42 @@ export const useSessionStore = defineStore('session', {
       }
     },
 
+    newThreadPanel(type: string): { projectId: number | null } | null {
+      if (this.panelThreadId === NEW_THREAD_ID && this.panelType === type) {
+        return { projectId: this.newThreadProject };
+      }
+      return null;
+    },
+
     async sendMessage(
       text: string,
-      files: File[] = [],
-      threadId: number | null = null,
-      type: string = ConfigType.USER,
+      files: File[],
+      threadId: number,
+      type: string,
+      panel: { projectId: number | null } | null,
     ): Promise<void> {
       if (!text && !files.length) return;
       const body = text || FILE_PLACEHOLDER;
-      if (threadId != null) mountSendEcho(body, threadId, type, files);
+      mountSendEcho(body, threadId, type, files);
       const onFailure = (): void => this._onSendFailure(threadId, type);
-      const projectId = this.newThreadProject;
-      const result = await getWebSocket().send(body, onFailure, files, threadId, type);
-      if (threadId === NEW_THREAD_ID) clearSendEcho(threadId, type);
-      if (threadId === NEW_THREAD_ID && result && !result.queued) {
-        const stillOpen = this.panelThreadId === NEW_THREAD_ID && this.panelType === type;
-        if (stillOpen && this.newThreadProject === projectId) this.openThreadPanel(result.thread_id, type);
-        if (projectId != null) await this.setThreadProject(result.thread_id, type, projectId);
+      const result = await getWebSocket().send(body, onFailure, files, threadId, type, panel?.projectId ?? null);
+      if (threadId !== NEW_THREAD_ID) {
+        if (result?.queued) {
+          await usePendingStore().refresh(type);
+          clearSendEcho(threadId, type);
+        }
         return;
       }
-      if (threadId == null || threadId === NEW_THREAD_ID) {
-        if (!result) return;
-        this.listArchived = false;
-        return;
-      }
-      if (result?.queued) {
-        await usePendingStore().refresh(type);
-        clearSendEcho(threadId, type);
-      }
+      clearSendEcho(threadId, type);
+      if (!result) return;
+      this.listArchived = false;
+      if (result.queued) return;
+      if (panel && this.newThreadPanel(type)?.projectId === panel.projectId) this.openThreadPanel(result.thread_id, type);
     },
 
-    _onSendFailure(threadId: number | null, type: string): void {
+    _onSendFailure(threadId: number, type: string): void {
       console.warn('[Session] Send failed:', threadId, type);
-      if (threadId != null) clearSendEcho(threadId, type);
+      clearSendEcho(threadId, type);
     },
 
     async _finishTurn(turnId: number, type: string = ConfigType.USER): Promise<void> {
@@ -342,6 +345,7 @@ export const useSessionStore = defineStore('session', {
       this.panelTitle = '';
       this.panelDelegate = null;
       this.panelDelegateTitle = '';
+      this.newThreadProject = null;
     },
 
     showList(archived: boolean): void {

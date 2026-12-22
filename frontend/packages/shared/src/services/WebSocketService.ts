@@ -1,7 +1,6 @@
 import type { GetHost } from './types';
 import { ApiClient, redirectToLogin } from './ApiClient';
 import { clearTokens, getAccessToken, isAppMode } from './authTokens';
-import { ConfigType } from '../config/configType';
 
 export interface WsMessageEvent {
   type: 'message';
@@ -385,31 +384,33 @@ export class WebSocketService {
 
   send(
     text: string,
-    onSendFailure: () => void = () => {
-    },
-    files: File[] = [],
-    threadId: number | null = null,
-    type: string = ConfigType.USER,
+    onSendFailure: () => void,
+    files: File[],
+    threadId: number,
+    type: string,
+    projectId: number | null,
   ): Promise<TurnSendResult | null> {
     if (!this.isConnected) {
       onSendFailure();
       return Promise.resolve(null);
     }
-    return this.postChat(text, files, threadId, onSendFailure, type);
+    return this.postChat(text, files, threadId, onSendFailure, type, projectId);
   }
 
   private postChat(
     text: string,
     files: File[],
-    threadId: number | null,
+    threadId: number,
     onSendFailure: () => void,
-    type: string = ConfigType.USER,
+    type: string,
+    projectId: number | null,
   ): Promise<TurnSendResult | null> {
     const form = new FormData();
     form.append('text', text);
     form.append('type', type);
+    if (projectId != null) form.append('project_id', String(projectId));
     for (const file of files) form.append('files', file, file.name);
-    const path = `/api/threads/${threadId ?? -1}`;
+    const path = `/api/threads/${threadId}`;
     return this.http
       .upload<{ result: TurnSendResult }>(path, form)
       .then((body) => body.result)
