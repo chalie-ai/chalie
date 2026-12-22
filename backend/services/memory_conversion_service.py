@@ -55,7 +55,7 @@ def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     return row is not None
 
 
-def _day(value: str, record_id: str, field: str) -> str:
+def _day(value: str, record_id: str, field: str, user_id: int) -> str:
     if not value.strip():
         logger.error("%s record %s carries no %s", _LOG, record_id, field)
         return _NO_DATE
@@ -63,7 +63,7 @@ def _day(value: str, record_id: str, field: str) -> str:
     if parsed == PARSE_SENTINEL:
         logger.error("%s record %s has an unreadable %s: %r", _LOG, record_id, field, value)
         return _NO_DATE
-    return to_local(parsed).strftime("%Y-%m-%d")
+    return to_local(parsed, user_id).strftime("%Y-%m-%d")
 
 
 def render_fact(
@@ -72,14 +72,15 @@ def render_fact(
     contents: str,
     created_at: str,
     last_updated_at: str,
+    user_id: int,
 ) -> str:
-    created = _day(created_at, record_id, "created_at")
-    updated = _day(last_updated_at, record_id, "last_updated_at")
+    created = _day(created_at, record_id, "created_at", user_id)
+    updated = _day(last_updated_at, record_id, "last_updated_at", user_id)
     return f"fact {record_id} ({created}, updated {updated}) {subject}: {contents}"
 
 
-def render_episode(record_id: str, contents: str, cues: str, created_at: str) -> str:
-    episode = f"episode {record_id} ({_day(created_at, record_id, 'created_at')}) {contents}"
+def render_episode(record_id: str, contents: str, cues: str, created_at: str, user_id: int) -> str:
+    episode = f"episode {record_id} ({_day(created_at, record_id, 'created_at', user_id)}) {contents}"
     if cues.strip():
         return f"{episode}\ncues: {cues}"
     return episode
@@ -211,10 +212,10 @@ class MemoryConversionService:
             records: list[str] = []
             if _has_table(conn, "memory_graph"):
                 for rid, subject, contents, created, updated in _rows(conn, _GRAPH_SQL):
-                    records.append(render_fact(rid, subject, contents, created, updated))
+                    records.append(render_fact(rid, subject, contents, created, updated, self._user_id))
             if _has_table(conn, "memory_map"):
                 for rid, contents, cues, created in _rows(conn, _MAP_SQL):
-                    records.append(render_episode(rid, contents, cues, created))
+                    records.append(render_episode(rid, contents, cues, created, self._user_id))
             return records
         except sqlite3.Error as exc:
             logger.error("%s cannot read the records of %s: %s", _LOG, path, exc)
