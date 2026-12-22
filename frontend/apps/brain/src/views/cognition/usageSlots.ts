@@ -6,6 +6,7 @@ export interface BucketValue {
 }
 
 export interface SlotRow {
+  bucket: string;
   label: string;
   input: number;
   output: number;
@@ -41,52 +42,6 @@ export function fmtTokens(n: number): string {
   return String(n);
 }
 
-function buildHourSlots(bm: Record<string, BucketValue>): SlotRow[] {
-  return Object.entries(bm)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => ({ label: k.slice(11, 16), input: v.input, output: v.output }));
-}
-
-function buildDaySlots(bm: Record<string, BucketValue>, today: string): SlotRow[] {
-  const slots: SlotRow[] = [];
-  for (let h = 0; h < 24; h++) {
-    const hh = String(h).padStart(2, '0');
-    const key = `${today}T${hh}:00:00`;
-    const d = bm[key] ?? { input: 0, output: 0 };
-    slots.push({ label: `${hh}:00`, input: d.input, output: d.output });
-  }
-  return slots;
-}
-
-function buildWeekSlots(bm: Record<string, BucketValue>, now: Date): SlotRow[] {
-  const slots: SlotRow[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(now);
-    d.setUTCDate(d.getUTCDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    const dd = String(d.getUTCDate()).padStart(2, '0');
-    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const label = `${DAY_NAMES[d.getUTCDay()]} ${dd}/${mm}`;
-    const data = bm[key] ?? { input: 0, output: 0 };
-    slots.push({ label, input: data.input, output: data.output });
-  }
-  return slots;
-}
-
-function buildMonthSlots(bm: Record<string, BucketValue>, now: Date): SlotRow[] {
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth();
-  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const slots: SlotRow[] = [];
-  for (let day = 1; day <= daysInMonth; day++) {
-    const key = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const label = `${String(day).padStart(2, '0')} ${MONTH_NAMES[month]}`;
-    const d = bm[key] ?? { input: 0, output: 0 };
-    slots.push({ label, input: d.input, output: d.output });
-  }
-  return slots;
-}
-
 function buildLifetimeSlots(bm: Record<string, BucketValue>, now: Date): SlotRow[] {
   const keys = Object.keys(bm).sort();
   if (keys.length === 0) return [];
@@ -105,7 +60,7 @@ function buildLifetimeSlots(bm: Record<string, BucketValue>, now: Date): SlotRow
     const mk = `${y}-${String(m).padStart(2, '0')}`;
     const label = `${MONTH_NAMES[m - 1]} ${String(y).slice(2)}`;
     const d = monthAgg[mk] ?? { input: 0, output: 0 };
-    slots.push({ label, input: d.input, output: d.output });
+    slots.push({ bucket: mk, label, input: d.input, output: d.output });
     if (++m > 12) {
       m = 1;
       y++;
@@ -114,18 +69,27 @@ function buildLifetimeSlots(bm: Record<string, BucketValue>, now: Date): SlotRow
   return slots;
 }
 
+function bucketLabel(window: UsageWindow, bucket: string): string {
+  if (window === 'hour' || window === 'day') return bucket.slice(11, 16);
+  const [y, mm, dd] = bucket.split('-');
+  if (window === 'week') {
+    const day = new Date(Date.UTC(Number(y), Number(mm) - 1, Number(dd))).getUTCDay();
+    return `${DAY_NAMES[day]} ${dd}/${mm}`;
+  }
+  return `${dd} ${MONTH_NAMES[Number(mm) - 1]}`;
+}
+
 export function buildTableSlots(
   bm: Record<string, BucketValue>,
   window: UsageWindow,
+  periods: string[],
   today: string,
 ): SlotRow[] {
-  const now = new Date(`${today}T00:00:00Z`);
-  if (window === 'hour') return buildHourSlots(bm);
-  if (window === 'day') return buildDaySlots(bm, today);
-  if (window === 'week') return buildWeekSlots(bm, now);
-  if (window === 'month') return buildMonthSlots(bm, now);
-  if (window === 'lifetime') return buildLifetimeSlots(bm, now);
-  return [];
+  if (window === 'lifetime') return buildLifetimeSlots(bm, new Date(`${today}T00:00:00Z`));
+  return periods.map((bucket) => {
+    const d = bm[bucket] ?? { input: 0, output: 0 };
+    return { bucket, label: bucketLabel(window, bucket), input: d.input, output: d.output };
+  });
 }
 
 export function tableHeaderFor(window: UsageWindow): string {

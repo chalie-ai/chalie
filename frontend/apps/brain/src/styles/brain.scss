@@ -655,14 +655,18 @@ input[type='checkbox'] {
 }
 
 .stat-value {
-  overflow: hidden;
   font-size: 22px;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.02em;
   color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.stat-value.stat-text {
+  font-size: 1rem;
+  line-height: 1.3;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
 }
 
 .stat-label { font-size: var(--fs-body); color: var(--muted); margin-top: 2px; }
@@ -1396,8 +1400,8 @@ input[type='checkbox'] {
   .doc-group-tabs { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
   .filter-tab,
   .group-tab { flex-shrink: 0; }
-  .filter-tabs { gap: 2px; }
-  .filter-tab { padding: 6px 8px; }
+  .filter-tabs { gap: 0; }
+  .filter-tab { padding: 6px 4px; }
 
   .segmented { gap: 0; }
   .seg-btn { padding: 0 var(--space-sm); }

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, cast
 
 from models.llm_call_log import LlmCallLog
@@ -16,15 +16,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_WINDOW_OFFSETS = {
-    'hour':     '-1 hour',
-    'day':      '-1 day',
-    'week':     '-7 days',
-    'month':    '-30 days',
-    'lifetime': None,
-}
+_WINDOW_PERIODS = {'day': 24, 'week': 7, 'month': 30}
 
-VALID_WINDOWS = frozenset(_WINDOW_OFFSETS)
+VALID_WINDOWS = frozenset((*_WINDOW_PERIODS, 'hour', 'lifetime'))
 
 
 class LlmLogService:
@@ -47,24 +41,56 @@ class LlmLogService:
     @staticmethod
     def token_usage(window: str, viewer_id: int, user_id: int | None = None, all_accounts: bool = False) -> dict[str, object]:
         local_now = utc_now().astimezone(get_timezone(viewer_id))
-        bucket_fmt = "%Y-%m-%dT%H:00:00" if window in ('hour', 'day') else "%Y-%m-%d"
-        entries = LlmLogService._usage_buckets(bucket_fmt, _WINDOW_OFFSETS[window], user_id, all_accounts, local_now)
+        cutoff, periods = LlmLogService._window_periods(window, local_now)
+        entries = LlmLogService._usage_buckets(window in ('hour', 'day'), cutoff, user_id, all_accounts, local_now)
+        if not periods:
+            periods = sorted({cast(str, e['bucket']) for e in entries}, key=datetime.fromisoformat)
         return {
             'generated_at': local_now.isoformat(),
             'window': window,
+            'periods': periods,
             'summary': LlmLogService._summarize(entries, user_id, all_accounts, local_now),
             'entries': entries,
         }
 
     @staticmethod
+    def _window_periods(window: str, local_now: datetime) -> tuple[str | None, list[str]]:
+        if window == 'lifetime':
+            return None, []
+        if window == 'hour':
+            return format_date(local_now.astimezone(timezone.utc) - timedelta(hours=1), "%Y-%m-%d %H:%M:%S"), []
+        count = _WINDOW_PERIODS[window]
+        if window == 'day':
+            starts: dict[str, datetime] = {}
+            moment = local_now.astimezone(timezone.utc)
+            moment = moment.replace(minute=moment.minute // 15 * 15, second=0, microsecond=0)
+            bucket = LlmLogService._bucket(local_now, True)
+            while bucket in starts or len(starts) < count:
+                starts[bucket] = moment
+                moment -= timedelta(minutes=15)
+                bucket = LlmLogService._bucket(moment.astimezone(local_now.tzinfo), True)
+            return format_date(min(starts.values()), "%Y-%m-%d %H:%M:%S"), list(reversed(starts))
+        midnight = LlmLogService._local_midnight(local_now)
+        days = [midnight - timedelta(days=i) for i in reversed(range(count))]
+        return format_date(days[0], "%Y-%m-%d %H:%M:%S"), [LlmLogService._bucket(day, False) for day in days]
+
+    @staticmethod
+    def _local_midnight(local_now: datetime) -> datetime:
+        return local_now.replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
+
+    @staticmethod
+    def _bucket(moment: datetime, hourly: bool) -> str:
+        return moment.replace(minute=0, second=0, microsecond=0).isoformat() if hourly else moment.strftime("%Y-%m-%d")
+
+    @staticmethod
     def _usage_buckets(
-        bucket_fmt: str, offset: str | None, user_id: int | None, all_accounts: bool, local_now: datetime,
+        hourly: bool, cutoff: str | None, user_id: int | None, all_accounts: bool, local_now: datetime,
     ) -> list[dict[str, object]]:
         conditions: list[str] = []
         params: list[object] = []
-        if offset is not None:
-            conditions.append("created_at >= datetime('now', ?)")
-            params.append(offset)
+        if cutoff is not None:
+            conditions.append("created_at >= ?")
+            params.append(cutoff)
         if user_id is not None and not all_accounts:
             conditions.append("user_id = ?")
             params.append(user_id)
@@ -83,7 +109,7 @@ class LlmLogService:
         )
         totals: dict[tuple[str, str], dict[str, object]] = {}
         for row in cursor.fetchall():
-            bucket = parse_utc(cast(str, row["slot"])).astimezone(local_now.tzinfo).strftime(bucket_fmt)
+            bucket = LlmLogService._bucket(parse_utc(cast(str, row["slot"])).astimezone(local_now.tzinfo), hourly)
             model = cast(str, row["model"])
             entry = totals.setdefault((bucket, model), {"model": model, "tokens_input": 0, "tokens_output": 0, "tokens_cache": 0})
             entry["tokens_input"] = cast(int, entry["tokens_input"]) + int(row["tokens_input"])
@@ -97,9 +123,8 @@ class LlmLogService:
 
     @staticmethod
     def _tokens_today(user_id: int | None, all_accounts: bool, local_now: datetime) -> int:
-        midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
         conditions = ["created_at >= ?"]
-        params: list[object] = [format_date(midnight, "%Y-%m-%d %H:%M:%S")]
+        params: list[object] = [format_date(LlmLogService._local_midnight(local_now), "%Y-%m-%d %H:%M:%S")]
         if user_id is not None and not all_accounts:
             conditions.append("user_id = ?")
             params.append(user_id)

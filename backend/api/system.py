@@ -270,7 +270,7 @@ class ObservabilityToolsResource(Resource):
 @system_ns.route("/observability/token-usage")
 class ObservabilityTokenUsageResource(Resource):
     @require_auth
-    @system_ns.param("window", "hour | day | week | month | lifetime (default day)", _in="query")
+    @system_ns.param("window", "hour (last 60 minutes) | day (latest 24 hours) | week (latest 7 days) | month (latest 30 days) | lifetime (default day)", _in="query")
     @system_ns.param("account", "user id or 'all' — master only; defaults to the master's own usage", _in="query")
     @system_ns.response(200, "Token usage (opaque service-owned body)")
     @system_ns.response(422, "Invalid window", model=_S["Error"])
