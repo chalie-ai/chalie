@@ -4,7 +4,6 @@ import type { UsageResponse } from '../../api/cognition';
 import { cognition } from '../../api/cognition';
 import { accounts, type Account } from '../../api/accounts';
 import { useAccountStore } from '@chalie/shared';
-import { capitalize } from '../../utils/format';
 import { useAsyncResource, LoadingSkeleton } from '@chalie/shared';
 import EmptyState from '../../ui/EmptyState.vue';
 import { type UsageWindow, type BucketValue, type SlotRow, fmtTokens, buildTableSlots, tableHeaderFor } from './usageSlots';
@@ -74,13 +73,29 @@ const bucketMap = computed((): Record<string, BucketValue> => {
 
 const windowLabels: Record<UsageWindow, string> = {
   hour: 'Last Hour',
-  day: 'Last 24h',
+  day: 'Last 24 Hours',
   week: 'Last 7 Days',
   month: 'Last 30 Days',
   lifetime: 'All Time',
 };
 
-const summaryCards = computed(() => {
+const windowTabLabels: Record<UsageWindow, string> = {
+  hour: 'Hour',
+  day: '24 hours',
+  week: '7 days',
+  month: '30 days',
+  lifetime: 'Lifetime',
+};
+
+const usageWindows = Object.keys(windowTabLabels) as UsageWindow[];
+
+interface SummaryCard {
+  value: string;
+  label: string;
+  text?: boolean;
+}
+
+const summaryCards = computed((): SummaryCard[] => {
   const rawSummary = data.value?.summary ?? {};
   return [
     {
@@ -91,8 +106,8 @@ const summaryCards = computed(() => {
       value: rawSummary.cache_hit_pct == null ? 'N/A' : `${rawSummary.cache_hit_pct}%`,
       label: 'Cache Hit Rate',
     },
-    { value: fmtTokens(rawSummary.tokens_today ?? 0), label: 'Today (UTC)' },
-    { value: rawSummary.most_active_model || '—', label: 'Top Model' },
+    { value: fmtTokens(rawSummary.tokens_today ?? 0), label: 'Today' },
+    { value: rawSummary.most_active_model || '—', label: 'Top Model', text: true },
   ];
 });
 
@@ -103,35 +118,47 @@ interface ChartBar {
   output: number;
 }
 
+const tableSlots = computed((): SlotRow[] => {
+  const usage = data.value;
+  if (!usage) return [];
+  return buildTableSlots(
+    bucketMap.value,
+    usageWindow.value,
+    usage.periods,
+    usage.generated_at.slice(0, 10),
+  );
+});
+
 const chartData = computed((): ChartBar[] => {
-  return Object.entries(bucketMap.value)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([bucket, v]) => ({
-      bucket,
-      label:
-        usageWindow.value === 'hour' || usageWindow.value === 'day'
-          ? bucket.slice(11, 16)
-          : bucket.slice(5, 10),
-      input: v.input,
-      output: v.output,
-    }));
+  if ((data.value?.entries ?? []).length === 0) return [];
+  return tableSlots.value.map((s) => ({
+    bucket: s.bucket,
+    label:
+      usageWindow.value === 'week' || usageWindow.value === 'month'
+        ? s.bucket.slice(5, 10)
+        : s.label,
+    input: s.input,
+    output: s.output,
+  }));
 });
 
 const chartLabel = computed((): string => {
   const chart = chartData.value;
   if (chart.length === 0) return '';
   const tokensOf = (d: ChartBar): number => d.input + d.output;
-  const total = chart.reduce((sum, d) => sum + tokensOf(d), 0);
+  const drawn = chart.reduce((sum, d) => sum + tokensOf(d), 0);
+  const total = data.value?.summary?.total_tokens ?? drawn;
+  const cached = total - drawn;
   const peak = chart.reduce((top, d) => (tokensOf(d) > tokensOf(top) ? d : top));
   const bars = chart.length === 1 ? '1 bar' : `${chart.length} bars`;
   const period = windowLabels[usageWindow.value].toLowerCase();
   return (
-    `Bar chart of tokens used, ${period}: ${fmtTokens(total)} in total across ${bars}. ` +
-    `Highest bar: ${peak.label}, ${fmtTokens(tokensOf(peak))} tokens.`
+    `Bar chart of input and output tokens, ${period}, ${bars}. ` +
+    `Highest bar: ${peak.label}, ${fmtTokens(tokensOf(peak))} tokens. ` +
+    `Total: ${fmtTokens(total)} tokens` +
+    (cached > 0 ? `, including ${fmtTokens(cached)} cached tokens not shown in the bars.` : '.')
   );
 });
-
-const tableSlots = computed((): SlotRow[] => buildTableSlots(bucketMap.value, usageWindow.value));
 
 const tableHeader = computed((): string => tableHeaderFor(usageWindow.value));
 
@@ -143,18 +170,21 @@ interface ChartColumn {
   showLabel: boolean;
 }
 
-const MAX_AXIS_LABELS = 8;
+const MAX_AXIS_LABELS = 7;
+const MAX_LIFETIME_AXIS_LABELS = 6;
 
 const chartColumns = computed((): ChartColumn[] => {
   const chart = chartData.value;
   const maxVal = Math.max(...chart.map((d) => d.input + d.output), 1);
-  const showEvery = Math.ceil(chart.length / MAX_AXIS_LABELS);
+  const maxLabels = usageWindow.value === 'lifetime' ? MAX_LIFETIME_AXIS_LABELS : MAX_AXIS_LABELS;
+  const showEvery = Math.ceil(chart.length / maxLabels);
+  const margin = Math.floor((showEvery - 1) / 2);
   return chart.map((d, i) => ({
     bucket: d.bucket,
     label: d.label,
     inputPct: (d.input / maxVal) * 100,
     outputPct: (d.output / maxVal) * 100,
-    showLabel: i % showEvery === 0,
+    showLabel: i % showEvery === margin && chart.length - 1 - i >= margin,
   }));
 });
 </script>
@@ -166,13 +196,13 @@ const chartColumns = computed((): ChartColumn[] => {
     <div class="records-controls">
       <div id="usageWindowTabs" class="filter-tabs">
         <button
-          v-for="w in ['hour', 'day', 'week', 'month', 'lifetime'] as const"
+          v-for="w in usageWindows"
           :key="w"
           class="filter-tab"
           :class="{ active: w === usageWindow }"
           @click="selectWindow(w)"
         >
-          {{ capitalize(w) }}
+          {{ windowTabLabels[w] }}
         </button>
       </div>
       <select
@@ -191,7 +221,7 @@ const chartColumns = computed((): ChartColumn[] => {
     <div class="stat-grid">
       <div v-for="card in summaryCards" :key="card.label" class="stat-card">
         <div class="lbl">{{ card.label }}</div>
-        <div class="stat-value" :title="card.value">{{ card.value }}</div>
+        <div class="stat-value" :class="{ 'stat-text': card.text }">{{ card.value }}</div>
       </div>
     </div>
 
@@ -200,7 +230,7 @@ const chartColumns = computed((): ChartColumn[] => {
         <span class="legend-output">Output</span>
         <span class="legend-input">Input</span>
       </div>
-      <div class="usage-chart" role="img" :aria-label="chartLabel">
+      <div class="usage-chart" role="img" :aria-label="chartLabel" :style="{ '--columns': chartColumns.length }">
         <div v-for="col in chartColumns" :key="col.bucket" class="usage-col">
           <div class="usage-stack">
             <span class="bar-output" :style="{ height: `${col.outputPct}%` }" />
@@ -220,7 +250,7 @@ const chartColumns = computed((): ChartColumn[] => {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="slot in tableSlots" :key="slot.label">
+        <tr v-for="slot in tableSlots" :key="slot.bucket">
           <td>{{ slot.label }}</td>
           <td class="num">{{ (slot.input || 0).toLocaleString() }}</td>
           <td class="num">{{ (slot.output || 0).toLocaleString() }}</td>
