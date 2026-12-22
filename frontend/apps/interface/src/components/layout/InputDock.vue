@@ -457,7 +457,7 @@ onBeforeUnmount(() => {
             placeholder="Message Chalie"
             rows="1"
             @keydown="onTextareaKeydown"
-            @focus="skills.load()"
+            @focus="skills.ensureLoaded()"
             @scroll="syncBackdrop"
             @input="syncBackdrop"
           ></textarea>
