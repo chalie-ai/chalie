@@ -1,24 +1,3 @@
-"""ScheduleParamsBag — the typed input contract of the ``schedule`` ability.
-
-The multi-action shape: the router reads ``action`` once and fans out to the
-per-action leaf; ``run()`` narrows back to a leaf via ``isinstance``. ``ScheduleUpdateParams`` SUBCLASSES
-``ScheduleCreateParams``: update is a compose (cancel + create), so its leaf
-carries every create field plus the target ``item_id`` — one validation path
-for both actions, and an update bag IS a create bag wherever the create
-handler needs one.
-
-The create-side validation lives here in full — message shape, ``start_at``
-parsing, crontab-field normalisation, ``validate_cron`` — because an illegal
-cron or an unparseable timestamp is a bad PARAMETER, not a runtime failure.
-Building the bag at the seam therefore rejects an illegal replacement BEFORE
-``run()`` can cancel the row being updated: the update path's
-validate-before-cancel invariant, held structurally. This is the first bag
-importing from ``services`` — ``validate_cron`` stays the one source of the
-crontab shape rule, and ``parse_local`` / ``utc_now`` define what a legal
-``start_at`` means; duplicating either here would drift. All three modules
-are leaf utilities (stdlib + each other only), so no import cycle is possible.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -29,14 +8,12 @@ from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from services.cron_schedule import validate_cron
-from services.locale_service import parse_local
 from services.time_utils import utc_now
 
 _ACTIONS = ("create", "list", "search", "cancel", "update", "enable", "disable")
 
 
 def _message(params: dict[str, object]) -> str | ToolResult:
-    """The create/update prompt text: required, non-blank, at most 1000 chars."""
     raw = params.get(Keys.message)
     message = raw.strip() if isinstance(raw, str) else ""
     if not message:
@@ -55,11 +32,6 @@ def _message(params: dict[str, object]) -> str | ToolResult:
 
 
 def _start_at(params: dict[str, object]) -> datetime | ToolResult:
-    """``start_at`` is a plain LOCAL wall-clock ISO string — the model takes the
-    date and time from the stamp on the current message (e.g. ``[Fri 2026-09-04
-    10:12]`` → ``2026-09-04T10:12:00``: user-local wall clock, seconds ``:00``,
-    no timezone suffix) and never converts timezones itself. Optional; defaults
-    to local now when omitted."""
     raw = ParamBag.str_default(params, Keys.start_at, default="")
     if isinstance(raw, ToolResult):
         return raw
@@ -67,7 +39,7 @@ def _start_at(params: dict[str, object]) -> datetime | ToolResult:
     if not text:
         return utc_now()
     try:
-        return parse_local(text)
+        return datetime.fromisoformat(text)
     except (ValueError, TypeError) as parse_err:
         return ToolResult.err(
             f"Could not understand start_at {text!r}: {parse_err}",
@@ -83,15 +55,6 @@ def _start_at(params: dict[str, object]) -> datetime | ToolResult:
 
 
 def _cron_field(params: dict[str, object], key: str) -> str:
-    """Read one crontab field (``minute``/``hour``/``day``/``month``/``weekday``)
-    as a string expression; an omitted, null, or blank field means ``*`` (every).
-
-    A weak model may emit the field as a JSON number (``5``) or a string
-    (``"*/5"``); both are normalised to the trimmed string form here — a
-    whole-number float like ``5.0`` is folded to ``"5"`` so it never stringifies
-    as ``"5.0"``. Crontab-shape validity (range, malformed token) is enforced
-    afterwards by ``validate_cron``, the single source of truth for the shape.
-    """
     raw = params.get(key)
     if raw is None:
         return "*"
@@ -104,8 +67,6 @@ def _cron_field(params: dict[str, object], key: str) -> str:
 def _create_fields(
     params: dict[str, object],
 ) -> tuple[str, datetime, str, str, str, str, str] | ToolResult:
-    """Validate + coerce the shared create/update inputs; returns the error
-    ``ToolResult`` for the first illegal one. Pure — no DB access."""
     message = _message(params)
     if isinstance(message, ToolResult):
         return message
@@ -136,10 +97,6 @@ def _create_fields(
 
 
 def _target(params: dict[str, object], *, verb: str) -> tuple[str, str] | ToolResult:
-    """The id-or-message target of a mutating action (cancel/enable/disable):
-    ``item_id`` (exact) or ``message`` (fuzzy) — at least one must be
-    non-blank; the one not given comes back as ``""``. ``verb`` names the
-    operation in the error so cancel/enable/disable each read naturally."""
     raw_id = ParamBag.str_default(params, Keys.item_id, default="")
     if isinstance(raw_id, ToolResult):
         return raw_id
@@ -191,11 +148,6 @@ class ScheduleParamsBag(ParamBag):
 
 @dataclass(frozen=True, slots=True)
 class ScheduleCreateParams(ScheduleParamsBag):
-    """The validated create inputs: ``message`` non-blank and at most 1000
-    chars; ``start_at`` already parsed to a datetime (local now when omitted);
-    the five crontab fields normalised string expressions that passed
-    ``validate_cron`` together."""
-
     message: str
     start_at: datetime
     minute: str
@@ -218,11 +170,6 @@ class ScheduleCreateParams(ScheduleParamsBag):
 
 @dataclass(frozen=True, slots=True)
 class ScheduleUpdateParams(ScheduleCreateParams):
-    """Every create field (update recreates the item from them) plus the
-    ``item_id`` of the row being replaced. The create fields are validated
-    FIRST, so an illegal replacement is reported before any target problem —
-    the same precedence the handler had."""
-
     item_id: str
 
     @classmethod
@@ -257,10 +204,6 @@ class ScheduleListParams(ScheduleParamsBag):
 
 @dataclass(frozen=True, slots=True)
 class ScheduleSearchParams(ScheduleParamsBag):
-    """``query`` — the semantic search text (pre-gated present by
-    ACTION_REQUIRED; the bag rejects the whitespace-only residue); ``limit`` —
-    max matching items, default 5, clamped into [1, 50]."""
-
     query: str
     limit: int
 

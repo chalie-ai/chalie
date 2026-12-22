@@ -1,25 +1,12 @@
-"""Response DTO for the scheduler endpoint group.
-
-Mirrors the field shape of the DTO this endpoint group replaced, so the wire
-format stays identical. Field renames DB → wire: ``cron_minute`` →
-``minute``, ``cron_hour`` → ``hour``, ``cron_dom`` → ``day``, ``cron_month``
-→ ``month``, ``cron_dow`` → ``weekday``. ``start_at`` is localized to the
-user's timezone for display (the DB always stores it as UTC).
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
 from typing import cast
 
-from pydantic import field_validator
-
 from models.scheduled_item import ScheduledItem
 from services.locale_service import format_date
 from .response import Response
 
-# ISO 8601 with offset — the localized wire format for start_at, matching the
-# format the frontend already parses for other localized timestamps.
 _LOCAL_ISO_FMT = "%Y-%m-%dT%H:%M:%S%z"
 
 
@@ -39,18 +26,12 @@ class SchedulerItem(Response):
     created_by_session: str | None
     created_at: datetime
 
-    @field_validator("start_at", mode="before")
-    @classmethod
-    def _localize(cls, value: object) -> object:
-        return format_date(value, _LOCAL_ISO_FMT, for_ui=True) if isinstance(value, str) else value
-
     @classmethod
     def from_model(cls, item: ScheduledItem) -> "SchedulerItem":
-        """Project a :class:`~models.scheduled_item.ScheduledItem` into this read DTO."""
         return cls(
             id=cast(int, item.id),
             message=item.message,
-            start_at=item.start_at,
+            start_at=format_date(item.start_at, item.user_id, fmt=_LOCAL_ISO_FMT),
             minute=item.cron_minute,
             hour=item.cron_hour,
             day=item.cron_dom,
