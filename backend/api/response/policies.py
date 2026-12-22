@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from .response import Response
 
 
@@ -21,7 +19,7 @@ class BlockedEntryResponse(Response):
     action_id: str
     context: str
     reason: str
-    created_at: datetime
+    created_at: str
 
 
 class PermissionOriginResponse(Response):

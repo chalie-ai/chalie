@@ -14,6 +14,7 @@ from models.tool_call import ToolCall
 from services.turn_compaction_service import COMPACTIONS
 from services.file_mapper_service import FileMapperService
 from services.llm_log_service import LlmLogService, VALID_WINDOWS
+from services.locale_service import format_date
 from services.time_utils import utc_now
 from services.update_service import UpdateService
 from utils.logger import LOG_FILE_PATH as _LOG_FILE_PATH
@@ -344,7 +345,7 @@ class ObservabilityWriteQueueResource(Resource):
             return error("Failed to retrieve write queue stats", 500)
 
 
-def _tail_error_lines() -> list[dict[str, object]]:
+def _tail_error_lines(user_id: int) -> list[dict[str, object]]:
     try:
         size = os.path.getsize(_LOG_FILE_PATH)
     except OSError:
@@ -366,7 +367,12 @@ def _tail_error_lines() -> list[dict[str, object]]:
             except ValueError:
                 continue
             if entry.get("level") in _ERROR_LEVELS:
-                errors.append({"timestamp": entry.get("timestamp", ""), "message": entry.get("message", "")})
+                errors.append(
+                    {
+                        "timestamp": format_date(entry.get("timestamp", ""), user_id) or "",
+                        "message": entry.get("message", ""),
+                    }
+                )
 
     errors.reverse()
     return errors[:_ERROR_CAP]
@@ -389,7 +395,7 @@ class ObservabilityErrorsResource(Resource):
                         timestamp=cast(str, e["timestamp"]),
                         message=cast(str, e["message"]),
                     )
-                    for e in _tail_error_lines()
+                    for e in _tail_error_lines(cast(int, g.user_id))
                 ],
             )
         except Exception as e:

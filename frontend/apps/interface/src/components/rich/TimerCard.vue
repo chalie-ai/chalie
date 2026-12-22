@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { webPlatformAdapter } from '@chalie/shared';
-import { formatClock, formatDuration } from '../../utils/time';
+import { formatClock, formatDuration, parseDate, wallClockNow } from '../../utils/time';
 
 export interface TimerPayload {
   id: string | number;
@@ -77,6 +77,7 @@ function startAlarm(): AlarmHandle {
 const title = (props.payload.title || props.synthesis || 'Timer').toString();
 const totalSeconds = Number(props.payload.duration_seconds) || 0;
 const startedAtMs = parseAnchor(props.createdAt);
+const anchorWallClock = parseDate(props.createdAt);
 const isInvalid = totalSeconds <= 0 || startedAtMs == null;
 
 const totalMs = isInvalid ? 0 : totalSeconds * 1_000;
@@ -114,12 +115,17 @@ function setProgress(p: number): void {
   ringOffset.value = RING_PATH_LENGTH * (1 - clamped);
 }
 
+function endClock(): string {
+  if (anchorWallClock == null || startedAtMs == null) return formatClock(new Date(wallClockNow().getTime() + (endsAtMs - Date.now())), { seconds: true });
+  return formatClock(new Date(anchorWallClock.getTime() + (endsAtMs - startedAtMs)), { seconds: true });
+}
+
 function update(): void {
   const remainingMs = pausedRemainingMs ?? endsAtMs - Date.now();
   const remainingSeconds = Math.max(0, Math.ceil(remainingMs / 1_000));
   setProgress(Math.min(1, 1 - remainingSeconds / totalSeconds));
   if (remainingMs > 0) {
-    timeHtml.value = `<b>${formatDuration(remainingSeconds)}</b> remaining · ends ${formatClock(new Date(endsAtMs), { seconds: true })}`;
+    timeHtml.value = `<b>${formatDuration(remainingSeconds)}</b> remaining · ends ${endClock()}`;
   }
 }
 
