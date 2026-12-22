@@ -17,6 +17,7 @@ from configs.channels.subtask_agent import (
     ScheduledSubtaskAgentConfig,
     UserSubtaskAgentConfig,
 )
+from configs.channels.project_summary import ProjectSummaryConfig
 from configs.channels.thread_gist import ThreadGistConfig
 from configs.channels.user import UserConfig
 from configs.channels.user_synthesis import UserSynthesisConfig
@@ -40,6 +41,7 @@ __all__ = [
     "EAMPConfig",
     "ExternalAgentSubtaskAgentConfig",
     "ProcessorConfig",
+    "ProjectSummaryConfig",
     "ScheduledConfig",
     "ScheduledSubtaskAgentConfig",
     "ThreadGistConfig",
