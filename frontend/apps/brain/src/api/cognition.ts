@@ -85,6 +85,8 @@ export interface UsageEntry {
 }
 
 export interface UsageResponse {
+  generated_at: string;
+  periods: string[];
   summary?: UsageSummary | null;
   entries?: UsageEntry[] | null;
   [key: string]: unknown;
