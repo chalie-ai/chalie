@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const activeDockKey = ref<string>('main');
+const drafts = new Map<string, string>();
 </script>
 
 <script setup lang="ts">
@@ -22,7 +23,6 @@ import { useVoiceStore } from '../../stores/voice';
 import { MAX_ATTACHMENTS, useAttachmentsStore } from '../../stores/attachments';
 import { useContextSizeStore } from '../../stores/contextSize';
 import { useCompactionStore } from '../../stores/compaction';
-import { lsGet, lsSet } from '../../utils/storage';
 import { providers, system } from '../../api';
 import type { Provider } from '../../api/providers';
 import ImageAttachStrip from '../upload/ImageAttachStrip.vue';
@@ -46,7 +46,7 @@ const props = withDefaults(defineProps<{ dockId: string; turnId?: number | null;
 
 const startsThread = props.turnId == null || props.turnId === NEW_THREAD_ID;
 
-const dockKey = props.turnId == null ? 'main' : `t${props.turnId}`;
+const dockKey = props.turnId == null ? 'main' : `${props.type}:${props.turnId}`;
 const isActiveDock = computed(() => activeDockKey.value === dockKey);
 function markActive(): void {
   activeDockKey.value = dockKey;
@@ -81,11 +81,9 @@ const sendBtnRef = ref<HTMLButtonElement | null>(null);
 const text = ref('');
 const blocks = ref<QuoteBlock[]>([]);
 
-const DRAFT_KEY = props.turnId == null ? 'chalie:draft' : `chalie:draft:t${props.turnId}`;
-const stored = lsGet(DRAFT_KEY);
-if (stored) loadMessage(stored);
+loadMessage(drafts.get(dockKey) ?? '');
 const draft = computed(() => encodeQuoteBlocks(blocks.value, text.value));
-watch(draft, (v) => lsSet(DRAFT_KEY, v));
+watch(draft, (v) => (v ? drafts.set(dockKey, v) : drafts.delete(dockKey)), { flush: 'sync' });
 
 function loadMessage(message: string): void {
   const parsed = parseQuoteBlocks(message);
@@ -145,6 +143,8 @@ const canSend = computed(
 );
 
 async function handleSend(): Promise<void> {
+  const { turnId, type } = readDomContext(footerRef.value);
+  const panel = session.newThreadPanel(type);
   if (dictating.value && isActiveDock.value) await voiceStore.toggleRecording();
   const trimmed = text.value.trim();
   const files = attachments.getFiles();
@@ -152,13 +152,11 @@ async function handleSend(): Promise<void> {
 
   if (!trimmed && quoted.length === 0 && files.length === 0) return;
 
-  const { turnId, type } = readDomContext(footerRef.value);
-
   text.value = '';
   blocks.value = [];
   await nextTick();
 
-  await session.sendMessage(encodeQuoteBlocks(quoted, trimmed), files, turnId, type);
+  await session.sendMessage(encodeQuoteBlocks(quoted, trimmed), files, turnId ?? NEW_THREAD_ID, type, panel);
   if (props.turnId == null) void loadSettings();
 
   attachments.clear();
