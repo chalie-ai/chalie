@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, cast
 
 from cron.base import ScheduledJob, llm_provider_configured
 from models.user import User
+from services.local_settings_service import LocalSettingsService
 
 if TYPE_CHECKING:
     from services.memory_hygiene_service import MemoryHygieneService
@@ -16,6 +17,7 @@ class MemoryHygieneJob(ScheduledJob):
     """Minute-aligned cron job for the nightly memory-hygiene tick."""
 
     name = "memory_hygiene"
+    switch = LocalSettingsService.MEMORY_HYGIENE
 
     def __init__(self) -> None:
         super().__init__()

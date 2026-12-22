@@ -40,6 +40,20 @@ pnpm build            # builds all apps; `pnpm typecheck` and `pnpm lint` before
 
 Frontend changes ship with the rebuilt `dist/` committed.
 
+### Local settings
+
+A throwaway test instance can switch off work it does not need, to use less memory and fewer model calls, through an optional `data/settings.json` at the install root (`data/settings.json` in a source checkout, `~/.chalie/app/data/settings.json` on an installed instance). `data/` is git-ignored and an update never replaces it, so the file survives updates. It is read once at start, so a change needs a restart. Every key is a boolean that defaults to `true`; a missing file or key keeps the default, and a file that is not valid JSON, is not an object, or holds an unknown key or a non-boolean value stops start-up with an error naming the file and the problem. Leave a key on whenever the thing you are testing depends on it.
+
+| Key | What `false` switches off | Default |
+|---|---|---|
+| `voice_synthesis` | Spoken versions of replies, after a reply or from the speaker button, which for a reply with no audio yet reports "Speech could not be generated for this message"; the speech model is never loaded and `text_to_speech` answers that the voice engine could not be loaded. Dictation is unaffected. | `true` |
+| `memory_hygiene` | The nightly memory hygiene run and the user synthesis rebuild that ends it. | `true` |
+| `project_summary` | The hourly project summary refresh. Projects keep the summary they have, and finished turns still queue a refresh for when it is switched back on. | `true` |
+
+```json
+{"voice_synthesis": false, "memory_hygiene": false, "project_summary": false}
+```
+
 ## Tests
 
 Three markers, three jobs (`backend/pytest.ini`): `unit` (deterministic, no external dependencies), `integration` (needs local services), `e2e` (live network).
