@@ -104,6 +104,11 @@ _LEVEL_BACKFILL = (
     "thinking_level)"
 )
 
+_LEVEL_NORMALIZE = (
+    "UPDATE main.threads SET thinking_level = 'medium' "
+    "WHERE thinking_level NOT IN ('none', 'low', 'medium', 'high', 'max', 'swarm')"
+)
+
 _MASTER_TABLE = "master_account"
 _USERS_TABLE = "users"
 _MASTER_BACKFILL = (
@@ -293,6 +298,8 @@ class VersionedDatabaseService:
                 conn, _SOURCE_SCHEMA, "transcript"
             ):
                 self._backfill_table(conn, "threads", _LEVEL_BACKFILL, source)
+            if "threads" in self._table_names(conn, "main"):
+                self._backfill_table(conn, "threads", _LEVEL_NORMALIZE, source)
             if _MASTER_TABLE in source_tables and _USERS_TABLE in self._table_names(
                 conn, "main"
             ):

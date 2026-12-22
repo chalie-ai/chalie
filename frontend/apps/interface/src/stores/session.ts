@@ -25,6 +25,7 @@ import {
   setTurnWorking,
   upsertTurnToSurfaces,
 } from '../utils/turnDom';
+import type { ThinkingLevel } from '../api/system';
 import { usePendingStore } from './pending';
 import { useNotificationsStore } from './notifications';
 import { registerPanelView, useBrowserStore } from './browser';
@@ -182,13 +183,14 @@ export const useSessionStore = defineStore('session', {
       files: File[] = [],
       threadId: number | null = null,
       type: string = ConfigType.USER,
+      thinkingLevel?: ThinkingLevel,
     ): Promise<void> {
       if (!text && !files.length) return;
       const body = text || FILE_PLACEHOLDER;
       if (threadId != null) mountSendEcho(body, threadId, type, files);
       const onFailure = (): void => this._onSendFailure(threadId, type);
       const projectId = this.newThreadProject;
-      const result = await getWebSocket().send(body, onFailure, files, threadId, type);
+      const result = await getWebSocket().send(body, onFailure, files, threadId, type, thinkingLevel);
       if (threadId === NEW_THREAD_ID) clearSendEcho(threadId, type);
       if (threadId === NEW_THREAD_ID && result && !result.queued) {
         const stillOpen = this.panelThreadId === NEW_THREAD_ID && this.panelType === type;

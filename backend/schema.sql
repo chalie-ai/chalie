@@ -253,7 +253,7 @@ CREATE TABLE IF NOT EXISTS threads (
     turn_id  INTEGER NOT NULL,
     summary  TEXT,
     provider_id    INTEGER,
-    thinking_level TEXT NOT NULL DEFAULT 'auto',
+    thinking_level TEXT NOT NULL DEFAULT 'medium',
     archived       INTEGER NOT NULL DEFAULT 0,
     project_id     INTEGER,
     read_row_id    INTEGER,
@@ -272,7 +272,6 @@ CREATE TABLE IF NOT EXISTS transcript (
     tool_call_id TEXT,
     tool_name   TEXT,
     internal    INTEGER DEFAULT 0,
-    deliberation_score REAL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     xml_migrated INTEGER NOT NULL DEFAULT 0,
     turn_id     INTEGER,
@@ -345,6 +344,20 @@ CREATE TABLE IF NOT EXISTS plan_tasks (
                   CHECK (status IN ('todo', 'in_progress', 'done', 'cancelled')),
     UNIQUE (transcript_id, position)
 );
+
+CREATE TABLE IF NOT EXISTS goals (
+    goal_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id    INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    name         TEXT    NOT NULL,
+    description  TEXT    NOT NULL,
+    status       TEXT    NOT NULL DEFAULT 'todo'
+                 CHECK (status IN ('todo', 'in_progress', 'done', 'cancelled')),
+    created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+    started_at   TEXT,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_goals_thread ON goals(thread_id, status);
 
 CREATE TABLE IF NOT EXISTS agents (
     agent_id           INTEGER PRIMARY KEY AUTOINCREMENT,

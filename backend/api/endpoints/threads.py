@@ -10,6 +10,7 @@ from flask.typing import ResponseReturnValue
 
 from api.endpoint import DocumentedResponse, Endpoint
 from api.request import Request
+from api.request.thread_send import ThreadSendRequest
 from api.response.response import Response
 from api.response.threads import ThreadSummary, ThreadBlock, TurnExecution, TurnSendResult, TurnStopResult
 from api.thread_page import ThreadPage
@@ -108,7 +109,13 @@ class ThreadsEndpoint(Endpoint):
         if not text:
             text = self._FILE_PLACEHOLDER
 
-        mp = MessageProcessor.deliver(scope.config, text, role="user", thread_id=thread_id, files=placed)
+        payload = ThreadSendRequest.model_validate({
+            "thinking_level": request.form.get("thinking_level"),
+        })
+        mp = MessageProcessor.deliver(
+            scope.config, text, role="user", thread_id=thread_id, files=placed,
+            thinking_level=payload.thinking_level,
+        )
         if mp is None:
             return TurnSendResult(queued=True, thread_id=thread_id).single()
         if mp.execution is None:

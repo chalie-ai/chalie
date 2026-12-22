@@ -30,6 +30,7 @@ const SENDER_WORDS: Record<string, { word: string; unnamed: string }> = {
   schedule: { word: 'schedule', unnamed: 'a schedule' },
   subagent: { word: 'subagent', unnamed: 'a subagent' },
   outside_agent: { word: 'outside agent', unnamed: 'an outside agent' },
+  goal_critic: { word: 'critic', unnamed: 'the critic' },
 };
 
 const fromThread = computed(() => props.message.reply_from?.kind === 'thread');

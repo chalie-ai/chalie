@@ -1,6 +1,6 @@
 [project]
 name = "chalie"
-version = "1.5.261217"
+version = "1.5.261228"
 description = "An open-source personal AI that runs on your own machine"
 requires-python = ">=3.11"
 
@@ -27,7 +27,7 @@ dependencies = [
     "python-docx>=1.1.0",
     "python-pptx>=1.0.0",
     # onnxruntime is the direct base dep: the CPU-only runtime wheel that
-    # every consumer (embeddings, the classifier heads, and voice)
+    # every consumer (embeddings and voice)
     # runs through the shared session factory (services/onnx_session.py).
     # Pinned explicitly rather than leaned on as a transitive pull — that
     # left it absent on some images, which hung /ready on the 'Waking up

@@ -28,6 +28,7 @@ class Channel(str, Enum):
     MEMORY_CONVERSION = "memory_conversion"
     USER_SYNTHESIS    = "user_synthesis"
     COMPACTION      = "compaction"
+    GOAL_CRITIC     = "goal_critic"
     DELEGATE_PIM_AGENT     = "delegate:pim_agent"
     DELEGATE_THREAD_GIST = "delegate:thread_gist"
     DELEGATE_BROWSER_AGENT = "delegate:browser_agent"
@@ -36,6 +37,7 @@ class Channel(str, Enum):
     DELEGATE_CODE_AGENT  = "delegate:code_agent"
     DELEGATE_ARTIFACT_AGENT = "delegate:artifact_agent"
     DELEGATE_SUBTASK_AGENT  = "delegate:subtask_agent"
+    DELEGATE_SWARM_REVIEW   = "delegate:swarm_review"
     DELEGATE_PROJECT_SUMMARY = "delegate:project_summary"
     EXTERNAL_AGENT = "external-agent"
 

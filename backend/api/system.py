@@ -109,7 +109,7 @@ class HealthResource(Resource):
 
 @health_ns.route("/ready")
 class ReadinessResource(Resource):
-    @health_ns.doc(description="Readiness probe — 200 only when SQLite, MemoryStore, embeddings, and ONNX are ready.")
+    @health_ns.doc(description="Readiness probe — 200 only when SQLite, MemoryStore, and embeddings are ready.")
     @health_ns.response(200, "Ready", model=_H["Readiness"])
     @health_ns.response(503, "Not ready", model=_H["Readiness"])
     @responds(Readiness, code=200)

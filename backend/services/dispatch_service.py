@@ -143,6 +143,7 @@ class DispatchService:
             should_stop=self.mp.turn_execution_service.should_stop,
             origin=self.mp.origin,
             summary=summary or "",
+            can_ask=self.mp.config.CAN_ASK,
         )
 
 

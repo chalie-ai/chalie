@@ -39,13 +39,14 @@ class BackgroundThread:
         self._source = source
         self._turn_key = turn_key
 
-    def run(self, text: str) -> MessageProcessor:
+    def run(self, text: str, *, metadata: dict[str, object] | None = None) -> MessageProcessor:
         from controllers.message_processor import MessageProcessor
 
         turn_id = self._load_turn_id()
         mp = MessageProcessor.process(
             self._config(),
             text,
+            metadata,
             turn_id=turn_id if turn_id is not None else -1,
         )
         mp.result()

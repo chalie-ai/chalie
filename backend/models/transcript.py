@@ -24,7 +24,7 @@ class Transcript(Model):
 
     __columns__: ClassVar[tuple[str, ...]] = (
         "id", "channel", "role", "content", "tool_call_id", "tool_name",
-        "internal", "deliberation_score", "created_at", "xml_migrated",
+        "internal", "created_at", "xml_migrated",
         "turn_id", "settled", "joined", "thread_id", "copied",
     )
 
@@ -38,7 +38,6 @@ class Transcript(Model):
     tool_call_id: str | None
     tool_name: str | None
     internal: int
-    deliberation_score: float | None
     created_at: str
     xml_migrated: int
     turn_id: int | None
@@ -118,6 +117,15 @@ class Transcript(Model):
         return int(row[0]) if row and row[0] is not None else None
 
     @classmethod
+    def last_user_start_id(cls, channel: str, turn_id: int) -> int | None:
+        row = cls._bound_connection().execute(
+            "SELECT MAX(id) FROM transcript WHERE channel = ? AND turn_id = ? "
+            "AND role = 'user' AND tool_call_id IS NULL AND joined = 0",
+            (channel, turn_id),
+        ).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
+    @classmethod
     def project_summary_rows(cls, project_id: int, above: int) -> list[Transcript]:
         rows = cls._bound_connection().execute(
             "SELECT transcript.* FROM transcript "
@@ -184,10 +192,6 @@ class Transcript(Model):
             .order_by("id ASC")
             .get()
         )
-
-    def set_deliberation_score(self, score: float) -> Self:
-        self.deliberation_score = score
-        return self.save()
 
     @classmethod
     def last_user_message_at(cls) -> str | None:
