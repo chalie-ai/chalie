@@ -11,7 +11,7 @@ from typing import cast
 from abilities._ability import Ability
 from abilities._result import ToolResult
 from contracts.params.review_window_params_bag import ReviewWindowParamsBag
-from services.locale_service import local_now
+from services.locale_service import local_now, to_local
 from services.time_formatter_service import TimeFormatterService
 from services.time_utils import parse_utc
 
@@ -28,6 +28,8 @@ class ReviewWindowAbility(Ability[TBag], ABC):
     """Base for the review tools that return DB rows within ±N minutes of an anchor."""
 
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": ("date_time",)}
+    _RECORDS: ClassVar[str]
+    _RETRY: ClassVar[str] = "Try a different timestamp"
 
     def run(self, params: TBag) -> ToolResult:
         date_time = params.date_time.strip()
@@ -43,10 +45,12 @@ class ReviewWindowAbility(Ability[TBag], ABC):
         anchor = parse_utc(date_time)
         if anchor == _PARSE_UTC_SENTINEL or not _ISO_WITH_OFFSET.search(date_time):
             return ToolResult.err(
-                f"The timestamp {date_time!r} is not in the expected format.",
+                "The timestamp is not in the expected format.",
                 code="invalid-time",
                 hint=self._iso_hint(),
             )
+
+        shown = to_local(anchor).isoformat()
 
         lo = self._bound(anchor - timedelta(minutes=buffer))
         hi = self._bound(anchor + timedelta(minutes=buffer))
@@ -66,13 +70,13 @@ class ReviewWindowAbility(Ability[TBag], ABC):
 
         if not records:
             return ToolResult.no_results(
-                hint=self._empty_hint(date_time, buffer),
-                anchor=date_time,
+                hint=self._empty_hint(shown, buffer),
+                anchor=shown,
                 buffer=buffer,
             )
 
         rows: "list[object]" = [self._row(rec, i) for i, rec in enumerate(records, start=1)]
-        return ToolResult.ok(rows, count=len(rows), anchor=date_time, buffer=buffer)
+        return ToolResult.ok(rows, count=len(rows), anchor=shown, buffer=buffer)
 
     def _buffer(self, params: TBag) -> int:
         return 5
@@ -88,16 +92,26 @@ class ReviewWindowAbility(Ability[TBag], ABC):
     def _row(self, rec: "dict[str, object]", ordinal: int) -> "dict[str, object]":
         ...
 
-    def _empty_hint(self, date_time: str, buffer: int) -> str:
+    def _empty_hint(self, shown: str, buffer: int) -> str:
         return (
-            f"No records found within ±{buffer} minutes of {date_time}. "
-            "Try a different timestamp."
+            f"No {self._RECORDS} found within ±{buffer} minutes of {shown}. "
+            f"{self._RETRY}: {self._iso_hint()}."
         )
+
+    def _date_time_parameter(self, covers: str) -> "dict[str, object]":
+        example = local_now().replace(minute=0, second=0, microsecond=0).isoformat()
+        return {
+            "type": "string",
+            "description": (
+                "ISO timestamp with the user's time zone offset to anchor the search "
+                f"(e.g. {example}). {covers} of this time will be returned."
+            ),
+        }
 
     @staticmethod
     def _iso_hint() -> str:
         return (
-            "use a full ISO timestamp with a UTC offset, e.g. "
+            "use a full ISO timestamp with the user's time zone offset, e.g. "
             f"{local_now().isoformat(timespec='seconds')}; "
             "times in results are shown in local time"
         )
@@ -105,4 +119,4 @@ class ReviewWindowAbility(Ability[TBag], ABC):
     @staticmethod
     def _ts(created_at: object) -> str:
         return TimeFormatterService.local(cast("str | None", created_at), fmt="%Y-%m-%d %H:%M:%S") \
-            or str(created_at or "")[:19]
+            or ""
