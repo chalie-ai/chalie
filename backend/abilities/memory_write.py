@@ -161,7 +161,7 @@ class MemoryWrite(Ability[MemoryWriteParamsBag]):
     def _save(user_id: int, item: MemoryWriteItem) -> str:
         happened_on = item.date
         if happened_on is None and item.memory_id is None:
-            happened_on = local_now().date().isoformat()
+            happened_on = local_now(user_id).date().isoformat()
         row_id, stored_on = MemoryRow.write(
             user_id,
             line=item.line,
