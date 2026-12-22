@@ -23,6 +23,8 @@ from services.time_utils import parse_utc, utc_now
 logger = logging.getLogger(__name__)
 
 _CODE_TTL_SECONDS = 300
+_CLIENT_ADDRESS_MAX_LOG_LEN = 64
+_USER_AGENT_MAX_LOG_LEN = 256
 
 
 def _hash_token(raw_token: str) -> str:
@@ -110,7 +112,9 @@ class AuthTokenService:
         store.setex(cache_key, remaining, str(user_id))
         return user_id
 
-    def refresh(self, raw_refresh: str) -> dict[str, object] | None:
+    def refresh(
+        self, raw_refresh: str, client_address: str, user_agent: str
+    ) -> dict[str, object] | None:
         refresh_hash = _hash_token(raw_refresh)
 
         with Database.transaction() as conn:
@@ -138,8 +142,11 @@ class AuthTokenService:
                     return self.issue(user_id, family=family)
                 self._drop_family(conn, family)
                 logger.warning(
-                    "[AuthToken] Rotated refresh token reused; family dropped: %s",
+                    "[AuthToken] Rotated refresh token reused; family dropped: "
+                    "family=%s client=%r user_agent=%r",
                     safe(family),
+                    safe(client_address)[:_CLIENT_ADDRESS_MAX_LOG_LEN],
+                    safe(user_agent)[:_USER_AGENT_MAX_LOG_LEN],
                 )
                 return None
 
