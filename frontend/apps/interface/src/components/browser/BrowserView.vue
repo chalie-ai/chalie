@@ -65,7 +65,6 @@ let touch: {
   scrolling: boolean;
 } | null = null;
 let composing = false;
-let keyboard = false;
 const held = new Map<string, KeyInput>();
 
 let pendingMove: MouseInput | null = null;
@@ -119,6 +118,7 @@ async function openStream(): Promise<void> {
     if (socket !== ws) return;
     socket = null;
     live.value = false;
+    showKeyboard(false);
     if (disposed) return;
     if (e.code >= 4000 && e.code <= 4999) ended.value = true;
     void browser.refresh();
@@ -151,6 +151,9 @@ function onServerMessage(text: string): void {
       socket?.close();
       return;
     case 'ping':
+      return;
+    case 'keyboard':
+      showKeyboard(msg.open);
       return;
     default:
       console.warn('[browser] unknown stream message ignored:', msg);
@@ -282,13 +285,15 @@ function focusPage(): void {
   keysRef.value?.focus({ preventScroll: true });
 }
 
-function setKeyboard(on: boolean): void {
-  keyboard = on;
+function showKeyboard(open: boolean): void {
   const keys = keysRef.value;
   if (!keys) return;
-  keys.inputMode = on ? 'text' : 'none';
-  if (!on) return;
-  keys.blur();
+  if (!open) {
+    keys.inputMode = 'none';
+    return;
+  }
+  if (document.activeElement !== keys) return;
+  keys.inputMode = 'text';
   focusPage();
 }
 
@@ -347,11 +352,11 @@ function onPointerUp(e: PointerEvent): void {
     touch = null;
     const point = pagePoint(e);
     if (!tapped || !point?.inside) return;
-    if (keyboard) focusPage();
+    if (document.activeElement !== keysRef.value) focusPage();
     flushPending();
     send(mouse('mouseMoved', point, 'none', 0, e));
     send(mouse('mousePressed', point, 'left', 1, e));
-    send(mouse('mouseReleased', point, 'left', 1, e));
+    send({ ...mouse('mouseReleased', point, 'left', 1, e), touch: true });
     return;
   }
   if (e.pointerId !== pressedPointer || !lastPress) return;
@@ -398,6 +403,11 @@ function onKey(e: KeyboardEvent, event: KeyInput['event']): void {
 function releaseKeys(): void {
   for (const down of held.values()) send({ ...down, event: 'keyUp', text: null, modifiers: 0 });
   held.clear();
+}
+
+function onBlur(): void {
+  releaseKeys();
+  showKeyboard(false);
 }
 
 function clearKeys(): void {
@@ -460,7 +470,7 @@ onBeforeUnmount(() => {
   frame = null;
 });
 
-defineExpose({ focusPage, setKeyboard });
+defineExpose({ focusPage });
 </script>
 
 <template>
@@ -486,7 +496,7 @@ defineExpose({ focusPage, setKeyboard });
       spellcheck="false"
       @keydown="onKey($event, 'keyDown')"
       @keyup="onKey($event, 'keyUp')"
-      @blur="releaseKeys"
+      @blur="onBlur"
       @input="onInput"
       @compositionstart="onCompositionStart"
       @compositionend="onCompositionEnd"

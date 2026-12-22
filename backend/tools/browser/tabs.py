@@ -177,6 +177,9 @@ class Tab:
             by = f"{by} during verb {self.acting}"
         logger.info("[BROWSER] navigation tab=%s from=%s to=%s by=%s", self.id, self.committed, to, by)
         self.committed, self.cause = to, None
+        with self.changed:
+            self.metas += 1
+            self.changed.notify_all()
 
     def _refused(self, url: str, error: str) -> None:
         loader, document = self.document
