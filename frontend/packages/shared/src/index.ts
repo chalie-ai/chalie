@@ -31,6 +31,7 @@ export { hasNativeFeature, nativeApp } from './platform/nativeApp';
 export type { NativeApp, NativeFeature, NativePlatform } from './platform/nativeApp';
 export { describeCron } from './utils/describeCron';
 export { blockPinchZoom } from './utils/blockPinchZoom';
+export { getDeviceTimezone, reportDeviceTimezone } from './utils/deviceTimezone';
 export type { AuthAccount } from './types/account';
 export { logout } from './services/logout';
 export { useAccountStore } from './stores/account';

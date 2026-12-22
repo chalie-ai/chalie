@@ -1396,6 +1396,7 @@ input[type='checkbox'] {
     gap: 8px;
   }
   .topbar-center { display: none; }
+  .topbar-actions { margin-left: auto; }
   .crumb span:first-child + .sep,
   .crumb span:first-child { display: none; }
 

@@ -450,7 +450,7 @@ class PromptService:
         if raw is None or not raw.strip():
             logger.warning("[PromptService] missing or blank timestamp")
             return _MISSING_TS_PLACEHOLDER
-        formatted = TimeFormatterService.local(raw, _STAMP_FORMAT)
+        formatted = TimeFormatterService.local(raw, self.mp.config.user_id, _STAMP_FORMAT)
         if formatted is None:
             logger.warning("[PromptService] unparseable timestamp=%r", raw)
             return _MISSING_TS_PLACEHOLDER
