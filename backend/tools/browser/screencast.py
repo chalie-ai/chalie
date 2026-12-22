@@ -42,6 +42,7 @@ class Viewer:
         self.gone = False
         self.keyboard = False
         self.tapped = False
+        self.touched = -1
         self.checks = 0
         self.clicks = self.keys = self.texts = 0
 
@@ -65,12 +66,15 @@ class Viewer:
         elif method == "Input.insertText":
             self.texts += 1
         if kind in _RELEASES and (touch or self.keyboard):
+            commits = self.tab.commits
             try:
                 self.tab.browser.send(method, params, session_id=self.tab.session_id, timeout=_REPLY_TIMEOUT)
             except BrowserError as e:
                 logger.debug("[BROWSER] input to tab %s failed: %s", self.tab.id, e)
             with self.tab.changed:
-                self.tapped = self.tapped or touch
+                if touch:
+                    self.tapped = True
+                    self.touched = commits
                 self.checks += 1
                 self.tab.changed.notify_all()
             return
@@ -90,6 +94,8 @@ class Viewer:
 def stream(ws: Server, viewer: Viewer) -> None:
     tab = viewer.tab
     sent_frames = sent_metas = -1
+    sent_focuses = tab.focuses
+    sent_commits = tab.commits
     sent_checks = 0
     meta: dict[str, object] | None = None
     last_sent = time.monotonic()
@@ -97,10 +103,14 @@ def stream(ws: Server, viewer: Viewer) -> None:
         while True:
             with tab.changed:
                 tab.changed.wait_for(lambda: viewer.gone or not tab.live or tab.frames != sent_frames
-                                     or tab.metas != sent_metas or viewer.checks != sent_checks, _IDLE_WAIT)
+                                     or tab.metas != sent_metas or tab.focuses != sent_focuses
+                                     or tab.commits != sent_commits
+                                     or viewer.checks != sent_checks, _IDLE_WAIT)
                 if viewer.gone:
                     return
                 live, frames, frame, metas = tab.live, tab.frames, tab.frame, tab.metas
+                focuses = tab.focuses
+                commits = tab.commits
                 checks, tapped = viewer.checks, viewer.tapped
                 viewer.tapped = False
             if not live:
@@ -110,14 +120,21 @@ def stream(ws: Server, viewer: Viewer) -> None:
             moved = metas != sent_metas
             if moved:
                 sent_metas = metas
-                current = _meta(tab)
+                current = _meta(tab, meta)
                 if current != meta:
                     meta = current
                     ws.send(json.dumps(meta))
                     last_sent = time.monotonic()
-            if checks != sent_checks or (moved and viewer.keyboard):
+            refocused = focuses != sent_focuses
+            sent_focuses = focuses
+            committed = commits != sent_commits
+            sent_commits = commits
+            if checks != sent_checks or refocused or ((moved or committed) and viewer.keyboard):
                 sent_checks = checks
-                keyboard = (tapped or viewer.keyboard) and text_field_focused(tab, _REPLY_TIMEOUT)
+                asked = tapped or refocused
+                keyboard = (viewer.touched == tab.commits and (asked or viewer.keyboard)
+                            and text_field_focused(tab, _REPLY_TIMEOUT, watch=asked)
+                            and viewer.touched == tab.commits)
                 if tapped or keyboard != viewer.keyboard:
                     ws.send(json.dumps({"type": "keyboard", "open": keyboard}))
                     last_sent = time.monotonic()
@@ -134,8 +151,9 @@ def stream(ws: Server, viewer: Viewer) -> None:
         logger.debug("[BROWSER] stream of tab %s ended: %s", tab.id, e)
 
 
-def _meta(tab: Tab) -> dict[str, object]:
-    back = forward = False
+def _meta(tab: Tab, last: dict[str, object] | None) -> dict[str, object]:
+    back = last is not None and last["can_go_back"] is True
+    forward = last is not None and last["can_go_forward"] is True
     try:
         history = tab.browser.send("Page.getNavigationHistory", session_id=tab.session_id, timeout=_REPLY_TIMEOUT)
         index, count = get(history, "currentIndex", int), len(get_objects(history, "entries"))

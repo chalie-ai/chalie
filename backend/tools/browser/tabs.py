@@ -18,6 +18,7 @@ from models.ws_message import WsMessage
 from services.ask_user import AskReply, AskUser, HandoffAsk, Origin
 from services.websocket import Websocket
 from tools.browser.cdp import Browser, BrowserError, Event, get_dict, site
+from tools.browser.text_focus import FOCUS_SIGNAL
 
 if TYPE_CHECKING:
     from tools.browser.session import PageSession
@@ -69,10 +70,13 @@ class Tab:
         self.frame = ""
         self.frames = 0
         self.metas = 0
+        self.focuses = 0
         self.width, self.height = VIEWPORT_WIDTH, VIEWPORT_HEIGHT
         self.scale = 1.0
         self.closed = False
         self.changed = threading.Condition()
+        self.focus_check = threading.Lock()
+        self.commits = 0
         self.committed = ""
         self.cause: str | None = None
         self.acting: str | None = None
@@ -157,6 +161,12 @@ class Tab:
         if event.method == "Security.certificateError":
             self._refused(str(params.get("requestURL", "")), str(params.get("errorType", "")))
             return
+        if event.method == "Runtime.bindingCalled":
+            if params.get("name") == FOCUS_SIGNAL:
+                with self.changed:
+                    self.focuses += 1
+                    self.changed.notify_all()
+            return
         info = params.get("targetInfo")
         if event.method == "Target.targetInfoChanged" and isinstance(info, dict) and info.get("targetId") == self.id:
             url, title = info.get("url"), info.get("title")
@@ -164,6 +174,8 @@ class Tab:
             with self.changed:
                 if self.viewers and info.get("attached"):
                     self.restart_screencast()
+                    self.metas += 1
+                    self.changed.notify_all()
         elif event.method in _LOADED:
             _worker.submit(self._refresh)
         elif event.method in _GONE and (params.get("targetId") == self.id or params.get("sessionId") == self.session_id):
@@ -178,7 +190,7 @@ class Tab:
         logger.info("[BROWSER] navigation tab=%s from=%s to=%s by=%s", self.id, self.committed, to, by)
         self.committed, self.cause = to, None
         with self.changed:
-            self.metas += 1
+            self.commits += 1
             self.changed.notify_all()
 
     def _refused(self, url: str, error: str) -> None:

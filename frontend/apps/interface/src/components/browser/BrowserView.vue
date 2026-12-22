@@ -308,6 +308,7 @@ function onPointerDown(e: PointerEvent): void {
         lastY: e.clientY,
         scrolling: false,
       };
+      if (pagePoint(e)?.inside && document.activeElement !== keysRef.value) focusPage();
     }
     return;
   }
@@ -352,7 +353,6 @@ function onPointerUp(e: PointerEvent): void {
     touch = null;
     const point = pagePoint(e);
     if (!tapped || !point?.inside) return;
-    if (document.activeElement !== keysRef.value) focusPage();
     flushPending();
     send(mouse('mouseMoved', point, 'none', 0, e));
     send(mouse('mousePressed', point, 'left', 1, e));
