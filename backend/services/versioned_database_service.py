@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -7,6 +8,7 @@ from pathlib import Path
 
 from contracts.constants.auth import MASTER_USER_ID
 from models.user import User
+from services.locale_service import is_timezone_name
 from services.app_version import get_version, version_sort_key
 from services.file_mapper_service import FileMapperService
 from services.time_utils import utc_now
@@ -110,6 +112,13 @@ _MASTER_BACKFILL = (
     "INSERT INTO main.users (id, username, password_hash, avatar, created_at) "
     "SELECT 1, username, password_hash, ?, created_at "
     f"FROM {_SOURCE_SCHEMA}.{_MASTER_TABLE} ORDER BY id LIMIT 1"
+)
+
+_TIMEZONE_COLUMN = "timezone"
+_TELEMETRY_ZONE_KEY = "timezone"
+_ZONE_BACKFILL = (
+    f"UPDATE main.{_USERS_TABLE} SET {_TIMEZONE_COLUMN} = ? "
+    f"WHERE id = ? AND {_TIMEZONE_COLUMN} IS NULL"
 )
 
 _ACCOUNT_PROVIDERS_TABLE = "account_providers"
@@ -305,6 +314,11 @@ class VersionedDatabaseService:
                 self._backfill_table(
                     conn, _ACCOUNT_PROVIDERS_TABLE, _ACCOUNT_PROVIDERS_BACKFILL, source, (MASTER_USER_ID,)
                 )
+            if _USERS_TABLE in self._table_names(conn, "main") and (
+                _USERS_TABLE not in source_tables
+                or _TIMEZONE_COLUMN not in self._columns(conn, _SOURCE_SCHEMA, _USERS_TABLE)
+            ):
+                self._backfill_timezones(conn)
             for table, module in self._virtual_tables(conn, "main").items():
                 if module == _FTS5_MODULE and not self._rebuild_index(conn, table):
                     failed.append(table)
@@ -362,6 +376,45 @@ class VersionedDatabaseService:
         columns = self._columns(conn, _SOURCE_SCHEMA, _LABEL_TABLE)
         shape = _LABEL_BY_OPENING_ROW if _LABEL_BY_OPENING_ROW in columns else "turn_id"
         return _LABEL_BACKFILLS[shape]
+
+    def _backfill_timezones(self, conn: sqlite3.Connection) -> None:
+        rows = conn.execute(
+            f"SELECT id FROM main.{_USERS_TABLE} WHERE {_TIMEZONE_COLUMN} IS NULL"
+        ).fetchall()
+        for (user_id,) in rows:
+            zone = self._telemetry_zone(int(user_id))
+            if zone is None:
+                continue
+            try:
+                conn.execute(_ZONE_BACKFILL, (zone, user_id))
+            except sqlite3.Error as exc:
+                logger.warning(
+                    f"{_LOG} user {user_id}: {_TIMEZONE_COLUMN} not carried forward — {exc}"
+                )
+
+    def _telemetry_zone(self, user_id: int) -> str | None:
+        candidates = [self._fm.get_telemetry_json_path(user_id)]
+        if user_id == MASTER_USER_ID:
+            candidates.append(self._fm.get_legacy_telemetry_json_path())
+        for path in candidates:
+            zone = self._zone_from_telemetry_file(path)
+            if zone is not None:
+                return zone
+        return None
+
+    def _zone_from_telemetry_file(self, path: Path) -> str | None:
+        try:
+            raw: object = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as exc:
+            logger.warning(f"{_LOG} cannot read telemetry file {path}: {exc}")
+            return None
+        if not isinstance(raw, dict):
+            logger.warning(f"{_LOG} {path} is not a JSON object; ignoring it")
+            return None
+        zone = raw.get(_TELEMETRY_ZONE_KEY)
+        return zone if is_timezone_name(zone) else None
 
     def _backfill_table(
         self,
