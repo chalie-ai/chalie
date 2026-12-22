@@ -4,9 +4,12 @@ import json
 import logging
 import re
 from datetime import datetime
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from services.time_utils import PARSE_SENTINEL, parse_utc
+
+if TYPE_CHECKING:
+    from abilities._ability import Ability
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +57,7 @@ def card(tool_name: str, result: str | None, user_id: int) -> object | None:
     trailer = result.split("\n\n", 1)[1]
     if f"<span id='{tool_name}_" not in trailer and f'<span id="{tool_name}_' not in trailer:
         return None
-    return _enrich_payload(tool_name, _extract_data(_unwrap_skill_tag(result).split("\n\n", 1)[0]), user_id)
+    return enrich_payload(tool_name, _extract_data(_unwrap_skill_tag(result).split("\n\n", 1)[0]), user_id)
 
 
 def _append_leading_prose(content: str, cursor: int, match_start: int, segments: list[dict[str, object]]) -> None:
@@ -73,17 +76,24 @@ def _append_tag_segment(
     found = calls.get(tag)
     if found is not None:
         call_id, created_at = found
-        segments.append({
-            "type": "rich",
-            "tag": tag,
-            "synthesis": synthesis,
-            "tool_call_id": call_id,
-            "created_at": _segment_anchor(created_at),
-        })
+        takes_text = _takes_synthesis(match.group(1))
+        segments.append(rich_segment(tag, call_id, created_at, synthesis if takes_text else None))
+        if not takes_text and synthesis:
+            segments.append({"type": "text", "content": synthesis})
     else:
         logger.warning("rich_media: orphan tag %s — no matching tool_call result found", tag)
         if synthesis:
             segments.append({"type": "text", "content": synthesis})
+
+
+def rich_segment(tag: str, call_id: int, created_at: str, synthesis: str | None) -> dict[str, object]:
+    return {
+        "type": "rich",
+        "tag": tag,
+        "synthesis": synthesis,
+        "tool_call_id": call_id,
+        "created_at": _segment_anchor(created_at),
+    }
 
 
 def _segment_anchor(raw: str | datetime | None) -> str | None:
@@ -93,14 +103,23 @@ def _segment_anchor(raw: str | datetime | None) -> str | None:
     return None if parsed == PARSE_SENTINEL else parsed.isoformat()
 
 
-def _enrich_payload(tool_name: str, payload: object, user_id: int) -> object:
-    if not isinstance(payload, dict):
-        return payload
+def _lookup_ability(tool_name: str) -> "Ability | None":
     try:
         from abilities._registry import AbilityRegistry
-        ability = AbilityRegistry.get(tool_name)
+        return AbilityRegistry.get(tool_name)
     except Exception:
+        return None
+
+
+def _takes_synthesis(tool_name: str) -> bool:
+    ability = _lookup_ability(tool_name)
+    return ability is not None and bool(ability.CARD_INSTRUCTION)
+
+
+def enrich_payload(tool_name: str, payload: object, user_id: int) -> object:
+    if not isinstance(payload, dict):
         return payload
+    ability = _lookup_ability(tool_name)
     if ability is None:
         return payload
     try:

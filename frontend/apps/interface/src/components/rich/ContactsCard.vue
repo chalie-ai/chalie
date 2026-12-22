@@ -35,7 +35,6 @@ export interface ContactsPayload {
 
 const props = defineProps<{
   payload: ContactsPayload;
-  synthesis?: string;
 }>();
 
 function initials(contact: Contact): string {

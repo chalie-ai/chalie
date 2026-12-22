@@ -6,9 +6,7 @@ import { DAYS, MONTHS, parseDate, formatClock } from '../../utils/time';
 export interface SchedulerRecord {
   id: number;
   message: string;
-  /** Localized (user-timezone) ISO string — the schedule's activation floor. */
   start_at: string;
-  /** Crontab field expressions (`*` = every) — absent on cards without timing. */
   minute?: string;
   hour?: string;
   day?: string;
@@ -22,7 +20,6 @@ export interface SchedulerPayload {
 
 const props = defineProps<{
   payload: SchedulerPayload;
-  synthesis?: string;
 }>();
 
 const record = computed(() => props.payload.record);
@@ -33,11 +30,10 @@ const whenDay = computed(() => (startAt.value ? DAYS[startAt.value.getDay()] : '
 const whenDate = computed(() => (startAt.value ? String(startAt.value.getDate()) : '—'));
 const whenMon = computed(() => (startAt.value ? MONTHS[startAt.value.getMonth()] : ''));
 
-const title = computed(() => record.value.message || props.synthesis || '');
+const title = computed(() => record.value.message || '');
 
 const metaTime = computed(() => (startAt.value ? formatClock(startAt.value) : null));
 
-/** Cadence label, only when the record actually carries cron fields. */
 const cadenceText = computed((): string | null => {
   const r = record.value;
   if (
@@ -83,8 +79,6 @@ const metaText = computed((): string => {
 </template>
 
 <style scoped lang="scss">
-// Card-specific overrides only; base .rich-card rules are global.
-
 .rich-card.scheduler-card {
   max-width: 620px;
 }

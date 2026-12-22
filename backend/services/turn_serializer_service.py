@@ -20,7 +20,9 @@ from services.database import Database
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
 from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
+from services.rich_media_parser import rich_segment
 from services.rich_media_parser import card as _rich_card
+from services.rich_media_parser import enrich_payload
 from services.rich_media_parser import parse as _parse_rich_media
 from services.rich_media_parser import tags as _rich_tags
 from services.time_utils import parse_utc
@@ -180,6 +182,20 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
     return pages
 
 
+def _card_segments(own: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [
+        rich_segment(cast("str", c["tool_name"]), cast("int", c["id"]), cast("str", c["created_at"]), None)
+        for c in own
+        if c["card"]
+    ]
+
+
+def _lead_with_cards(msg: dict[str, object], cards: list[dict[str, object]], at: int) -> int:
+    segments = cast("list[dict[str, object]]", msg["segments"])
+    msg["segments"] = [*segments[:at], *cards, *segments[at:]]
+    return at + len(cards)
+
+
 def _apply_assistant_fields(msg: dict[str, object], cycle_ids: list[int]) -> None:
     content = str(msg["content"] or "")
     tags = _rich_tags(content)
@@ -228,6 +244,9 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> l
     thinking_states = TranscriptThinking.summaries([cast("int", r["id"]) for r in rows])
     plan_states = _plan_states(rows)
     cycle_ids: list[int] = []
+    pending_cards: list[dict[str, object]] = []
+    closing: dict[str, object] | None = None
+    led = 0
     for r in rows:
         msg = _base_message(r)
         own = calls_by_transcript.get(cast("int", r['id']), [])
@@ -241,6 +260,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> l
                 "duration_ms": own_thinking.duration_ms,
                 "tokens": own_thinking.tokens,
             }
+        pending_cards.extend(_card_segments(own))
         if r['role'] == 'user':
             cycle_ids = [*cycle_ids, cast("int", r['id'])] if r['joined'] else [cast("int", r['id'])]
             _apply_user_fields(msg, r, attachments_by_id)
@@ -250,10 +270,15 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> l
         else:
             cycle_ids = [*cycle_ids, cast("int", r['id'])]
             _apply_assistant_fields(msg, cycle_ids)
+            if r['settled']:
+                closing, led = msg, _lead_with_cards(msg, pending_cards, 0)
+                pending_cards = []
             msg["settled"] = bool(r['settled'])
             msg["voice_state"] = voice_states.get(cast("int", r['id']))
         messages.append(msg)
 
+    if closing is not None:
+        _lead_with_cards(closing, pending_cards, led)
     return messages
 
 
@@ -357,7 +382,10 @@ class TurnSerializerService:
         delegate = _delegates([record]).get(call_id)
         record["delegate"] = delegate
         record["pages"] = _pages(call, delegate)
-        record["card"] = _rich_card(call.tool_name, call.result, user_id)
+        if call.card is not None:
+            record["card"] = enrich_payload(call.tool_name, cast("object", json.loads(call.card)), user_id)
+        else:
+            record["card"] = _rich_card(call.tool_name, call.result, user_id)
         return record
 
     def thinking(self, transcript_id: int) -> list[str] | None:

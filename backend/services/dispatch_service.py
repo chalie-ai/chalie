@@ -47,11 +47,12 @@ class DispatchService:
     def _dispatch(self, tool_name: str, params: dict[str, object], *, by_model: bool) -> str:
         params, act_summary, ability = self._prepare(tool_name, params)
         call_id: int | None = None
+        card: str | None = None
         if ability is None or (by_model and tool_name not in self.mp.active_tools):
             result_text = shown = UNKNOWN_TOOL.format(tool_name=tool_name)
             state, emit = ToolCall.ERROR, False
         else:
-            result_text, shown, call_id, state = self._dispatch_bound(tool_name, ability, params, act_summary)
+            result_text, shown, call_id, state, card = self._dispatch_bound(tool_name, ability, params, act_summary)
             emit = True
         call = (tool_name, json.dumps(params, sort_keys=True, default=str), result_text)
         repeated = by_model and call == self._previous
@@ -59,10 +60,13 @@ class DispatchService:
         if repeated:
             result_text = shown = self._render(tool_name, ToolResult.err(_ALREADY_IN_CONTEXT, code="repeated-call"))
             state = ToolCall.ERROR
+            card = None
         else:
             shown += self._repeat_error_steer(tool_name, result_text)
         if call_id is not None:
-            self.mp.tool_call_service.finish(call_id=call_id, result=result_text, shown=shown, state=state)
+            self.mp.tool_call_service.finish(
+                call_id=call_id, result=result_text, shown=shown, state=state, card=card,
+            )
         else:
             self.mp.tool_call_service.record(
                 tool_name=tool_name, params=params, result=result_text, shown=shown,
@@ -101,10 +105,10 @@ class DispatchService:
         ability: "Ability",
         params: dict[str, object],
         act_summary: "str | None",
-    ) -> tuple[str, str, int | None, str]:
+    ) -> tuple[str, str, int | None, str, str | None]:
         if (pre := self._refuse_unknown(ability, params) or self._prevalidate(ability, params)) is not None:
             refused = self._render(tool_name, pre, None)
-            return refused, refused, None, ToolCall.ERROR
+            return refused, refused, None, ToolCall.ERROR, None
 
         classified = ability.classify_action(params)
         action = classified if classified is not None else params.get("action")
@@ -113,16 +117,17 @@ class DispatchService:
         call_id: int | None = None
         state = ToolCall.ERROR
         shown: str | None = None
+        card: str | None = None
 
         def _run_gated() -> str:
-            nonlocal call_id, state, shown
-            text, shown, call_id, state = self._execute(
+            nonlocal call_id, state, shown, card
+            text, shown, call_id, state, card = self._execute(
                 ability, params, act_summary, action if isinstance(action, str) else None,
             )
             return text
 
         result_text = self._authorize(permission, _run_gated, act_summary)
-        return result_text, result_text if shown is None else shown, call_id, state
+        return result_text, result_text if shown is None else shown, call_id, state, card
 
     def _repeat_error_steer(self, tool_name: str, result_text: str) -> str:
         if not result_text.startswith(f"[{tool_name}(status=error"):
@@ -159,7 +164,7 @@ class DispatchService:
     def _execute(
         self, ability: "Ability", params: dict[str, object], act_summary: "str | None" = None,
         action: "str | None" = None,
-    ) -> tuple[str, str, "int | None", str]:
+    ) -> tuple[str, str, "int | None", str, "str | None"]:
         tool_name = ability.NAME
 
         call_id = self.mp.tool_call_service.start(
@@ -169,15 +174,25 @@ class DispatchService:
         tr = self._run(ability, params, call_id)
 
         ordinal = None
+        card = None
         if tr.rich is not None and self.mp.config.RENDERS_CARDS:
-            ordinal = self._next_ordinal(tool_name)
+            if ability.CARD_INSTRUCTION:
+                ordinal = self._next_ordinal(tool_name)
+            else:
+                card = json.dumps(tr.rich, ensure_ascii=False, separators=(",", ":"))
 
         state = ToolCall.ERROR if tr.status == "error" else ToolCall.DONE
 
-        bare = self._render(tool_name, tr, ordinal)
+        bare = self._render(tool_name, tr, ordinal, card_instruction=ability.CARD_INSTRUCTION)
         follow_up = ability.follow_up(tr, action)
-        shown = self._render(tool_name, tr, ordinal, follow_up=follow_up) if follow_up else bare
-        return bare, shown, call_id, state
+        shown = (
+            self._render(
+                tool_name, tr, ordinal, follow_up=follow_up, card_instruction=ability.CARD_INSTRUCTION,
+            )
+            if follow_up
+            else bare
+        )
+        return bare, shown, call_id, state, card
 
 
     def _refuse_unknown(self, ability: "Ability", params: dict[str, object]) -> "ToolResult | None":
@@ -272,6 +287,7 @@ class DispatchService:
         tr: ToolResult,
         ordinal: "int | None" = None,
         follow_up: str = "",
+        card_instruction: str = "",
     ) -> str:
         if tr.status == "error":
             head_parts = ["status=error", f"code={tr.code}"]
@@ -289,7 +305,7 @@ class DispatchService:
         body_str = payload_text(tr.body)
 
         if ordinal is not None and tr.rich is not None:
-            body_str = self._render_rich(tool_name, tr, ordinal)
+            body_str = self._render_rich(tool_name, tr, ordinal, card_instruction)
 
         if follow_up:
             body_str = f"{body_str}\n{FOLLOW_UP_BLOCK.format(text=follow_up)}"
@@ -320,10 +336,10 @@ class DispatchService:
             raise ValueError("page url is not a string")
         return url, title if isinstance(title, str) else ""
 
-    def _render_rich(self, tool_name: str, tr: ToolResult, ordinal: int) -> str:
+    def _render_rich(self, tool_name: str, tr: ToolResult, ordinal: int, card_instruction: str) -> str:
         tag = f"{tool_name}_{ordinal}"
         payload_json = json.dumps(tr.rich, ensure_ascii=False, separators=(",", ":"))
-        instruction = _RICH_INSTRUCTION.format(tag=tag)
+        instruction = card_instruction.format(tag=tag)
         return f"{payload_json}\n\n{instruction}"
 
     def _meta_val(self, v: object) -> str:
@@ -331,12 +347,6 @@ class DispatchService:
             return "true" if v else "false"
         return str(v)
 
-
-_RICH_INSTRUCTION = (
-    "You MUST present this result by wrapping your synthesis in "
-    "<span id='{tag}'>your synthesis here</span>. The span renders as a card; "
-    "without it the user sees only plain text."
-)
 
 _REPEAT_ERROR_STEER = (
     f"\n\n[loop-guard] You already made this exact call this turn and got the same "

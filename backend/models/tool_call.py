@@ -20,6 +20,7 @@ class ToolCall(Model):
         "created_at",
         "ended_at",
         "state",
+        "card",
     )
 
     @classmethod
@@ -38,6 +39,7 @@ class ToolCall(Model):
     created_at: str
     ended_at: str | None
     state: str
+    card: str | None = None
 
     type: str
     turn_id: int
@@ -98,6 +100,7 @@ class ToolCall(Model):
         marks = ", ".join("?" for _ in transcript_ids)
         cursor = cls._bound_connection().execute(
             "SELECT id, transcript_id, tool_name, COALESCE(summary, '') AS summary, state, created_at, ended_at, "
+            "card IS NOT NULL AS card, "
             f"json_patch('{{}}', json_object({picked})) AS params "
             f"FROM tool_calls WHERE transcript_id IN ({marks}) ORDER BY id",
             [*(arg for field in fields for arg in (field, f'$."{field}"')), *transcript_ids],

@@ -117,7 +117,6 @@ class Keys(StrEnum):
     start_line = "start_line"
     status = "status"
     subject = "subject"
-    subtitle = "subtitle"
     summary = "summary"
     tags = "tags"
     target = "target"

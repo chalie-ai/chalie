@@ -43,6 +43,11 @@ class WeatherAbility(Ability[WeatherParamsBag]):
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("forecast", "weather forecast", "temperature")
     NAME: ClassVar[str] = "weather"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.INFORMATION
+    CARD_INSTRUCTION: ClassVar[str] = (
+        "You MUST present this result by wrapping your synthesis in "
+        "<span id='{tag}'>your synthesis here</span>. The span renders as a card; "
+        "without it the user sees only plain text."
+    )
 
     def get_summary(self) -> str:
         return "Get current weather and tomorrow's forecast for a city or device coordinates."

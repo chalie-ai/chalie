@@ -4,7 +4,7 @@ import { ConfigType, LoadingSkeleton, useAsksStore } from '@chalie/shared';
 import type { InlineAsk } from '@chalie/shared';
 import type { ConversationMessage } from '../../api/conversation';
 import { liveTrailsFor } from '../../utils/liveActTrail';
-import { didWork, mergeWork, showsWork } from '../../utils/turnSteps';
+import { didWork, hasReply, mergeWork, showsWork } from '../../utils/turnSteps';
 import { visionCallsByMessage } from '../../utils/visionCalls';
 import UserBubble from './UserBubble.vue';
 import ChalieBubble from './ChalieBubble.vue';
@@ -157,8 +157,8 @@ const displayRows = computed<DisplayRow[]>(() => {
     }
     const live = !activity.message && kept.length < calls.length;
     const work = live || didWork(message);
-    const text = message.content.trim();
-    if (text) {
+    const reply = hasReply(message);
+    if (reply) {
       run = undefined;
       if (live) activity.message = message;
       body.push(live ? activity : own);
@@ -177,7 +177,7 @@ const displayRows = computed<DisplayRow[]>(() => {
     const durationMs = worked ? Date.parse(message.created_at) - Date.parse(start) : null;
     const footer: FooterRow = { kind: 'footer', key: `footer-${message.id}`, message, durationMs };
     last = { at: body.length, footer };
-    if (text) lastText = last;
+    if (reply) lastText = last;
     if (message.settled) {
       body.push(footer);
       run = undefined;

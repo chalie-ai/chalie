@@ -21,7 +21,7 @@ interface ListItem {
   busy?: boolean;
 }
 
-const props = defineProps<{ payload: ListPayload; synthesis?: string }>();
+const props = defineProps<{ payload: ListPayload }>();
 
 const listData = computed<ListData>(() => props.payload.list ?? props.payload);
 
