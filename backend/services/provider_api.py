@@ -21,6 +21,8 @@ TOKEN_LIMIT_STRINGS = frozenset({
     'context window',
     'context size',
     'maximum number of tokens',
+    'size limit exceeded by',
+    'tokens in the prompt cannot exceed',
 })
 
 
