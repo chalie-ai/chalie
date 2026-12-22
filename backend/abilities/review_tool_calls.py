@@ -20,6 +20,7 @@ class ReviewToolCallsAbility(ReviewWindowAbility[ReviewWindowParamsBag]):
     SYSTEM = True
     NAME: ClassVar[str] = "review_tool_calls"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.CONVERSATION
+    _RECORDS: ClassVar[str] = "tool calls"
 
     def get_summary(self) -> str:
         return "Retrieve raw tool call records within ±5 minutes of a timestamp to inspect details not captured in turn synthesis."
@@ -51,23 +52,14 @@ class ReviewToolCallsAbility(ReviewWindowAbility[ReviewWindowParamsBag]):
             f"`{ReviewTranscriptAbility.NAME}(date_time={anchor})` to read the untruncated messages."
         )
 
-    _PARAMETERS: ClassVar[dict[str, object]] = {
-        "type": "object",
-        "properties": {
-            Keys.date_time: {
-                "type": "string",
-                "description": (
-                    "ISO timestamp to anchor the search "
-                    "(e.g. 2026-04-07T14:30:00+00:00). Tool calls within ±5 minutes "
-                    "of this time will be returned."
-                ),
-            },
-        },
-        "required": [Keys.date_time],
-    }
-
     def get_parameters(self) -> dict[str, object]:
-        return self._PARAMETERS
+        return {
+            "type": "object",
+            "properties": {
+                Keys.date_time: self._date_time_parameter("Tool calls within ±5 minutes"),
+            },
+            "required": [Keys.date_time],
+        }
 
     def _fetch(self, lo: str, hi: str, params: ReviewWindowParamsBag) -> list[dict[str, object]]:
         mp = cast("MessageProcessor", self.mp)
@@ -84,12 +76,6 @@ class ReviewToolCallsAbility(ReviewWindowAbility[ReviewWindowParamsBag]):
             "params_summary": params_str,
             "ok": _result_ok(rec.get("result")),
         }
-
-    def _empty_hint(self, date_time: str, buffer: int) -> str:
-        return (
-            f"No tool calls found within ±{buffer} minutes of {date_time}. "
-            "Try a different timestamp."
-        )
 
 
 def _result_ok(result: object) -> bool:
