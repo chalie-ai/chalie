@@ -136,12 +136,14 @@ const menuRef = ref<HTMLDivElement | null>(null);
 
 const effortIndex = computed(() => EFFORT_STEPS.findIndex((s) => s.level === level.value));
 const effortStep = computed(() => EFFORT_STEPS[effortIndex.value]);
+const dragIndex = ref<number | null>(null);
+const shownIndex = computed(() => dragIndex.value ?? effortIndex.value);
 const effortDisabled = computed(
   () => models.value == null || models.value.length === 0 || !canPick.value,
 );
 const effortStyle = computed(() => ({
-  '--effort-color': `color-mix(in srgb, var(--pink) ${effortIndex.value * 25}%, var(--project-blue))`,
-  '--effort-fill': `${effortIndex.value * 25}%`,
+  '--effort-color': `color-mix(in srgb, var(--pink) ${shownIndex.value * 25}%, var(--project-blue))`,
+  '--effort-fill': `${shownIndex.value * 25}%`,
 }));
 
 const canSend = computed(
@@ -268,7 +270,12 @@ async function pickModel(model: Provider): Promise<void> {
   if (!startsThread) level.value = latestLevel.value;
 }
 
+function onEffortInput(e: Event): void {
+  dragIndex.value = Number((e.target as HTMLInputElement).value);
+}
+
 async function onEffortChange(e: Event): Promise<void> {
+  dragIndex.value = null;
   const input = e.target as HTMLInputElement;
   const step = EFFORT_STEPS[Number(input.value)];
   const previous = level.value;
@@ -516,7 +523,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <label class="effort">
+      <label class="effort" :style="effortStyle">
         <span class="effort__label">Effort</span>
         <input
           id="effortSlider"
@@ -526,13 +533,22 @@ onBeforeUnmount(() => {
           max="4"
           step="1"
           :value="effortIndex"
-          :style="effortStyle"
           aria-label="Effort"
           :aria-valuetext="effortStep.label"
           :title="`Effort: ${effortStep.label}`"
           :disabled="effortDisabled"
+          @input="onEffortInput"
           @change="onEffortChange"
         />
+        <span class="effort__value" aria-hidden="true">
+          <span
+            v-for="(step, i) in EFFORT_STEPS"
+            :key="step.level"
+            class="effort__value-item"
+            :class="{ 'effort__value-item--active': i === shownIndex }"
+            >{{ step.label }}</span
+          >
+        </span>
       </label>
       <div v-if="compacting" class="context-ring context-ring__meter" role="status">
         <span class="context-ring__loader" aria-hidden="true" />
