@@ -96,6 +96,29 @@ def rich_segment(tag: str, call_id: int, created_at: str, synthesis: str | None)
     }
 
 
+def latest_per_object(calls: list[dict[str, object]]) -> list[dict[str, object]]:
+    latest: dict[tuple[str, object], dict[str, object]] = {}
+    for call in calls:
+        tool_name = cast("str", call["tool_name"])
+        card = call["card"]
+        key: object = card
+        ability = _lookup_ability(tool_name)
+        if ability is not None and ability.CARD_OBJECT and isinstance(card, str):
+            try:
+                value: object = json.loads(card)
+            except ValueError:
+                value = None
+            for part in ability.CARD_OBJECT:
+                if not isinstance(value, dict) or part not in value:
+                    value = None
+                    break
+                value = value[part]
+            if isinstance(value, (str, int)):
+                key = value
+        latest[(tool_name, key)] = call
+    return list(latest.values())
+
+
 def _segment_anchor(raw: str | datetime | None) -> str | None:
     if not raw:
         return None

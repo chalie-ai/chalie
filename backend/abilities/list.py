@@ -52,6 +52,7 @@ class ListAbility(Ability[ListParamsBag]):
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("checklist", "todo list", "shopping list", "lists")
     NAME: ClassVar[str] = "list"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.PRODUCTIVITY
+    CARD_OBJECT: ClassVar[tuple[str, ...]] = ("id",)
 
     def get_summary(self) -> str:
         return "Create and manage named lists — shopping, to-do, chores — addressed by name or id."

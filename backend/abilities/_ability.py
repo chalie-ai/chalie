@@ -46,6 +46,8 @@ class Ability(ABC, Generic[B]):
 
     CARD_INSTRUCTION: ClassVar[str] = ""
 
+    CARD_OBJECT: ClassVar[tuple[str, ...]] = ()
+
     PARAMS: ClassVar["type[ParamBag] | None"] = None
 
     NAME: ClassVar[str]

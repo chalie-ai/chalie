@@ -60,7 +60,6 @@ class DispatchService:
         if repeated:
             result_text = shown = self._render(tool_name, ToolResult.err(_ALREADY_IN_CONTEXT, code="repeated-call"))
             state = ToolCall.ERROR
-            card = None
         else:
             shown += self._repeat_error_steer(tool_name, result_text)
         if call_id is not None:
