@@ -90,12 +90,12 @@ def _group_calls_by_transcript(calls: list[dict[str, object]]) -> dict[int, list
     return by_transcript
 
 
-def _base_message(r: dict[str, object]) -> dict[str, object]:
+def _base_message(r: dict[str, object], user_id: int) -> dict[str, object]:
     return {
         "id": str(cast("int", r['id'])),
         "role": r['role'],
         "content": r['content'] or "",
-        "timestamp": format_date(cast("str", r['created_at']), CHAT_TIMESTAMP_FMT, for_ui=True) or "",
+        "timestamp": format_date(cast("str", r['created_at']), user_id, CHAT_TIMESTAMP_FMT) or "",
         "created_at": parse_utc(cast("str", r['created_at'])).isoformat(),
     }
 
@@ -229,7 +229,7 @@ def _plan_states(rows: list[dict[str, object]]) -> dict[int, list[dict[str, obje
     return by_id
 
 
-def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> list[dict[str, object]]:
+def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str], user_id: int) -> list[dict[str, object]]:
     messages: list[dict[str, object]] = []
     conn = Database.conn()
     attachments_by_id = _fetch_attachments_for_transcripts(
@@ -248,7 +248,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> l
     closing: dict[str, object] | None = None
     led = 0
     for r in rows:
-        msg = _base_message(r)
+        msg = _base_message(r, user_id)
         own = calls_by_transcript.get(cast("int", r['id']), [])
         chips = _tool_call_chips(own, delegates)
         if chips:
@@ -352,14 +352,14 @@ class TurnSerializerService:
             **_end_state(latest),
         }
 
-    def turn(self, turn_id: int, fields: Sequence[str]) -> dict[str, object] | None:
+    def turn(self, turn_id: int, fields: Sequence[str], user_id: int) -> dict[str, object] | None:
         rows = Transcript.turn_rows(turn_id)
         if not rows:
             return None
         return {
             "turn_id": turn_id,
             "thread_id": cast("int", rows[0]["turn_id"]),
-            "messages": _rows_to_messages(_relabel_roles(rows), fields),
+            "messages": _rows_to_messages(_relabel_roles(rows), fields, user_id),
         }
 
     def bulk_gists(self, channel: str, turn_ids: list[int]) -> dict[int, str]:
