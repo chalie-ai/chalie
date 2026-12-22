@@ -18,7 +18,7 @@ from contracts.params.schedule_params_bag import (
 )
 from models.scheduled_item import ScheduledItem
 from services.database import Database
-from services.locale_service import format_date
+from services.locale_service import format_date, parse_local
 from configs.enums.ability_category import AbilityCategory
 
 logger = logging.getLogger(__name__)
@@ -209,13 +209,13 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
             raise RuntimeError("schedule.run() dispatched without a bound MessageProcessor")
         user_id = mp.config.user_id
 
-        if isinstance(params, ScheduleUpdateParams):
-            cancel_result = _cancel(params.item_id, "", user_id)
-            if cancel_result.status == "error":
-                return cancel_result
-            return _create(user_id, mp.config.channel, params)
         if isinstance(params, ScheduleCreateParams):
-            return _create(user_id, mp.config.channel, params)
+            start_at = parse_local(params.start_at, user_id)
+            if isinstance(params, ScheduleUpdateParams):
+                cancel_result = _cancel(params.item_id, "", user_id)
+                if cancel_result.status == "error":
+                    return cancel_result
+            return _create(user_id, mp.config.channel, params, start_at)
         if isinstance(params, ScheduleListParams):
             return _list(user_id)
         if isinstance(params, ScheduleSearchParams):
@@ -244,11 +244,12 @@ def _format_record(
     day: str,
     month: str,
     weekday: str,
+    user_id: int,
 ) -> dict[str, object]:
     return {
         "id": item_id,
         "message": message,
-        "start_at": format_date(start_at, fmt=_LOCAL_ISO_FMT, for_ui=True),
+        "start_at": format_date(start_at, user_id, fmt=_LOCAL_ISO_FMT),
         "minute": minute,
         "hour": hour,
         "day": day,
@@ -257,7 +258,7 @@ def _format_record(
     }
 
 
-def _create(user_id: int, channel: str, params: ScheduleCreateParams) -> ToolResult:
+def _create(user_id: int, channel: str, params: ScheduleCreateParams, start_at: datetime) -> ToolResult:
     try:
         logger.debug(
             f"{LOG_PREFIX} _create called — message={params.message!r:.80}, "
@@ -269,7 +270,7 @@ def _create(user_id: int, channel: str, params: ScheduleCreateParams) -> ToolRes
         item = ScheduledItem.create(
             user_id,
             message=params.message,
-            start_at=params.start_at.isoformat(),
+            start_at=start_at.isoformat(),
             cron_minute=params.minute,
             cron_hour=params.hour,
             cron_dom=params.day,
@@ -289,8 +290,9 @@ def _create(user_id: int, channel: str, params: ScheduleCreateParams) -> ToolRes
 
         logger.info(f"{LOG_PREFIX} Created prompt: {item_id}")
         record = _format_record(
-            item_id, params.message, params.start_at,
+            item_id, params.message, start_at,
             params.minute, params.hour, params.day, params.month, params.weekday,
+            user_id,
         )
         return _create_result(record)
 
@@ -322,7 +324,7 @@ def _search(params: ScheduleSearchParams, user_id: int, mp: object = None) -> To
 
         records = []
         for row in rows:
-            rec = _serialise_item_row(dict(row))
+            rec = _serialise_item_row(dict(row), user_id)
             rec["distance"] = float(row["distance"])
             records.append(rec)
 
@@ -342,7 +344,7 @@ def _search(params: ScheduleSearchParams, user_id: int, mp: object = None) -> To
 def _list(user_id: int) -> ToolResult:
     try:
         rows = ScheduledItem.by_start_at(user_id, _COLS)
-        records = [_serialise_item_row(row) for row in rows]
+        records = [_serialise_item_row(row, user_id) for row in rows]
         if not records:
             return ToolResult.no_results(action="list")
         return ToolResult.ok(
@@ -355,11 +357,11 @@ def _list(user_id: int) -> ToolResult:
         return ToolResult.err(f"List failed: {e}", code="list-failed")
 
 
-def _serialise_item_row(row: dict[str, object]) -> dict[str, object]:
+def _serialise_item_row(row: dict[str, object], user_id: int) -> dict[str, object]:
     return {
         "id": row.get("id"),
         "message": row.get("message"),
-        "start_at": format_date(cast("datetime | str | None", row.get("start_at")), fmt=_LOCAL_ISO_FMT, for_ui=True),
+        "start_at": format_date(cast("datetime | str | None", row.get("start_at")), user_id, fmt=_LOCAL_ISO_FMT),
         "minute": row.get("cron_minute"),
         "hour": row.get("cron_hour"),
         "day": row.get("cron_dom"),
@@ -395,7 +397,7 @@ def _fetch_item_record(item_id: object, user_id: int) -> dict[str, object]:
     try:
         item = ScheduledItem.owned(cast(int, item_id), user_id)
         if item is not None:
-            return _serialise_item_row(item.to_dict())
+            return _serialise_item_row(item.to_dict(), user_id)
     except Exception as fetch_err:
         logger.debug(f"{LOG_PREFIX} Could not fetch row {item_id} (non-fatal): {fetch_err}")
     return {"id": item_id}

@@ -283,6 +283,8 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
   letter-spacing: 0.04em;
 }
 .cron-field input {
+  width: 100%;
+  padding-inline: 4px;
   font-family: var(--font-mono);
   text-align: center;
 }
