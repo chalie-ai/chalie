@@ -434,6 +434,10 @@ class OpenAICompatibleClient(ProviderClient):
 
         _prompt_details = getattr(response.usage, 'prompt_tokens_details', None)
         tokens_cache_read = getattr(_prompt_details, 'cached_tokens', None) if _prompt_details else None
+        if tokens_cache_read is None:
+            _flat_cached = getattr(response.usage, 'cached_tokens', None)
+            if isinstance(_flat_cached, int):
+                tokens_cache_read = _flat_cached
         timings = getattr(response, 'timings', None)
         if isinstance(timings, dict):
             if tokens_cache_read is None:
