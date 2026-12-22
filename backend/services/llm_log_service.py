@@ -61,26 +61,29 @@ class LlmLogService:
             return format_date(local_now.astimezone(timezone.utc) - timedelta(hours=1), "%Y-%m-%d %H:%M:%S"), []
         count = _WINDOW_PERIODS[window]
         if window == 'day':
-            starts: dict[str, datetime] = {}
-            moment = local_now.astimezone(timezone.utc)
-            moment = moment.replace(minute=moment.minute // 15 * 15, second=0, microsecond=0)
-            bucket = LlmLogService._bucket(local_now, True)
-            while bucket in starts or len(starts) < count:
-                starts[bucket] = moment
-                moment -= timedelta(minutes=15)
-                bucket = LlmLogService._bucket(moment.astimezone(local_now.tzinfo), True)
-            return format_date(min(starts.values()), "%Y-%m-%d %H:%M:%S"), list(reversed(starts))
+            first = LlmLogService._hour_start(local_now) - timedelta(hours=count - 1)
+            hours = [first + timedelta(hours=i) for i in range(count)]
+            return format_date(first, "%Y-%m-%d %H:%M:%S"), [LlmLogService._bucket(hour, True, local_now) for hour in hours]
         midnight = LlmLogService._local_midnight(local_now)
         days = [midnight - timedelta(days=i) for i in reversed(range(count))]
-        return format_date(days[0], "%Y-%m-%d %H:%M:%S"), [LlmLogService._bucket(day, False) for day in days]
+        return format_date(days[0], "%Y-%m-%d %H:%M:%S"), [LlmLogService._bucket(day, False, local_now) for day in days]
 
     @staticmethod
     def _local_midnight(local_now: datetime) -> datetime:
         return local_now.replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
 
     @staticmethod
-    def _bucket(moment: datetime, hourly: bool) -> str:
-        return moment.replace(minute=0, second=0, microsecond=0).isoformat() if hourly else moment.strftime("%Y-%m-%d")
+    def _hour_start(local_now: datetime) -> datetime:
+        return local_now.astimezone(timezone.utc) - timedelta(
+            minutes=local_now.minute, seconds=local_now.second, microseconds=local_now.microsecond,
+        )
+
+    @staticmethod
+    def _bucket(moment: datetime, hourly: bool, local_now: datetime) -> str:
+        if not hourly:
+            return moment.astimezone(local_now.tzinfo).strftime("%Y-%m-%d")
+        start = moment - (moment - LlmLogService._hour_start(local_now)) % timedelta(hours=1)
+        return start.astimezone(local_now.tzinfo).isoformat()
 
     @staticmethod
     def _usage_buckets(
@@ -109,7 +112,7 @@ class LlmLogService:
         )
         totals: dict[tuple[str, str], dict[str, object]] = {}
         for row in cursor.fetchall():
-            bucket = LlmLogService._bucket(parse_utc(cast(str, row["slot"])).astimezone(local_now.tzinfo), hourly)
+            bucket = LlmLogService._bucket(parse_utc(cast(str, row["slot"])), hourly, local_now)
             model = cast(str, row["model"])
             entry = totals.setdefault((bucket, model), {"model": model, "tokens_input": 0, "tokens_output": 0, "tokens_cache": 0})
             entry["tokens_input"] = cast(int, entry["tokens_input"]) + int(row["tokens_input"])
@@ -118,7 +121,7 @@ class LlmLogService:
         entries: list[dict[str, object]] = [
             {"bucket": bucket, **entry} for (bucket, _model), entry in totals.items()
         ]
-        entries.sort(key=lambda e: cast(str, e["bucket"]), reverse=True)
+        entries.sort(key=lambda e: datetime.fromisoformat(cast(str, e["bucket"])), reverse=True)
         return entries
 
     @staticmethod

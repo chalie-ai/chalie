@@ -681,7 +681,7 @@ input[type='checkbox'] {
 
 .usage-chart {
   display: flex;
-  gap: var(--space-xs);
+  gap: min(var(--space-xs), calc(30% / var(--columns)));
   height: 180px;
   margin-top: var(--space-md);
 }
@@ -712,6 +712,10 @@ input[type='checkbox'] {
   font: 500 var(--fs-mono)/1 var(--font-ui);
   color: var(--muted);
   white-space: nowrap;
+}
+
+@media (max-width: 340px) {
+  .bar-label { font-size: 0.625rem; }
 }
 
 .chart-legend {

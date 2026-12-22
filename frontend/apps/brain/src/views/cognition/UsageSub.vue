@@ -230,7 +230,7 @@ const chartColumns = computed((): ChartColumn[] => {
         <span class="legend-output">Output</span>
         <span class="legend-input">Input</span>
       </div>
-      <div class="usage-chart" role="img" :aria-label="chartLabel">
+      <div class="usage-chart" role="img" :aria-label="chartLabel" :style="{ '--columns': chartColumns.length }">
         <div v-for="col in chartColumns" :key="col.bucket" class="usage-col">
           <div class="usage-stack">
             <span class="bar-output" :style="{ height: `${col.outputPct}%` }" />
