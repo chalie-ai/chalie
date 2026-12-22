@@ -6,7 +6,9 @@ from services.llm_clients.alibaba import AlibabaClient
 from services.llm_clients.anthropic import AnthropicClient
 from services.llm_clients.arcee import ArceeClient
 from services.llm_clients.baseten import BasetenClient
+from services.llm_clients.cerebras import CerebrasClient
 from services.llm_clients.codex_cli import CodexCliClient
+from services.llm_clients.cohere import CohereClient
 from services.llm_clients.commandcode import CommandCodeClient
 from services.llm_clients.deepinfra import DeepInfraClient
 from services.llm_clients.deepseek import DeepSeekClient
@@ -34,6 +36,7 @@ from services.llm_clients.openrouter import OpenRouterClient
 from services.llm_clients.stepfun import StepFunClient
 from services.llm_clients.strata import StrataClient
 from services.llm_clients.tencent_tokenhub import TencentTokenHubClient
+from services.llm_clients.together import TogetherClient
 from services.llm_clients.upstage import UpstageClient
 from services.llm_clients.vercel import VercelClient
 from services.llm_clients.vllm import VllmClient
@@ -50,6 +53,8 @@ PROVIDER_CLASSES: tuple[type[ProviderClient], ...] = (
     AlibabaClient,
     ArceeClient,
     BasetenClient,
+    CerebrasClient,
+    CohereClient,
     CommandCodeClient,
     DeepInfraClient,
     DeepSeekClient,
@@ -71,6 +76,7 @@ PROVIDER_CLASSES: tuple[type[ProviderClient], ...] = (
     OpenRouterClient,
     StepFunClient,
     TencentTokenHubClient,
+    TogetherClient,
     UpstageClient,
     VercelClient,
     XaiClient,
