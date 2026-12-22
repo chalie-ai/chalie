@@ -53,6 +53,8 @@ class LmStudioClient(OpenAICompatibleClient):
     DEFAULT_BASE_URL: ClassVar[str] = 'http://localhost:1234/v1'
     REQUIRES_KEY: ClassVar[bool] = False
 
+    WINDOW_FROM_FETCH_MODELS: ClassVar[bool] = True
+
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
@@ -75,17 +77,3 @@ class LmStudioClient(OpenAICompatibleClient):
                 'context_window': window,
             })
         return models, None
-
-    def _window_from_models_endpoint(self) -> int | None:
-        host = self._config.get('host')
-        base = host if isinstance(host, str) and host else self.DEFAULT_BASE_URL
-        try:
-            entries = _native_entries(base)
-        except Exception:
-            return None
-        slug = self.model.strip().lower()
-        for entry in entries:
-            mid = entry.get('id')
-            if isinstance(mid, str) and mid.strip().lower() == slug:
-                return _entry_window(entry)
-        return None
