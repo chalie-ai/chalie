@@ -147,11 +147,13 @@ interface ChartColumn {
 }
 
 const MAX_AXIS_LABELS = 8;
+const MAX_LIFETIME_AXIS_LABELS = 6;
 
 const chartColumns = computed((): ChartColumn[] => {
   const chart = chartData.value;
   const maxVal = Math.max(...chart.map((d) => d.input + d.output), 1);
-  const showEvery = Math.ceil(chart.length / MAX_AXIS_LABELS);
+  const maxLabels = usageWindow.value === 'lifetime' ? MAX_LIFETIME_AXIS_LABELS : MAX_AXIS_LABELS;
+  const showEvery = Math.ceil(chart.length / maxLabels);
   return chart.map((d, i) => ({
     bucket: d.bucket,
     label: d.label,
