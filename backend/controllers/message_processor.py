@@ -54,6 +54,7 @@ from models.agent import Agent
 from models.plan_task import PLAN_NUDGE, PlanTask
 from models.provider_request import ProviderRequest
 from models.message_queue import MessageQueue
+from models.project import Project
 from models.tool_call import ToolCall
 from models.thread import Thread as ThreadRow
 from models.turn_execution import TurnExecution
@@ -1167,6 +1168,19 @@ class MessageProcessor:
                 self._voice_presynthesis()
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
+        try:
+            self._mark_project_summary_pending()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[post_turn] project-summary handler failed (isolated): %s", exc)
+
+    def _mark_project_summary_pending(self) -> None:
+        execution = self.turn_execution_service.latest_for_turn()
+        if execution is None or execution.state != TurnExecution.COMPLETED:
+            return
+        thread = ThreadRow.of(self.channel, self.turn_id)
+        if thread is None or thread.project_id is None:
+            return
+        Project.mark_summary_pending(thread.project_id, thread.user_id)
 
     def _close_browser_tab(self) -> None:
         if self.uid is None:
