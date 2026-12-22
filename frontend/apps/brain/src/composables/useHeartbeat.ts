@@ -1,4 +1,4 @@
-import { AuthError } from '@chalie/shared';
+import { AuthError, reportDeviceTimezone } from '@chalie/shared';
 import { system } from '../api';
 
 let _intervalId: ReturnType<typeof setInterval> | null = null;
@@ -35,6 +35,7 @@ function _onVisibility(): void {
 
 function start(): void {
   if (_intervalId !== null) return;
+  void reportDeviceTimezone();
   _intervalId = setInterval(() => void _checkSession(), 5 * 60 * 1000);
   document.addEventListener('visibilitychange', _onVisibility);
 }

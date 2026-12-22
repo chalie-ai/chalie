@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS users (
     avatar TEXT NOT NULL DEFAULT 'a0',
     personality TEXT,
     theme TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system','light','dark')),
+    timezone TEXT,
     created_at TEXT DEFAULT (datetime('now'))
 );
 
