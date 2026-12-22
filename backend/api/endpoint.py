@@ -12,7 +12,8 @@ from pydantic import ValidationError
 
 from exceptions import EndpointError, ForbiddenError, NotFoundError
 from .auth import require_auth, require_auth_url_token, require_master
-from .dto.openapi import register_auth_error, register_dto, register_envelope, register_error_envelope
+from .dto.boundary import form_payload
+from .dto.openapi import form_parser, register_auth_error, register_dto, register_envelope, register_error_envelope
 from .request import Request
 from .response import Response
 
@@ -35,6 +36,8 @@ class Endpoint(ABC):
     id_type: ClassVar[type[int] | type[str]] = str
 
     request_dto: ClassVar[type[Request] | None] = None
+
+    request_multipart: ClassVar[bool] = False
 
     max_limit: ClassVar[int] = 100
 
@@ -152,7 +155,7 @@ class Endpoint(ABC):
                     "not a default"
                 )
 
-        if self.request_dto is not None:
+        if self.request_dto is not None and not self.request_multipart:
             register_dto(ns, self.request_dto)
 
         dto_classes: list[type[Response]] = []
@@ -194,7 +197,8 @@ class Endpoint(ABC):
         if handler_name in ("get", "delete") and (doc is None or doc.not_found):
             func = ns.response(404, "Not found", model=error_model)(func)
         if handler_name == "post" and self.request_dto is not None:
-            func = ns.expect(ns.models[self.request_dto.__name__])(func)
+            expect: object = form_parser(self.request_dto) if self.request_multipart else ns.models[self.request_dto.__name__]
+            func = ns.expect(expect)(func)
             func = ns.response(422, "Invalid request body", model=error_model)(func)
 
         if doc is None or doc.dto is None:
@@ -277,6 +281,8 @@ class Endpoint(ABC):
     def _read_body(self) -> Request | None:
         if self.request_dto is None:
             return None
+        if self.request_multipart:
+            return self.request_dto.model_validate(form_payload(self.request_dto))
         body = request.get_json(silent=True)
         if body is None:
             if request.get_data():
