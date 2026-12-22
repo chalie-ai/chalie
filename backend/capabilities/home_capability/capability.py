@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import cast
 
 from capabilities.base import AbstractCapability
@@ -8,6 +9,7 @@ from capabilities.home_capability import ha_rest_handler as rest
 from capabilities.home_capability.ha_ws_handler import HaWebSocketHandler
 from models.ws_message import WsMessage
 from services.file_mapper_service import FileMapperService
+from services.locale_service import to_local
 from services.websocket import Websocket
 
 logger = logging.getLogger(__name__)
@@ -123,12 +125,26 @@ class HomeCapability(AbstractCapability):
         err = self._require_connection()
         if err:
             return err
-        return rest.list_devices(
+        result = rest.list_devices(
             self._url, self._token, self._verify_ssl,
             domain=cast("str | None", params.get("domain")),
             area=cast("str | None", params.get("area")),
             limit=int(cast(int, params.get("limit", 50))),
         )
+        for device in cast("list[dict[str, object]]", result.get("devices", [])):
+            device["state"] = self._local_timestamp(device.get("state"))
+        return result
+
+    def _local_timestamp(self, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        try:
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None:
+                return value
+            return to_local(parsed, self.user_id).isoformat()
+        except (ValueError, OverflowError):
+            return value
 
     def _tool_get_state(self, params: dict[str, object]) -> dict[str, object]:
         err = self._require_connection()
@@ -137,7 +153,14 @@ class HomeCapability(AbstractCapability):
         eid = params.get("entity_id")
         if not eid:
             return {"error": "entity_id is required"}
-        return rest.get_state(self._url, self._token, self._verify_ssl, cast(str, eid))
+        state = rest.get_state(self._url, self._token, self._verify_ssl, cast(str, eid))
+        for key in ("state", "last_changed", "last_updated"):
+            state[key] = self._local_timestamp(state.get(key))
+        attrs = state.get("attributes")
+        if isinstance(attrs, dict):
+            for akey, aval in attrs.items():
+                attrs[akey] = self._local_timestamp(aval)
+        return state
 
     def _tool_control(self, params: dict[str, object]) -> dict[str, object]:
         err = self._require_connection()
@@ -156,7 +179,10 @@ class HomeCapability(AbstractCapability):
         err = self._require_connection()
         if err:
             return err
-        return rest.list_automations(self._url, self._token, self._verify_ssl)
+        result = rest.list_automations(self._url, self._token, self._verify_ssl)
+        for auto in cast("list[dict[str, object]]", result.get("automations", [])):
+            auto["last_triggered"] = self._local_timestamp(auto.get("last_triggered"))
+        return result
 
     def _tool_trigger_automation(self, params: dict[str, object]) -> dict[str, object]:
         err = self._require_connection()

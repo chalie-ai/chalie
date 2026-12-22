@@ -10,7 +10,6 @@ from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.weather_params_bag import WeatherParamsBag
 from services.telemetry_service import TelemetryService
-from services.time_utils import utc_now
 from configs.enums.ability_category import AbilityCategory
 
 if TYPE_CHECKING:
@@ -329,7 +328,7 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
             tomorrow_max_c = float(tmrw.get("maxTempC", 0)) if tmrw.get("maxTempC") is not None else None
             tomorrow_min_c = float(tmrw.get("minTempC", 0)) if tmrw.get("minTempC") is not None else None
 
-        return {
+        payload: dict[str, object] = {
             "location": location_name,
             "condition": condition,
             "temperature_c": temp_c,
@@ -343,7 +342,6 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
             "precip_mm": float(cc.get("precipMM", 0)),
             "observation_time": obs_time,
             "is_raining": any(w in condition_lower for w in _RAIN_WORDS),
-            "is_daylight": _estimate_daylight(obs_time),
             "is_hot": feels_like_c >= 30,
             "is_cold": feels_like_c <= 10,
             "is_windy": float(cc.get("windspeedKmph", 0)) >= 30,
@@ -356,7 +354,11 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
             "sunrise": None,
             "sunset": None,
             "hourly": [],
-        }, ""
+        }
+        daylight = _estimate_daylight(obs_time)
+        if daylight is not None:
+            payload["is_daylight"] = daylight
+        return payload, ""
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
         logger.warning(f"[WEATHER] wttr.in failed for '{location}': {e}")
         return None, str(e)
@@ -407,7 +409,7 @@ def _degrees_to_compass(degrees: float) -> str:
     return directions[round(degrees / 22.5) % 16]
 
 
-def _estimate_daylight(obs_time: str) -> bool:
+def _estimate_daylight(obs_time: str) -> bool | None:
     try:
         if obs_time:
             parts = obs_time.strip().split(" ")
@@ -421,4 +423,4 @@ def _estimate_daylight(obs_time: str) -> bool:
                 return 6 <= hour <= 20
     except (ValueError, IndexError):
         pass
-    return 6 <= utc_now().hour <= 20
+    return None

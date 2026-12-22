@@ -8,6 +8,7 @@ import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING, cast
 
+from services.locale_service import parse_local, to_local
 from services.time_utils import utc_now, parse_utc
 
 if TYPE_CHECKING:
@@ -109,13 +110,13 @@ _ERR_ICAL_NOT_INSTALLED = "'icalendar' package is not installed."
 _ERR_OP_UNSUPPORTED = "This calendar operation is not currently supported."
 
 
-def _make_date_utc(d: object) -> _dt_module.datetime:
+def _make_date_utc(d: object, user_id: int) -> _dt_module.datetime:
     if isinstance(d, _dt_module.datetime):
         if d.tzinfo is not None:
             return d.astimezone(_dt_module.timezone.utc)
-        return parse_utc(d)
+        return parse_local(d, user_id)
     if isinstance(d, _dt_module.date):
-        return parse_utc(_dt_module.datetime(d.year, d.month, d.day, 0, 0, 0))
+        return parse_local(_dt_module.datetime(d.year, d.month, d.day), user_id)
     return parse_utc(cast("_dt_module.datetime | str", d))
 
 
@@ -211,11 +212,11 @@ class CaldavHandler:
                 isinstance(dt_raw, _dt_module.date)
                 and not isinstance(dt_raw, _dt_module.datetime)
             )
-            dtstart = _make_date_utc(dt_raw)
+            dtstart = _make_date_utc(dt_raw, self._user_id)
 
             dtend_prop = component.get("DTEND")
             if dtend_prop is not None:
-                dtend = _make_date_utc(cast("_ICalProp", dtend_prop).dt)
+                dtend = _make_date_utc(cast("_ICalProp", dtend_prop).dt, self._user_id)
             else:
                 dur_prop = component.get("DURATION")
                 if dur_prop is not None:
@@ -278,9 +279,9 @@ class CaldavHandler:
         if not summary:
             return {"error": "Parameter 'summary' is required."}
         if not dtstart_raw:
-            return {"error": "Parameter 'dtstart' is required (ISO 8601 UTC)."}
+            return {"error": "Parameter 'dtstart' is required."}
         if not dtend_raw:
-            return {"error": "Parameter 'dtend' is required (ISO 8601 UTC)."}
+            return {"error": "Parameter 'dtend' is required."}
 
         try:
             dtstart = parse_utc(dtstart_raw)
@@ -335,8 +336,8 @@ class CaldavHandler:
             return {
                 "uid": event_uid,
                 "summary": summary,
-                "dtstart": dtstart.isoformat(),
-                "dtend": dtend.isoformat(),
+                "dtstart": to_local(dtstart, self._user_id).isoformat(),
+                "dtend": to_local(dtend, self._user_id).isoformat(),
                 "recurrence": recurrence or None,
                 "calendar_name": cal_label,
             }
@@ -463,7 +464,10 @@ class CaldavHandler:
             return {
                 "events": [self._serialize_event(e) for e in events],
                 "count": len(events),
-                "window": {"start": start.isoformat(), "end": end.isoformat()},
+                "window": {
+                    "start": to_local(start, self._user_id).isoformat(),
+                    "end": to_local(end, self._user_id).isoformat(),
+                },
             }
         except Exception as exc:
             logger.exception("[caldav_handler] list_events failed: %s", exc)
@@ -505,26 +509,12 @@ class CaldavHandler:
         start = parse_utc(raw_from) if raw_from else now
         if raw_to:
             end = parse_utc(raw_to)
-            _extended = False
-            if end.hour == 0 and end.minute == 0 and end.second == 0:
-                _extended = True
-            else:
-                try:
-                    from zoneinfo import ZoneInfo
-
-                    from services.locale_service import get_timezone_name
-
-                    tz = ZoneInfo(get_timezone_name(self._user_id))
-                    local_end = end.astimezone(tz)
-                    if (
-                        local_end.hour == 0
-                        and local_end.minute == 0
-                        and local_end.second == 0
-                    ):
-                        _extended = True
-                except Exception:
-                    pass
-            if _extended:
+            local_end = to_local(end, self._user_id)
+            if (
+                local_end.hour == 0
+                and local_end.minute == 0
+                and local_end.second == 0
+            ):
                 end = end + timedelta(days=1)
         elif raw_from:
             end = start + timedelta(days=_LIST_DEFAULT_FUTURE_DAYS)
@@ -646,13 +636,16 @@ class CaldavHandler:
             f"disambiguate: {listed}."
         )
 
-    @staticmethod
-    def _serialize_event(event: dict[str, object]) -> dict[str, object]:
+    def _serialize_event(self, event: dict[str, object]) -> dict[str, object]:
         out = dict(event)
+        all_day = bool(out.get("all_day"))
         for key in ("dtstart", "dtend"):
             value = out.get(key)
             if isinstance(value, _dt_module.datetime):
-                out[key] = value.isoformat()
+                if all_day:
+                    out[key] = to_local(value, self._user_id).strftime("%Y-%m-%dT00:00:00")
+                else:
+                    out[key] = to_local(value, self._user_id).isoformat()
         return out
 
     def find_free_slots(self, params: dict[str, object]) -> dict[str, object]:  # noqa: ARG002

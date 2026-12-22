@@ -12,6 +12,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, cast
 
 from services.filename_utils import safe_filename
+from services.locale_service import local_now, to_local
 from services.tmp_storage import new_tmp_path
 from services.time_utils import utc_now
 
@@ -85,16 +86,16 @@ def _hdr(msg: _email_mod.message.Message, name: str) -> str:
     return str(v) if v else ""
 
 
-def _safe_date(s: str) -> str:
+def _safe_date(s: str, user_id: int) -> str:
     if not s:
         return ""
     try:
-        return _email_mod.utils.parsedate_to_datetime(s).isoformat()
+        return to_local(_email_mod.utils.parsedate_to_datetime(s), user_id).isoformat()
     except Exception:
         return ""
 
 
-def parse_headers(uid: int, header_bytes: bytes) -> dict[str, object]:
+def parse_headers(uid: int, header_bytes: bytes, user_id: int) -> dict[str, object]:
     msg = _email_mod.message_from_bytes(header_bytes, policy=_email_mod.policy.default)
     from_name, from_addr = _email_mod.utils.parseaddr(_hdr(msg, "From"))
     return {
@@ -105,7 +106,7 @@ def parse_headers(uid: int, header_bytes: bytes) -> dict[str, object]:
         "from_name": from_name,
         "from_addr": from_addr,
         "to": _hdr(msg, "To"),
-        "date": _safe_date(_hdr(msg, "Date")),
+        "date": _safe_date(_hdr(msg, "Date"), user_id),
         "has_unsubscribe": "List-Unsubscribe" in msg,
     }
 
@@ -262,7 +263,7 @@ class ImapHandler:
             results, max_uid = [], wm
             for u, d in raw.items():
                 if u > wm:
-                    results.append(parse_headers(u, d[_IMAP_FETCH_HEADER]))
+                    results.append(parse_headers(u, d[_IMAP_FETCH_HEADER], self._user_id))
                     max_uid = max(max_uid, u)
             new_watermark = max_uid if max_uid > wm else (wm or None)
             return results, new_watermark
@@ -314,7 +315,7 @@ class ImapHandler:
             if triage_filter:
                 query["triage"] = triage_filter
             if not criteria:
-                window_start = utc_now() - timedelta(days=7)
+                window_start = local_now(self._user_id) - timedelta(days=7)
                 criteria.extend(["SINCE", window_start.strftime(_IMAP_DATE_FMT)])
                 query["date_from"] = window_start.strftime("%Y-%m-%d")
             uids = client.search(criteria)
@@ -324,7 +325,7 @@ class ImapHandler:
             raw = client.fetch(uids, [_IMAP_FETCH_HEADER, b"BODYSTRUCTURE"])
             results = []
             for u in sorted(raw.keys(), reverse=True):
-                item = parse_headers(u, raw[u][_IMAP_FETCH_HEADER])
+                item = parse_headers(u, raw[u][_IMAP_FETCH_HEADER], self._user_id)
                 item["triage"] = classify_email(item)
                 item["is_thread"] = bool(item.get("in_reply_to"))
                 if triage_filter and item["triage"] != triage_filter:
@@ -359,7 +360,7 @@ class ImapHandler:
             if uid not in raw:
                 return {"error": f"Email UID {uid} not found"}
             raw_bytes = raw[uid][b"RFC822"]
-            headers = parse_headers(uid, raw_bytes)
+            headers = parse_headers(uid, raw_bytes, self._user_id)
             result: dict[str, object] = {
                 "uid": uid,
                 "message_id": headers.get("message_id", ""),

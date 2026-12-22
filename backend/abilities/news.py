@@ -8,6 +8,7 @@ from abilities._result import ToolResult
 from contracts.params.news_params_bag import CATEGORIES, NewsParamsBag
 from contracts.params.param_bag import ParamBag
 from services import news_sources
+from services.locale_service import format_date
 from services.news_service import NewsService
 from services.telemetry_service import TelemetryService
 from exceptions import NewsFetchError
@@ -127,7 +128,7 @@ class NewsAbility(Ability[NewsParamsBag]):
                 "title": a.title,
                 "source": a.source,
                 "url": getattr(a, "url", "") or "",
-                "published_at": a.published_at,
+                "published_at": format_date(a.published_at, mp.config.user_id),
                 "snippet": (a.description or "")[:_SNIPPET_LEN],
             }
             for a in top
