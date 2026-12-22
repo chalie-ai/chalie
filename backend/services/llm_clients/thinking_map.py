@@ -148,3 +148,19 @@ COMMANDCODE_REASONING_EFFORTS: dict[ThinkingLevel, str] = {
     ThinkingLevel.HIGH: 'high',
     ThinkingLevel.MAX: 'max',
 }
+
+COHERE_REASONING_EFFORTS: dict[ThinkingLevel, str] = {
+    ThinkingLevel.NONE: 'none',
+    ThinkingLevel.LOW: 'none',
+    ThinkingLevel.MEDIUM: 'high',
+    ThinkingLevel.HIGH: 'high',
+    ThinkingLevel.MAX: 'high',
+}
+
+TOGETHER_REASONING_EFFORTS: dict[ThinkingLevel, str] = {
+    ThinkingLevel.NONE: 'low',
+    ThinkingLevel.LOW: 'low',
+    ThinkingLevel.MEDIUM: 'medium',
+    ThinkingLevel.HIGH: 'high',
+    ThinkingLevel.MAX: 'high',
+}
