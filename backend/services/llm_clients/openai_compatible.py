@@ -191,6 +191,9 @@ class OpenAICompatibleClient(ProviderClient):
     NO_CACHE_BODY: ClassVar[dict[str, object]] = {}
 
     OUTPUT_CAP_FIELD: ClassVar[str] = 'max_tokens'
+    SENDS_DERIVED_OUTPUT_CAP: ClassVar[bool] = True
+
+    DROPPED_MESSAGE_FIELDS: ClassVar[tuple[str, ...]] = ()
 
     REASONING_EFFORTS: ClassVar[dict[ThinkingLevel, str]] = OPENAI_REASONING_EFFORTS
 
@@ -204,6 +207,8 @@ class OpenAICompatibleClient(ProviderClient):
         'top_provider.context_length',
         'meta.n_ctx',
     )
+
+    WINDOW_FROM_FETCH_MODELS: ClassVar[bool] = False
 
     @classmethod
     def fetch_models(
@@ -382,12 +387,16 @@ class OpenAICompatibleClient(ProviderClient):
 
         start = time.time()
 
-        api_messages = _openai_convert_messages(dto.messages)
+        api_messages = [
+            {key: value for key, value in message.items() if key not in self.DROPPED_MESSAGE_FIELDS}
+            for message in _openai_convert_messages(dto.messages)
+        ]
         create_kwargs: dict[str, object] = {
             'model': self.model,
             'messages': [{"role": "system", "content": dto.system}] + api_messages,
-            self.OUTPUT_CAP_FIELD: dto.resolve_max_tokens(),
         }
+        if self.SENDS_DERIVED_OUTPUT_CAP or dto.max_tokens is not None:
+            create_kwargs[self.OUTPUT_CAP_FIELD] = dto.resolve_max_tokens()
         if dto.tools:
             create_kwargs['tools'] = self._build_openai_tools(dto.tools)
 
@@ -425,6 +434,10 @@ class OpenAICompatibleClient(ProviderClient):
 
         _prompt_details = getattr(response.usage, 'prompt_tokens_details', None)
         tokens_cache_read = getattr(_prompt_details, 'cached_tokens', None) if _prompt_details else None
+        if tokens_cache_read is None:
+            _flat_cached = getattr(response.usage, 'cached_tokens', None)
+            if isinstance(_flat_cached, int):
+                tokens_cache_read = _flat_cached
         timings = getattr(response, 'timings', None)
         if isinstance(timings, dict):
             if tokens_cache_read is None:
@@ -490,6 +503,8 @@ class OpenAICompatibleClient(ProviderClient):
         return None
 
     def _window_from_models_endpoint(self) -> int | None:
+        if self.WINDOW_FROM_FETCH_MODELS:
+            return self._window_from_fetch_models()
         if not self.WINDOW_FIELDS:
             return None
         try:
@@ -504,6 +519,26 @@ class OpenAICompatibleClient(ProviderClient):
 
         entry = _select_models_entry(entries, self.model)
         return self._window_from_models_entry(entry) if entry is not None else None
+
+    def _window_from_fetch_models(self) -> int | None:
+        try:
+            models, error = self.fetch_models(
+                cast(str, self._config.get('host') or ''), self._api_key(),
+            )
+        except Exception as exc:
+            models, error = None, str(exc)
+        if models is None:
+            logger.warning(
+                "[%s] /models unavailable for window detection on model=%s: %s",
+                type(self).__name__, self.model, error,
+            )
+            return None
+
+        slug = self.model.strip().lower()
+        for entry in models:
+            if cast(str, entry['id']).strip().lower() == slug:
+                return _positive_int(entry.get('context_window'))
+        return None
 
     def _probe_via_ping(self) -> int | None:
         import openai as openai_mod  # noqa: PLC0415
