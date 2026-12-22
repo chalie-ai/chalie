@@ -294,7 +294,11 @@ class TokenResource(Resource):
                 refresh_token = payload.get("refresh_token", "")
                 if not refresh_token:
                     return self._no_store({"error": "invalid_request"}, 400)
-                tokens = AuthTokenService().refresh(refresh_token)
+                tokens = AuthTokenService().refresh(
+                    refresh_token,
+                    request.remote_addr or "unknown",
+                    request.headers.get("User-Agent") or "unknown",
+                )
                 if tokens is None:
                     return self._no_store({"error": "invalid_grant"}, 400)
                 return self._no_store({**tokens, "vault_state": AuthService().vault_state()}, 200)
