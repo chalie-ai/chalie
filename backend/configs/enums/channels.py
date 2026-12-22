@@ -38,6 +38,7 @@ class Channel(str, Enum):
     DELEGATE_CODE_AGENT  = "delegate:code_agent"
     DELEGATE_ARTIFACT_AGENT = "delegate:artifact_agent"
     DELEGATE_SUBTASK_AGENT  = "delegate:subtask_agent"
+    DELEGATE_PROJECT_SUMMARY = "delegate:project_summary"
     EXTERNAL_AGENT = "external-agent"
 
     @classmethod
