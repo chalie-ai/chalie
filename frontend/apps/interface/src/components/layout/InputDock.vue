@@ -146,6 +146,8 @@ const canSend = computed(
 );
 
 async function handleSend(): Promise<void> {
+  const { turnId, type } = readDomContext(footerRef.value);
+  const panel = session.newThreadPanel(type);
   if (dictating.value && isActiveDock.value) await voiceStore.toggleRecording();
   const trimmed = text.value.trim();
   const files = attachments.getFiles();
@@ -153,13 +155,11 @@ async function handleSend(): Promise<void> {
 
   if (!trimmed && quoted.length === 0 && files.length === 0) return;
 
-  const { turnId, type } = readDomContext(footerRef.value);
-
   text.value = '';
   blocks.value = [];
   await nextTick();
 
-  await session.sendMessage(encodeQuoteBlocks(quoted, trimmed), files, turnId, type);
+  await session.sendMessage(encodeQuoteBlocks(quoted, trimmed), files, turnId ?? NEW_THREAD_ID, type, panel);
   if (props.turnId == null) void loadSettings();
 
   attachments.clear();

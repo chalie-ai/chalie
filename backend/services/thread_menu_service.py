@@ -36,6 +36,11 @@ class ThreadMenuService:
     """The thread-menu rules shared by the HTTP actions and the agent tools."""
 
     @staticmethod
+    def require_project(project_id: int | None, user_id: int) -> None:
+        if project_id is not None and Project.owned(project_id, user_id) is None:
+            raise NotFoundError(_PROJECT_MISSING)
+
+    @staticmethod
     def rename(config: ProcessorConfig, turn_id: int, name: str) -> str:
         name = thread_name(name)
         thread = Thread.owned(config.channel, turn_id, config.user_id)
@@ -74,8 +79,7 @@ class ThreadMenuService:
             raise NotFoundError("Thread not found")
         if thread.archived:
             raise ThreadArchived(config.channel, turn_id)
-        if project_id is not None and Project.owned(project_id, config.user_id) is None:
-            raise NotFoundError(_PROJECT_MISSING)
+        ThreadMenuService.require_project(project_id, config.user_id)
         if not Thread.set_project(config.channel, turn_id, project_id):
             raise NotFoundError("Thread not found")
         _signal(config, turn_id)
@@ -99,19 +103,17 @@ class ThreadMenuService:
     ) -> tuple[int, str | None]:
         if name is not None:
             name = thread_name(name)
-        if project_id is not None and Project.owned(project_id, config.user_id) is None:
-            raise NotFoundError(_PROJECT_MISSING)
+        ThreadMenuService.require_project(project_id, config.user_id)
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
-        mp = MessageProcessor.deliver(config, message, role=role, thread_id=0, tool_call_id=tool_call_id)
+        mp = MessageProcessor.deliver(
+            config, message, role=role, thread_id=0, tool_call_id=tool_call_id, project_id=project_id,
+        )
         if mp is None:
             raise ThreadQueued()
         new_turn_id = mp.turn_id
         if name is not None:
             if not Thread.set_summary(config.channel, new_turn_id, name):
-                raise NotFoundError("Thread not found")
-        if project_id is not None:
-            if not Thread.set_project(config.channel, new_turn_id, project_id):
                 raise NotFoundError("Thread not found")
         _signal(config, new_turn_id)
         return new_turn_id, name
