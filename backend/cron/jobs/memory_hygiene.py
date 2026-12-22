@@ -17,7 +17,6 @@ class MemoryHygieneJob(ScheduledJob):
     """Minute-aligned cron job for the nightly memory-hygiene tick."""
 
     name = "memory_hygiene"
-    switch = LocalSettingsService.MEMORY_HYGIENE
 
     def __init__(self) -> None:
         super().__init__()
@@ -33,6 +32,8 @@ class MemoryHygieneJob(ScheduledJob):
         return service
 
     def should_run(self) -> bool:
+        if not LocalSettingsService.enabled(LocalSettingsService.MEMORY_HYGIENE):
+            return False
         if not super().should_run():
             return False
         if not llm_provider_configured():

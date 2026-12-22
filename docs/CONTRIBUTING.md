@@ -48,10 +48,9 @@ A throwaway test instance can switch off work it does not need, to use less memo
 |---|---|---|
 | `voice_synthesis` | Spoken versions of replies, after a reply or from the speaker button, which for a reply with no audio yet reports "Speech could not be generated for this message"; the speech model is never loaded and `text_to_speech` answers that the voice engine could not be loaded. Dictation is unaffected. | `true` |
 | `memory_hygiene` | The nightly memory hygiene run and the user synthesis rebuild that ends it. | `true` |
-| `project_summary` | The hourly project summary refresh. Projects keep the summary they have, and finished turns still queue a refresh for when it is switched back on. | `true` |
 
 ```json
-{"voice_synthesis": false, "memory_hygiene": false, "project_summary": false}
+{"voice_synthesis": false, "memory_hygiene": false}
 ```
 
 ## Tests

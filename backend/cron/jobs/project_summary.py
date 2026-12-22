@@ -13,7 +13,6 @@ from models.transcript import Transcript
 from services.background_turn import BackgroundThread, row_stamp
 from services.database import Database
 from services.llm_service import _strip_think_blocks
-from services.local_settings_service import LocalSettingsService
 from services.time_utils import utc_now
 
 _LOG = "[PROJECT SUMMARY]"
@@ -46,7 +45,6 @@ class ProjectSummaryJob(ScheduledJob):
     """Minute-aligned cron job refreshing the summary of each project with pending activity."""
 
     name = "project_summary"
-    switch = LocalSettingsService.PROJECT_SUMMARY
 
     def should_run(self) -> bool:
         """Invoked by cron.runner._poll_and_dispatch on each minute poll."""

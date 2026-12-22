@@ -8,7 +8,6 @@ from typing import Protocol, runtime_checkable
 from contracts.constants.auth import MASTER_USER_ID
 from services.cron_schedule import matches
 from services.durable_timestamp import DurableTimestamp
-from services.local_settings_service import LocalSettingsService
 from services.time_utils import parse_utc, utc_now
 
 logger = logging.getLogger(__name__)
@@ -36,7 +35,6 @@ class ScheduledJob:
     """Concrete base for every cron job; never registered directly."""
 
     name: str = ""
-    switch: str = ""
     minute: str = "*"
     hour: str = "*"
     dom: str = "*"
@@ -48,7 +46,7 @@ class ScheduledJob:
 
     def should_run(self) -> bool:
         """Invoked by cron.runner._poll_and_dispatch on each minute poll."""
-        return LocalSettingsService.enabled(self.switch) and matches(
+        return matches(
             utc_now(), self.minute, self.hour, self.dom, self.month, self.dow,
             user_id=MASTER_USER_ID,
         )
