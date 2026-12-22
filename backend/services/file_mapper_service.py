@@ -8,6 +8,7 @@ class FileMapperService:
     """Resolves all file-system paths used by Chalie."""
 
     _LEGACY_DB_NAME: str = "chalie.db"
+    _LEGACY_TELEMETRY_NAME: str = "telemetry.json"
     _VERSIONED_DB_PREFIX: str = "chalie-"
     _VERSIONED_DB_SUFFIX: str = ".sqlite"
 
@@ -55,6 +56,10 @@ class FileMapperService:
     @classmethod
     def get_telemetry_json_path(cls, user_id: int) -> Path:
         return cls._DATA_DIR / "telemetry" / f"{user_id}.json"
+
+    @classmethod
+    def get_legacy_telemetry_json_path(cls) -> Path:
+        return cls._DATA_DIR / cls._LEGACY_TELEMETRY_NAME
 
     @classmethod
     def get_secure_dir(cls) -> Path:

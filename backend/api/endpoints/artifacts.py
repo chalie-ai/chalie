@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.endpoint import DocumentedResponse, Endpoint
@@ -29,7 +30,7 @@ class Artifacts(Endpoint):
 
     def get_all(self, page: int = 1, limit: int = 20) -> ResponseReturnValue:
         """Invoked by Endpoint dispatch for GET /api/artifacts/all"""
-        items = [ArtifactResponse.from_artifact(artifact) for artifact in ArtifactService.list_all()]
+        items = [ArtifactResponse.from_artifact(artifact, cast(int, g.user_id)) for artifact in ArtifactService.list_all()]
         total = len(items)
         start = (page - 1) * limit
         return ArtifactResponse.listing(items[start : start + limit], page, limit, total)
@@ -39,7 +40,7 @@ class Artifacts(Endpoint):
         artifact = ArtifactService.set_visibility(cast(str, id), cast(ArtifactRequest, data).visibility)
         if artifact is None:
             raise NotFoundError("Not found")
-        return ArtifactResponse.from_artifact(artifact).single()
+        return ArtifactResponse.from_artifact(artifact, cast(int, g.user_id)).single()
 
     def delete(self, id: int | str) -> ResponseReturnValue:
         """Invoked by Endpoint dispatch for DELETE /api/artifacts/<id>"""

@@ -80,7 +80,12 @@ def _health() -> Health:
 
 def _persist_heartbeat(data: dict[str, object], user_id: int) -> None:
     from services.client_context_service import ClientContextService
-    ClientContextService().save(data, user_id)
+    from services.locale_service import save_timezone
+
+    if "timezone" in data:
+        save_timezone(user_id, data.pop("timezone"))
+    if data:
+        ClientContextService().save(data, user_id)
 
 
 @health_ns.route("/health")
