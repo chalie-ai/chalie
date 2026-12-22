@@ -58,6 +58,7 @@ class Keys(StrEnum):
     frequency = "frequency"
     glob = "glob"
     goal = "goal"
+    goal_id = "goal_id"
     headers = "headers"
     host = "host"
     hour = "hour"

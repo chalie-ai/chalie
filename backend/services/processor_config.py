@@ -30,6 +30,7 @@ class ProcessorConfig(ABC):
     uses_delegate_provider: ClassVar[bool] = False
     caches_prefix: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = False
+    CAN_ASK: ClassVar[bool] = True
 
     user_id: int
     channel: str

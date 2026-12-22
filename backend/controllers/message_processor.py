@@ -573,7 +573,7 @@ class MessageProcessor:
             self.turn_execution_service.finish(TurnExecution.CRASHED, str(exc))
         else:
             answer = response.text or ""
-            self._post_turn()
+            self._post_turn(answer)
         self._close_browser_tab()
         self._report_to_caller(answer)
         self.drain(self.channel)
@@ -1156,7 +1156,7 @@ class MessageProcessor:
         self._run_follow_ons()
 
 
-    def _post_turn(self) -> None:
+    def _post_turn(self, answer: str) -> None:
         role = self.config.role
         try:
             if role == "user" and self.channel == Channel.USER:
@@ -1164,9 +1164,30 @@ class MessageProcessor:
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
         try:
+            self._maybe_review_goals(answer)
+        except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
+            logger.warning("[post_turn] goal critic handler failed (isolated): %s", exc)
+        try:
             self._mark_project_summary_pending()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] project-summary handler failed (isolated): %s", exc)
+
+    def _maybe_review_goals(self, answer: str) -> None:
+        if self.channel != Channel.USER:
+            return
+        from models.goal import Goal  # noqa: PLC0415
+        from services.goal_critic_service import GoalCriticService  # noqa: PLC0415
+
+        thread = ThreadRow.of(self.channel, self.turn_id)
+        if thread is None:
+            return
+        thread_id = cast("int", thread.id)
+        if not Goal.open_for_thread(thread_id):
+            return
+        Thread(
+            target=GoalCriticService().review,
+            args=(thread_id, answer), daemon=True, name=f"goal-critic-{self.turn_id}",
+        ).start()
 
     def _mark_project_summary_pending(self) -> None:
         execution = self.turn_execution_service.latest_for_turn()

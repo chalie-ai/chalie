@@ -12,7 +12,19 @@ from enum import Enum
 
 
 class PlanTaskStatus(str, Enum):
+    """A task's or goal's lifecycle state, and the tolerant parser both param bags share."""
+
     TODO        = "todo"
     IN_PROGRESS = "in_progress"
     DONE        = "done"
     CANCELLED   = "cancelled"
+
+    @classmethod
+    def parse(cls, raw: object) -> PlanTaskStatus | None:
+        if not isinstance(raw, str):
+            return None
+        folded = "".join(ch for ch in raw.lower() if ch.isalnum())
+        for status in cls:
+            if "".join(ch for ch in status.value if ch.isalnum()) == folded:
+                return status
+        return None

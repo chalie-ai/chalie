@@ -18,6 +18,7 @@ from abilities.pim_agent import PimAgentAbility
 from abilities.plan import PlanAbility, plans
 from abilities.read import ReadAbility
 from abilities.search_files import SearchFilesAbility
+from abilities.set_goal import SetGoalAbility
 from abilities.subtask_agent import SubtaskAgentAbility, speaker
 from abilities.web_agent import WebAgentAbility
 from configs.channels.user import UserConfig
@@ -57,6 +58,7 @@ _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
+_CHANNEL_GOAL_CRITIC = Channel.GOAL_CRITIC
 _CHANNEL_PROJECT_SUMMARY = Channel.DELEGATE_PROJECT_SUMMARY
 
 _CONTENT_FIELD_PLACEHOLDER = "{{provider_content_field_name}}"
@@ -82,6 +84,10 @@ _KEEP_PLAN_CURRENT = (
     "each plan item updated to its current state whenever a plan item is "
     "completed, in progress or cancelled. Update the plan in the same step as "
     "the work it reports on, never in a step of its own."
+)
+_SET_GOAL = (
+    "\n\nWhen the user specifies a goal for you to meet, set it as a goal "
+    f"using the `{SetGoalAbility.NAME}` tool."
 )
 
 _SAVING_MEMORIES = (
@@ -149,6 +155,8 @@ class PromptService:
         if plans(self.mp.config):
             loads = FindToolsAbility.NAME in self.mp.config.always_available
             base += _PLAN_FIRST + (_LOAD_WITH_PLAN if loads else "") + _KEEP_PLAN_CURRENT
+        if self.mp.config.channel == Channel.USER and FindToolsAbility.NAME in self.mp.config.always_available:
+            base += _SET_GOAL
         if self.mp.config.memory_seed and MemoryWrite.NAME in self.mp.config.always_available:
             base += _SAVING_MEMORIES
         if replies_late(self.mp.config.type()):
@@ -215,6 +223,7 @@ class PromptService:
             _CHANNEL_VISION,
             _CHANNEL_COMPACTION,
             _CHANNEL_USER_SYNTHESIS,
+            _CHANNEL_GOAL_CRITIC,
             _CHANNEL_PROJECT_SUMMARY,
         ):
             return self.mp.raw_input

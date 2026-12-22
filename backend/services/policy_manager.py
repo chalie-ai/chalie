@@ -10,6 +10,8 @@ from abilities.artifact_share import ArtifactShareAbility
 from abilities.create_project import CreateProjectAbility
 from abilities.create_thread import CreateThreadAbility
 from abilities.fork_thread import ForkThreadAbility
+from abilities.goal_status import GoalStatusAbility
+from abilities.goals import GoalsAbility
 from abilities.list_threads import ListThreadsAbility
 from abilities.memory_delete import MemoryDelete
 from abilities.memory_read import MemoryRead
@@ -19,6 +21,7 @@ from abilities.message_thread import MessageThreadAbility
 from abilities.question import QuestionAbility
 from abilities.rename_thread import RenameThreadAbility
 from abilities.restore_thread import RestoreThreadAbility
+from abilities.set_goal import SetGoalAbility
 from abilities.set_thread_project import SetThreadProjectAbility
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
@@ -39,12 +42,12 @@ VALID_SETTINGS = {"internal", "allow", "ask", "deny"}
 INTERNAL = frozenset({
     ArchiveThreadAbility.NAME, ArtifactAgentAbility.NAME, ArtifactShareAbility.NAME, "agent_status", "browser", "browser_agent", "chalie_docs",
     ThreadCompaction.NAME, "code_agent", CreateProjectAbility.NAME, CreateThreadAbility.NAME,
-    "find_tools", ForkThreadAbility.NAME, "image_preview", "list_agents", ListThreadsAbility.NAME,
+    "find_tools", ForkThreadAbility.NAME, GoalStatusAbility.NAME, GoalsAbility.NAME, "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "news", "pim_agent", "plan", QuestionAbility.NAME, "read",
     RenameThreadAbility.NAME, RestoreThreadAbility.NAME, "review_tool_calls", "review_transcript",
-    "save_synthesis", "search", SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
+    "save_synthesis", "search", SetGoalAbility.NAME, SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
     "web_fetch", "web_agent",
 })
 
@@ -65,16 +68,23 @@ class PolicyManager:
         should_stop: "Callable[[], bool] | None" = None,
         origin: dict[str, object] | None = None,
         summary: str = "",
+        can_ask: bool = True,
     ) -> str:
         if permission.split(".", 1)[0] in INTERNAL:
             return callback()
         setting = Policy.get_or_create_default(user_id, channel.value, permission)
         if setting in ("internal", "allow"):
             return callback()
-        if setting == "ask" and self._ask_user(permission, channel.value, origin, summary, should_stop):
+        if setting == "ask" and can_ask and self._ask_user(permission, channel.value, origin, summary, should_stop):
             return callback()
         if should_stop is None or not should_stop():
-            self._log_blocked(user_id, channel.value, permission, setting if setting == "deny" else "user_denied")
+            if setting == "deny":
+                reason = "deny"
+            elif setting == "ask" and not can_ask:
+                reason = "ask_not_allowed"
+            else:
+                reason = "user_denied"
+            self._log_blocked(user_id, channel.value, permission, reason)
         return error.format(permission=permission)
 
     def _ask_user(
