@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, cast
 
 from abilities._delegate import call_params
@@ -11,13 +10,11 @@ from contracts.params.swarm_params_bag import SwarmParams
 from contracts.params.swarm_review_params_bag import SwarmReviewParams
 from models.tool_call import ToolCall
 from models.transcript import Transcript
+from models.turn_execution import TurnExecution
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
 
-logger = logging.getLogger(__name__)
-
-_MAX_ROUNDS = 3
 _CRITICS = (SwarmRole.REVIEWER, SwarmRole.RESULT_CRITIC, SwarmRole.METHOD_CRITIC)
 
 
@@ -41,20 +38,11 @@ class SwarmService:
                 return ()
             case SwarmRole():
                 return (SwarmRole.VERIFIER,)
-        rounds = self._steps(Transcript.last_user_start_id(self.mp.channel, self.mp.turn_id) or 0)
-        if rounds.count(SwarmRole.VERIFIER) >= _MAX_ROUNDS:
-            logger.warning(
-                "[swarm] turn %s: %s verifications ran, settling without another review",
-                self.mp.turn_id, _MAX_ROUNDS,
-            )
-            return ()
-        if rounds.count(SwarmRole.REVIEWER) >= _MAX_ROUNDS:
-            return (SwarmRole.VERIFIER,)
         return _CRITICS
 
     def replies(self, review_call_id: int | None) -> str:
         registered: int | None = None
-        for call in ToolCall.by_turn(self.mp.channel, self.mp.turn_id):
+        for call in self._calls():
             if call.id == review_call_id:
                 continue
             match self._parsed(call):
@@ -70,9 +58,14 @@ class SwarmService:
             if row.role == "assistant" and cast("int", row.id) >= since and row.content.strip()
         )
 
-    def _steps(self, since: int = 0) -> list[SwarmParams | SwarmRole]:
-        calls = ToolCall.by_exchange(self.mp.channel, self.mp.turn_id, since)
-        return [step for call in calls if (step := self._parsed(call)) is not None]
+    def _calls(self) -> list[ToolCall]:
+        return ToolCall.by_exchange(
+            self.mp.channel, self.mp.turn_id,
+            TurnExecution.first_input_since_stop(self.mp.channel, self.mp.turn_id, cast("int", self.mp.uid)),
+        )
+
+    def _steps(self) -> list[SwarmParams | SwarmRole]:
+        return [step for call in self._calls() if (step := self._parsed(call)) is not None]
 
     @staticmethod
     def _parsed(call: ToolCall) -> SwarmParams | SwarmRole | None:

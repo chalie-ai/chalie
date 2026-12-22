@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import ClassVar
+from typing import ClassVar, cast
 
 from configs.enums.channels import delegate_type
 from models.model import Model
@@ -96,3 +96,26 @@ class TurnExecution(Model):
     @classmethod
     def latest(cls, channel: str, turn_id: int) -> "TurnExecution | None":
         return cls._turn_rows(channel, turn_id).order_by("id DESC").limit(1).first()
+
+    @classmethod
+    def first_input_since_stop(cls, channel: str, turn_id: int, input_id: int) -> int:
+        stopped = (
+            cls._turn_rows(channel, turn_id)
+            .filter("state", cls.CANCELLED)
+            .filter("input_id", input_id, "<")
+            .order_by("input_id DESC")
+            .limit(1)
+            .first()
+        )
+        if stopped is None:
+            return 0
+        resumed = (
+            cls._turn_rows(channel, turn_id)
+            .filter("input_id", cast("int", stopped.input_id), ">")
+            .order_by("input_id ASC")
+            .limit(1)
+            .first()
+        )
+        if resumed is None:
+            return input_id
+        return cast("int", resumed.input_id)
