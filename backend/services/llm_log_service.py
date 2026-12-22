@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
 from models.llm_call_log import LlmCallLog
 from services.database import Database
-from services.time_utils import utc_now
+from services.locale_service import format_date, get_timezone
+from services.time_utils import parse_utc, utc_now
 
 if TYPE_CHECKING:
     from typing import Callable
@@ -43,19 +45,20 @@ class LlmLogService:
             logger.exception("[LLM_LOG] failed to count a call for %s", response.model)
 
     @staticmethod
-    def token_usage(window: str, user_id: int | None = None, all_accounts: bool = False) -> dict[str, object]:
+    def token_usage(window: str, viewer_id: int, user_id: int | None = None, all_accounts: bool = False) -> dict[str, object]:
+        local_now = utc_now().astimezone(get_timezone(viewer_id))
         bucket_fmt = "%Y-%m-%dT%H:00:00" if window in ('hour', 'day') else "%Y-%m-%d"
-        entries = LlmLogService._usage_buckets(bucket_fmt, _WINDOW_OFFSETS[window], user_id, all_accounts)
+        entries = LlmLogService._usage_buckets(bucket_fmt, _WINDOW_OFFSETS[window], user_id, all_accounts, local_now)
         return {
-            'generated_at': utc_now().isoformat(),
+            'generated_at': local_now.isoformat(),
             'window': window,
-            'summary': LlmLogService._summarize(entries, user_id, all_accounts),
+            'summary': LlmLogService._summarize(entries, user_id, all_accounts, local_now),
             'entries': entries,
         }
 
     @staticmethod
     def _usage_buckets(
-        bucket_fmt: str, offset: str | None, user_id: int | None, all_accounts: bool,
+        bucket_fmt: str, offset: str | None, user_id: int | None, all_accounts: bool, local_now: datetime,
     ) -> list[dict[str, object]]:
         conditions: list[str] = []
         params: list[object] = []
@@ -68,23 +71,35 @@ class LlmLogService:
         where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         cursor = Database.conn().execute(
             f"""SELECT
-                   strftime('{bucket_fmt}', created_at) AS bucket,
+                   datetime(CAST(strftime('%s', created_at) AS INTEGER) / 900 * 900, 'unixepoch') AS slot,
                    model,
                    COALESCE(SUM(tokens_input), 0)  AS tokens_input,
                    COALESCE(SUM(tokens_output), 0) AS tokens_output,
                    COALESCE(SUM(tokens_cache), 0)  AS tokens_cache
                FROM llm_call_log
                {where_sql}
-               GROUP BY bucket, model
-               ORDER BY bucket DESC""",
+               GROUP BY slot, model""",
             params,
         )
-        return [dict(row) for row in cursor.fetchall()]
+        totals: dict[tuple[str, str], dict[str, object]] = {}
+        for row in cursor.fetchall():
+            bucket = parse_utc(cast(str, row["slot"])).astimezone(local_now.tzinfo).strftime(bucket_fmt)
+            model = cast(str, row["model"])
+            entry = totals.setdefault((bucket, model), {"model": model, "tokens_input": 0, "tokens_output": 0, "tokens_cache": 0})
+            entry["tokens_input"] = cast(int, entry["tokens_input"]) + int(row["tokens_input"])
+            entry["tokens_output"] = cast(int, entry["tokens_output"]) + int(row["tokens_output"])
+            entry["tokens_cache"] = cast(int, entry["tokens_cache"]) + int(row["tokens_cache"])
+        entries: list[dict[str, object]] = [
+            {"bucket": bucket, **entry} for (bucket, _model), entry in totals.items()
+        ]
+        entries.sort(key=lambda e: cast(str, e["bucket"]), reverse=True)
+        return entries
 
     @staticmethod
-    def _tokens_today(user_id: int | None, all_accounts: bool) -> int:
-        conditions = ["created_at >= date('now')"]
-        params: list[object] = []
+    def _tokens_today(user_id: int | None, all_accounts: bool, local_now: datetime) -> int:
+        midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
+        conditions = ["created_at >= ?"]
+        params: list[object] = [format_date(midnight, "%Y-%m-%d %H:%M:%S")]
         if user_id is not None and not all_accounts:
             conditions.append("user_id = ?")
             params.append(user_id)
@@ -97,7 +112,7 @@ class LlmLogService:
         return int(row["total"]) if row is not None else 0
 
     @staticmethod
-    def _summarize(entries: list[dict[str, object]], user_id: int | None, all_accounts: bool) -> dict[str, object]:
+    def _summarize(entries: list[dict[str, object]], user_id: int | None, all_accounts: bool, local_now: datetime) -> dict[str, object]:
         total_input = sum(cast(int, e['tokens_input']) for e in entries)
         total_output = sum(cast(int, e['tokens_output']) for e in entries)
         total_cache = sum(cast(int, e['tokens_cache']) for e in entries)
@@ -112,6 +127,6 @@ class LlmLogService:
         return {
             'total_tokens': total_input + total_output + total_cache,
             'cache_hit_pct': round(total_cache / prompt_total * 100, 1) if total_cache else None,
-            'tokens_today': LlmLogService._tokens_today(user_id, all_accounts),
+            'tokens_today': LlmLogService._tokens_today(user_id, all_accounts, local_now),
             'most_active_model': most_active_model,
         }

@@ -91,7 +91,7 @@ const summaryCards = computed(() => {
       value: rawSummary.cache_hit_pct == null ? 'N/A' : `${rawSummary.cache_hit_pct}%`,
       label: 'Cache Hit Rate',
     },
-    { value: fmtTokens(rawSummary.tokens_today ?? 0), label: 'Today (UTC)' },
+    { value: fmtTokens(rawSummary.tokens_today ?? 0), label: 'Today' },
     { value: rawSummary.most_active_model || '—', label: 'Top Model' },
   ];
 });
@@ -103,7 +103,11 @@ interface ChartBar {
   output: number;
 }
 
-const tableSlots = computed((): SlotRow[] => buildTableSlots(bucketMap.value, usageWindow.value));
+const tableSlots = computed((): SlotRow[] => {
+  const usage = data.value;
+  if (!usage) return [];
+  return buildTableSlots(bucketMap.value, usageWindow.value, usage.generated_at.slice(0, 10));
+});
 
 const chartData = computed((): ChartBar[] => {
   if (usageWindow.value === 'lifetime') {
@@ -126,13 +130,17 @@ const chartLabel = computed((): string => {
   const chart = chartData.value;
   if (chart.length === 0) return '';
   const tokensOf = (d: ChartBar): number => d.input + d.output;
-  const total = chart.reduce((sum, d) => sum + tokensOf(d), 0);
+  const drawn = chart.reduce((sum, d) => sum + tokensOf(d), 0);
+  const total = data.value?.summary?.total_tokens ?? drawn;
+  const cached = total - drawn;
   const peak = chart.reduce((top, d) => (tokensOf(d) > tokensOf(top) ? d : top));
   const bars = chart.length === 1 ? '1 bar' : `${chart.length} bars`;
   const period = windowLabels[usageWindow.value].toLowerCase();
   return (
-    `Bar chart of tokens used, ${period}: ${fmtTokens(total)} in total across ${bars}. ` +
-    `Highest bar: ${peak.label}, ${fmtTokens(tokensOf(peak))} tokens.`
+    `Bar chart of input and output tokens, ${period}, ${bars}. ` +
+    `Highest bar: ${peak.label}, ${fmtTokens(tokensOf(peak))} tokens. ` +
+    `Total: ${fmtTokens(total)} tokens` +
+    (cached > 0 ? `, including ${fmtTokens(cached)} cached tokens not shown in the bars.` : '.')
   );
 });
 

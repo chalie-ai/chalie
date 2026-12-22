@@ -275,7 +275,7 @@ class ObservabilityTokenUsageResource(Resource):
     @system_ns.response(200, "Token usage (opaque service-owned body)")
     @system_ns.response(422, "Invalid window", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve token usage data", model=_S["Error"])
-    @system_ns.doc(description="Token usage by time window and model — raw passthrough.")
+    @system_ns.doc(description="Token usage by time window and model, with dates and hours in the caller's time zone.")
     @responds(code=200)
     def get(self) -> ResponseReturnValue:
         window = request.args.get("window", "day")
@@ -287,7 +287,9 @@ class ObservabilityTokenUsageResource(Resource):
             return error(str(exc), exc.status)
         all_accounts = user_id is None
         try:
-            return LlmLogService.token_usage(window=window, user_id=user_id, all_accounts=all_accounts)
+            return LlmLogService.token_usage(
+                window=window, viewer_id=cast(int, g.user_id), user_id=user_id, all_accounts=all_accounts,
+            )
         except Exception as e:
             logger.exception(f"[REST API] observability/token-usage error: {e}")
             return error("Failed to retrieve token usage data", 500)

@@ -47,12 +47,11 @@ function buildHourSlots(bm: Record<string, BucketValue>): SlotRow[] {
     .map(([k, v]) => ({ label: k.slice(11, 16), input: v.input, output: v.output }));
 }
 
-function buildDaySlots(bm: Record<string, BucketValue>): SlotRow[] {
-  const todayPrefix = new Date().toISOString().slice(0, 10);
+function buildDaySlots(bm: Record<string, BucketValue>, today: string): SlotRow[] {
   const slots: SlotRow[] = [];
   for (let h = 0; h < 24; h++) {
     const hh = String(h).padStart(2, '0');
-    const key = `${todayPrefix}T${hh}:00:00`;
+    const key = `${today}T${hh}:00:00`;
     const d = bm[key] ?? { input: 0, output: 0 };
     slots.push({ label: `${hh}:00`, input: d.input, output: d.output });
   }
@@ -115,10 +114,14 @@ function buildLifetimeSlots(bm: Record<string, BucketValue>, now: Date): SlotRow
   return slots;
 }
 
-export function buildTableSlots(bm: Record<string, BucketValue>, window: UsageWindow): SlotRow[] {
-  const now = new Date();
+export function buildTableSlots(
+  bm: Record<string, BucketValue>,
+  window: UsageWindow,
+  today: string,
+): SlotRow[] {
+  const now = new Date(`${today}T00:00:00Z`);
   if (window === 'hour') return buildHourSlots(bm);
-  if (window === 'day') return buildDaySlots(bm);
+  if (window === 'day') return buildDaySlots(bm, today);
   if (window === 'week') return buildWeekSlots(bm, now);
   if (window === 'month') return buildMonthSlots(bm, now);
   if (window === 'lifetime') return buildLifetimeSlots(bm, now);

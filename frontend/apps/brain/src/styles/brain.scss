@@ -1396,6 +1396,8 @@ input[type='checkbox'] {
   .doc-group-tabs { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
   .filter-tab,
   .group-tab { flex-shrink: 0; }
+  .filter-tabs { gap: 2px; }
+  .filter-tab { padding: 6px 8px; }
 
   .segmented { gap: 0; }
   .seg-btn { padding: 0 var(--space-sm); }
