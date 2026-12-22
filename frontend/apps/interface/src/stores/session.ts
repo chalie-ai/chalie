@@ -12,10 +12,8 @@ import {
 } from '../utils/driftDispatcher';
 import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
-import { draftKey } from '../utils/draftKey';
 import { turnSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
-import { lsSet } from '../utils/storage';
 import {
   getTurnEl,
   isTurnWorking,
@@ -209,7 +207,6 @@ export const useSessionStore = defineStore('session', {
       if (!result) return;
       this.listArchived = false;
       if (result.queued) return;
-      lsSet(draftKey(type, result.thread_id), '');
       if (panel && this.newThreadPanel(type)?.projectId === panel.projectId) this.openThreadPanel(result.thread_id, type);
     },
 
