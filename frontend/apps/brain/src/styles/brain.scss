@@ -699,8 +699,6 @@ input[type='checkbox'] {
   font: 500 var(--fs-mono)/1 var(--font-ui);
   color: var(--muted);
   white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
 }
 
 @media (max-width: 340px) {
