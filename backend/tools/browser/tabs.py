@@ -18,6 +18,7 @@ from models.ws_message import WsMessage
 from services.ask_user import AskReply, AskUser, HandoffAsk, Origin
 from services.websocket import Websocket
 from tools.browser.cdp import Browser, BrowserError, Event, get_dict, site
+from tools.browser.text_focus import FOCUS_SIGNAL
 
 if TYPE_CHECKING:
     from tools.browser.session import PageSession
@@ -29,6 +30,7 @@ Opener = Literal["chalie", "user"]
 VIEWPORT_WIDTH = 1280
 VIEWPORT_HEIGHT = 720
 
+_QUALITY = 60
 _GONE = frozenset({"Target.targetDestroyed", "Target.targetCrashed", "Target.detachedFromTarget"})
 _LOADED = frozenset({"Page.domContentEventFired", "Page.loadEventFired"})
 _PARK_POLL = 0.25
@@ -68,10 +70,13 @@ class Tab:
         self.frame = ""
         self.frames = 0
         self.metas = 0
+        self.focuses = 0
         self.width, self.height = VIEWPORT_WIDTH, VIEWPORT_HEIGHT
         self.scale = 1.0
         self.closed = False
         self.changed = threading.Condition()
+        self.focus_check = threading.Lock()
+        self.commits = 0
         self.committed = ""
         self.cause: str | None = None
         self.acting: str | None = None
@@ -102,6 +107,11 @@ class Tab:
             self.metas += 1
             self.changed.notify_all()
         return True
+
+    def restart_screencast(self) -> None:
+        self.browser.post("Page.stopScreencast", session_id=self.session_id)
+        self.browser.post("Page.startScreencast", {"format": "jpeg", "quality": _QUALITY},
+                          session_id=self.session_id)
 
     def unblock(self) -> None:
         if self.blocked is not None:
@@ -151,10 +161,21 @@ class Tab:
         if event.method == "Security.certificateError":
             self._refused(str(params.get("requestURL", "")), str(params.get("errorType", "")))
             return
+        if event.method == "Runtime.bindingCalled":
+            if params.get("name") == FOCUS_SIGNAL:
+                with self.changed:
+                    self.focuses += 1
+                    self.changed.notify_all()
+            return
         info = params.get("targetInfo")
         if event.method == "Target.targetInfoChanged" and isinstance(info, dict) and info.get("targetId") == self.id:
             url, title = info.get("url"), info.get("title")
             self.describe(url if isinstance(url, str) else "", title if isinstance(title, str) else "")
+            with self.changed:
+                if self.viewers and info.get("attached"):
+                    self.restart_screencast()
+                    self.metas += 1
+                    self.changed.notify_all()
         elif event.method in _LOADED:
             _worker.submit(self._refresh)
         elif event.method in _GONE and (params.get("targetId") == self.id or params.get("sessionId") == self.session_id):
@@ -168,6 +189,9 @@ class Tab:
             by = f"{by} during verb {self.acting}"
         logger.info("[BROWSER] navigation tab=%s from=%s to=%s by=%s", self.id, self.committed, to, by)
         self.committed, self.cause = to, None
+        with self.changed:
+            self.commits += 1
+            self.changed.notify_all()
 
     def _refused(self, url: str, error: str) -> None:
         loader, document = self.document
