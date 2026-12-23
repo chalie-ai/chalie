@@ -15,7 +15,7 @@ class ThreadSettingsChange(Request):
     level the thread runs on from its next message."""
 
     provider_id: int
-    thinking_level: Literal["auto", "medium", "high"]
+    thinking_level: Literal["none", "low", "medium", "high", "max"]
 
 
 class ThreadArchiveChange(Request):
@@ -86,4 +86,5 @@ class ThreadSend(Request):
     text: str = ""
     type: str = "user"
     project_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    thinking_level: Literal["none", "low", "medium", "high", "max"] | None = None
     files: list[File] = Field(default_factory=list, description="Repeat the field to send several files.")

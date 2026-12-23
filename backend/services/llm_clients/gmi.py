@@ -7,6 +7,7 @@ from services.llm_clients.openai_compatible import OpenAICompatibleClient
 
 class GmiClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'gmi'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'gmicloud'
     LABEL: ClassVar[str] = 'GMI Cloud'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'
