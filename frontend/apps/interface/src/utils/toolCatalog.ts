@@ -59,6 +59,7 @@ const KINDS: CallKind[] = [
   times('search', 'search', 'searched the web'),
   times('news', 'newspaper', 'searched the news'),
   times('image_search', 'images', 'searched for images'),
+  times('video_search', 'play', 'searched for videos'),
   times('programming_docs_search', 'book-open-text', 'searched programming docs'),
   times('chalie_docs', 'book-open', "looked up Chalie's docs"),
   times('memory_search', 'brain', 'searched memory'),

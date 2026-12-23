@@ -20,12 +20,10 @@ The subagent sees only your prompt. Put everything it needs in it:
 
 ## 2. Where the page runs
 
-Chalie shows artifacts in a sandboxed frame that allows scripts and nothing else. In that frame:
+Chalie shows an artifact as a plain web page in a frame on Chalie's own address. On that page:
 
-- `localStorage`, `sessionStorage` and IndexedDB throw. Keep state in variables.
-- `alert`, `confirm` and `prompt` do nothing. Build any dialog into the page.
-- Forms cannot submit. Handle the submit event in script with `preventDefault()`.
-- Popups and `target="_blank"` links are blocked, and downloads are blocked. Show a URL as text, and offer a Copy button instead of a download.
+- Keep state in variables. Do not use `localStorage`, `sessionStorage`, IndexedDB or cookies: the page shares them with Chalie itself.
+- Handle a form's submit event in script with `preventDefault()`, so submitting does not reload the page.
 - Libraries load from public CDNs. Pin an exact version, and use one only when it does real work.
 
 The file starts from Chalie's template, which loads Bootstrap 5 and Open Sans. Build on it; do not remove it.

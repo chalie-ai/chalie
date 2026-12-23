@@ -51,7 +51,6 @@ onBeforeUnmount(() => {
         class="artifact-card__frame"
         :src="frameSrc"
         :title="item.name"
-        sandbox="allow-scripts"
         tabindex="-1"
       />
     </div>
