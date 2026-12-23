@@ -418,30 +418,27 @@ async function doDelete(): Promise<void> {
     </div>
 
     <div class="pv-field">
-      <div class="pv-label-row">
-        <label for="pvCtx">Context window</label>
-        <span v-if="contextMax != null" class="pv-ctx-value">
-          {{
-            formContextWindow != null
-              ? `${formatTokens(formContextWindow)} of ${formatTokens(contextMax)} tokens`
-              : `Chalie picks: up to ${formatTokens(DEFAULT_WINDOW_CAP)} tokens`
-          }}
-        </span>
-      </div>
-      <input
-        v-if="contextMax != null"
-        id="pvCtx"
-        type="range"
-        :min="sliderMin"
-        :max="contextMax"
-        :step="1000"
-        :value="ctxSliderValue"
-        :aria-valuetext="`${formatTokens(ctxSliderValue)} tokens`"
-        @input="onCtxInput"
-      />
+      <label for="pvCtx">Context window</label>
+      <template v-if="contextMax != null">
+        <input
+          id="pvCtx"
+          type="range"
+          :min="sliderMin"
+          :max="contextMax"
+          :step="WINDOW_STEP"
+          :value="ctxSliderValue"
+          :aria-valuetext="`${formatTokens(ctxSliderValue)} tokens`"
+          @input="onCtxInput"
+        />
+        <div class="pv-ctx-scale" aria-hidden="true">
+          <span>{{ formatTokens(sliderMin) }}</span>
+          <span class="pv-ctx-set">{{ `${formatTokens(ctxSliderValue)} tokens` }}</span>
+          <span>{{ formatTokens(contextMax) }}</span>
+        </div>
+      </template>
       <template v-else>
-        <p v-if="isEdit && editing?.context_window != null" class="pv-ctx-value">
-          {{ formatTokens(editing.context_window) }} tokens
+        <p v-if="formContextWindow != null" class="pv-ctx-value">
+          {{ formatTokens(formContextWindow) }} tokens
         </p>
         <p v-else class="pv-msg pv-msg--help">Chalie measures it when you connect.</p>
       </template>
@@ -631,6 +628,20 @@ async function doDelete(): Promise<void> {
   font-size: var(--fs-mono);
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+.pv-ctx-scale {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: var(--fs-mono);
+  color: var(--muted);
+}
+
+.pv-ctx-set {
+  color: var(--text);
 }
 
 input[type='range'] {
