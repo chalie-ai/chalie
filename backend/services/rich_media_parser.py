@@ -101,22 +101,24 @@ def latest_per_object(calls: list[dict[str, object]]) -> list[dict[str, object]]
     for call in calls:
         tool_name = cast("str", call["tool_name"])
         card = call["card"]
-        key: object = card
-        ability = _lookup_ability(tool_name)
-        if ability is not None and ability.CARD_OBJECT and isinstance(card, str):
-            try:
-                value: object = json.loads(card)
-            except ValueError:
-                value = None
-            for part in ability.CARD_OBJECT:
-                if not isinstance(value, dict) or part not in value:
-                    value = None
-                    break
-                value = value[part]
-            if isinstance(value, (str, int)):
-                key = value
-        latest[(tool_name, key)] = call
+        object_id = _card_object_id(tool_name, card)
+        latest[(tool_name, card if object_id is None else object_id)] = call
     return list(latest.values())
+
+
+def _card_object_id(tool_name: str, card: object) -> str | int | None:
+    ability = _lookup_ability(tool_name)
+    if ability is None or not ability.CARD_OBJECT or not isinstance(card, str):
+        return None
+    try:
+        value: object = json.loads(card)
+    except ValueError:
+        return None
+    for part in ability.CARD_OBJECT:
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value if isinstance(value, (str, int)) else None
 
 
 def _segment_anchor(raw: str | datetime | None) -> str | None:

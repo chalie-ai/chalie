@@ -113,20 +113,19 @@ class DispatchService:
         action = classified if classified is not None else params.get("action")
         permission = f"{tool_name}.{action}" if action else tool_name
 
-        call_id: int | None = None
-        state = ToolCall.ERROR
-        shown: str | None = None
-        card: str | None = None
+        ran: list[tuple[str, str, int | None, str, str | None]] = []
 
         def _run_gated() -> str:
-            nonlocal call_id, state, shown, card
-            text, shown, call_id, state, card = self._execute(
+            ran.append(self._execute(
                 ability, params, act_summary, action if isinstance(action, str) else None,
-            )
-            return text
+            ))
+            return ran[0][0]
 
         result_text = self._authorize(permission, _run_gated, act_summary)
-        return result_text, result_text if shown is None else shown, call_id, state, card
+        if not ran:
+            return result_text, result_text, None, ToolCall.ERROR, None
+        _, shown, call_id, state, card = ran[0]
+        return result_text, shown, call_id, state, card
 
     def _repeat_error_steer(self, tool_name: str, result_text: str) -> str:
         if not result_text.startswith(f"[{tool_name}(status=error"):
