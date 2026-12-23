@@ -226,6 +226,11 @@ class Tab:
 
 _lock = threading.Lock()
 _tabs: dict[str, Tab] = {}
+MAX_TABS = 5
+
+
+class TabLimitError(BrowserError):
+    """The browser already holds the most tabs it allows."""
 
 
 def register(tab: Tab) -> None:
@@ -270,6 +275,12 @@ def busy() -> bool:
         tab.live and (tab.viewers or tab.opener == "user" or AskUser.open_handoff_on(tab.id))
         for tab in tabs
     )
+
+
+def full() -> bool:
+    with _lock:
+        tabs = list(_tabs.values())
+    return sum(1 for tab in tabs if tab.live) >= MAX_TABS
 
 
 def hand_off(tab: Tab, reason: str, origin: dict[str, object] | None, should_stop: Callable[[], bool]) -> bool:

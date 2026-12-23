@@ -20,10 +20,15 @@ export interface BrowserTab {
 
 export type BrowserHistoryAction = 'back' | 'forward' | 'reload';
 
+export interface BrowserTabList {
+  tabs: BrowserTab[];
+  max_tabs: number;
+}
+
 export const browser = {
-  async tabs(): Promise<BrowserTab[]> {
-    const body = await api.get<SingleEnvelope<{ tabs: BrowserTab[] }>>('/api/browser/tabs');
-    return body.result.tabs;
+  async tabs(): Promise<BrowserTabList> {
+    const body = await api.get<SingleEnvelope<BrowserTabList>>('/api/browser/tabs');
+    return body.result;
   },
 
   async open(url?: string): Promise<BrowserTab> {

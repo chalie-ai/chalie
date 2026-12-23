@@ -190,7 +190,14 @@ function onKeydown(e: KeyboardEvent): void {
             <Icon name="x" :size="16" />
           </button>
         </div>
-        <button type="button" class="btn-icon" aria-label="New tab" title="New tab" @click="newTab">
+        <button
+          type="button"
+          class="btn-icon browser-panel__new-tab"
+          aria-label="New tab"
+          title="New tab"
+          :disabled="browser.full"
+          @click="newTab"
+        >
           <Icon name="plus" :size="16" />
         </button>
       </div>
@@ -338,7 +345,7 @@ function onKeydown(e: KeyboardEvent): void {
 
 .browser-panel__tab {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: 28px;
   display: flex;
   align-items: center;
   max-width: 220px;
@@ -408,7 +415,8 @@ function onKeydown(e: KeyboardEvent): void {
   padding: 0 var(--space-sm) var(--space-sm);
 }
 
-.browser-panel__nav:disabled {
+.browser-panel__nav:disabled,
+.browser-panel__new-tab:disabled {
   color: var(--muted);
   opacity: 0.45;
 }

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { HttpError, ConfigType, readOrigin, useAsksStore } from '@chalie/shared';
 import type { AskOrigin, HandoffAsk } from '@chalie/shared';
 import { browser as browserApi } from '../api';
-import type { BrowserHistoryAction, BrowserTab } from '../api/browser';
+import type { BrowserHistoryAction, BrowserTab, BrowserTabList } from '../api/browser';
 
 export interface PanelView {
   turnId: number | null;
@@ -46,6 +46,7 @@ export const useBrowserStore = defineStore('browser', {
   state: () => ({
     open: false,
     tabs: [] as BrowserTab[],
+    maxTabs: null as number | null,
     selectedTabId: null as string | null,
     listed: false,
     seenTabIds: [] as string[],
@@ -59,6 +60,9 @@ export const useBrowserStore = defineStore('browser', {
     waiting(state): boolean {
       return listedHandoffs(state.tabs).length > 0;
     },
+    full(state): boolean {
+      return state.maxTabs != null && state.tabs.length >= state.maxTabs;
+    },
     awayFrom(state): (panel: PanelView) => HandoffAsk[] {
       return (panel) =>
         listedHandoffs(state.tabs).filter(
@@ -70,15 +74,16 @@ export const useBrowserStore = defineStore('browser', {
   actions: {
     async refresh(): Promise<void> {
       const seq = ++refreshSeq;
-      let tabs: BrowserTab[];
+      let listed: BrowserTabList;
       try {
-        tabs = await browserApi.tabs();
+        listed = await browserApi.tabs();
       } catch (err) {
         console.warn('[browser] tabs fetch failed:', err);
         return;
       }
       if (seq !== refreshSeq) return;
-      this.tabs = tabs;
+      this.tabs = listed.tabs;
+      this.maxTabs = listed.max_tabs;
       this.showArrivals(readPanelView());
       this.reconcileSelection();
     },
@@ -137,6 +142,7 @@ export const useBrowserStore = defineStore('browser', {
         tab = await browserApi.open(url);
       } catch (err) {
         reportFailure('open a tab', err);
+        void this.refresh();
         return null;
       }
       if (!this.tabs.some((t) => t.id === tab.id)) this.tabs.push(tab);

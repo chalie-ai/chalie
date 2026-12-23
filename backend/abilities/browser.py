@@ -25,7 +25,7 @@ from contracts.params.browser_params_bag import (
 )
 from contracts.params.param_bag import ParamBag
 from tools.browser.session import PageLoadError, error_envelope, run_tab, run_verb
-from tools.browser.tabs import hand_off
+from tools.browser.tabs import MAX_TABS, TabLimitError, hand_off
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
@@ -271,6 +271,13 @@ class BrowserAbility(Ability[BrowserParamsBag]):
             return {"_code": "browser-error",
                     "_hint": "Re-open the page and retry the action.",
                     "error": text[:300]}
+        except TabLimitError:
+            logger.info("[BROWSER] %s refused: the browser is at its tab limit", verb)
+            return {"_code": "tab-limit",
+                    "_hint": "Do not retry. Tell the person the browser is full and that closing a "
+                             "tab in the browser panel makes room.",
+                    "error": f"The browser already has {MAX_TABS} tabs open, which is the most it "
+                             "holds, so no page was opened."}
         except PageLoadError as e:
             logger.info("[BROWSER] page did not load: %s", e)
             if "ERR_CERT_" in str(e):
