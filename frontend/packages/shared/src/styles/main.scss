@@ -1,15 +1,13 @@
 @use 'afterhours';
 
-/* ── Composable utilities (token-backed, theme-agnostic) ───────────────────
-   Vue templates bind classes; TS adds/removes classes; styles are the only home
-   of values. Colours resolve via the per-theme tokens in afterhours.css. */
 .text-error     { color: var(--deny-text); }
 .clickable      { cursor: pointer; }
 
-/* Spacing utilities — only the steps actually consumed; the full scale lives
-   in the --space-* tokens. Ad-hoc nudges snap to the nearest step. */
 .mt-lg { margin-top:    var(--space-lg); }
 .mb-lg { margin-bottom: var(--space-lg); }
 
-/* Body scroll-lock — toggled as a class from script, never via .style. */
 .no-scroll { overflow: hidden; }
+
+* {
+  touch-action: pan-x pan-y;
+}

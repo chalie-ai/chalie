@@ -540,6 +540,7 @@ async function doDelete(): Promise<void> {
 
 .pv-edit-pills {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
@@ -574,6 +575,7 @@ async function doDelete(): Promise<void> {
 
 .pv-label-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-bottom: 4px;
@@ -625,6 +627,7 @@ async function doDelete(): Promise<void> {
   margin: 0;
   font-size: var(--fs-mono);
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .pv-ctx-scale {
@@ -648,6 +651,7 @@ input[type='range'] {
 
 .pv-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 24px;
@@ -682,6 +686,7 @@ input[type='range'] {
 
 .pv-delete-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

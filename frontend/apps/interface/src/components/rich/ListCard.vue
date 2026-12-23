@@ -179,6 +179,8 @@ async function onToggle(item: ListItem): Promise<void> {
 }
 
 .list-card__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-body);
   color: var(--text);
   line-height: 1.4;

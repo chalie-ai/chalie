@@ -73,12 +73,8 @@ function _cellText(cell: Element): string {
 }
 
 function _wrapTable(table: HTMLTableElement): void {
-  const headRow = table.tHead?.rows[0];
-  const heads: HTMLTableCellElement[] = headRow ? Array.from(headRow.cells) : [];
   for (const row of Array.from(table.rows)) {
     for (const cell of Array.from(row.cells)) {
-      const head = heads[cell.cellIndex];
-      if (head && row !== headRow) cell.dataset.label = _cellText(head);
       if (NUMERIC_CELL_TEXT.test(_cellText(cell))) cell.classList.add('is-num');
     }
   }

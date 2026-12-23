@@ -496,7 +496,11 @@ async function toggleProvider(p: Provider, enabled: boolean): Promise<void> {
 
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 
-.profile-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.profile-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+
+.provider-name { overflow-wrap: anywhere; }
+
+.provider-meta { overflow-wrap: anywhere; }
 
 .provider-access-row {
   display: flex;
