@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import datetime as _dt_module
 import logging
 import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING, cast
 
+from services.locale_service import parse_local, to_local
 from services.time_utils import utc_now, parse_utc
 
 if TYPE_CHECKING:
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
         """A constructed Calendar or Event object from the icalendar library."""
         def add(self, name: str, value: object) -> None: ...
         def add_component(self, component: "_ICalObj") -> None: ...
+        def add_missing_timezones(self) -> None: ...
         def to_ical(self) -> bytes: ...
         def walk(self) -> "Iterable[_ICalComponent]": ...
 
@@ -51,6 +54,12 @@ if TYPE_CHECKING:
     class _IVRecur(Protocol):
         """The icalendar ``vRecur`` value type — parses an RFC-5545 RRULE string."""
         def from_ical(self, ical_string: str) -> object: ...
+
+    class _IVRecurValue(Protocol):
+        """A parsed vRecur mapping — rule parts by key, serialisable back to ICS."""
+        def get(self, key: str) -> object: ...
+        def __setitem__(self, key: str, value: object) -> None: ...
+        def to_ical(self) -> bytes: ...
 
     class _ICalLib(Protocol):
         """Structural type for the icalendar module."""
@@ -109,13 +118,13 @@ _ERR_ICAL_NOT_INSTALLED = "'icalendar' package is not installed."
 _ERR_OP_UNSUPPORTED = "This calendar operation is not currently supported."
 
 
-def _make_date_utc(d: object) -> _dt_module.datetime:
+def _make_date_utc(d: object, user_id: int) -> _dt_module.datetime:
     if isinstance(d, _dt_module.datetime):
         if d.tzinfo is not None:
             return d.astimezone(_dt_module.timezone.utc)
-        return parse_utc(d)
+        return parse_local(d, user_id)
     if isinstance(d, _dt_module.date):
-        return parse_utc(_dt_module.datetime(d.year, d.month, d.day, 0, 0, 0))
+        return parse_local(_dt_module.datetime(d.year, d.month, d.day), user_id)
     return parse_utc(cast("_dt_module.datetime | str", d))
 
 
@@ -211,11 +220,11 @@ class CaldavHandler:
                 isinstance(dt_raw, _dt_module.date)
                 and not isinstance(dt_raw, _dt_module.datetime)
             )
-            dtstart = _make_date_utc(dt_raw)
+            dtstart = _make_date_utc(dt_raw, self._user_id)
 
             dtend_prop = component.get("DTEND")
             if dtend_prop is not None:
-                dtend = _make_date_utc(cast("_ICalProp", dtend_prop).dt)
+                dtend = _make_date_utc(cast("_ICalProp", dtend_prop).dt, self._user_id)
             else:
                 dur_prop = component.get("DURATION")
                 if dur_prop is not None:
@@ -247,7 +256,7 @@ class CaldavHandler:
             recurrence: str | None = None
             if rrule_prop is not None:
                 try:
-                    recurrence = cast("_ICalProp", rrule_prop).to_ical().decode("utf-8")
+                    recurrence = self._recurrence_for_model(rrule_prop)
                 except Exception:
                     pass
 
@@ -265,6 +274,12 @@ class CaldavHandler:
 
         return results
 
+    def _event_time(self, value: _dt_module.datetime | str) -> _dt_module.datetime:
+        local = to_local(value, self._user_id)
+        if local.fold == 1:
+            return local.astimezone(_dt_module.timezone.utc)
+        return local
+
     def create_event(self, client: "_CalDAVClient", params: dict[str, object]) -> dict[str, object]:
         if not _CALDAV_AVAILABLE:
             return {"error": _ERR_CALDAV_NOT_INSTALLED}
@@ -278,9 +293,9 @@ class CaldavHandler:
         if not summary:
             return {"error": "Parameter 'summary' is required."}
         if not dtstart_raw:
-            return {"error": "Parameter 'dtstart' is required (ISO 8601 UTC)."}
+            return {"error": "Parameter 'dtstart' is required."}
         if not dtend_raw:
-            return {"error": "Parameter 'dtend' is required (ISO 8601 UTC)."}
+            return {"error": "Parameter 'dtend' is required."}
 
         try:
             dtstart = parse_utc(dtstart_raw)
@@ -308,8 +323,8 @@ class CaldavHandler:
             vevent = cast("_ICalLib", _icalendar_lib).Event()
             vevent.add("uid", event_uid)
             vevent.add("summary", summary)
-            vevent.add("dtstart", dtstart)
-            vevent.add("dtend", dtend)
+            vevent.add("dtstart", self._event_time(dtstart))
+            vevent.add("dtend", self._event_time(dtend))
             vevent.add("dtstamp", utc_now())
             if location:
                 vevent.add("location", location)
@@ -317,14 +332,12 @@ class CaldavHandler:
                 vevent.add("description", description)
             if recurrence:
                 try:
-                    vevent.add(
-                        "rrule",
-                        cast("_ICalLib", _icalendar_lib).vRecur.from_ical(recurrence),
-                    )
+                    vevent.add("rrule", self._rrule_from_model(recurrence))
                 except Exception as exc:
                     return {"error": f"Invalid recurrence rule {recurrence!r}: {exc}"}
 
             ical.add_component(vevent)
+            ical.add_missing_timezones()
             target_cal.save_event(ical.to_ical().decode("utf-8"))
 
             cal_label = getattr(target_cal, "name", None) or "Unknown"
@@ -335,8 +348,8 @@ class CaldavHandler:
             return {
                 "uid": event_uid,
                 "summary": summary,
-                "dtstart": dtstart.isoformat(),
-                "dtend": dtend.isoformat(),
+                "dtstart": to_local(dtstart, self._user_id).isoformat(),
+                "dtend": to_local(dtend, self._user_id).isoformat(),
                 "recurrence": recurrence or None,
                 "calendar_name": cal_label,
             }
@@ -367,8 +380,28 @@ class CaldavHandler:
         except AttributeError:
             return cast("_ICalObj", found_event.icalendar_instance)
 
-    @staticmethod
-    def _apply_event_updates(ical: "_ICalObj", params: dict[str, object]) -> None:
+    def _rrule_from_model(self, recurrence: str) -> object:
+        rule = cast(
+            "_IVRecurValue",
+            cast("_ICalLib", _icalendar_lib).vRecur.from_ical(recurrence),
+        )
+        until = rule.get("UNTIL")
+        if isinstance(until, list) and len(until) == 1:
+            until = until[0]
+        if isinstance(until, _dt_module.datetime) and until.tzinfo is None:
+            rule["UNTIL"] = [parse_local(until, self._user_id)]
+        return rule
+
+    def _recurrence_for_model(self, rrule_prop: object) -> str:
+        rule = copy.copy(cast("_IVRecurValue", rrule_prop))
+        until = rule.get("UNTIL")
+        if isinstance(until, list) and len(until) == 1:
+            until = until[0]
+        if isinstance(until, _dt_module.datetime) and until.tzinfo is not None:
+            rule["UNTIL"] = [to_local(until, self._user_id).replace(tzinfo=None)]
+        return rule.to_ical().decode("utf-8")
+
+    def _apply_event_updates(self, ical: "_ICalObj", params: dict[str, object]) -> None:
         for component in ical.walk():
             if component.name != "VEVENT":
                 continue
@@ -377,10 +410,14 @@ class CaldavHandler:
                 component.add("summary", str(params["summary"]))
             if "dtstart" in params and params["dtstart"] is not None:
                 component.pop("DTSTART", None)
-                component.add("dtstart", parse_utc(cast("str", params["dtstart"])))
+                component.add(
+                    "dtstart", self._event_time(cast("str", params["dtstart"]))
+                )
             if "dtend" in params and params["dtend"] is not None:
                 component.pop("DTEND", None)
-                component.add("dtend", parse_utc(cast("str", params["dtend"])))
+                component.add(
+                    "dtend", self._event_time(cast("str", params["dtend"]))
+                )
             if "location" in params:
                 component.pop("LOCATION", None)
                 if params["location"]:
@@ -392,12 +429,7 @@ class CaldavHandler:
             if "recurrence" in params:
                 component.pop("RRULE", None)
                 if params["recurrence"]:
-                    component.add(
-                        "rrule",
-                        cast("_ICalLib", _icalendar_lib).vRecur.from_ical(
-                            str(params["recurrence"])
-                        ),
-                    )
+                    component.add("rrule", self._rrule_from_model(str(params["recurrence"])))
             break
 
     def update_event(self, client: "_CalDAVClient", params: dict[str, object]) -> dict[str, object]:
@@ -418,6 +450,7 @@ class CaldavHandler:
             ical = self._parse_ical_from_event(found_event)
             self._apply_event_updates(ical, params)
 
+            ical.add_missing_timezones()
             found_event.data = ical.to_ical().decode("utf-8")
             found_event.save()
             logger.info("[caldav_handler] Updated event uid=%s", uid)
@@ -463,7 +496,10 @@ class CaldavHandler:
             return {
                 "events": [self._serialize_event(e) for e in events],
                 "count": len(events),
-                "window": {"start": start.isoformat(), "end": end.isoformat()},
+                "window": {
+                    "start": to_local(start, self._user_id).isoformat(),
+                    "end": to_local(end, self._user_id).isoformat(),
+                },
             }
         except Exception as exc:
             logger.exception("[caldav_handler] list_events failed: %s", exc)
@@ -505,26 +541,12 @@ class CaldavHandler:
         start = parse_utc(raw_from) if raw_from else now
         if raw_to:
             end = parse_utc(raw_to)
-            _extended = False
-            if end.hour == 0 and end.minute == 0 and end.second == 0:
-                _extended = True
-            else:
-                try:
-                    from zoneinfo import ZoneInfo
-
-                    from services.locale_service import get_timezone_name
-
-                    tz = ZoneInfo(get_timezone_name(self._user_id))
-                    local_end = end.astimezone(tz)
-                    if (
-                        local_end.hour == 0
-                        and local_end.minute == 0
-                        and local_end.second == 0
-                    ):
-                        _extended = True
-                except Exception:
-                    pass
-            if _extended:
+            local_end = to_local(end, self._user_id)
+            if (
+                local_end.hour == 0
+                and local_end.minute == 0
+                and local_end.second == 0
+            ):
                 end = end + timedelta(days=1)
         elif raw_from:
             end = start + timedelta(days=_LIST_DEFAULT_FUTURE_DAYS)
@@ -646,13 +668,16 @@ class CaldavHandler:
             f"disambiguate: {listed}."
         )
 
-    @staticmethod
-    def _serialize_event(event: dict[str, object]) -> dict[str, object]:
+    def _serialize_event(self, event: dict[str, object]) -> dict[str, object]:
         out = dict(event)
+        all_day = bool(out.get("all_day"))
         for key in ("dtstart", "dtend"):
             value = out.get(key)
             if isinstance(value, _dt_module.datetime):
-                out[key] = value.isoformat()
+                if all_day:
+                    out[key] = to_local(value, self._user_id).strftime("%Y-%m-%dT00:00:00")
+                else:
+                    out[key] = to_local(value, self._user_id).isoformat()
         return out
 
     def find_free_slots(self, params: dict[str, object]) -> dict[str, object]:  # noqa: ARG002

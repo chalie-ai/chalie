@@ -18,13 +18,12 @@ from contracts.params.schedule_params_bag import (
 )
 from models.scheduled_item import ScheduledItem
 from services.database import Database
-from services.locale_service import format_date, parse_local
+from services.locale_service import LOCAL_ISO_FMT, format_date, parse_local
 from configs.enums.ability_category import AbilityCategory
 
 logger = logging.getLogger(__name__)
 LOG_PREFIX = "[SCHEDULER SKILL]"
 
-_LOCAL_ISO_FMT = "%Y-%m-%dT%H:%M:%S%z"
 
 _COLS: tuple[str, ...] = (
     "id", "message", "start_at",
@@ -250,7 +249,7 @@ def _format_record(
     return {
         "id": item_id,
         "message": message,
-        "start_at": format_date(start_at, user_id, fmt=_LOCAL_ISO_FMT),
+        "start_at": format_date(start_at, user_id, fmt=LOCAL_ISO_FMT),
         "minute": minute,
         "hour": hour,
         "day": day,
@@ -362,7 +361,7 @@ def _serialise_item_row(row: dict[str, object], user_id: int) -> dict[str, objec
     return {
         "id": row.get("id"),
         "message": row.get("message"),
-        "start_at": format_date(cast("datetime | str | None", row.get("start_at")), user_id, fmt=_LOCAL_ISO_FMT),
+        "start_at": format_date(cast("datetime | str | None", row.get("start_at")), user_id, fmt=LOCAL_ISO_FMT),
         "minute": row.get("cron_minute"),
         "hour": row.get("cron_hour"),
         "day": row.get("cron_dom"),

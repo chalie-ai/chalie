@@ -26,9 +26,9 @@ const record = computed(() => props.payload.record);
 
 const startAt = computed(() => parseDate(record.value.start_at));
 
-const whenDay = computed(() => (startAt.value ? DAYS[startAt.value.getDay()] : '—'));
-const whenDate = computed(() => (startAt.value ? String(startAt.value.getDate()) : '—'));
-const whenMon = computed(() => (startAt.value ? MONTHS[startAt.value.getMonth()] : ''));
+const whenDay = computed(() => (startAt.value ? DAYS[startAt.value.getUTCDay()] : '—'));
+const whenDate = computed(() => (startAt.value ? String(startAt.value.getUTCDate()) : '—'));
+const whenMon = computed(() => (startAt.value ? MONTHS[startAt.value.getUTCMonth()] : ''));
 
 const title = computed(() => record.value.message || '');
 

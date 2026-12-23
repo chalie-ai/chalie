@@ -10,7 +10,7 @@ from models.machine_state import MachineStateRow
 from models.memory import MemoryChange, MemoryRow
 from models.transcript import Transcript
 from services.background_turn import BackgroundThread, row_stamp
-from services.locale_service import get_timezone
+from services.locale_service import get_timezone, to_local
 from services.user_synthesis_generator import UserSynthesisGenerator
 from services.time_utils import PARSE_SENTINEL, parse_utc, utc_now
 
@@ -80,7 +80,7 @@ class MemoryHygieneService:
     ) -> bool:
         return self._thread.run_halving(
             changed,
-            lambda part: render_listing(window_start, window_end, part),
+            lambda part: render_listing(to_local(window_start, self._user_id), to_local(window_end, self._user_id), part),
             "hygiene turn",
             lambda memory: f"memory {memory.id}",
         )

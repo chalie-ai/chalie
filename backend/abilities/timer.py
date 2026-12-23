@@ -10,6 +10,7 @@ from contracts.params.timer_params_bag import (
     TimerParamsBag,
 )
 from configs.enums.ability_category import AbilityCategory
+from services.locale_service import get_timezone_name
 
 
 class TimerAbility(Ability[TimerParamsBag]):
@@ -72,3 +73,8 @@ class TimerAbility(Ability[TimerParamsBag]):
             "duration_seconds": duration_seconds,
         }
         return ToolResult.ok(payload, rich=payload)
+
+    @classmethod
+    def enrich_rich_payload(cls, payload: dict[str, object], user_id: int) -> dict[str, object]:
+        """Invoked by rich_media_parser.enrich_payload when a card is serialized."""
+        return {**payload, "time_zone": get_timezone_name(user_id)}
