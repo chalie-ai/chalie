@@ -48,18 +48,42 @@ export function parseDate(s: string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function wallClockNow(): Date {
-  const n = new Date();
+export function wallClockAt(instant: Date, zone?: string | null): Date {
+  if (zone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: zone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }).formatToParts(instant);
+      const get = (type: string): number =>
+        Number(parts.find((p) => p.type === type)?.value);
+      return new Date(
+        Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')),
+      );
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+    }
+  }
   return new Date(
     Date.UTC(
-      n.getFullYear(),
-      n.getMonth(),
-      n.getDate(),
-      n.getHours(),
-      n.getMinutes(),
-      n.getSeconds(),
+      instant.getFullYear(),
+      instant.getMonth(),
+      instant.getDate(),
+      instant.getHours(),
+      instant.getMinutes(),
+      instant.getSeconds(),
     ),
   );
+}
+
+export function wallClockNow(zone?: string | null): Date {
+  return wallClockAt(new Date(), zone);
 }
 
 export function formatClock(d: Date, opts?: { seconds?: boolean }): string {

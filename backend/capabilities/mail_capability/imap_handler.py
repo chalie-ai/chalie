@@ -8,7 +8,7 @@ import mimetypes
 import os
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
 from services.filename_utils import safe_filename
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from typing import Protocol
 
     class _ImapClient(Protocol):
+        normalise_times: bool
         def login(self, user: str, password: str) -> object: ...
         def select_folder(self, folder: str, readonly: bool = False) -> object: ...
         def search(self, criteria: list[object]) -> list[int]: ...
@@ -49,8 +50,11 @@ _SMTP_TIMEOUT = 15
 
 _IMAP_DATE_FMT = "%d-%b-%Y"
 _SEARCH_LIMIT = 10
+_SEARCH_CHUNK = 50
+_SEARCH_WALK_LIMIT = 500
 
 _IMAP_FETCH_HEADER = b"RFC822.HEADER"
+_IMAP_FETCH_INTERNALDATE = b"INTERNALDATE"
 
 
 _SPAM_NAMES = {"junk", "spam", "[gmail]/spam", "bulk mail", "spamverdacht"}
@@ -81,6 +85,14 @@ def _imap_date(iso_str: str) -> str:
         return iso_str
 
 
+def _local_day(iso_str: str) -> date | None:
+    from datetime import datetime as _dt
+    try:
+        return _dt.strptime(iso_str[:10], "%Y-%m-%d").date()
+    except (ValueError, IndexError):
+        return None
+
+
 def _hdr(msg: _email_mod.message.Message, name: str) -> str:
     v = msg.get(name)
     return str(v) if v else ""
@@ -109,6 +121,36 @@ def parse_headers(uid: int, header_bytes: bytes, user_id: int) -> dict[str, obje
         "date": _safe_date(_hdr(msg, "Date"), user_id),
         "has_unsubscribe": "List-Unsubscribe" in msg,
     }
+
+
+def _search_in_window(
+    client: "_ImapClient",
+    uids: list[int],
+    start_day: date | None,
+    end_day: date | None,
+    user_id: int,
+) -> list[tuple[dict[str, object], dict[bytes, bytes]]]:
+    if start_day is None and end_day is None:
+        raw = client.fetch(uids[-_SEARCH_LIMIT:], [_IMAP_FETCH_HEADER, b"BODYSTRUCTURE"])
+        return [(parse_headers(u, raw[u][_IMAP_FETCH_HEADER], user_id), raw[u]) for u in sorted(raw.keys(), reverse=True)]
+    kept: list[tuple[dict[str, object], dict[bytes, bytes]]] = []
+    ordered = sorted(uids, reverse=True)[:_SEARCH_WALK_LIMIT]
+    for offset in range(0, len(ordered), _SEARCH_CHUNK):
+        raw = client.fetch(
+            ordered[offset:offset + _SEARCH_CHUNK],
+            [_IMAP_FETCH_HEADER, b"BODYSTRUCTURE", _IMAP_FETCH_INTERNALDATE],
+        )
+        for u in sorted(raw.keys(), reverse=True):
+            item = parse_headers(u, raw[u][_IMAP_FETCH_HEADER], user_id)
+            internal = raw[u].get(_IMAP_FETCH_INTERNALDATE)
+            if isinstance(internal, datetime) and internal.tzinfo is not None:
+                day = to_local(internal, user_id).date()
+                if (start_day is not None and day < start_day) or (end_day is not None and day >= end_day):
+                    continue
+            kept.append((item, raw[u]))
+            if len(kept) >= _SEARCH_LIMIT:
+                return kept
+    return kept
 
 
 def _bodystructure_has_attachments(bs: object) -> bool:
@@ -244,7 +286,9 @@ class ImapHandler:
                     email: str, password: str, timeout: int = 30) -> "_ImapClient | None":
         import imapclient
         try:
-            c = cast("_ImapClient", imapclient.IMAPClient(host, port=port, ssl=tls, timeout=timeout))
+            raw_client = imapclient.IMAPClient(host, port=port, ssl=tls, timeout=timeout)
+            raw_client.normalise_times = False
+            c = cast("_ImapClient", raw_client)
             c.login(email, password)
             return c
         except Exception as exc:
@@ -302,11 +346,11 @@ class ImapHandler:
             if keyword:
                 criteria.extend(["TEXT", keyword])
                 query["keyword"] = keyword
+            start_day = _local_day(date_from) if date_from else None
+            end_day = _local_day(date_to) if date_to else None
             if date_from:
-                criteria.extend(["SINCE", _imap_date(date_from)])
                 query["date_from"] = date_from
             if date_to:
-                criteria.extend(["BEFORE", _imap_date(date_to)])
                 query["date_to"] = date_to
             if params.get("unanswered"):
                 criteria.append("UNANSWERED")
@@ -314,18 +358,25 @@ class ImapHandler:
             triage_filter = (cast(str, params.get("triage")) or "").lower()
             if triage_filter:
                 query["triage"] = triage_filter
-            if not criteria:
-                window_start = local_now(self._user_id) - timedelta(days=7)
-                criteria.extend(["SINCE", window_start.strftime(_IMAP_DATE_FMT)])
-                query["date_from"] = window_start.strftime("%Y-%m-%d")
+            if not criteria and not date_from and not date_to:
+                start_day = (local_now(self._user_id) - timedelta(days=7)).date()
+                query["date_from"] = start_day.strftime("%Y-%m-%d")
+            if start_day is not None:
+                since_day = start_day - timedelta(days=1) if start_day > date.min else start_day
+                criteria.extend(["SINCE", _imap_date(since_day.strftime("%Y-%m-%d"))])
+            elif date_from:
+                criteria.extend(["SINCE", _imap_date(date_from)])
+            if end_day is not None:
+                before_day = end_day + timedelta(days=1) if end_day < date.max else end_day
+                criteria.extend(["BEFORE", _imap_date(before_day.strftime("%Y-%m-%d"))])
+            elif date_to:
+                criteria.extend(["BEFORE", _imap_date(date_to)])
             uids = client.search(criteria)
-            uids = uids[-_SEARCH_LIMIT:] if len(uids) > _SEARCH_LIMIT else uids
             if not uids:
                 return {"emails": [], "count": 0, "query": query}
-            raw = client.fetch(uids, [_IMAP_FETCH_HEADER, b"BODYSTRUCTURE"])
-            results = []
-            for u in sorted(raw.keys(), reverse=True):
-                item = parse_headers(u, raw[u][_IMAP_FETCH_HEADER], self._user_id)
+            kept = _search_in_window(client, uids, start_day, end_day, self._user_id)
+            results: list[dict[str, object]] = []
+            for item, raw in kept:
                 item["triage"] = classify_email(item)
                 item["is_thread"] = bool(item.get("in_reply_to"))
                 if triage_filter and item["triage"] != triage_filter:
@@ -339,7 +390,7 @@ class ImapHandler:
                     "date": item.get("date", ""),
                     "triage": item["triage"],
                     "is_thread": item["is_thread"],
-                    "has_attachments": _bodystructure_has_attachments(raw[u].get(b"BODYSTRUCTURE")),
+                    "has_attachments": _bodystructure_has_attachments(raw.get(b"BODYSTRUCTURE")),
                 })
             return {"emails": results, "count": len(results), "query": query}
         except Exception as exc:

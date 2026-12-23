@@ -149,7 +149,7 @@ class UbiquitiCapability(AbstractCapability):
         err = self._require_connection()
         if err:
             return err
-        return rest.list_devices(self._console(origin, should_stop))
+        return cast(dict[str, object], self._localize_times(rest.list_devices(self._console(origin, should_stop))))
 
     def _th_list_clients(
         self, params: dict[str, object],
@@ -158,8 +158,10 @@ class UbiquitiCapability(AbstractCapability):
         err = self._require_connection()
         if err:
             return err
-        return rest.list_clients(self._console(origin, should_stop),
-                                 active_only=cast(bool, params.get("active_only", True)))
+        return cast(dict[str, object], self._localize_times(rest.list_clients(
+            self._console(origin, should_stop),
+            active_only=cast(bool, params.get("active_only", True)),
+        )))
 
     def _th_get_info(
         self, params: dict[str, object],
@@ -236,11 +238,13 @@ class UbiquitiCapability(AbstractCapability):
             return err
         sub = params.get("sub_action", "list")
         if sub == "list":
-            return rest.list_wlans(self._console(origin, should_stop))
+            return cast(dict[str, object], self._localize_times(rest.list_wlans(self._console(origin, should_stop))))
         if sub != "update":
             return {"status": "error", "error": f"manage_wlan supports 'list' and 'update', not '{sub}'"}
-        return rest.update_wlan(self._console(origin, should_stop), cast(str, params.get("wlan_id", "")),
-                                cast(dict[str, object], params.get("updates", {})))
+        return rest.update_wlan(
+            self._console(origin, should_stop), cast(str, params.get("wlan_id", "")),
+            cast(dict[str, object], params.get("updates", {})),
+        )
 
     def _th_manage_port_forward(
         self, params: dict[str, object],
@@ -251,12 +255,17 @@ class UbiquitiCapability(AbstractCapability):
             return err
         sub = params.get("sub_action", "list")
         if sub == "list":
-            return rest.list_port_forwards(self._console(origin, should_stop))
+            return cast(dict[str, object], self._localize_times(
+                rest.list_port_forwards(self._console(origin, should_stop))))
         if sub == "create":
-            return rest.create_port_forward(self._console(origin, should_stop),
-                                            cast(dict[str, object], params.get("rule", {})))
-        return rest.update_port_forward(self._console(origin, should_stop), cast(str, params.get("rule_id", "")),
-                                        cast(dict[str, object], params.get("updates", {})))
+            return cast(dict[str, object], self._localize_times(rest.create_port_forward(
+                self._console(origin, should_stop),
+                cast(dict[str, object], params.get("rule", {})),
+            )))
+        return rest.update_port_forward(
+            self._console(origin, should_stop), cast(str, params.get("rule_id", "")),
+            cast(dict[str, object], params.get("updates", {})),
+        )
 
     def _th_manage_traffic_rule(
         self, params: dict[str, object],
@@ -267,11 +276,14 @@ class UbiquitiCapability(AbstractCapability):
             return err
         sub = params.get("sub_action", "list")
         if sub == "list":
-            return rest.list_traffic_rules(self._console(origin, should_stop))
+            return cast(dict[str, object], self._localize_times(
+                rest.list_traffic_rules(self._console(origin, should_stop))))
         if sub != "update":
             return {"status": "error", "error": f"manage_traffic_rule supports 'list' and 'update', not '{sub}'"}
-        return rest.update_traffic_rule(self._console(origin, should_stop), cast(str, params.get("rule_id", "")),
-                                        cast(dict[str, object], params.get("updates", {})))
+        return rest.update_traffic_rule(
+            self._console(origin, should_stop), cast(str, params.get("rule_id", "")),
+            cast(dict[str, object], params.get("updates", {})),
+        )
 
     def _th_authorize_guest(
         self, params: dict[str, object],

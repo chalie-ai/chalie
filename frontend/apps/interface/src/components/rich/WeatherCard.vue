@@ -23,11 +23,12 @@ export interface WeatherPayload {
     temp_c: number;
     code?: number;
   }>;
+  time_zone?: string;
 }
 
 const props = defineProps<{ payload: WeatherPayload; synthesis?: string }>();
 
-const now = wallClockNow();
+const now = wallClockNow(props.payload.time_zone);
 
 function pickPhase(
   now: Date,
@@ -139,7 +140,12 @@ const hourCells = computed<HourCell[]>(() => {
     temp_c: h.temp_c,
     isCurrent: h.hour === currentHour,
     isPeak: h.temp_c === max,
-    icon: wmoGlyph(h.code, h.hour * 60 < rise || h.hour * 60 >= set),
+    icon: wmoGlyph(
+      h.code,
+      rise <= set
+        ? h.hour * 60 < rise || h.hour * 60 >= set
+        : h.hour * 60 >= set && h.hour * 60 < rise,
+    ),
   }));
 });
 

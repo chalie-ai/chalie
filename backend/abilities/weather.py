@@ -1,6 +1,8 @@
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, ClassVar, cast
+from urllib.parse import quote
 
 import requests
 
@@ -9,7 +11,9 @@ from abilities._result import ToolResult
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.weather_params_bag import WeatherParamsBag
+from services.locale_service import format_date, get_timezone_name
 from services.telemetry_service import TelemetryService
+from services.time_utils import utc_now
 from configs.enums.ability_category import AbilityCategory
 
 if TYPE_CHECKING:
@@ -83,7 +87,9 @@ class WeatherAbility(Ability[WeatherParamsBag]):
     def run(self, params: WeatherParamsBag) -> ToolResult:
         location_param = params.location
         mp = cast("MessageProcessor", self.mp)
-        lat, lon, location_name = _extract_location(mp.config.user_id)
+        user_id = mp.config.user_id
+        zone_name = get_timezone_name(user_id)
+        lat, lon, location_name = _extract_location(user_id)
 
         if not location_param and (lat is None or lon is None):
             return ToolResult.err(
@@ -92,13 +98,13 @@ class WeatherAbility(Ability[WeatherParamsBag]):
                 hint="name a city, e.g. location=London",
             )
 
-        cache_key = _build_cache_key(location_param, lat, lon, location_name)
+        cache_key = _build_cache_key(location_param, lat, lon, location_name, zone_name)
 
         cached = _get_fresh_cache(cache_key)
         if cached is not None:
             return ToolResult.ok(cached, rich=cached)
 
-        result, open_meteo_err, wttr_err = _fetch_with_fallback(location_param, lat, lon, location_name, cache_key)
+        result, open_meteo_err, wttr_err = _fetch_with_fallback(location_param, lat, lon, location_name, zone_name, user_id, cache_key)
 
         if result is not None:
             WeatherAbility._cache[cache_key] = (result, time.time())
@@ -114,6 +120,11 @@ class WeatherAbility(Ability[WeatherParamsBag]):
             )
         return ToolResult.ok(payload, rich=payload, stale=True)
 
+    @classmethod
+    def enrich_rich_payload(cls, payload: dict[str, object], user_id: int) -> dict[str, object]:
+        """Invoked by rich_media_parser._enrich_payload when a card is serialized."""
+        return {**payload, "time_zone": get_timezone_name(user_id)}
+
 
 def _extract_location(user_id: int) -> tuple[float | None, float | None, str | None]:
     telemetry = TelemetryService.read(user_id)
@@ -127,12 +138,14 @@ def _extract_location(user_id: int) -> tuple[float | None, float | None, str | N
     )
 
 
-def _build_cache_key(location_param: str, lat: float | None, lon: float | None, location_name: str | None) -> str:
+def _build_cache_key(location_param: str, lat: float | None, lon: float | None, location_name: str | None, zone_name: str) -> str:
     if location_name and not location_param:
-        return location_name.lower()
-    if lat is not None and lon is not None and not location_param:
-        return f"{lat:.4f},{lon:.4f}"
-    return location_param.lower() if location_param else "auto"
+        base = location_name.lower()
+    elif lat is not None and lon is not None and not location_param:
+        base = f"{lat:.4f},{lon:.4f}"
+    else:
+        base = location_param.lower() if location_param else "auto"
+    return f"{base}|{zone_name}"
 
 
 def _get_fresh_cache(cache_key: str) -> dict[str, object] | None:
@@ -144,7 +157,7 @@ def _get_fresh_cache(cache_key: str) -> dict[str, object] | None:
     return None
 
 
-def _fetch_with_fallback(location_param: str, lat: float | None, lon: float | None, location_name: str | None, cache_key: str) -> tuple[dict[str, object] | None, str, str]:
+def _fetch_with_fallback(location_param: str, lat: float | None, lon: float | None, location_name: str | None, zone_name: str, user_id: int, cache_key: str) -> tuple[dict[str, object] | None, str, str]:
     result = None
     open_meteo_err = ""
     wttr_err = ""
@@ -152,19 +165,19 @@ def _fetch_with_fallback(location_param: str, lat: float | None, lon: float | No
     use_telemetry_coords = have_coords and (not location_param or _matches_telemetry(location_param, location_name))
 
     if use_telemetry_coords:
-        result, open_meteo_err = _fetch_open_meteo(cast(float, lat), cast(float, lon), location_name or f"{cast(float, lat):.4f}, {cast(float, lon):.4f}")
+        result, open_meteo_err = _fetch_open_meteo(cast(float, lat), cast(float, lon), location_name or f"{cast(float, lat):.4f}, {cast(float, lon):.4f}", zone_name)
 
     if result is None and location_param:
-        result, wttr_err = _fetch_wttr(location_param)
+        result, wttr_err = _fetch_wttr(location_param, user_id)
         if result is not None and use_telemetry_coords and location_name:
             result["location"] = location_name
 
     if result is None:
         logger.warning(f"[WEATHER] Both sources failed, retrying with 5s timeout for '{cache_key}'")
         if use_telemetry_coords:
-            result, _ = _fetch_open_meteo(cast(float, lat), cast(float, lon), location_name or f"{cast(float, lat):.4f}, {cast(float, lon):.4f}", timeout=5)
+            result, _ = _fetch_open_meteo(cast(float, lat), cast(float, lon), location_name or f"{cast(float, lat):.4f}, {cast(float, lon):.4f}", zone_name, timeout=5)
         if result is None and location_param:
-            result, _ = _fetch_wttr(location_param, timeout=5)
+            result, _ = _fetch_wttr(location_param, user_id, timeout=5)
             if result is not None and use_telemetry_coords and location_name:
                 result["location"] = location_name
 
@@ -196,7 +209,7 @@ def _stale_or_error(cache_key: str, open_meteo_err: str, wttr_err: str) -> dict[
     }
 
 
-def _fetch_open_meteo(lat: float, lon: float, location_name: str, timeout: int = 15) -> tuple[dict[str, object] | None, str]:
+def _fetch_open_meteo(lat: float, lon: float, location_name: str, zone_name: str, timeout: int = 15) -> tuple[dict[str, object] | None, str]:
     try:
         url = (
             f"{_OPEN_METEO_BASE}/v1/forecast"
@@ -207,7 +220,7 @@ def _fetch_open_meteo(lat: float, lon: float, location_name: str, timeout: int =
             "&daily=weathercode,precipitation_probability_max,precipitation_sum,"
             "temperature_2m_max,temperature_2m_min,sunrise,sunset"
             "&wind_speed_unit=kmh"
-            "&timezone=auto"
+            f"&timezone={quote(zone_name, safe='')}"
             "&forecast_days=2"
         )
         resp = requests.get(url, timeout=timeout, headers={"User-Agent": "Chalie/1.0 cognitive-agent"})
@@ -281,7 +294,7 @@ def _fetch_open_meteo(lat: float, lon: float, location_name: str, timeout: int =
         return None, str(e)
 
 
-def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | None, str]:
+def _fetch_wttr(location: str, user_id: int, timeout: int = 15) -> tuple[dict[str, object] | None, str]:
     try:
         url = f"{_WTTR_BASE}/{location}?format=j1"
         resp = requests.get(url, timeout=timeout, headers={"User-Agent": "Chalie/1.0 cognitive-agent"})
@@ -340,7 +353,7 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
             "visibility_km": float(cc.get("visibility", 0)),
             "uv_index": int(cc.get("uvIndex", 0)),
             "precip_mm": float(cc.get("precipMM", 0)),
-            "observation_time": obs_time,
+            "observation_time": _account_observation_time(cc.get("observation_time"), user_id),
             "is_raining": any(w in condition_lower for w in _RAIN_WORDS),
             "is_hot": feels_like_c >= 30,
             "is_cold": feels_like_c <= 10,
@@ -362,6 +375,22 @@ def _fetch_wttr(location: str, timeout: int = 15) -> tuple[dict[str, object] | N
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
         logger.warning(f"[WEATHER] wttr.in failed for '{location}': {e}")
         return None, str(e)
+
+
+def _account_observation_time(raw_value: object, user_id: int) -> str:
+    if not isinstance(raw_value, str):
+        return ""
+    try:
+        parsed = datetime.strptime(raw_value, "%I:%M %p")
+    except ValueError:
+        return ""
+    now_utc = utc_now()
+    combined = parsed.replace(
+        year=now_utc.year, month=now_utc.month, day=now_utc.day, tzinfo=timezone.utc
+    )
+    if combined - now_utc > timedelta(hours=1):
+        combined -= timedelta(days=1)
+    return format_date(combined, user_id) or ""
 
 
 def _extract_hourly_strip(hourly: dict[str, object], current_iso: str) -> list[dict[str, object]]:

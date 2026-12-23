@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { webPlatformAdapter } from '@chalie/shared';
-import { formatClock, formatDuration, parseDate, wallClockNow } from '../../utils/time';
+import { formatClock, formatDuration, wallClockAt } from '../../utils/time';
 
 export interface TimerPayload {
   id: string | number;
   title: string;
   duration_seconds: number;
+  time_zone?: string;
 }
 
 const props = defineProps<{ payload: TimerPayload; synthesis?: string; createdAt?: string | null }>();
@@ -77,7 +78,6 @@ function startAlarm(): AlarmHandle {
 const title = (props.payload.title || props.synthesis || 'Timer').toString();
 const totalSeconds = Number(props.payload.duration_seconds) || 0;
 const startedAtMs = parseAnchor(props.createdAt);
-const anchorWallClock = parseDate(props.createdAt);
 const isInvalid = totalSeconds <= 0 || startedAtMs == null;
 
 const totalMs = isInvalid ? 0 : totalSeconds * 1_000;
@@ -116,8 +116,7 @@ function setProgress(p: number): void {
 }
 
 function endClock(): string {
-  if (anchorWallClock == null || startedAtMs == null) return formatClock(new Date(wallClockNow().getTime() + (endsAtMs - Date.now())), { seconds: true });
-  return formatClock(new Date(anchorWallClock.getTime() + (endsAtMs - startedAtMs)), { seconds: true });
+  return formatClock(wallClockAt(new Date(endsAtMs), props.payload.time_zone), { seconds: true });
 }
 
 function update(): void {

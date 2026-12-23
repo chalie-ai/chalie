@@ -136,6 +136,10 @@ class HomeCapability(AbstractCapability):
         return result
 
     def _local_timestamp(self, value: object) -> object:
+        if isinstance(value, dict):
+            return {k: self._local_timestamp(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._local_timestamp(v) for v in value]
         if not isinstance(value, str):
             return value
         try:
@@ -156,10 +160,7 @@ class HomeCapability(AbstractCapability):
         state = rest.get_state(self._url, self._token, self._verify_ssl, cast(str, eid))
         for key in ("state", "last_changed", "last_updated"):
             state[key] = self._local_timestamp(state.get(key))
-        attrs = state.get("attributes")
-        if isinstance(attrs, dict):
-            for akey, aval in attrs.items():
-                attrs[akey] = self._local_timestamp(aval)
+        state["attributes"] = self._local_timestamp(state.get("attributes"))
         return state
 
     def _tool_control(self, params: dict[str, object]) -> dict[str, object]:
