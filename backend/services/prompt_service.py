@@ -179,6 +179,8 @@ class PromptService:
             base += f"\n\n{locale}"
         if project_section := self._project_section():
             base += project_section
+        if prompt_close := self.mp.config.prompt_close:
+            base += f"\n\n{prompt_close}"
         return self._substitute_content_field(base)
 
     def _can_call_bash(self) -> bool:
@@ -451,8 +453,7 @@ class PromptService:
         trigger_turn_id = self.mp._trigger_turn_id
         if trigger_channel is None or trigger_turn_id is None:
             return ""
-        rows = Transcript.by_turn(trigger_channel, trigger_turn_id)
-        opening = next((r for r in rows if r.get("role") != "assistant"), None)
+        opening = Transcript.opening_row(trigger_channel, trigger_turn_id)
         if opening is None:
             return ""
         lines = ["# User Message Prompt", "## Opening Message"]
