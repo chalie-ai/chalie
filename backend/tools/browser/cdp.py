@@ -6,22 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""Headless chromium driven over the Chrome DevTools Protocol.
-
-The browser runs with ``--remote-debugging-pipe``: it reads commands on fd 3
-and writes replies and events on fd 4, each message one NUL-terminated JSON
-object. One reader thread owns fd 4. It resolves pending replies, dismisses a
-JavaScript dialog the moment it opens (an open dialog blocks every other
-command on its page), answers a page's untrusted certificate (refused, unless
-the user chose to proceed to that site since the browser started), hands a
-watched session's screencast frames, target lifecycle events and main-document
-requests to its listener, and queues each attached session's other page events
-for the pool thread to drain.
-
-The browser keeps one persistent profile under the data directory, so cookies
-and logins outlive both a run and a relaunch.
-"""
-
 from __future__ import annotations
 
 import collections
@@ -44,12 +28,9 @@ COMMAND_TIMEOUT = 30.0
 _STARTUP_TIMEOUT = 30.0
 _CLOSE_GRACE = 5.0
 _STDERR_TAIL = 1_000
-_POSTED_MEMORY = 256       # posted commands remembered by id, to name the one an error reply is for
+_POSTED_MEMORY = 256
 CLOSED = "Target page, context or browser has been closed"
 
-# The switch set the browser has always run with: the automation defaults
-# (no background networking, updaters, throttling or first-run UI; headless
-# with hidden scrollbars and muted audio) followed by Chalie's own additions.
 _LAUNCH_ARGS = (
     "--disable-field-trial-config",
     "--disable-background-networking",
@@ -62,7 +43,7 @@ _LAUNCH_ARGS = (
     "--disable-component-update",
     "--no-default-browser-check",
     "--disable-default-apps",
-    "--disable-dev-shm-usage",           # Docker /dev/shm is only 64MB
+    "--disable-dev-shm-usage",
     "--disable-edgeupdater",
     "--disable-extensions",
     "--disable-features=" + ",".join((
@@ -113,20 +94,16 @@ _LAUNCH_ARGS = (
     "--disable-translate",
 )
 
-# Domains whose events only the reader thread and the listener act on; the pool never drains them.
-_UNQUEUED = ("Network.", "Security.")
+_UNQUEUED = ("Network.", "Security.", "Runtime.bindingCalled")
 
 _T = TypeVar("_T", str, int, float, bool)
 
-Site = tuple[str, int]   # (host, port): what a certificate exception covers, as in any browser
+Site = tuple[str, int]
 
-# What a session's listener receives instead of (frames, requests, certificate
-# errors) or as well as (the rest) the pool-thread queue: enough to stream the
-# page, keep its tab's url, title and liveness current, log its navigations,
-# and notice the page it was sent to being refused for its certificate.
 _WATCHED = frozenset({
     "Network.requestWillBeSent",
     "Security.certificateError",
+    "Runtime.bindingCalled",
     "Page.screencastFrame",
     "Page.domContentEventFired",
     "Page.loadEventFired",
@@ -155,10 +132,7 @@ class Event(NamedTuple):
 Listener = Callable[[Event], None]
 
 
-# ── JSON narrowing ────────────────────────────────────────────────────────────
-
 def get(payload: dict[str, object], key: str, kind: type[_T]) -> _T:
-    """``payload[key]`` checked to be a *kind* — protocol drift fails here, loudly."""
     value = payload.get(key)
     if not isinstance(value, kind):
         raise BrowserError(f"Protocol error: no {kind.__name__} {key!r} in {str(payload)[:200]}")
@@ -188,15 +162,11 @@ def get_objects(payload: dict[str, object], key: str) -> list[dict[str, object]]
 
 
 def site(url: str) -> Site:
-    """The site *url* is on: its host and port, the port defaulting to TLS's own."""
     parts = urlsplit(url)
     return parts.hostname or "", parts.port or 443
 
 
-# ── Executable discovery ─────────────────────────────────────────────────────
-
 def find_executable() -> str:
-    """Chalie's own chrome-headless-shell, unpacked into the install by the installer."""
     executable = FileMapperService.get_browser_executable_path()
     if not os.access(executable, os.X_OK):
         raise RuntimeError(
@@ -207,14 +177,11 @@ def find_executable() -> str:
 
 
 def _fd_above_4(fd: int) -> int:
-    """Move *fd* above 4 so the child's dup2 onto fds 3 and 4 can never clobber it."""
     try:
         return fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 5)
     finally:
         os.close(fd)
 
-
-# ── Browser process + pipe transport ─────────────────────────────────────────
 
 class Browser:
     """One headless chromium process and its CDP pipe. Thread-safe."""
@@ -228,8 +195,6 @@ class Browser:
         self._in, event_write = os.pipe()
         child_in, child_out = _fd_above_4(command_read), _fd_above_4(event_write)
         try:
-            # posix_spawn, not fork+preexec: forking a multi-threaded server can
-            # deadlock the child before exec.
             self._pid = os.posix_spawn(
                 executable,
                 [executable, *_LAUNCH_ARGS, f"--user-data-dir={profile}",
@@ -242,7 +207,7 @@ class Browser:
                     (os.POSIX_SPAWN_DUP2, child_in, 3),
                     (os.POSIX_SPAWN_DUP2, child_out, 4),
                 ],
-                setpgroup=0,  # own process group: a forced kill takes the renderers too
+                setpgroup=0,
             )
         except OSError as e:
             for fd in (self._in, self._out):
@@ -257,11 +222,11 @@ class Browser:
         self._cv = threading.Condition()
         self._waiting: set[int] = set()
         self._replies: dict[int, dict[str, object]] = {}
-        self._posted: dict[int, str] = {}        # posted command id -> method, oldest first
+        self._posted: dict[int, str] = {}
         self._queues: dict[str, collections.deque[Event]] = {}
-        self._targets: dict[str, str] = {}      # attached target id -> session id
+        self._targets: dict[str, str] = {}
         self._listeners: dict[str, Listener] = {}
-        self._allowed: frozenset[Site] = frozenset()  # sites the user proceeded to despite their certificate
+        self._allowed: frozenset[Site] = frozenset()
         self._connected = True
         self._closed = False
         self._reader = threading.Thread(target=self._read_loop, name="browser-cdp-reader", daemon=True)
@@ -282,7 +247,6 @@ class Browser:
 
     def send(self, method: str, params: dict[str, object] | None = None, *,
              session_id: str | None = None, timeout: float = COMMAND_TIMEOUT) -> dict[str, object]:
-        """Send one command and block for its result."""
         with self._cv:
             if not self._connected:
                 raise BrowserError(f"{method}: {CLOSED}")
@@ -291,7 +255,7 @@ class Browser:
         try:
             self._write(msg_id, method, params, session_id)
         except OSError:
-            pass  # the pipe is gone; the reader's EOF marks us disconnected below
+            pass
         with self._cv:
             self._cv.wait_for(lambda: msg_id in self._replies or not self._connected, timeout)
             self._waiting.discard(msg_id)
@@ -308,7 +272,6 @@ class Browser:
 
     def post(self, method: str, params: dict[str, object] | None = None, *,
              session_id: str | None = None) -> None:
-        """Send one command without waiting for its reply; a lost browser drops it, an error reply is logged."""
         with self._cv:
             msg_id = next(self._ids)
             self._posted[msg_id] = method
@@ -317,21 +280,16 @@ class Browser:
         try:
             self._write(msg_id, method, params, session_id)
         except OSError:
-            pass  # the pipe is gone; the reader's EOF marks us disconnected
+            pass
 
     def allow(self, host: str, port: int) -> None:
-        """Load *host*:*port* despite its certificate, in every tab, until this browser closes.
-
-        Only the user's own choice on the warning page may call this."""
         with self._cv:
             self._allowed |= {(host, port)}
 
     def allows(self, where: Site) -> bool:
-        """Whether the user chose to proceed to the site *where* despite its certificate."""
         return where in self._allowed
 
     def attach(self, target_id: str, *, queue: bool = True) -> str:
-        """Attach to *target_id* as a flat session; *queue* keeps its events for :meth:`events`."""
         session_id = get(self.send("Target.attachToTarget", {"targetId": target_id, "flatten": True}),
                          "sessionId", str)
         with self._cv:
@@ -341,9 +299,6 @@ class Browser:
         return session_id
 
     def watch(self, session_id: str, listener: Listener | None) -> None:
-        """Hand *session_id*'s watched events to *listener* on the reader thread; ``None`` stops it.
-
-        A watched session's screencast frames never reach its queue."""
         with self._cv:
             if listener is None:
                 self._listeners.pop(session_id, None)
@@ -351,7 +306,6 @@ class Browser:
                 self._listeners[session_id] = listener
 
     def release(self, session_id: str) -> None:
-        """Stop queueing and watching *session_id*'s events."""
         with self._cv:
             self._queues.pop(session_id, None)
             self._listeners.pop(session_id, None)
@@ -359,7 +313,6 @@ class Browser:
                 del self._targets[target_id]
 
     def events(self, session_id: str, timeout: float = 0.0) -> list[Event]:
-        """Drain *session_id*'s queued events, first waiting up to *timeout* s for one."""
         with self._cv:
             queue = self._queues.get(session_id)
             if queue is None:
@@ -371,7 +324,6 @@ class Browser:
             return drained
 
     def close(self) -> None:
-        """Browser.close, then SIGKILL the process group after a grace period."""
         if self._closed:
             return
         self._closed = True
@@ -379,22 +331,19 @@ class Browser:
             try:
                 self.send("Browser.close", timeout=_CLOSE_GRACE)
             except BrowserError:
-                pass  # the reply races the pipe closing; the exit wait below is what counts
+                pass
         if not self._exited_within(_CLOSE_GRACE):
             logger.warning("[BROWSER] chromium ignored Browser.close — killing it")
             try:
                 os.killpg(self._pid, signal.SIGKILL)
                 os.waitpid(self._pid, 0)
             except (ProcessLookupError, ChildProcessError):
-                pass  # exited between the last poll and the kill
+                pass
         self._reader.join(_CLOSE_GRACE)
         with self._write_lock:
-            # A late post must hit a closed descriptor, never a reused one.
             os.close(self._out)
             self._out = -1
         os.close(self._in)
-
-    # ── Internals ────────────────────────────────────────────────────────────
 
     def _exited_within(self, seconds: float) -> bool:
         deadline = time.monotonic() + seconds
@@ -423,8 +372,6 @@ class Browser:
         buf = bytearray()
         try:
             while chunk := os.read(self._in, 1 << 20):
-                # Search only the new bytes: a multi-megabyte screenshot reply
-                # arrives in many chunks and must not be rescanned each time.
                 start = len(buf)
                 buf += chunk
                 pos = 0
@@ -461,14 +408,14 @@ class Browser:
             try:
                 self._write(next(self._ids), "Page.handleJavaScriptDialog", {"accept": False}, session_id)
             except OSError:
-                pass  # the browser is gone; the EOF that follows marks us disconnected
+                pass
         elif method == "Security.certificateError" and isinstance(session_id, str):
             action = "continue" if self.allows(site(str(params.get("requestURL", "")))) else "cancel"
             try:
                 self._write(next(self._ids), "Security.handleCertificateError",
                             {"eventId": params.get("eventId"), "action": action}, session_id)
             except OSError:
-                pass  # the browser is gone; the EOF that follows marks us disconnected
+                pass
         event = Event(method, params, time.monotonic())
         listeners: list[Listener] = []
         with self._cv:
@@ -494,8 +441,6 @@ class Browser:
                 logger.exception("[BROWSER] %s listener failed", method)
 
     def _attached(self, method: str, params: dict[str, object], key: str) -> str | None:
-        """The attached session a browser-level Target event concerns, if any:
-        ``openerId`` names the page that opened it, ``targetId`` the target itself."""
         if method == "Target.detachedFromTarget":
             session_id = params.get("sessionId")
             return session_id if isinstance(session_id, str) else None
