@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import threading
+from typing import cast
 
 from configs.channels import ThreadGistConfig
 from models.thread import Thread
+from models.transcript import Transcript
 from models.turn_signal import TurnSignal
-from services.llm_service import _strip_think_blocks
 from services.websocket import Websocket
 
 logger = logging.getLogger(__name__)
@@ -45,10 +46,10 @@ def generate_gist(trigger_channel: str, trigger_turn_id: int) -> str | None:
 def _persist_gist(trigger_channel: str, trigger_turn_id: int, raw_gist: str) -> bool:
     from controllers.message_processor import MessageProcessor
 
-    label = _strip_think_blocks(raw_gist)[0]
-    if not label:
+    title = _title_of(trigger_channel, trigger_turn_id, raw_gist)
+    if not title:
         logger.warning(
-            "%s gist for %s turn=%s dropped — think-stripping emptied it: %r",
+            "%s gist for %s turn=%s dropped — no title and no opening message: %r",
             _LOG_PREFIX, trigger_channel, trigger_turn_id, raw_gist[:120],
         )
         return False
@@ -57,7 +58,22 @@ def _persist_gist(trigger_channel: str, trigger_turn_id: int, raw_gist: str) -> 
         logger.warning("%s gist persist for %s turn=%s dropped — no thread row", _LOG_PREFIX, trigger_channel, trigger_turn_id)
         return False
     inert = MessageProcessor(ThreadGistConfig(thread.user_id))
-    return inert.gist_service.upsert(trigger_channel, trigger_turn_id, label)
+    return inert.gist_service.upsert(trigger_channel, trigger_turn_id, title)
+
+
+def _title_of(trigger_channel: str, trigger_turn_id: int, reply: str) -> str:
+    title = ThreadGistConfig.title_in(reply)
+    if title:
+        return title
+    opening = Transcript.opening_row(trigger_channel, trigger_turn_id)
+    if opening is None:
+        return ""
+    words = " ".join(cast("str", opening.get("content") or "").split()[:5])
+    logger.warning(
+        "%s no title in the reply for %s turn=%s — using the opening words: %r",
+        _LOG_PREFIX, trigger_channel, trigger_turn_id, words,
+    )
+    return words
 
 
 def _run_gist_processor(
