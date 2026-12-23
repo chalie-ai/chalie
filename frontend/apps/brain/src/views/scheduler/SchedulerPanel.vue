@@ -130,8 +130,14 @@ async function deleteSchedule(): Promise<void> {
 
   <div v-else-if="formMode === 'form'" class="provider-form-page">
     <div class="form-page-header">
-      <button class="btn btn-sm back-btn" @click="formMode = 'list'">
-        <Icon name="chevron-left" :size="16" /> Back
+      <button
+        type="button"
+        class="btn btn-sm back-btn"
+        aria-label="Back"
+        title="Back"
+        @click="formMode = 'list'"
+      >
+        <Icon name="chevron-left" :size="16" />
       </button>
       <h3>{{ editingId != null ? 'Edit Schedule' : 'New Schedule' }}</h3>
     </div>
@@ -211,17 +217,14 @@ async function deleteSchedule(): Promise<void> {
 
   <ul v-else class="schedule-list">
     <li v-for="s in items" :key="s.id" class="schedule-row">
-      <span class="schedule-msg">{{ s.message || s.prompt || '' }}</span>
-      <ToggleSwitch :model-value="s.enabled === 1" @update:model-value="toggleEnabled(s, $event)" />
-      <button
-        type="button"
-        class="icon-btn schedule-edit"
-        aria-label="Edit"
-        title="Edit"
-        @click="openForm(s)"
-      >
-        <Icon name="pencil" :size="16" />
+      <button type="button" class="schedule-open" @click="openForm(s)">
+        {{ s.message || s.prompt || '' }}
       </button>
+      <ToggleSwitch
+        class="schedule-toggle"
+        :model-value="s.enabled === 1"
+        @update:model-value="toggleEnabled(s, $event)"
+      />
     </li>
   </ul>
 </template>
@@ -234,25 +237,28 @@ async function deleteSchedule(): Promise<void> {
 }
 .schedule-row {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0 12px;
+  min-height: 44px;
 }
 .schedule-row:hover {
-  background: var(--cell);
+  background: var(--surface);
 }
-.schedule-msg {
+.schedule-open {
   min-width: 0;
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
+  padding: 0 12px;
+  background: transparent;
   color: var(--text);
   font-weight: 500;
 }
-.schedule-edit {
-  width: 44px;
-  height: 44px;
+.schedule-open:focus-visible {
+  outline-offset: -2px;
+}
+.schedule-toggle {
+  padding: 0 12px;
   flex-shrink: 0;
 }
 .delete-left {
