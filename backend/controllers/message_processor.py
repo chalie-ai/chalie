@@ -321,6 +321,7 @@ class MessageProcessor:
         tool_call_id: int | None = None,
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
+        project_id: int | None = None,
         wait: Literal[True],
     ) -> MessageProcessor: ...
 
@@ -337,6 +338,7 @@ class MessageProcessor:
         tool_call_id: int | None = None,
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
+        project_id: int | None = None,
         wait: Literal[False] = False,
     ) -> MessageProcessor | None: ...
 
@@ -352,6 +354,7 @@ class MessageProcessor:
         tool_call_id: int | None = None,
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
+        project_id: int | None = None,
         wait: bool = False,
     ) -> MessageProcessor | None:
         from services.vault_service import get_vault_service
@@ -383,6 +386,8 @@ class MessageProcessor:
                     waiter = _waiters.setdefault(cast("int", row.id), _Waiter(config))
             else:
                 mp._open_turn()
+                if project_id is not None and not ThreadRow.set_project(mp.channel, mp.turn_id, project_id):
+                    raise RuntimeError(f"{mp.channel}/{mp.turn_id}: no thread to file under project {project_id}")
                 mp._link_files(files or [])
                 mp._resume(agent)
                 mp.turn_execution_service.open()
