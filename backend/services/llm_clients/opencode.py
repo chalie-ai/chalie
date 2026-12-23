@@ -36,6 +36,7 @@ class _OpenCodeBase(OpenAICompatibleClient):
 
 class OpenCodeZenClient(_OpenCodeBase):
     PLATFORM: ClassVar[str] = 'opencode_zen'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'opencode'
     LABEL: ClassVar[str] = 'OpenCode Zen'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key · curated models, pay as you go'
@@ -45,6 +46,7 @@ class OpenCodeZenClient(_OpenCodeBase):
 
 class OpenCodeGoClient(_OpenCodeBase):
     PLATFORM: ClassVar[str] = 'opencode_go'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'opencode-go'
     LABEL: ClassVar[str] = 'OpenCode Go'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key · open models subscription'

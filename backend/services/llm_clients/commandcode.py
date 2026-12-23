@@ -9,6 +9,7 @@ from services.llm_clients.thinking_map import COMMANDCODE_REASONING_EFFORTS
 
 class CommandCodeClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'commandcode'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'commandcode'
     LABEL: ClassVar[str] = 'CommandCode'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'

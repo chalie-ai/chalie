@@ -7,6 +7,7 @@ from services.llm_clients.openai_compatible import OpenAICompatibleClient
 
 class HuggingFaceClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'huggingface'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'huggingface'
     LABEL: ClassVar[str] = 'Hugging Face'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key · many vendors'
