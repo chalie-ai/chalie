@@ -62,7 +62,7 @@ class ThreadsSettings(Action):
             raise EndpointError("This account may not use that provider")
         if not Thread.set_settings(channel, turn_id, change.provider_id, change.thinking_level):
             raise NotFoundError("Thread not found")
-        return self._body(user_id, thread)
+        return self._body(user_id, Thread.owned(channel, turn_id, user_id))
 
     @staticmethod
     def _latest(channel: str, user_id: int) -> Thread | None:

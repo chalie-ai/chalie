@@ -265,16 +265,15 @@ function onMenuKeydown(e: KeyboardEvent): void {
 async function pickModel(model: Provider): Promise<void> {
   closeMenu();
   triggerRef.value?.focus();
+  const previous = providerId.value;
+  providerId.value = model.id;
   const saved = await system
     .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: startsThread ? latestLevel.value : level.value })
     .catch((err: unknown) => {
       console.warn('[InputDock] model save failed', err);
       return null;
     });
-  if (!saved) return;
-  providerId.value = saved.provider_id;
-  latestLevel.value = asLevel(saved.thinking_level);
-  if (!startsThread) level.value = latestLevel.value;
+  if (!saved && providerId.value === model.id) providerId.value = previous;
 }
 
 function onEffortInput(e: Event): void {
@@ -282,9 +281,9 @@ function onEffortInput(e: Event): void {
 }
 
 async function onEffortChange(e: Event): Promise<void> {
+  const chosen = dragIndex.value ?? Number((e.target as HTMLInputElement).value);
   dragIndex.value = null;
-  const input = e.target as HTMLInputElement;
-  const step = EFFORT_STEPS[Number(input.value)];
+  const step = EFFORT_STEPS[chosen];
   const previous = level.value;
   level.value = step.level;
   if (startsThread) return;
@@ -296,7 +295,7 @@ async function onEffortChange(e: Event): Promise<void> {
       console.warn('[InputDock] effort save failed', err);
       return null;
     });
-  if (!saved) level.value = previous;
+  if (!saved && level.value === step.level) level.value = previous;
 }
 
 function onDocumentClick(e: MouseEvent): void {
@@ -550,7 +549,7 @@ onBeforeUnmount(() => {
           min="0"
           max="4"
           step="1"
-          :value="effortIndex"
+          :value="shownIndex"
           aria-label="Effort"
           :aria-valuetext="effortStep.label"
           :title="`Effort: ${effortStep.label}`"

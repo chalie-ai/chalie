@@ -524,7 +524,7 @@ class MessageProcessor:
             raise ValueError("Invalid turn_id specified")
         self.uid = self._open_input_row()
         level = self.metadata.get("thinking_level")
-        if isinstance(level, str) and self.provider_type() is ProviderType.CHAT:
+        if isinstance(level, str):
             provider_id = cast("int | None", self.metadata.get("provider_id"))
             if provider_id is None:
                 thread = ThreadRow.of(self.channel, self.turn_id)
