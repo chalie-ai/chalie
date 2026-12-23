@@ -101,7 +101,6 @@ def _register_static_routes(app: Flask) -> None:
     _IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
     _NO_CACHE = 'no-cache, no-store, must-revalidate'
     _NO_STORE = 'no-store'
-    _ARTIFACT_CSP = 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox'
     _ARTIFACT_LINK_SCRIPT = (
         "<script>document.addEventListener('click',function(e){"
         "var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;"
@@ -118,7 +117,6 @@ def _register_static_routes(app: Flask) -> None:
         return resp
 
     def _artifact_response(response: Response) -> Response:
-        response.headers['Content-Security-Policy'] = _ARTIFACT_CSP
         response.headers['Cache-Control'] = _NO_STORE
         return response
 
