@@ -2,7 +2,6 @@ import json
 import logging
 import os
 import threading
-import time
 
 from models.telemetry import Telemetry
 from services.file_mapper_service import FileMapperService
@@ -18,7 +17,6 @@ class TelemetryService:
 
     @classmethod
     def write(cls, user_id: int, ctx: dict[str, object]) -> None:
-        ctx["saved_at"] = time.time()
         path = FileMapperService.get_telemetry_json_path(user_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
