@@ -325,6 +325,7 @@ class MessageProcessor:
         response_id: int | None = None,
         project_id: int | None = None,
         wait: Literal[True],
+        thinking_level: str | None = None,
     ) -> MessageProcessor: ...
 
     @overload
@@ -342,6 +343,7 @@ class MessageProcessor:
         response_id: int | None = None,
         project_id: int | None = None,
         wait: Literal[False] = False,
+        thinking_level: str | None = None,
     ) -> MessageProcessor | None: ...
 
     @classmethod
@@ -358,12 +360,16 @@ class MessageProcessor:
         response_id: int | None = None,
         project_id: int | None = None,
         wait: bool = False,
+        thinking_level: str | None = None,
     ) -> MessageProcessor | None:
         from services.vault_service import get_vault_service
 
         mp = cls(
             config, turn_id=thread_id if thread_id > 0 else -1, raw_input=text,
-            metadata={"tool_call_id": tool_call_id, "origin": origin, "response_id": response_id},
+            metadata={
+                "tool_call_id": tool_call_id, "origin": origin, "response_id": response_id,
+                "thinking_level": thinking_level,
+            },
         )
         waiter: _Waiter | None = None
         queued = idle = False
@@ -518,8 +524,13 @@ class MessageProcessor:
             raise ValueError("Invalid turn_id specified")
         self.uid = self._open_input_row()
         level = self.metadata.get("thinking_level")
-        if isinstance(level, str) and self.provider_type() is ProviderType.CHAT:
-            ThreadRow.set_settings(self.channel, self.turn_id, cast("int | None", self.metadata.get("provider_id")), level)
+        if isinstance(level, str):
+            provider_id = cast("int | None", self.metadata.get("provider_id"))
+            if provider_id is None:
+                thread = ThreadRow.of(self.channel, self.turn_id)
+                if thread is not None:
+                    provider_id = thread.provider_id
+            ThreadRow.set_settings(self.channel, self.turn_id, provider_id, level)
         self.current_transcript_id = self.uid
         if self.uid is not None:
             self._consumed_through = self.uid
@@ -1234,8 +1245,6 @@ class MessageProcessor:
             self._offer_replying_tools([anchor])
         self._read_thread_settings()
         self._preemptive_compaction()
-        if self.channel == Channel.USER:
-            self._run_thinking_gate()
         self._seed_turn_zero()
         if anchor is not None:
             follow_on = reply_follow_on(anchor, cast("int | None", self.metadata.get("response_id")))
@@ -1267,25 +1276,7 @@ class MessageProcessor:
         if self.provider_id is not None and self.provider_id != thread.provider_id:
             ThreadRow.set_settings(self.channel, self.turn_id, self.provider_id, thread.thinking_level)
         level = thread.thinking_level
-        self.thinking_override = level if level in ("medium", "high") else None
-
-    def _run_thinking_gate(self) -> None:
-        if self.thinking_override:
-            self.thinking_level = self.thinking_override
-            return
-        try:
-            from services.deliberation_score_service import DeliberationScoreService  # noqa: PLC0415
-            from services.deliberation_ema_service import DeliberationEmaService  # noqa: PLC0415
-            scalar = DeliberationScoreService().classify(self.raw_input)
-            if scalar is None:
-                self.thinking_level = "low"
-                return
-            _, bucket = DeliberationEmaService().update_and_bucket(scalar)
-            self.thinking_level = bucket
-            self.transcript_service.set_deliberation_score(scalar)
-        except Exception:  # noqa: BLE001 — thinking selection must never fail the turn
-            logger.exception("[MessageProcessor] thinking gate failed — defaulting to low")
-            self.thinking_level = "low"
+        self.thinking_override = level if level in {item.value for item in ThinkingLevel} else None
 
     def _seed_turn_zero(self) -> None:
         self.seeding_turn_zero = True

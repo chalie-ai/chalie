@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from boot_screen import BootScreen as _BootScreen
     from models.turn_execution import TurnExecution
     from services.embedding_service import EmbeddingService
-    from services.onnx_inference_service import OnnxInferenceService
     from consumer import WorkerManager as _WorkerManager
 
 
@@ -66,43 +65,11 @@ def _start_model_preload() -> None:
         try:
             logger.info("[System] Preloading embedding model (background)...")
             from services.embedding_service import get_embedding_service
-            svc: "EmbeddingService | OnnxInferenceService | None" = get_embedding_service()
+            svc: "EmbeddingService | None" = get_embedding_service()
             cast("EmbeddingService", svc).generate_embedding("warmup")
             logger.info("[System] Embedding model ready (inference warm)")
         except Exception as e:
             logger.exception(f"[System] Embedding model preload failed: {e}")
-
-        svc = None
-        try:
-            logger.info("[System] Registering ONNX classifier heads (background)...")
-            from services.onnx_inference_service import get_onnx_inference_service
-            svc = get_onnx_inference_service()
-            from services.onnx_inference_service import MODEL_REGISTRY as _CLASSIFIER_REGISTRY
-            _failures: list[tuple[str, str]] = []
-            for _task, _ in _CLASSIFIER_REGISTRY:
-                try:
-                    svc._get_head(_task)
-                except RuntimeError as _reg_err:
-                    logger.exception(
-                        f"[System] CLASSIFIER REGISTRATION FAILED — task={_task} "
-                        f"reason={_reg_err}"
-                    )
-                    _failures.append((_task, str(_reg_err)))
-            svc._failed_registrations = _failures
-            svc._ready = True
-            if _failures:
-                logger.error(
-                    f"[System] ONNX classifier DEGRADED — {len(_failures)} task(s) "
-                    f"failed registration: {[t for t, _ in _failures]} — health "
-                    f"endpoint will report not-ready until resolved"
-                )
-            else:
-                logger.info("[System] ONNX classifier heads registered")
-        except Exception as e:
-            if svc is not None:
-                svc._failed_registrations = [("preload", str(e))]
-                svc._ready = True
-            logger.exception("[System] ONNX preload failed")
 
         try:
             logger.info("[System] Preloading Moonshine STT model (background)...")

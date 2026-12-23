@@ -161,7 +161,7 @@ function serve(route: Route): Promise<void> {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ success: true, result: { thread_id: -1, provider_id: 1, thinking_level: 'auto' } }),
+      body: JSON.stringify({ success: true, result: { thread_id: -1, provider_id: 1, thinking_level: 'medium' } }),
     });
   }
   return route.abort();
