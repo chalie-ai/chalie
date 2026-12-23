@@ -80,7 +80,12 @@ def _health() -> Health:
 
 def _persist_heartbeat(data: dict[str, object], user_id: int) -> None:
     from services.client_context_service import ClientContextService
-    ClientContextService().save(data, user_id)
+    from services.locale_service import save_timezone
+
+    if "timezone" in data:
+        save_timezone(user_id, data.pop("timezone"))
+    if data:
+        ClientContextService().save(data, user_id)
 
 
 @health_ns.route("/health")
@@ -270,12 +275,12 @@ class ObservabilityToolsResource(Resource):
 @system_ns.route("/observability/token-usage")
 class ObservabilityTokenUsageResource(Resource):
     @require_auth
-    @system_ns.param("window", "hour | day | week | month | lifetime (default day)", _in="query")
+    @system_ns.param("window", "hour (last 60 minutes) | day (latest 24 hours) | week (latest 7 days) | month (latest 30 days) | lifetime (default day)", _in="query")
     @system_ns.param("account", "user id or 'all' — master only; defaults to the master's own usage", _in="query")
     @system_ns.response(200, "Token usage (opaque service-owned body)")
     @system_ns.response(422, "Invalid window", model=_S["Error"])
     @system_ns.response(500, "Failed to retrieve token usage data", model=_S["Error"])
-    @system_ns.doc(description="Token usage by time window and model — raw passthrough.")
+    @system_ns.doc(description="Token usage by time window and model, with dates and hours in the caller's time zone.")
     @responds(code=200)
     def get(self) -> ResponseReturnValue:
         window = request.args.get("window", "day")
@@ -287,7 +292,9 @@ class ObservabilityTokenUsageResource(Resource):
             return error(str(exc), exc.status)
         all_accounts = user_id is None
         try:
-            return LlmLogService.token_usage(window=window, user_id=user_id, all_accounts=all_accounts)
+            return LlmLogService.token_usage(
+                window=window, viewer_id=cast(int, g.user_id), user_id=user_id, all_accounts=all_accounts,
+            )
         except Exception as e:
             logger.exception(f"[REST API] observability/token-usage error: {e}")
             return error("Failed to retrieve token usage data", 500)

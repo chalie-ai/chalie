@@ -5,6 +5,7 @@ from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from contracts.params.param_bag import ParamBag
 from contracts.params.user_device_params_bag import UserDeviceParamsBag
+from services.locale_service import stored_timezone
 from services.telemetry_service import TelemetryService
 
 if TYPE_CHECKING:
@@ -51,7 +52,10 @@ class UserDeviceAbility(Ability[UserDeviceParamsBag]):
     def run(self, params: UserDeviceParamsBag) -> ToolResult:
         mp = cast("MessageProcessor", self.mp)
         snapshot = TelemetryService.read(mp.config.user_id).as_dict()
-        payload = {key: value for key, value in snapshot.items() if not key.startswith("_")}
+        payload = {key: value for key, value in snapshot.items()
+                   if not key.startswith("_") and key != "timezone"}
+        if zone := stored_timezone(mp.config.user_id):
+            payload["timezone"] = zone
         if not payload:
             return ToolResult.no_results(
                 hint="No heartbeat from the user's interface yet; device info arrives once it is open.",

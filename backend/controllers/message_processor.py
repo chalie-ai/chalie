@@ -54,6 +54,7 @@ from models.agent import Agent
 from models.plan_task import PLAN_NUDGE, PlanTask
 from models.provider_request import ProviderRequest
 from models.message_queue import MessageQueue
+from models.project import Project
 from models.tool_call import ToolCall
 from models.thread import Thread as ThreadRow
 from models.turn_execution import TurnExecution
@@ -216,6 +217,7 @@ class MessageProcessor:
         self._model_steps: int = 0
 
         self._empty_completions: int = 0
+        self._re_asks: int = 0
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
         self._pending_images: list[tuple[str, dict[str, str]]] = []
@@ -321,6 +323,7 @@ class MessageProcessor:
         tool_call_id: int | None = None,
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
+        project_id: int | None = None,
         wait: Literal[True],
     ) -> MessageProcessor: ...
 
@@ -337,6 +340,7 @@ class MessageProcessor:
         tool_call_id: int | None = None,
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
+        project_id: int | None = None,
         wait: Literal[False] = False,
     ) -> MessageProcessor | None: ...
 
@@ -352,6 +356,7 @@ class MessageProcessor:
         tool_call_id: int | None = None,
         origin: dict[str, object] | None = None,
         response_id: int | None = None,
+        project_id: int | None = None,
         wait: bool = False,
     ) -> MessageProcessor | None:
         from services.vault_service import get_vault_service
@@ -383,6 +388,8 @@ class MessageProcessor:
                     waiter = _waiters.setdefault(cast("int", row.id), _Waiter(config))
             else:
                 mp._open_turn()
+                if project_id is not None and not ThreadRow.set_project(mp.channel, mp.turn_id, project_id):
+                    raise RuntimeError(f"{mp.channel}/{mp.turn_id}: no thread to file under project {project_id}")
                 mp._link_files(files or [])
                 mp._resume(agent)
                 mp.turn_execution_service.open()
@@ -605,6 +612,16 @@ class MessageProcessor:
                     f"[thinking]{trace}[end_thinking]\n\n{_EMPTY_COMPLETION_STEER}"
                     if trace and trace.strip() else _EMPTY_COMPLETION_STEER
                 )
+                return self._step()
+            re_ask = self.config.re_ask(response.text or "")
+            if re_ask and self._re_asks < self.config.re_ask_limit:
+                self._re_asks += 1
+                logger.warning(
+                    "[MessageProcessor] turn %s: unusable reply %s/%s — asking again",
+                    self.turn_id, self._re_asks, self.config.re_ask_limit,
+                )
+                self._append_reply(response, response.text or "")
+                self._append(re_ask)
                 return self._step()
             self._append_reply(response, response.text or "")
             return response
@@ -1164,6 +1181,19 @@ class MessageProcessor:
                 self._voice_presynthesis()
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
+        try:
+            self._mark_project_summary_pending()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[post_turn] project-summary handler failed (isolated): %s", exc)
+
+    def _mark_project_summary_pending(self) -> None:
+        execution = self.turn_execution_service.latest_for_turn()
+        if execution is None or execution.state != TurnExecution.COMPLETED:
+            return
+        thread = ThreadRow.of(self.channel, self.turn_id)
+        if thread is None or thread.project_id is None:
+            return
+        Project.mark_summary_pending(thread.project_id, thread.user_id)
 
     def _close_browser_tab(self) -> None:
         if self.uid is None:

@@ -4,7 +4,6 @@ import { computed, ref } from 'vue';
 import { describeCron, LoadingSkeleton } from '@chalie/shared';
 import type { ScheduleInput, ScheduleItem } from '../../api/scheduler';
 import { scheduler } from '../../api/scheduler';
-import { formatDate } from '../../utils/format';
 import { useConfirm } from '../../composables/useConfirm';
 import { useBrainResource } from '../../composables/useBrainResource';
 import ToggleSwitch from '../../ui/ToggleSwitch.vue';
@@ -34,10 +33,6 @@ const formEnabled = ref(true);
 const cronPreview = computed(() =>
   describeCron(formMinute.value, formHour.value, formDay.value, formMonth.value, formWeekday.value),
 );
-
-function cadenceLabel(s: ScheduleItem): string {
-  return describeCron(s.minute, s.hour, s.day, s.month, s.weekday);
-}
 
 function openForm(item: ScheduleItem | null): void {
   formMsg.value = item?.message ?? item?.prompt ?? '';
@@ -97,7 +92,9 @@ async function toggleEnabled(s: ScheduleItem, next: boolean): Promise<void> {
   }
 }
 
-async function cancelSchedule(s: ScheduleItem): Promise<void> {
+async function deleteSchedule(): Promise<void> {
+  const id = editingId.value;
+  if (id == null) return;
   const ok = await confirm({
     title: 'Delete Schedule',
     desc: 'Delete this schedule? To pause it without deleting, use the toggle instead.',
@@ -106,7 +103,8 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
   });
   if (!ok) return;
   try {
-    await scheduler.delete(s.id);
+    await scheduler.delete(id);
+    formMode.value = 'list';
     await load();
   } catch (e) {
     console.warn('[SchedulerPanel] Delete failed', e);
@@ -132,8 +130,14 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
 
   <div v-else-if="formMode === 'form'" class="provider-form-page">
     <div class="form-page-header">
-      <button class="btn btn-sm back-btn" @click="formMode = 'list'">
-        <Icon name="chevron-left" :size="16" /> Back
+      <button
+        type="button"
+        class="btn btn-sm back-btn"
+        aria-label="Back"
+        title="Back"
+        @click="formMode = 'list'"
+      >
+        <Icon name="chevron-left" :size="16" />
       </button>
       <h3>{{ editingId != null ? 'Edit Schedule' : 'New Schedule' }}</h3>
     </div>
@@ -189,6 +193,14 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
         <p class="form-hint">Disable to pause firing without deleting the schedule.</p>
       </div>
       <div class="form-actions">
+        <button
+          v-if="editingId != null"
+          type="button"
+          class="btn btn-danger delete-left"
+          @click="deleteSchedule"
+        >
+          Delete
+        </button>
         <button type="button" class="btn" @click="formMode = 'list'">Cancel</button>
         <button type="submit" class="btn btn-primary">Save</button>
       </div>
@@ -203,66 +215,54 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
     <p>Create your first scheduled task.</p>
   </div>
 
-  <table v-else class="records-table">
-    <thead>
-      <tr>
-        <th>Message</th>
-        <th>State</th>
-        <th>Start</th>
-        <th>Cadence</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr v-for="s in items" :key="s.id">
-        <td class="key-cell">{{ s.message || s.prompt || '' }}</td>
-        <td class="state-cell">
-          <ToggleSwitch
-            :model-value="s.enabled === 1"
-            @update:model-value="toggleEnabled(s, $event)"
-          />
-          <span :class="s.enabled === 1 ? 'state-active' : 'state-disabled'">
-            {{ s.enabled === 1 ? 'Active' : 'Disabled' }}
-          </span>
-        </td>
-        <td>{{ formatDate(s.start_at) }}</td>
-        <td>{{ cadenceLabel(s) }}</td>
-        <td class="row-actions">
-          <button
-            type="button"
-            class="icon-btn"
-            aria-label="Edit"
-            title="Edit"
-            @click="openForm(s)"
-          >
-            <Icon name="pencil" :size="16" />
-          </button>
-          <button
-            type="button"
-            class="icon-btn icon-btn--danger"
-            aria-label="Delete"
-            title="Delete"
-            @click="cancelSchedule(s)"
-          >
-            <Icon name="trash-2" :size="16" />
-          </button>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+  <ul v-else class="schedule-list">
+    <li v-for="s in items" :key="s.id" class="schedule-row">
+      <button type="button" class="schedule-open" @click="openForm(s)">
+        {{ s.message || s.prompt || '' }}
+      </button>
+      <ToggleSwitch
+        class="schedule-toggle"
+        :model-value="s.enabled === 1"
+        @update:model-value="toggleEnabled(s, $event)"
+      />
+    </li>
+  </ul>
 </template>
 
 <style scoped>
-.state-cell {
+.schedule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.schedule-row {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  min-height: 44px;
 }
-.state-active {
-  color: var(--allow-text);
+.schedule-row:hover {
+  background: var(--surface);
 }
-.state-disabled {
-  color: var(--muted);
+.schedule-open {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+}
+.schedule-open:focus-visible {
+  outline-offset: -2px;
+}
+.schedule-toggle {
+  padding: 0 12px;
+  flex-shrink: 0;
+}
+.delete-left {
+  margin-right: auto;
 }
 
 .cron-grid {
@@ -283,6 +283,8 @@ async function cancelSchedule(s: ScheduleItem): Promise<void> {
   letter-spacing: 0.04em;
 }
 .cron-field input {
+  width: 100%;
+  padding-inline: 4px;
   font-family: var(--font-mono);
   text-align: center;
 }

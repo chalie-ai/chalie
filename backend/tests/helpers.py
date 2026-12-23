@@ -79,7 +79,7 @@ def ocrable_png_bytes(word: str = "INVOICE") -> bytes:
     return _ocrable_bytes(word, "PNG")
 
 
-SCRIPTED_LABEL = ProviderResponse(text="Scripted label", model="scripted-label", tool_calls=None)
+SCRIPTED_LABEL = ProviderResponse(text="<title>Scripted label</title>", model="scripted-label", tool_calls=None)
 
 _LABEL_HEAD = ThreadGistConfig(MASTER_USER_ID).system_prompt.splitlines()[0]
 

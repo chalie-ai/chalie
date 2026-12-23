@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import ConfigDict, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
+from api.dto.boundary import File
 from services.thread_menu_service import thread_name
 
 from .request import Request
@@ -76,3 +77,13 @@ class ThreadProjectChange(Request):
     )
 
     project_id: int | None
+
+
+class ThreadSend(Request):
+    """Multipart form for POST /api/threads/<id> — one message; -1 starts a
+    new thread, filed under `project_id` when given."""
+
+    text: str = ""
+    type: str = "user"
+    project_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    files: list[File] = Field(default_factory=list, description="Repeat the field to send several files.")
