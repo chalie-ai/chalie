@@ -121,15 +121,8 @@ const providerId = ref<number | null>(null);
 const hasThread = ref(false);
 const canPick = computed(() => props.turnId != null || hasThread.value);
 const models = ref<Provider[] | null>(null);
-const sharedModels = computed(() => {
-  const seen = new Set<string>();
-  const shared = new Set<string>();
-  for (const m of models.value ?? []) (seen.has(m.model) ? shared : seen).add(m.model);
-  return shared;
-});
-const modelName = (m: Provider): string => (sharedModels.value.has(m.model) ? `${m.model} (${m.name})` : m.model);
 const pickedProvider = computed(() => models.value?.find((m) => m.id === providerId.value) ?? models.value?.[0] ?? null);
-const triggerLabel = computed(() => (pickedProvider.value ? modelName(pickedProvider.value) : ''));
+const triggerLabel = computed(() => pickedProvider.value?.name ?? '');
 const attachLimit = computed(() => pickedProvider.value?.attach_limit ?? MAX_ATTACHMENTS);
 const canAttach = computed(() => attachLimit.value > 0);
 watch(attachLimit, (limit) => attachments.applyLimit(limit));
@@ -500,7 +493,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="dock-controls">
-      <div ref="selectWrapRef" class="model-select">
+      <div v-if="models?.length !== 1" ref="selectWrapRef" class="model-select">
         <button
           v-if="models?.length === 0"
           id="modelTrigger"
@@ -544,7 +537,7 @@ onBeforeUnmount(() => {
             role="menuitem"
             @click="pickModel(model)"
           >
-            <span class="model-select__name">{{ modelName(model) }}</span>
+            <span class="model-select__name">{{ model.name }}</span>
           </button>
         </div>
       </div>
