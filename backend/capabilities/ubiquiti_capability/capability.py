@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, cast
 
 from capabilities.base import AbstractCapability
 from capabilities.ubiquiti_capability import unifi_rest_handler as rest
 from services.file_mapper_service import FileMapperService
+from services.locale_service import to_local
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,6 +23,11 @@ _K_PASSWORD = "ubiquiti:password"
 _K_SITE = "ubiquiti:site"
 _K_VERIFY_SSL = "ubiquiti:verify_ssl"
 _K_SESSION = "ubiquiti:session"
+
+_TIME_KEY_FRAGMENTS = ("seen", "timestamp", "date", "lastrun", "millis")
+_TIME_KEY_EXCLUDES = ("uptime", "runtime", "downtime")
+_EPOCH_MIN = 946684800
+_EPOCH_MAX = 4102444800
 
 
 class UbiquitiCapability(AbstractCapability):
@@ -142,7 +149,7 @@ class UbiquitiCapability(AbstractCapability):
         err = self._require_connection()
         if err:
             return err
-        return rest.list_devices(self._console(origin, should_stop))
+        return cast(dict[str, object], self._localize_times(rest.list_devices(self._console(origin, should_stop))))
 
     def _th_list_clients(
         self, params: dict[str, object],
@@ -151,8 +158,10 @@ class UbiquitiCapability(AbstractCapability):
         err = self._require_connection()
         if err:
             return err
-        return rest.list_clients(self._console(origin, should_stop),
-                                 active_only=cast(bool, params.get("active_only", True)))
+        return cast(dict[str, object], self._localize_times(rest.list_clients(
+            self._console(origin, should_stop),
+            active_only=cast(bool, params.get("active_only", True)),
+        )))
 
     def _th_get_info(
         self, params: dict[str, object],
@@ -161,7 +170,42 @@ class UbiquitiCapability(AbstractCapability):
         err = self._require_connection()
         if err:
             return err
-        return rest.get_info(self._console(origin, should_stop), cast(str, params.get("target", "health")))
+        result = rest.get_info(self._console(origin, should_stop), cast(str, params.get("target", "health")))
+        return cast(dict[str, object], self._localize_times(result))
+
+    @staticmethod
+    def _is_time_key(key: str) -> bool:
+        low = key.lower()
+        if any(fragment in low for fragment in _TIME_KEY_FRAGMENTS) or low.endswith("_at"):
+            return True
+        return "time" in low and not any(low == d or low.endswith(d) for d in _TIME_KEY_EXCLUDES)
+
+    def _localize_times(self, value: object, key: str = "") -> object:
+        if isinstance(value, dict):
+            return {k: self._localize_times(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._localize_times(v) for v in value]
+        if isinstance(value, str):
+            try:
+                parsed = datetime.fromisoformat(value)
+                if parsed.tzinfo is None:
+                    return value
+                return to_local(parsed, self.user_id).isoformat()
+            except (ValueError, OverflowError, OSError):
+                return value
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not self._is_time_key(key):
+            return value
+        epoch = float(value)
+        if _EPOCH_MIN <= epoch <= _EPOCH_MAX:
+            pass
+        elif _EPOCH_MIN * 1000 <= epoch <= _EPOCH_MAX * 1000:
+            epoch /= 1000
+        else:
+            return value
+        try:
+            return to_local(datetime.fromtimestamp(epoch, tz=timezone.utc), self.user_id).isoformat()
+        except (ValueError, OverflowError, OSError):
+            return value
 
     def _th_control_client(
         self, params: dict[str, object],
@@ -194,11 +238,13 @@ class UbiquitiCapability(AbstractCapability):
             return err
         sub = params.get("sub_action", "list")
         if sub == "list":
-            return rest.list_wlans(self._console(origin, should_stop))
+            return cast(dict[str, object], self._localize_times(rest.list_wlans(self._console(origin, should_stop))))
         if sub != "update":
             return {"status": "error", "error": f"manage_wlan supports 'list' and 'update', not '{sub}'"}
-        return rest.update_wlan(self._console(origin, should_stop), cast(str, params.get("wlan_id", "")),
-                                cast(dict[str, object], params.get("updates", {})))
+        return rest.update_wlan(
+            self._console(origin, should_stop), cast(str, params.get("wlan_id", "")),
+            cast(dict[str, object], params.get("updates", {})),
+        )
 
     def _th_manage_port_forward(
         self, params: dict[str, object],
@@ -209,12 +255,17 @@ class UbiquitiCapability(AbstractCapability):
             return err
         sub = params.get("sub_action", "list")
         if sub == "list":
-            return rest.list_port_forwards(self._console(origin, should_stop))
+            return cast(dict[str, object], self._localize_times(
+                rest.list_port_forwards(self._console(origin, should_stop))))
         if sub == "create":
-            return rest.create_port_forward(self._console(origin, should_stop),
-                                            cast(dict[str, object], params.get("rule", {})))
-        return rest.update_port_forward(self._console(origin, should_stop), cast(str, params.get("rule_id", "")),
-                                        cast(dict[str, object], params.get("updates", {})))
+            return cast(dict[str, object], self._localize_times(rest.create_port_forward(
+                self._console(origin, should_stop),
+                cast(dict[str, object], params.get("rule", {})),
+            )))
+        return rest.update_port_forward(
+            self._console(origin, should_stop), cast(str, params.get("rule_id", "")),
+            cast(dict[str, object], params.get("updates", {})),
+        )
 
     def _th_manage_traffic_rule(
         self, params: dict[str, object],
@@ -225,11 +276,14 @@ class UbiquitiCapability(AbstractCapability):
             return err
         sub = params.get("sub_action", "list")
         if sub == "list":
-            return rest.list_traffic_rules(self._console(origin, should_stop))
+            return cast(dict[str, object], self._localize_times(
+                rest.list_traffic_rules(self._console(origin, should_stop))))
         if sub != "update":
             return {"status": "error", "error": f"manage_traffic_rule supports 'list' and 'update', not '{sub}'"}
-        return rest.update_traffic_rule(self._console(origin, should_stop), cast(str, params.get("rule_id", "")),
-                                        cast(dict[str, object], params.get("updates", {})))
+        return rest.update_traffic_rule(
+            self._console(origin, should_stop), cast(str, params.get("rule_id", "")),
+            cast(dict[str, object], params.get("updates", {})),
+        )
 
     def _th_authorize_guest(
         self, params: dict[str, object],
