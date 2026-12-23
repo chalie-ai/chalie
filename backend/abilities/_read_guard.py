@@ -37,14 +37,19 @@ def read_guard(
     from abilities.edit_file import EditFileAbility  # noqa: PLC0415
     from abilities.write_file import WriteFileAbility  # noqa: PLC0415
     from abilities.read import ReadAbility  # noqa: PLC0415
+    from abilities.skill import SkillAbility  # noqa: PLC0415
 
+    readers = (ReadAbility.NAME, SkillAbility.NAME)
     mutators = (WriteFileAbility.NAME, EditFileAbility.NAME)
     last_read: ToolCall | None = None
     stale_by: ToolCall | None = None
     for row in ToolCall.by_turn(mp.channel, mp.turn_id):
-        is_read = row.tool_name == ReadAbility.NAME and row.state == ToolCall.DONE
+        is_read = row.tool_name in readers and row.state == ToolCall.DONE
         is_change = row.tool_name in mutators and row.state == ToolCall.DONE
-        if (not is_read and not is_change) or not _row_matches(row, target):
+        if not is_read and not is_change:
+            continue
+        row_target = _row_target(row)
+        if row_target is None or row_target != target:
             continue
         if is_read:
             last_read, stale_by = row, None
@@ -70,17 +75,27 @@ def read_guard(
     return None
 
 
-def _row_matches(row: ToolCall, target: Path) -> bool:
+def _row_target(row: ToolCall) -> Path | None:
+    from abilities.skill import SkillAbility  # noqa: PLC0415
+
     try:
         params = json.loads(row.params)
     except (json.JSONDecodeError, TypeError):
-        return False
+        return None
     if not isinstance(params, dict):
-        return False
+        return None
+    if row.tool_name == SkillAbility.NAME:
+        from services import skill_service  # noqa: PLC0415
+
+        name = params.get("name")
+        if not isinstance(name, str) or not name:
+            return None
+        skill = skill_service.find(name)
+        return skill.file.resolve() if skill is not None else None
     raw = next((params[k] for k in _TARGET_KEYS if params.get(k)), None)
     if not isinstance(raw, str):
-        return False
+        return None
     try:
-        return Path(raw).expanduser().resolve() == target
+        return Path(raw).expanduser().resolve()
     except (ValueError, OSError):
-        return raw == str(target)
+        return Path(raw)
