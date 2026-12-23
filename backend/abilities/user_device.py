@@ -53,7 +53,7 @@ class UserDeviceAbility(Ability[UserDeviceParamsBag]):
         mp = cast("MessageProcessor", self.mp)
         snapshot = TelemetryService.read(mp.config.user_id).as_dict()
         payload = {key: value for key, value in snapshot.items()
-                   if not key.startswith("_") and key != "timezone"}
+                   if not key.startswith("_") and key not in ("timezone", "saved_at")}
         if zone := stored_timezone(mp.config.user_id):
             payload["timezone"] = zone
         if not payload:

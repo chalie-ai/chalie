@@ -65,6 +65,7 @@ def save_timezone(user_id: int, name: object) -> None:
 
 
 CHAT_TIMESTAMP_FMT = "%d %b %H:%M"
+LOCAL_ISO_FMT = "%Y-%m-%dT%H:%M:%S"
 
 
 def format_date(dt: datetime | str | None, user_id: int, fmt: str = "%Y-%m-%d %H:%M") -> str | None:

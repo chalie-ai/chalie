@@ -848,8 +848,8 @@ class MailCapability(AbstractCapability):
                     "type": "object",
                     "properties": {
                         "summary": {"type": "string", "description": "Event title"},
-                        "dtstart": {"type": "string", "description": "Start (ISO 8601 UTC)"},
-                        "dtend": {"type": "string", "description": "End (ISO 8601 UTC)"},
+                        "dtstart": {"type": "string", "description": "Start"},
+                        "dtend": {"type": "string", "description": "End"},
                         "location": {"type": "string", "description": "Optional location"},
                         "description": {"type": "string", "description": "Optional description"},
                         "calendar_name": {"type": "string", "description": "Target calendar name"},
@@ -868,8 +868,8 @@ class MailCapability(AbstractCapability):
                     "properties": {
                         "uid": {"type": "string", "description": _DESC_CALDAV_UID},
                         "summary": {"type": "string", "description": "New title"},
-                        "dtstart": {"type": "string", "description": "New start (ISO 8601 UTC)"},
-                        "dtend": {"type": "string", "description": "New end (ISO 8601 UTC)"},
+                        "dtstart": {"type": "string", "description": "New start"},
+                        "dtend": {"type": "string", "description": "New end"},
                         "location": {"type": "string", "description": "New location"},
                         "description": {"type": "string", "description": "New description"},
                         "recurrence": {"type": "string", "description": _DESC_CALDAV_RRULE},

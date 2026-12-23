@@ -4,10 +4,8 @@ from datetime import datetime
 from typing import cast
 
 from models.scheduled_item import ScheduledItem
-from services.locale_service import format_date
+from services.locale_service import LOCAL_ISO_FMT, format_date
 from .response import Response
-
-_LOCAL_ISO_FMT = "%Y-%m-%dT%H:%M:%S%z"
 
 
 class SchedulerItem(Response):
@@ -31,7 +29,7 @@ class SchedulerItem(Response):
         return cls(
             id=cast(int, item.id),
             message=item.message,
-            start_at=format_date(item.start_at, item.user_id, fmt=_LOCAL_ISO_FMT),
+            start_at=format_date(item.start_at, item.user_id, fmt=LOCAL_ISO_FMT),
             minute=item.cron_minute,
             hour=item.cron_hour,
             day=item.cron_dom,
