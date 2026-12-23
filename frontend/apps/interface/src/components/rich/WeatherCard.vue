@@ -3,7 +3,7 @@ import { Icon } from '@chalie/shared';
 import type { IconName } from '@chalie/shared';
 import { computed } from 'vue';
 import { renderMarkup } from '../../composables/useMarkup';
-import { DAYS, parseDate, formatClock } from '../../utils/time';
+import { DAYS, parseDate, formatClock, wallClockNow } from '../../utils/time';
 
 export interface WeatherPayload {
   location?: string;
@@ -23,11 +23,12 @@ export interface WeatherPayload {
     temp_c: number;
     code?: number;
   }>;
+  time_zone?: string;
 }
 
 const props = defineProps<{ payload: WeatherPayload; synthesis?: string }>();
 
-const now = new Date();
+const now = wallClockNow(props.payload.time_zone);
 
 function pickPhase(
   now: Date,
@@ -37,7 +38,7 @@ function pickPhase(
   const sr = parseDate(sunrise);
   const ss = parseDate(sunset);
   if (!sr || !ss) {
-    return now.getHours() >= 6 && now.getHours() < 20 ? 'day' : 'night';
+    return now.getUTCHours() >= 6 && now.getUTCHours() < 20 ? 'day' : 'night';
   }
 
   const t = now.getTime();
@@ -59,7 +60,7 @@ const isNight = computed<boolean>(() => {
 
 const roundedTemp = computed<number>(() => Math.round(props.payload.temperature_c ?? 0));
 
-const dayLabel = computed<string>(() => DAYS[now.getDay()]);
+const dayLabel = computed<string>(() => DAYS[now.getUTCDay()]);
 
 const timeLabel = computed<string>(() => formatClock(now));
 
@@ -130,7 +131,7 @@ const hourCells = computed<HourCell[]>(() => {
   if (!hourly || hourly.length === 0) return [];
 
   const max = Math.max(...hourly.map((h) => h.temp_c));
-  const currentHour = now.getHours();
+  const currentHour = now.getUTCHours();
   const rise = astroMinute(props.payload.sunrise, 6);
   const set = astroMinute(props.payload.sunset, 20);
 
@@ -139,7 +140,12 @@ const hourCells = computed<HourCell[]>(() => {
     temp_c: h.temp_c,
     isCurrent: h.hour === currentHour,
     isPeak: h.temp_c === max,
-    icon: wmoGlyph(h.code, h.hour * 60 < rise || h.hour * 60 >= set),
+    icon: wmoGlyph(
+      h.code,
+      rise <= set
+        ? h.hour * 60 < rise || h.hour * 60 >= set
+        : h.hour * 60 >= set && h.hour * 60 < rise,
+    ),
   }));
 });
 

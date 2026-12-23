@@ -180,10 +180,12 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
     return pages
 
 
-def _apply_assistant_fields(msg: dict[str, object], cycle_ids: list[int]) -> None:
+def _apply_assistant_fields(msg: dict[str, object], cycle_ids: list[int], user_id: int) -> None:
     content = str(msg["content"] or "")
     tags = _rich_tags(content)
-    segments = _parse_rich_media(content, ToolCall.rich_calls(cycle_ids, tags) if tags else {})
+    segments = _parse_rich_media(
+        content, ToolCall.rich_calls(cycle_ids, tags) if tags else {}, user_id,
+    )
     if not segments and content:
         segments = [{"type": "text", "content": content}]
     msg["segments"] = segments
@@ -249,7 +251,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str], user
                 msg["plan"] = plan
         else:
             cycle_ids = [*cycle_ids, cast("int", r['id'])]
-            _apply_assistant_fields(msg, cycle_ids)
+            _apply_assistant_fields(msg, cycle_ids, user_id)
             msg["settled"] = bool(r['settled'])
             msg["voice_state"] = voice_states.get(cast("int", r['id']))
         messages.append(msg)
