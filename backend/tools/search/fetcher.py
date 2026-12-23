@@ -135,7 +135,7 @@ def _fetch_one(provider: dict[str, object], query: str, user_id: int, limit: int
                 headers=headers,
                 timeout=timeout,
                 allow_redirects=True,
-                verify=False,  # noqa: S501
+                verify=False,  # noqa: S501 — intentional fallback for providers with broken certs
             )
         response.raise_for_status()
 
