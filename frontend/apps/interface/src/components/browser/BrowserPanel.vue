@@ -190,7 +190,14 @@ function onKeydown(e: KeyboardEvent): void {
             <Icon name="x" :size="16" />
           </button>
         </div>
-        <button type="button" class="btn-icon" aria-label="New tab" title="New tab" @click="newTab">
+        <button
+          type="button"
+          class="btn-icon browser-panel__new-tab"
+          aria-label="New tab"
+          title="New tab"
+          :disabled="browser.full"
+          @click="newTab"
+        >
           <Icon name="plus" :size="16" />
         </button>
       </div>
@@ -329,15 +336,21 @@ function onKeydown(e: KeyboardEvent): void {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  overflow-x: auto;
+  overflow: hidden;
+}
+
+.browser-panel__tabs > .btn-icon {
+  flex-shrink: 0;
 }
 
 .browser-panel__tab {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 28px;
   display: flex;
   align-items: center;
   max-width: 220px;
   height: var(--control-h);
+  overflow: hidden;
   color: var(--muted);
 }
 
@@ -348,6 +361,24 @@ function onKeydown(e: KeyboardEvent): void {
 .browser-panel__tab--selected {
   background: var(--surface-2);
   color: var(--text);
+  min-width: min(96px, 40%);
+}
+
+.browser-panel__tab:not(.browser-panel__tab--selected) .btn-icon--small {
+  flex-shrink: 999;
+  min-width: 0;
+  overflow: hidden;
+  justify-content: flex-start;
+  padding-inline: 0;
+}
+
+.browser-panel__tab:not(.browser-panel__tab--selected) .btn-icon--small > * {
+  flex-shrink: 0;
+  margin-inline: var(--space-xs);
+}
+
+.browser-panel__tab--selected .btn-icon--small {
+  flex-shrink: 0;
 }
 
 .browser-panel__tab-name {
@@ -384,7 +415,8 @@ function onKeydown(e: KeyboardEvent): void {
   padding: 0 var(--space-sm) var(--space-sm);
 }
 
-.browser-panel__nav:disabled {
+.browser-panel__nav:disabled,
+.browser-panel__new-tab:disabled {
   color: var(--muted);
   opacity: 0.45;
 }

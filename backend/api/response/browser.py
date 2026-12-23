@@ -1,5 +1,3 @@
-"""Response DTOs for the browser's live tabs."""
-
 from __future__ import annotations
 
 from typing import Literal
@@ -34,6 +32,7 @@ class BrowserTabsResponse(Response):
     """Every open tab, in the order they opened."""
 
     tabs: list[BrowserTabResponse]
+    max_tabs: int = Field(description="The most tabs the browser holds at once.")
 
 
 class BrowserTabCreatedResponse(Response):

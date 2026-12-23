@@ -100,10 +100,6 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-* {
-  touch-action: pan-x pan-y;
-}
-
 .presence-bar {
   position: fixed;
   top: 0;
@@ -121,7 +117,7 @@ body {
 .presence-bar__right {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: clamp(4px, 1.5vw, var(--space-sm));
 }
 
 .conversation-spine {
@@ -772,7 +768,7 @@ body {
   .model-select__menu { right: 0; max-width: none; }
 
   .presence-bar {
-    padding: var(--safe-top) max(var(--space-md), var(--safe-right)) 0 max(var(--space-md), var(--safe-left));
+    padding: var(--safe-top) max(var(--safe-right), min(var(--space-md), 2.5vw)) 0 max(var(--safe-left), min(var(--space-md), 2.5vw));
   }
 
   input,

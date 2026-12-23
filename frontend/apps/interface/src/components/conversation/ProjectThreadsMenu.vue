@@ -6,6 +6,7 @@ import type { ConversationThread } from '../../api/conversation';
 import type { Project } from '../../api/projects';
 import { useSessionStore } from '../../stores/session';
 import { quotePreview } from '../../utils/quoteBlocks';
+import { keepMenuOnScreen } from '../../utils/keepMenuOnScreen';
 
 const props = defineProps<{ project: Project }>();
 
@@ -32,10 +33,14 @@ async function openMenu(): Promise<void> {
   hasMore.value = false;
   loaded.value = false;
   menuOpen.value = true;
+  await nextTick();
+  keepMenuOnScreen(menuRef.value);
   try {
     await readPage(0);
   } finally {
     loaded.value = true;
+    await nextTick();
+    keepMenuOnScreen(menuRef.value);
   }
   await focusFirstItem();
 }
@@ -62,6 +67,8 @@ async function showOlder(): Promise<void> {
   } finally {
     loadingMore.value = false;
   }
+  await nextTick();
+  keepMenuOnScreen(menuRef.value);
 }
 
 function isCurrent(thread: ConversationThread): boolean {
@@ -169,12 +176,13 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
 <style scoped lang="scss">
 .project-threads {
   position: relative;
-  flex-shrink: 0;
   min-width: 0;
+  max-width: 40%;
 }
 
 .project-threads__chip {
   display: block;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
