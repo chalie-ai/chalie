@@ -114,15 +114,17 @@ def _start_model_preload() -> None:
         except Exception as e:
             logger.exception(f"[System] Moonshine STT preload failed: {e}")
 
-        try:
-            logger.info("[System] Preloading Kokoro TTS model (background)...")
-            from services.voice_transcript_service import VoiceTranscriptService
-            if VoiceTranscriptService.instance().ensure_loaded():
-                logger.info("[System] Kokoro TTS ready")
-            else:
-                logger.error("[System] Kokoro TTS preload failed — loader returned False (see [VoiceTranscript] logs)")
-        except Exception as e:
-            logger.exception(f"[System] Kokoro TTS preload failed: {e}")
+        from services.local_settings_service import LocalSettingsService
+        if LocalSettingsService.enabled(LocalSettingsService.VOICE_SYNTHESIS):
+            try:
+                logger.info("[System] Preloading Kokoro TTS model (background)...")
+                from services.voice_transcript_service import VoiceTranscriptService
+                if VoiceTranscriptService.instance().ensure_loaded():
+                    logger.info("[System] Kokoro TTS ready")
+                else:
+                    logger.error("[System] Kokoro TTS preload failed — loader returned False (see [VoiceTranscript] logs)")
+            except Exception as e:
+                logger.exception(f"[System] Kokoro TTS preload failed: {e}")
     import threading as _threading
     _threading.stack_size(2 * 1024 * 1024)
     _threading.Thread(target=_preload_models, name="model-preload", daemon=True).start()
@@ -344,6 +346,9 @@ def main() -> None:
 
     import runtime_config
     runtime_config.set({"port": port, "host": host})
+
+    from services.local_settings_service import LocalSettingsService
+    LocalSettingsService.load()
 
     from services.snapshot_service import SnapshotService
     SnapshotService.apply_pending()
