@@ -38,7 +38,7 @@ function open(): void {
           class="artifact-share-card__frame"
           :src="frameSrc"
           :title="payload.name"
-          sandbox="allow-scripts"
+          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
           loading="lazy"
           tabindex="-1"
         />

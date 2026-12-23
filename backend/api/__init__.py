@@ -2,11 +2,12 @@ import importlib
 import logging
 import mimetypes
 import pkgutil
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
-from flask import Flask, Blueprint, Response, redirect, send_file, send_from_directory
+from flask import Flask, Blueprint, Response, redirect, send_from_directory
 from flask.typing import ResponseReturnValue
 from flask_compress import Compress
 from flask_cors import CORS
@@ -100,7 +101,16 @@ def _register_static_routes(app: Flask) -> None:
     _IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
     _NO_CACHE = 'no-cache, no-store, must-revalidate'
     _NO_STORE = 'no-store'
-    _ARTIFACT_CSP = 'sandbox allow-scripts'
+    _ARTIFACT_CSP = 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox'
+    _ARTIFACT_LINK_SCRIPT = (
+        "<script>document.addEventListener('click',function(e){"
+        "var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;"
+        "if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;"
+        "var u;try{u=new URL(a.getAttribute('href'),location.href)}catch(x){return}"
+        "if(u.protocol!=='http:'&&u.protocol!=='https:')return;"
+        "if(u.href.split('#')[0]===location.href.split('#')[0])return;"
+        "e.preventDefault();window.open(u.href,'_blank','noopener,noreferrer')},true);</script>"
+    )
 
     def _send_index(directory: Path, filename: str = 'index.html') -> Response:
         resp = send_from_directory(str(directory), filename)
@@ -111,6 +121,12 @@ def _register_static_routes(app: Flask) -> None:
         response.headers['Content-Security-Policy'] = _ARTIFACT_CSP
         response.headers['Cache-Control'] = _NO_STORE
         return response
+
+    def _with_link_script(html: str) -> str:
+        match = re.search(r'</head\s*>', html, re.IGNORECASE)
+        if match is None:
+            return _ARTIFACT_LINK_SCRIPT + html
+        return html[:match.start()] + _ARTIFACT_LINK_SCRIPT + html[match.start():]
 
     def _send_asset(directory: Path, filename: str) -> Response:
         resp = send_from_directory(str(directory), filename)
@@ -164,7 +180,8 @@ def _register_static_routes(app: Flask) -> None:
             from api.auth import has_valid_user_token
             if not has_valid_user_token(request.args.get("access_token")) or not get_vault_service().is_unlocked():
                 return _artifact_response(Response("Unauthorized", status=401))
-        return _artifact_response(send_file(artifact.path, mimetype="text/html"))
+        html = _with_link_script(Path(artifact.path).read_text(encoding="utf-8"))
+        return _artifact_response(Response(html, mimetype="text/html"))
 
     @app.route('/<path:filename>', methods=["GET"])
     def interface_static(filename: str) -> ResponseReturnValue:

@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
       :key="name"
       class="artifact-preview__frame"
       :src="frameSrc"
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       :title="name"
     />
   </section>

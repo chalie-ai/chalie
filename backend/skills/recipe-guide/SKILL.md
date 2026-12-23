@@ -2,7 +2,7 @@
 name: recipe-guide
 description: Answers a recipe request with a step-by-step artifact page that has photos and a how-to video card. Use when the user asks for a recipe, or how to cook or bake a dish.
 metadata:
-  keywords: recipe, recipes, cook, cooking, bake, baking, ingredients, dish
+  keywords: recipe, recipes, cook, cooking, bake, baking, make, ingredients
 ---
 
 # Recipe guide
