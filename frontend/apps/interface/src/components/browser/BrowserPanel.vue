@@ -386,6 +386,13 @@ function onKeydown(e: KeyboardEvent): void {
   flex-shrink: 999;
   min-width: 0;
   overflow: hidden;
+  justify-content: flex-start;
+  padding-inline: 0;
+}
+
+.browser-panel__tab:not(.browser-panel__tab--selected) .btn-icon--small > * {
+  flex-shrink: 0;
+  margin-inline: var(--space-xs);
 }
 
 .browser-panel__tab--selected .btn-icon--small {

@@ -33,13 +33,15 @@ async function openMenu(): Promise<void> {
   hasMore.value = false;
   loaded.value = false;
   menuOpen.value = true;
+  await nextTick();
+  keepMenuOnScreen(menuRef.value);
   try {
     await readPage(0);
   } finally {
     loaded.value = true;
+    await nextTick();
+    keepMenuOnScreen(menuRef.value);
   }
-  await nextTick();
-  keepMenuOnScreen(menuRef.value);
   await focusFirstItem();
 }
 
