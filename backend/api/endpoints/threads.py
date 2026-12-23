@@ -118,6 +118,7 @@ class ThreadsEndpoint(Endpoint):
 
         mp = MessageProcessor.deliver(
             scope.config, text, role="user", thread_id=thread_id, files=placed, project_id=send.project_id,
+            thinking_level=send.thinking_level,
         )
         if mp is None:
             return TurnSendResult(queued=True, thread_id=thread_id).single()

@@ -9,6 +9,7 @@ from services.llm_clients.thinking_map import XAI_REASONING_EFFORTS
 
 class XaiClient(OpenAIResponsesClient):
     PLATFORM: ClassVar[str] = 'xai'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'xai'
     LABEL: ClassVar[str] = 'xAI (Grok)'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'
