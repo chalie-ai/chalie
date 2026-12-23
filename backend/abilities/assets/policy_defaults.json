@@ -86,6 +86,7 @@
   {"channel": "chat", "permission": "ubiquiti.update_traffic_rule", "setting": "ask"},
   {"channel": "chat", "permission": "ubiquiti.update_wifi", "setting": "ask"},
   {"channel": "chat", "permission": "user_device", "setting": "allow"},
+  {"channel": "chat", "permission": "video_search", "setting": "allow"},
   {"channel": "chat", "permission": "vision", "setting": "allow"},
   {"channel": "chat", "permission": "weather", "setting": "allow"},
   {"channel": "chat", "permission": "zoom", "setting": "allow"},
@@ -176,6 +177,7 @@
   {"channel": "external_agent", "permission": "ubiquiti.update_traffic_rule", "setting": "deny"},
   {"channel": "external_agent", "permission": "ubiquiti.update_wifi", "setting": "deny"},
   {"channel": "external_agent", "permission": "user_device", "setting": "deny"},
+  {"channel": "external_agent", "permission": "video_search", "setting": "allow"},
   {"channel": "external_agent", "permission": "vision", "setting": "allow"},
   {"channel": "external_agent", "permission": "weather", "setting": "allow"},
   {"channel": "external_agent", "permission": "zoom", "setting": "allow"},
@@ -266,6 +268,7 @@
   {"channel": "subconscious", "permission": "ubiquiti.update_traffic_rule", "setting": "deny"},
   {"channel": "subconscious", "permission": "ubiquiti.update_wifi", "setting": "deny"},
   {"channel": "subconscious", "permission": "user_device", "setting": "allow"},
+  {"channel": "subconscious", "permission": "video_search", "setting": "allow"},
   {"channel": "subconscious", "permission": "vision", "setting": "deny"},
   {"channel": "subconscious", "permission": "weather", "setting": "allow"},
   {"channel": "subconscious", "permission": "zoom", "setting": "deny"}
