@@ -21,10 +21,9 @@ export interface CalendarPayload {
 const props = defineProps<{ payload: CalendarPayload; synthesis?: string }>();
 
 function dateKey(d: Date): string {
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  return `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
 }
 
-/** The single event to render, whether from payload.event or a 1-item list. */
 const singleEvent = computed<CalendarEvent | null>(() => {
   if (props.payload.event) return props.payload.event;
   const evs = props.payload.events;
@@ -41,9 +40,9 @@ const whenBlock = computed<WhenBlock>(() => {
   const ev = singleEvent.value;
   const d = ev ? parseDate(ev.dtstart) : null;
   return {
-    day: d ? DAYS[d.getDay()] : '—',
-    date: d ? d.getDate() : '—',
-    mon: d ? MONTHS[d.getMonth()] : '',
+    day: d ? DAYS[d.getUTCDay()] : '—',
+    date: d ? d.getUTCDate() : '—',
+    mon: d ? MONTHS[d.getUTCMonth()] : '',
   };
 });
 
@@ -102,7 +101,7 @@ const dayGroups = computed<DayGroup[]>(() => {
   return [...groupMap].map(([key, group]) => ({
     key,
     label: group.date
-      ? `${DAYS[group.date.getDay()]} ${group.date.getDate()} ${MONTHS[group.date.getMonth()]}`
+      ? `${DAYS[group.date.getUTCDay()]} ${group.date.getUTCDate()} ${MONTHS[group.date.getUTCMonth()]}`
       : null,
     rows: group.rows,
   }));
@@ -153,8 +152,6 @@ const dayGroups = computed<DayGroup[]>(() => {
 </template>
 
 <style scoped lang="scss">
-/* Card-specific rules only; base .rich-card chrome lives globally in base_card.css. */
-
 .rich-card.calendar-card {
   max-width: 620px;
 }
