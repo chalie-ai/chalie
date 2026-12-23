@@ -324,6 +324,13 @@ class Transcript(Model):
         ]
 
     @classmethod
+    def opening_row(cls, channel: str, turn_id: int) -> dict[str, object] | None:
+        return next(
+            (row for row in cls.by_turn(channel, turn_id) if row.get("role") != "assistant"),
+            None,
+        )
+
+    @classmethod
     def delegate_turns(
         cls, calls: dict[int, tuple[str, str | None]],
     ) -> dict[int, dict[str, object]]:

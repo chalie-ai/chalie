@@ -217,6 +217,7 @@ class MessageProcessor:
         self._model_steps: int = 0
 
         self._empty_completions: int = 0
+        self._re_asks: int = 0
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
         self._pending_images: list[tuple[str, dict[str, str]]] = []
@@ -621,6 +622,16 @@ class MessageProcessor:
                     f"[thinking]{trace}[end_thinking]\n\n{_EMPTY_COMPLETION_STEER}"
                     if trace and trace.strip() else _EMPTY_COMPLETION_STEER
                 )
+                return self._step()
+            re_ask = self.config.re_ask(response.text or "")
+            if re_ask and self._re_asks < self.config.re_ask_limit:
+                self._re_asks += 1
+                logger.warning(
+                    "[MessageProcessor] turn %s: unusable reply %s/%s — asking again",
+                    self.turn_id, self._re_asks, self.config.re_ask_limit,
+                )
+                self._append_reply(response, response.text or "")
+                self._append(re_ask)
                 return self._step()
             self._append_reply(response, response.text or "")
             return response
