@@ -18,7 +18,6 @@ const viewRef = ref<InstanceType<typeof BrowserView> | null>(null);
 const canGo = ref<{ back: boolean; forward: boolean }>({ back: false, forward: false });
 const address = ref('');
 const firstAddress = ref('');
-const keyboard = ref(false);
 let opener: HTMLElement | null = null;
 let editingAddress = false;
 
@@ -58,15 +57,7 @@ watch(
   () => {
     if (document.activeElement === addressRef.value) panelRef.value?.focus();
     resetAddress();
-    keyboard.value = false;
     canGo.value = { back: false, forward: false };
-  },
-);
-
-watch(
-  () => tab.value?.certificate_error != null,
-  () => {
-    keyboard.value = false;
   },
 );
 
@@ -104,12 +95,6 @@ function go(): void {
   viewRef.value?.focusPage();
   address.value = url;
   void browser.navigate(current.id, url);
-}
-
-function toggleKeyboard(): void {
-  keyboard.value = !keyboard.value;
-  viewRef.value?.setKeyboard(keyboard.value);
-  if (!keyboard.value) panelRef.value?.focus();
 }
 
 async function newTab(): Promise<void> {
@@ -266,16 +251,6 @@ function onKeydown(e: KeyboardEvent): void {
           @blur="resetAddress"
         />
       </form>
-      <button
-        type="button"
-        class="btn-icon browser-panel__keyboard"
-        aria-label="Keyboard"
-        title="Keyboard"
-        :aria-pressed="keyboard"
-        @click="toggleKeyboard"
-      >
-        <Icon name="keyboard" :size="16" />
-      </button>
     </div>
 
     <div v-if="handoff" class="browser-panel__handoff" role="status">
@@ -445,17 +420,6 @@ function onKeydown(e: KeyboardEvent): void {
 
 .browser-panel__address input {
   width: 100%;
-}
-
-.browser-panel__keyboard[aria-pressed='true'] {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-@media not all and (pointer: coarse) {
-  .browser-panel__keyboard {
-    display: none;
-  }
 }
 
 .browser-panel__handoff {
