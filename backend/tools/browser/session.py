@@ -22,7 +22,7 @@ from typing import TypeVar, cast
 from services.ask_user import AskUser
 from tools.browser import tabs
 from tools.browser.cdp import CLOSED, COMMAND_TIMEOUT, Browser, BrowserError, Event, get, get_dict, get_objects
-from tools.browser.tabs import Opener, Tab
+from tools.browser.tabs import Opener, Tab, TabLimitError
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +234,11 @@ class PageSession:
     def __init__(self, browser: Browser, target: str | None = None, opener: Opener = "chalie",
                  origin: dict[str, object] | None = None) -> None:
         self._browser = browser
+        if tabs.full():
+            if target is not None:
+                self._target = target
+                self._close_target()
+            raise TabLimitError(f"The browser already has {tabs.MAX_TABS} tabs open")
         self._url = "about:blank"
         self._loader = ""
         self._lifecycle: set[str] = set()

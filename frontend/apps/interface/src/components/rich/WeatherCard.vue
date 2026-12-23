@@ -347,7 +347,7 @@ const chips = computed<Array<{ icon: IconName; label: string }>>(() => {
 
 .weather-card__rail {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   background: color-mix(in oklab, var(--violet) 9%, var(--surface-2));
 }
 

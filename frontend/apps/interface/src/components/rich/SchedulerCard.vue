@@ -85,7 +85,7 @@ const metaText = computed((): string => {
 
 .scheduler-card {
   display: grid;
-  grid-template-columns: 52px 1fr;
+  grid-template-columns: 52px minmax(0, 1fr);
   gap: 16px;
   align-items: center;
 }
@@ -117,6 +117,10 @@ const metaText = computed((): string => {
   font-size: var(--fs-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
+}
+
+.scheduler-card__info {
+  overflow-wrap: anywhere;
 }
 
 .scheduler-card__title {

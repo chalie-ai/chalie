@@ -4,6 +4,9 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import OnboardingPage from './OnboardingPage.vue';
 import { system } from '../api/system';
+import { blockPinchZoom } from '@chalie/shared';
+
+blockPinchZoom();
 
 void (async () => {
   try {
