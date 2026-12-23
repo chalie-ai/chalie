@@ -1,6 +1,6 @@
 ---
 name: recipe-guide
-description: Answers a recipe request with a step-by-step artifact page that has photos and a how-to video card. Use when the user asks for a recipe, or how to cook or bake a dish.
+description: Answers a recipe request with a step-by-step artifact page that has photos and a how-to video. Use when the user asks for a recipe, or how to cook or bake a dish.
 metadata:
   keywords: recipe, recipes, cook, cooking, bake, baking, make, ingredients
 ---
@@ -25,7 +25,7 @@ Call `artifact_agent` with the name `<dish>-recipe` and a prompt that:
   1. The title, the dish photo at full width, then servings and times.
   2. Ingredients as a checklist the cook can tick off.
   3. Steps as numbered cards, each with its photo when it has one.
-  4. If there is a video, a card: the thumbnail `https://i.ytimg.com/vi/<id>/hqdefault.jpg` with a play badge, the video's title, and the YouTube link shown as text. Chalie's viewer cannot play embedded videos, so no iframe.
+  4. If there is a video, its title, then the video in a 16:9 `<iframe src="https://www.youtube-nocookie.com/embed/<id>" allowfullscreen>`, with the YouTube link under it.
 - asks for every `<img>` to have alt text, `referrerpolicy="no-referrer"` and `onerror="this.remove()"`, so a dead link leaves no broken image.
 
 ## 3. Reply
