@@ -63,7 +63,6 @@ export const ICONS = [
   'images',
   'info',
   'key',
-  'keyboard',
   'layout-grid',
   'list',
   'list-checks',
