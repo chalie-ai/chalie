@@ -81,6 +81,12 @@
   color: var(--text);
 }
 
+.skill-token {
+  background: color-mix(in srgb, var(--pink, #6b5bff) 22%, transparent);
+  border-radius: 4px;
+  color: inherit;
+}
+
 .user-text--clamped {
   display: -webkit-box;
   -webkit-line-clamp: 5;

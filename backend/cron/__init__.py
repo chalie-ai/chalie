@@ -6,6 +6,7 @@ from cron.jobs.memory_conversion import MemoryConversionJob
 from cron.jobs.memory_hygiene import MemoryHygieneJob
 from cron.jobs.project_summary import ProjectSummaryJob
 from cron.jobs.scheduled_items import ScheduledItemsDispatcherJob
+from cron.jobs.skill_sync import SkillSyncJob
 
 JOBS: tuple[ScheduledJob, ...] = (
     ScheduledItemsDispatcherJob(),
@@ -14,6 +15,7 @@ JOBS: tuple[ScheduledJob, ...] = (
     MemoryConversionJob(),
     AutoArchiveJob(),
     IdleCompactionJob(),
+    SkillSyncJob(),
     ProjectSummaryJob(),
 )
 
