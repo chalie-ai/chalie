@@ -30,6 +30,8 @@ class ProcessorConfig(ABC):
     uses_delegate_provider: ClassVar[bool] = False
     caches_prefix: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = False
+    re_ask_limit: ClassVar[int] = 0
+    prompt_close: ClassVar[str] = ""
 
     user_id: int
     channel: str
@@ -50,6 +52,9 @@ class ProcessorConfig(ABC):
 
     @property
     def system_prompt(self) -> str:
+        return ""
+
+    def re_ask(self, text: str) -> str:
         return ""
 
     def type(self) -> "ConfigTypeEnum | None":
