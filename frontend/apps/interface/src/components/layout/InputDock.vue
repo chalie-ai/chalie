@@ -23,6 +23,8 @@ import { useVoiceStore } from '../../stores/voice';
 import { MAX_ATTACHMENTS, useAttachmentsStore } from '../../stores/attachments';
 import { useContextSizeStore } from '../../stores/contextSize';
 import { useCompactionStore } from '../../stores/compaction';
+import { useSkillsStore } from '../../stores/skills';
+import { splitSkillTokens } from '../../utils/skillTokens';
 import { providers, system } from '../../api';
 import type { Provider } from '../../api/providers';
 import ImageAttachStrip from '../upload/ImageAttachStrip.vue';
@@ -79,9 +81,23 @@ const EFFORT_STEPS = [
 ] as const;
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const backdropRef = ref<HTMLElement | null>(null);
 const sendBtnRef = ref<HTMLButtonElement | null>(null);
 const text = ref('');
 const blocks = ref<QuoteBlock[]>([]);
+
+const skills = useSkillsStore();
+const skillTokens = computed(() => splitSkillTokens(text.value, skills.names));
+
+function syncBackdrop(): void {
+  const apply = (): void => {
+    const area = textareaRef.value;
+    const backdrop = backdropRef.value;
+    if (area && backdrop) backdrop.scrollTop = area.scrollTop;
+  };
+  apply();
+  void nextTick(apply);
+}
 
 loadMessage(drafts.get(dockKey) ?? '');
 const draft = computed(() => encodeQuoteBlocks(blocks.value, text.value));
@@ -378,6 +394,7 @@ onMounted(() => {
 
   void loadSettings();
   void loadModels();
+  void skills.load();
 });
 
 onBeforeUnmount(() => {
@@ -448,17 +465,27 @@ onBeforeUnmount(() => {
 
         <DictationOverlay v-if="dictating && isActiveDock" />
 
-        <textarea
-          v-show="!(dictating && isActiveDock)"
-          id="chatInput"
-          ref="textareaRef"
-          v-model="text"
-          class="input-dock__textarea"
-          :aria-label="startsThread ? 'Start a new thread' : 'Reply in thread'"
-          placeholder="Message Chalie"
-          rows="1"
-          @keydown="onTextareaKeydown"
-        ></textarea>
+        <div v-show="!(dictating && isActiveDock)" class="input-dock__field">
+          <div ref="backdropRef" class="input-dock__backdrop" aria-hidden="true">
+            <template v-for="(part, index) in skillTokens" :key="index">
+              <mark v-if="part.skill" class="skill-token">{{ part.text }}</mark>
+              <template v-else>{{ part.text }}</template>
+            </template>{{ '\n' }}
+          </div>
+          <textarea
+            id="chatInput"
+            ref="textareaRef"
+            v-model="text"
+            class="input-dock__textarea"
+            :aria-label="startsThread ? 'Start a new thread' : 'Reply in thread'"
+            placeholder="Message Chalie"
+            rows="1"
+            @keydown="onTextareaKeydown"
+            @focus="skills.ensureLoaded()"
+            @scroll="syncBackdrop"
+            @input="syncBackdrop"
+          ></textarea>
+        </div>
 
         <button
           ref="sendBtnRef"

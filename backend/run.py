@@ -60,8 +60,6 @@ Logger.start()
 logger = logging.getLogger(__name__)
 
 
-
-
 def _start_model_preload() -> None:
     def _preload_models() -> None:
         try:
@@ -111,7 +109,6 @@ def _run_startup_migrations() -> None:
     from migrations.runner import run_all
     from services.file_mapper_service import FileMapperService
     run_all(str(FileMapperService.get_db_path()))
-
 
 
 def _run_transcript_rebuild() -> None:
@@ -195,6 +192,12 @@ def _init_services() -> None:
     from services.write_queue_service import get_write_queue as _get_write_queue
     _get_write_queue()
     logger.info("[Startup] WriteQueueService started")
+
+    from services.skill_service import seed_bundled
+    try:
+        seed_bundled()
+    except OSError:
+        logger.exception("[Startup] bundled skills could not be seeded")
 
 
 def _reply_to_swept_delegates(swept: list["TurnExecution"]) -> None:
