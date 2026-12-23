@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
+from services.llm_service import _strip_think_blocks
 from services.processor_config import ProcessorConfig
 
 
@@ -13,6 +14,10 @@ class ThreadGistConfig(ProcessorConfig):
     uses_delegate_provider: ClassVar[bool] = True
     thinking_mode: ClassVar[str] = "none"
     caches_prefix: ClassVar[bool] = False
+    title_open: ClassVar[str] = "<title>"
+    title_close: ClassVar[str] = "</title>"
+    re_ask_limit: ClassVar[int] = 3
+    prompt_close: ClassVar[str] = f"Put the label between {title_open} and {title_close}."
 
     def __init__(self, user_id: int) -> None:
         super().__init__(
@@ -29,4 +34,20 @@ class ThreadGistConfig(ProcessorConfig):
 
     @property
     def system_prompt(self) -> str:
-        return """Name the subject matter of the opening message below in a very terse 3-5 word topical label. Be direct and expressive but terse. Name the topic itself — do NOT use framing like "the user asked" or "the user wants" (e.g. "Mac Mini Research", "HN Post Feedback"). Your entire reply must be the label itself — no reasoning or thinking-out-loud, no preamble, no quotes, no markdown, no trailing punctuation."""
+        return """Name the subject matter of the opening message below in a very terse 3-5 word topical label. Be direct and expressive but terse. Name the topic itself — do NOT use framing like "the user asked" or "the user wants" (e.g. "Mac Mini Research", "HN Post Feedback")."""
+
+    @classmethod
+    def title_in(cls, text: str) -> str:
+        stripped, _ = _strip_think_blocks(text)
+        end = stripped.rfind(cls.title_close)
+        if end == -1:
+            return ""
+        start = stripped.rfind(cls.title_open, 0, end)
+        if start == -1:
+            return ""
+        return stripped[start + len(cls.title_open):end].strip()
+
+    def re_ask(self, text: str) -> str:
+        if self.title_in(text):
+            return ""
+        return f"Reply again with the label between {self.title_open} and {self.title_close}."
