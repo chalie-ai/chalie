@@ -65,14 +65,15 @@ def _title_of(trigger_channel: str, trigger_turn_id: int, reply: str) -> str:
     title = ThreadGistConfig.title_in(reply)
     if title:
         return title
-    logger.warning(
-        "%s no title in the reply for %s turn=%s — using the opening words: %r",
-        _LOG_PREFIX, trigger_channel, trigger_turn_id, reply[:120],
-    )
     opening = Transcript.opening_row(trigger_channel, trigger_turn_id)
     if opening is None:
         return ""
-    return " ".join(cast("str", opening.get("content") or "").split()[:5])
+    words = " ".join(cast("str", opening.get("content") or "").split()[:5])
+    logger.warning(
+        "%s no title in the reply for %s turn=%s — using the opening words: %r",
+        _LOG_PREFIX, trigger_channel, trigger_turn_id, words,
+    )
+    return words
 
 
 def _run_gist_processor(
