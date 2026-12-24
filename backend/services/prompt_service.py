@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, cast
 
 from abilities._delegate import replies_late, reply_follow_up
@@ -33,6 +34,7 @@ from models.transcript import Transcript
 from models.transcript_file import TranscriptFile
 from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
+from services.attachment_store import AttachmentStore
 from services.file_kind import FileKind
 from services.file_size import human_size
 from services.markup import PROMPT_TAGS
@@ -280,6 +282,7 @@ class PromptService:
         rows = self.mp.transcript_service.read()[drop_oldest:]
         if not rows:
             return ""
+        paths_by_id = self._attachment_paths([cast("int", row.id) for row in rows])
         lines: list[str] = []
         for row in rows:
             fields = row.to_dict()
@@ -287,8 +290,21 @@ class PromptService:
             content = cast("str", fields.get("content") or "").replace("\n", " ").strip()
             ts = self._format_ts(cast("str | None", fields.get("created_at")))
             role_label = speaker(row) or ("Assistant" if raw_role == "assistant" else raw_role)
-            lines.append(f"[{ts}] {role_label}: {content}")
+            block = self.attachment_block(paths_by_id.get(cast("int", row.id), []))
+            lines.append(f"[{ts}] {role_label}: {content}{block}")
         return "\n".join(lines)
+
+    def _attachment_paths(self, transcript_ids: list[int]) -> dict[int, list[str]]:
+        by_id: dict[int, list[str]] = {}
+        for tid, links in TranscriptFile.links_by_transcript(transcript_ids).items():
+            for link in links:
+                try:
+                    path = AttachmentStore.locate(link)[0]
+                except ValueError:
+                    logger.warning("[PromptService] attachment link does not resolve: %s", link)
+                    continue
+                by_id.setdefault(tid, []).append(path)
+        return by_id
 
     def act_trail(self) -> str:
         fold = TurnCompactionService.fold(self.mp)
@@ -353,7 +369,7 @@ class PromptService:
         try:
             return self.previous_messages()
         except Exception as exc:  # noqa: BLE001 — a history-render hiccup must not crash the turn
-            logger.debug("[PromptService] previous_messages failed: %s", exc)
+            logger.warning("[PromptService] previous_messages failed: %s", exc, exc_info=True)
             return ""
 
     def _trail(self) -> str:
@@ -417,19 +433,26 @@ class PromptService:
 
         return "\n".join(parts)
 
-    def attachment_block(self) -> str:
+    def attachment_block(self, paths: Iterable[str]) -> str:
         lines: list[str] = []
-        for path in self.mp._placed_attachments:
-            kind = FileKind.of(path).kind
-            if kind in ("image", "pdf"):
+        for path in paths:
+            if not os.path.exists(path):
                 continue
-            if kind == "text":
-                shape = "text"
-            elif detect_mime_type(path) in EXTRACTORS:
-                shape = "document"
-            else:
-                shape = "binary"
-            lines.append(f"- {path} ({shape}, {human_size(os.path.getsize(path))})")
+            try:
+                kind = FileKind.of(path).kind
+                if kind in ("image", "pdf"):
+                    continue
+                if kind == "text":
+                    shape = "text"
+                elif detect_mime_type(path) in EXTRACTORS:
+                    shape = "document"
+                else:
+                    shape = "binary"
+                size = human_size(os.path.getsize(path))
+            except OSError as exc:
+                logger.warning("[PromptService] attachment not readable: %s (%s)", path, exc)
+                continue
+            lines.append(f"- {path} ({shape}, {size})")
         if not lines:
             return ""
         return f"\n\n{_ATTACHMENTS_HEADER}\n" + "\n".join(lines)

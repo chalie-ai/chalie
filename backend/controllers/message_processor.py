@@ -1258,7 +1258,7 @@ class MessageProcessor:
         self.skill_pointers = (
             self.prompt_service.skill_pointers() if self.config.memory_seed else ""
         )
-        self.attachment_block = self.prompt_service.attachment_block()
+        self.attachment_block = self.prompt_service.attachment_block(self._placed_attachments)
         self.active_tools = list(self.config.always_available or [])
         if holds(self.agent):
             self.active_tools.append(MessageParentAbility.NAME)

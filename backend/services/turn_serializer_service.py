@@ -5,7 +5,6 @@ import json
 import logging
 import mimetypes
 import os
-import sqlite3
 import urllib.parse
 from collections.abc import Sequence
 from typing import cast
@@ -17,7 +16,6 @@ from abilities.subtask_agent import reply_from, speaker
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
 from services.attachment_store import AttachmentStore
-from services.database import Database
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
 from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
@@ -30,6 +28,7 @@ from models.plan_task import PlanTask
 from models.thread import Thread
 from models.tool_call import ToolCall
 from models.transcript import Transcript
+from models.transcript_file import TranscriptFile
 from models.transcript_thinking import TranscriptThinking
 from models.turn_execution import TurnExecution
 from models.voice_transcript import VoiceTranscript
@@ -70,21 +69,13 @@ def attachment_of(relpath: str) -> dict[str, object] | None:
     }
 
 
-def _fetch_attachments_for_transcripts(conn: sqlite3.Connection, transcript_ids: list[int]) -> dict[int, list[dict[str, object]]]:
-    if not transcript_ids:
-        return {}
-    placeholders = ",".join("?" * len(transcript_ids))
-    rows = conn.execute(
-        f"SELECT transcript_id, path FROM transcript_files "
-        f"WHERE transcript_id IN ({placeholders}) "
-        f"ORDER BY rowid",
-        tuple(transcript_ids),
-    ).fetchall()
+def _fetch_attachments_for_transcripts(transcript_ids: list[int]) -> dict[int, list[dict[str, object]]]:
     by_id: dict[int, list[dict[str, object]]] = {}
-    for tid, relpath in rows:
-        attachment = attachment_of(relpath)
-        if attachment is not None:
-            by_id.setdefault(cast("int", tid), []).append(attachment)
+    for tid, links in TranscriptFile.links_by_transcript(transcript_ids).items():
+        for relpath in links:
+            attachment = attachment_of(relpath)
+            if attachment is not None:
+                by_id.setdefault(tid, []).append(attachment)
     return by_id
 
 
@@ -224,9 +215,8 @@ def _plan_states(rows: list[dict[str, object]]) -> dict[int, list[dict[str, obje
 
 def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str], user_id: int) -> list[dict[str, object]]:
     messages: list[dict[str, object]] = []
-    conn = Database.conn()
     attachments_by_id = _fetch_attachments_for_transcripts(
-        conn, [cast("int", r['id']) for r in rows if r['role'] == 'user']
+        [cast("int", r['id']) for r in rows if r['role'] == 'user']
     )
 
     turn_calls = _fetch_tool_calls_for_transcripts(rows, fields)
