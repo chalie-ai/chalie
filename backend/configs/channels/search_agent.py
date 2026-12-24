@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, ClassVar
 
+from abilities.plan import PlanAbility
 from abilities.read import ReadAbility
 from abilities.search_engine import SearchEngineAbility
 from abilities.vision import VisionAbility
@@ -32,6 +33,7 @@ _SEARCH_AGENT_TOOLS: tuple[str, ...] = (
     WebFetchAbility.NAME,
     ReadAbility.NAME,
     VisionAbility.NAME,
+    PlanAbility.NAME,
 )
 
 _SOURCES_HEADING: re.Pattern[str] = re.compile(r"^##[ \t]+Sources[ \t]*:?[ \t]*$", re.MULTILINE | re.IGNORECASE)
