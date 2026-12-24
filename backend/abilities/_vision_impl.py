@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
@@ -68,6 +69,21 @@ def watches_video(mp: "MessageProcessor | None") -> bool:
 
 def vision_failed(cause: object, hint: str | None = None) -> ToolResult:
     return ToolResult.err(f"Vision is currently experiencing issues; {cause}", code="vision-failed", hint=hint)
+
+
+def video_worded(result: ToolResult) -> ToolResult:
+    if result.status != "error" or result.code == "vision-failed":
+        return result
+    body = result.body
+    return replace(
+        result,
+        body=_as_video(body) if isinstance(body, str) else body,
+        hint=_as_video(result.hint) if result.hint else result.hint,
+    )
+
+
+def _as_video(text: str) -> str:
+    return text.replace("image", "video").replace("Image", "Video")
 
 
 def _note(fitted: str, image_path: str, max_side: int) -> str:
@@ -264,9 +280,7 @@ class VisionAgent(Ability[VisionParamsBag]):
             return ToolResult.err(
                 "Vision not supported",
                 code="vision-unsupported",
-                hint="no model that can see videos is set up"
-                if video
-                else "no model that can see images is set up",
+                hint="no model that can see images is set up",
             )
 
         try:

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
-from abilities._vision_impl import VisionAgent, VisionNative, VisionNativeWatched, sees_natively, watches_video
+from abilities._vision_impl import VisionAgent, VisionNative, VisionNativeWatched, sees_natively, video_worded, watches_video
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -82,4 +82,5 @@ class VisionAbility(Ability[VisionParamsBag]):
         if native != isinstance(impl, VisionNative):
             impl = VisionNative(mp) if native else VisionAgent(mp)
         impl.tool_call_id = self.tool_call_id
-        return impl.run(params)
+        result = impl.run(params)
+        return video_worded(result) if video else result
