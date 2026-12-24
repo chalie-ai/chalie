@@ -50,7 +50,7 @@ class SearchAbility(DelegateAbility[DelegateParamsBag]):
         return "search the web"
 
     def get_follow_up(self, tr: ToolResult) -> str:
-        return f"Open a link with `{WebFetchAbility.NAME}` before relying on it. Search again if this is not enough."
+        return f"Open a link with `{WebFetchAbility.NAME}` before relying on it. Search again if this is not enough. Give the links you used in your answer."
 
     _PARAMETERS: ClassVar[dict[str, object]] = {
         "type": "object",
