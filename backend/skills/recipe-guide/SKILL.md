@@ -12,8 +12,8 @@ A recipe is answered with an artifact page, not a chat reply. The `artifact_agen
 ## 1. Gather
 
 - **The recipe:** title, a one-line intro, servings, prep and cook time, ingredients with quantities, and numbered steps. Follow what the user asked for (servings, diet, equipment). If they name a specific recipe, look it up with `search`.
-- **Photos:** use `image_search` for the finished dish, and for up to 3 steps where seeing the result helps ("dough after kneading"). Keep only results marked verified, and use their `URL:` line.
-- **Video:** use `video_search` for "<dish> recipe" and take the first YouTube result and its title. Its video id is the `v=` value. If no YouTube result turns up, leave the video out.
+- **Photos:** use `search` to find a photo of the finished dish, and of up to 3 steps where seeing the result helps ("dough after kneading"). Use the image addresses it returns.
+- **Video:** use `search` to find a YouTube video for "<dish> recipe" and take the first one and its title. Its video id is the `v=` value. If no YouTube result turns up, leave the video out.
 
 ## 2. Brief the artifact
 

@@ -26,7 +26,6 @@ class Keys(StrEnum):
     body = "body"
     buffer_minutes = "buffer_minutes"
     calendar_name = "calendar_name"
-    category = "category"
     cc = "cc"
     colour = "colour"
     command = "command"
@@ -53,6 +52,7 @@ class Keys(StrEnum):
     duration_seconds = "duration_seconds"
     edits = "edits"
     end_line = "end_line"
+    engine = "engine"
     entity_id = "entity_id"
     file_path = "file_path"
     frequency = "frequency"
@@ -61,7 +61,7 @@ class Keys(StrEnum):
     headers = "headers"
     host = "host"
     hour = "hour"
-    id = "id"  # noqa: A003 — member name mirrors the wire key (shadows builtin)
+    id = "id"  # noqa: A003
     identifier = "identifier"
     image = "image"
     include_subagent_transcripts = "include_subagent_transcripts"
@@ -73,10 +73,9 @@ class Keys(StrEnum):
     keywords = "keywords"
     kind = "kind"
     label = "label"
-    language = "language"
     limit = "limit"
     line = "line"
-    list = "list"  # noqa: A003 — member name mirrors the wire key (shadows builtin)
+    list = "list"  # noqa: A003
     location = "location"
     message = "message"
     minute = "minute"
@@ -171,7 +170,6 @@ VARIANTS: "dict[str, frozenset[str]]" = {
     Keys.automation_id: frozenset({"automation", "rule_id"}),
     Keys.body: frozenset({"message", "msg", "text"}),
     Keys.buffer_minutes: frozenset({"window"}),
-    Keys.category: frozenset({"tag", "topic"}),
     Keys.command: frozenset({"bash", "cmd", "script", "shell"}),
     Keys.context_lines: frozenset({"surrounding_lines"}),
     Keys.destination_location: frozenset({"dest", "end_location"}),

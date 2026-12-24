@@ -100,13 +100,15 @@ class AbilityRegistry:
         return {
             name for name, ability in _get_registry().items()
             if ability.DISCOVERABLE
-            and (spawns_subagents or not cls.is_subagent_tool(name))
+            and (spawns_subagents or not cls.is_barred_from_subagents(name))
         }
 
     @staticmethod
-    def is_subagent_tool(name: str) -> bool:
+    def is_barred_from_subagents(name: str) -> bool:
         template = _get_registry().get(name)
-        return isinstance(template, (DelegateAbility, AgentAbility))
+        if isinstance(template, DelegateAbility):
+            return not template.OPEN_TO_SUBAGENTS
+        return isinstance(template, AgentAbility)
 
     @classmethod
     def discovery_aliases(cls, spawns_subagents: bool = True) -> dict[str, str]:
@@ -114,7 +116,7 @@ class AbilityRegistry:
         for ability in _get_registry().values():
             if not ability.DISCOVERABLE:
                 continue
-            if not spawns_subagents and cls.is_subagent_tool(ability.NAME):
+            if not spawns_subagents and cls.is_barred_from_subagents(ability.NAME):
                 continue
             for alias in (ability.NAME, *ability.SEARCHABLE_AS):
                 norm = re.sub(r"[^a-z0-9]+", " ", alias.lower()).strip()

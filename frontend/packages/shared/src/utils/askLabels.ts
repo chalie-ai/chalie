@@ -33,7 +33,6 @@ const ACTION_LABELS: Record<string, string> = {
   'schedule.cancel': 'Cancel Schedule',
   'schedule.list': 'List Schedules',
   'schedule.search': 'Search Schedules',
-  news: 'Fetch News',
   search: 'Web Search',
   weather: 'Check Weather',
   timer: 'Set Timer',
