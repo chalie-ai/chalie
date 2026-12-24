@@ -20,6 +20,7 @@ from exceptions import (
     ContextLimit,
     ProviderResponseError,
     RateLimitError,
+    VideoNotAccepted,
 )
 from services.provider_api import (
     ProviderApiRequest,
@@ -78,6 +79,9 @@ def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
         else:
             images = cast(list[dict[str, object]], msg.get('images') or [])
             if images:
+                for img in images:
+                    if str(img['mime_type']).startswith('video/'):
+                        raise VideoNotAccepted()
                 result.append({
                     "role": msg['role'],
                     "content": msg.get('content', ''),

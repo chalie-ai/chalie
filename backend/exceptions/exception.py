@@ -78,6 +78,12 @@ class ProviderRetriesExhaustedError(ProviderResponseError):
     pass
 
 
+class VideoNotAccepted(ProviderError):
+
+    def __init__(self) -> None:
+        super().__init__("This provider does not accept videos.")
+
+
 class StepCapExceeded(ChalieException):
     """A turn took more model steps than its config's ``max_steps`` allows;
     ``_drive`` stamps the turn CRASHED."""

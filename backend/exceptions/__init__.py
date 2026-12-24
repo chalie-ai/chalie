@@ -32,6 +32,7 @@ from exceptions.exception import (
     UnifiCallFailed,
     UnroutedPromptChannel,
     VaultLockedError,
+    VideoNotAccepted,
 )
 
 __all__ = [
@@ -68,4 +69,5 @@ __all__ = [
     "UnifiCallFailed",
     "UnroutedPromptChannel",
     "VaultLockedError",
+    "VideoNotAccepted",
 ]

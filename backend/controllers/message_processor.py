@@ -49,6 +49,7 @@ from exceptions import (
     StepCapExceeded,
     ThreadArchived,
     VaultLockedError,
+    VideoNotAccepted,
 )
 from models.agent import Agent
 from models.plan_task import PLAN_NUDGE, PlanTask
@@ -943,7 +944,7 @@ class MessageProcessor:
         for attempt in range(1, attempts + 1):
             try:
                 return self.provider_service.send(request)
-            except (ContextLimit, ProviderTimeoutError):
+            except (ContextLimit, ProviderTimeoutError, VideoNotAccepted):
                 raise
             except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
                 last_exc = exc

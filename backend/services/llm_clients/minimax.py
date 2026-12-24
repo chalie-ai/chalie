@@ -49,3 +49,12 @@ class MiniMaxClient(AnthropicClient):
 
     def get_context_limit(self) -> int | None:
         return DEFAULT_WINDOW
+
+    def _video_block(self, img: dict[str, object]) -> dict[str, object]:
+        mime = str(img['mime_type'])
+        if mime == 'video/quicktime':
+            mime = 'video/mov'
+        return {
+            "type": "video",
+            "source": {"type": "base64", "media_type": mime, "data": img['data']},
+        }

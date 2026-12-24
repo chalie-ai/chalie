@@ -33,6 +33,7 @@ from exceptions import (
     ContextLimit,
     ProviderResponseError,
     RateLimitError,
+    VideoNotAccepted,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.model_efforts import effort_for
@@ -105,7 +106,10 @@ def _select_models_entry(entries: "Sequence[object]", target: str) -> object | N
     return entries[0] if len(entries) == 1 else None
 
 
-def _openai_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
+def _openai_convert_messages(
+    messages: "list[_Msg]",
+    video_block: Callable[["_Msg"], "_Msg"] | None = None,
+) -> "list[_Msg]":
     result: "list[_Msg]" = []
     for msg in messages:
         native = native_message(msg, 'openai')
@@ -140,10 +144,15 @@ def _openai_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
                 if msg.get('content'):
                     parts.append({"type": "text", "text": msg['content']})
                 for img in images:
-                    parts.append({
-                        "type": "image_url",
-                        "image_url": {"url": f"data:{img['mime_type']};base64,{img['data']}"},
-                    })
+                    if str(img['mime_type']).startswith('video/'):
+                        if video_block is None:
+                            raise VideoNotAccepted()
+                        parts.append(video_block(img))
+                    else:
+                        parts.append({
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{img['mime_type']};base64,{img['data']}"},
+                        })
                 result.append({"role": msg['role'], "content": parts})
             else:
                 result.append(without_native(msg))
@@ -263,6 +272,13 @@ class OpenAICompatibleClient(ProviderClient):
                 self.PLATFORM, level.value, effort, self.model,
             )
         return effort
+
+    def _video_block(self, img: "_Msg") -> "_Msg":
+        mime = cast(str, img['mime_type'])
+        return {
+            "type": "video_url",
+            "video_url": {"url": f"data:{mime};base64,{img['data']}"},
+        }
 
     def _build_openai_tools(self, tools: "list[_Msg]") -> "list[_Msg]":
         return [
@@ -390,7 +406,7 @@ class OpenAICompatibleClient(ProviderClient):
 
         api_messages = [
             {key: value for key, value in message.items() if key not in self.DROPPED_MESSAGE_FIELDS}
-            for message in _openai_convert_messages(dto.messages)
+            for message in _openai_convert_messages(dto.messages, self._video_block)
         ]
         create_kwargs: dict[str, object] = {
             'model': self.model,
