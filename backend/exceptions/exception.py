@@ -52,6 +52,10 @@ class ContextLimit(ProviderError):
         self.model = model
 
 
+_REJECTED_STATUSES = frozenset({413, 415})
+_REJECTED_WITH_NEW_FILE = _REJECTED_STATUSES | {400, 422}
+
+
 class ProviderResponseError(ProviderError):
 
     def __init__(self, message: str, response_code: int = 0, provider: str = "",
@@ -60,6 +64,9 @@ class ProviderResponseError(ProviderError):
         self.response_code = response_code
         self.provider = provider
         self.retry_after_s = retry_after_s
+
+    def rejected(self, *, new_file: bool) -> bool:
+        return self.response_code in (_REJECTED_WITH_NEW_FILE if new_file else _REJECTED_STATUSES)
 
 
 class ProviderTimeoutError(ProviderResponseError):
@@ -218,3 +225,7 @@ class NoReadableContent(ChalieException):
 
     The ``read`` ability maps this to ``code=no-readable-content``.
     """
+
+
+class NothingEncoded(ChalieException):
+    """An ffmpeg run finished without writing a single video frame."""

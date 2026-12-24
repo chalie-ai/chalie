@@ -232,6 +232,7 @@ class MessageProcessor:
         self._conversation: list[dict[str, object]] = []
         self._pending_images: list[tuple[str, dict[str, str]]] = []
         self._media_calls: dict[str, int] = {}
+        self._answered_through = 0
         self._turn_image_limit: int | None = None
         self._turn_video_limit: int | None = None
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
@@ -796,7 +797,10 @@ class MessageProcessor:
         )
         return True
 
-    def _fail_fresh_looks(self, failure: Exception) -> bool:
+    def _carries_new_file(self) -> bool:
+        return any(message.get("images") for message in self._conversation[self._answered_through:])
+
+    def _fail_fresh_looks(self, cause: Exception) -> bool:
         failed: list[str] = []
         doomed: list[dict[str, object]] = []
         for message in self._conversation:
@@ -833,7 +837,6 @@ class MessageProcessor:
         self._conversation = [
             message for message in self._conversation if not any(message is gone for gone in doomed)
         ]
-        cause = failure.__cause__ or failure
         rendered = self.dispatch_service._render(VisionAbility.NAME, vision_failed(cause))
         for label in failed:
             original = self.tool_call_service.fail(self._media_calls.pop(label), rendered)
@@ -934,12 +937,16 @@ class MessageProcessor:
                 self._recover_context(limit)
                 self._context_occupied = None
                 continue
-            except (ProviderRetriesExhaustedError, VideoNotAccepted) as failure:
-                if not self._fail_fresh_looks(failure):
+            except (ProviderResponseError, VideoNotAccepted) as failure:
+                refused = isinstance(failure, VideoNotAccepted) or failure.rejected(
+                    new_file=self._carries_new_file(),
+                )
+                if not refused or not self._fail_fresh_looks(failure):
                     raise
                 continue
             self._context_limit_hits = 0
             self._media_calls.clear()
+            self._answered_through = len(self._conversation)
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
             return response
@@ -1014,6 +1021,8 @@ class MessageProcessor:
             except (ContextLimit, ProviderTimeoutError, VideoNotAccepted):
                 raise
             except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
+                if isinstance(exc, ProviderResponseError) and exc.rejected(new_file=self._carries_new_file()):
+                    raise
                 last_exc = exc
                 if self.provider_service.aborted.is_set() or self.turn_execution_service.should_stop():
                     raise _TurnCancelled() from exc
@@ -1107,6 +1116,7 @@ class MessageProcessor:
                 default=self.turn_compacted_call_id,
             )
             self._conversation = [message]
+            self._answered_through = 0
             self._replaced_tool_results.clear()
             self._fit_images()
         return list(self._conversation)
