@@ -76,5 +76,5 @@ class TimerAbility(Ability[TimerParamsBag]):
 
     @classmethod
     def enrich_rich_payload(cls, payload: dict[str, object], user_id: int) -> dict[str, object]:
-        """Invoked by rich_media_parser._enrich_payload when a card is serialized."""
+        """Invoked by rich_media_parser.enrich_payload when a card is serialized."""
         return {**payload, "time_zone": get_timezone_name(user_id)}

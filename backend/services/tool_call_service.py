@@ -58,7 +58,10 @@ class ToolCallService:
         self._emit(call)
         return cast("int | None", call.id)
 
-    def finish(self, call_id: "int | None", result: str, state: str, shown: "str | None" = None) -> None:
+    def finish(
+        self, call_id: "int | None", result: str, state: str, shown: "str | None" = None,
+        card: "str | None" = None,
+    ) -> None:
         if call_id is None:
             return
         try:
@@ -67,6 +70,7 @@ class ToolCallService:
                 return
             call.result = result
             call.state = state
+            call.card = card
             call.ended_at = utc_now().isoformat()
             call.save()
         except Exception as exc:
@@ -140,6 +144,7 @@ class ToolCallService:
             try:
                 call.result = replacement
                 call.state = ToolCall.ERROR
+                call.card = None
                 call.ended_at = utc_now().isoformat()
                 call.save()
             except Exception as exc:  # noqa: BLE001

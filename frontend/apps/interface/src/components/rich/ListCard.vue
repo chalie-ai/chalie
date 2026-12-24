@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { toggleItem } from '../../api/lists';
 
 export interface ListData {
@@ -19,13 +19,23 @@ interface ListItem {
   content: string;
   checked: boolean;
   busy?: boolean;
+  touched?: boolean;
 }
 
-const props = defineProps<{ payload: ListPayload; synthesis?: string }>();
+const props = defineProps<{ payload: ListPayload }>();
 
 const listData = computed<ListData>(() => props.payload.list ?? props.payload);
 
-const items = ref<ListItem[]>((listData.value.items ?? []).map((i) => ({ ...i })));
+const items = ref<ListItem[]>([]);
+
+watch(
+  listData,
+  (data) => {
+    const touched = new Map(items.value.filter((i) => i.touched).map((i) => [i.id, i]));
+    items.value = (data.items ?? []).map((i) => touched.get(i.id) ?? { ...i });
+  },
+  { immediate: true },
+);
 
 const doneCount = computed<number>(() => items.value.filter((i) => i.checked).length);
 
@@ -39,6 +49,7 @@ async function onToggle(item: ListItem): Promise<void> {
 
   item.checked = newState;
   item.busy = true;
+  item.touched = true;
 
   try {
     await toggleItem(listData.value.id, item.id, newState);

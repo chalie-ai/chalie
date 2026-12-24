@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ConversationMessage } from '../../api/conversation';
 import { renderMarkup } from '../../composables/useMarkup';
-import { showsWork } from '../../utils/turnSteps';
+import { hasReply, showsWork } from '../../utils/turnSteps';
 import SegmentRenderer from './SegmentRenderer.vue';
 import ThinkingAndCalls from './ThinkingAndCalls.vue';
 
@@ -16,7 +16,7 @@ defineProps<{
     class="speech-form speech-form--chalie"
     :data-transcript-row-id="message?.id"
   >
-    <template v-if="message?.content.trim()">
+    <template v-if="message && hasReply(message)">
       <SegmentRenderer
         v-if="message.segments && message.segments.length"
         :segments="message.segments"

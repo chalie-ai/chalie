@@ -1,19 +1,6 @@
-// Rich-Media Card shared chrome. GLOBAL (not scoped) because every card SFC
-// reuses it: a card renders <div class="rich-card <name>-card"> and adds detail
-// in its own scoped styles.
-// Depends on @chalie/shared/styles/main.scss (tokens) imported first.
-
 .rich-card {
   background: var(--surface);
   padding: 20px 22px;
   max-width: 480px;
   margin: 6px 0;
-}
-
-.rich-card__synthesis {
-  font-size: var(--fs-body);
-  color: var(--muted);
-  font-style: italic;
-  line-height: 1.5;
-  margin-top: 2px;
 }

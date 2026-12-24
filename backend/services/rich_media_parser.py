@@ -4,10 +4,13 @@ import json
 import logging
 import re
 from datetime import datetime
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from services.locale_service import to_local
 from services.time_utils import PARSE_SENTINEL, parse_utc
+
+if TYPE_CHECKING:
+    from abilities._ability import Ability
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +58,7 @@ def card(tool_name: str, result: str | None, user_id: int) -> object | None:
     trailer = result.split("\n\n", 1)[1]
     if f"<span id='{tool_name}_" not in trailer and f'<span id="{tool_name}_' not in trailer:
         return None
-    return _enrich_payload(tool_name, _extract_data(_unwrap_skill_tag(result).split("\n\n", 1)[0]), user_id)
+    return enrich_payload(tool_name, _extract_data(_unwrap_skill_tag(result).split("\n\n", 1)[0]), user_id)
 
 
 def _append_leading_prose(content: str, cursor: int, match_start: int, segments: list[dict[str, object]]) -> None:
@@ -74,17 +77,56 @@ def _append_tag_segment(
     found = calls.get(tag)
     if found is not None:
         call_id, created_at = found
-        segments.append({
-            "type": "rich",
-            "tag": tag,
-            "synthesis": synthesis,
-            "tool_call_id": call_id,
-            "created_at": _segment_anchor(created_at, user_id),
-        })
+        takes_text = _takes_synthesis(match.group(1))
+        segments.append(rich_segment(tag, call_id, created_at, synthesis if takes_text else None, user_id))
+        if not takes_text and synthesis:
+            segments.append({"type": "text", "content": synthesis})
     else:
         logger.warning("rich_media: orphan tag %s — no matching tool_call result found", tag)
         if synthesis:
             segments.append({"type": "text", "content": synthesis})
+
+
+def rich_segment(
+    tag: str, call_id: int, created_at: str, synthesis: str | None, user_id: int,
+) -> dict[str, object]:
+    return {
+        "type": "rich",
+        "tag": tag,
+        "synthesis": synthesis,
+        "tool_call_id": call_id,
+        "created_at": _segment_anchor(created_at, user_id),
+    }
+
+
+def latest_per_object(calls: list[dict[str, object]], placed: set[int]) -> list[dict[str, object]]:
+    latest: dict[tuple[str, object], dict[str, object]] = {}
+    for call in calls:
+        latest[_object_key(call)] = call
+    placed_keys = {_object_key(call) for call in calls if cast("int", call["id"]) in placed}
+    return [call for call in latest.values() if _object_key(call) not in placed_keys]
+
+
+def _object_key(call: dict[str, object]) -> tuple[str, object]:
+    tool_name = cast("str", call["tool_name"])
+    card = call["card"]
+    object_id = _card_object_id(tool_name, card)
+    return (tool_name, card if object_id is None else object_id)
+
+
+def _card_object_id(tool_name: str, card: object) -> str | int | None:
+    ability = _lookup_ability(tool_name)
+    if ability is None or not ability.CARD_OBJECT or not isinstance(card, str):
+        return None
+    try:
+        value: object = json.loads(card)
+    except ValueError:
+        return None
+    for part in ability.CARD_OBJECT:
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value if isinstance(value, (str, int)) else None
 
 
 def _segment_anchor(raw: str | datetime | None, user_id: int) -> str | None:
@@ -94,14 +136,23 @@ def _segment_anchor(raw: str | datetime | None, user_id: int) -> str | None:
     return None if parsed == PARSE_SENTINEL else to_local(parsed, user_id).isoformat()
 
 
-def _enrich_payload(tool_name: str, payload: object, user_id: int) -> object:
-    if not isinstance(payload, dict):
-        return payload
+def _lookup_ability(tool_name: str) -> "Ability | None":
     try:
         from abilities._registry import AbilityRegistry
-        ability = AbilityRegistry.get(tool_name)
+        return AbilityRegistry.get(tool_name)
     except Exception:
+        return None
+
+
+def _takes_synthesis(tool_name: str) -> bool:
+    ability = _lookup_ability(tool_name)
+    return ability is not None and bool(ability.CARD_INSTRUCTION)
+
+
+def enrich_payload(tool_name: str, payload: object, user_id: int) -> object:
+    if not isinstance(payload, dict):
         return payload
+    ability = _lookup_ability(tool_name)
     if ability is None:
         return payload
     try:

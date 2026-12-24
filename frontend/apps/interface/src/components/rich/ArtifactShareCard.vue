@@ -11,7 +11,6 @@ export interface ArtifactSharePayload {
 
 const props = defineProps<{
   payload: ArtifactSharePayload;
-  synthesis?: string;
 }>();
 
 const artifacts = useArtifactsStore();

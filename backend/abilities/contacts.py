@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 class ContactsAbility(Ability[ContactsParamsBag]):
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.PRODUCTIVITY
     NAME: ClassVar[str] = "contacts"
+    CARD_OBJECT: ClassVar[tuple[str, ...]] = ("contact", "uid")
     CAPABILITY_KEY: ClassVar[str] = "mail"
     NOT_CONNECTED_HINT: ClassVar[str] = (
         "Configure the mail integration in the Brain dashboard."
