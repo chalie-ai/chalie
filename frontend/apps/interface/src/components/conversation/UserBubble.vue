@@ -83,7 +83,7 @@ watch(
   },
 );
 
-const preview = ref<{ images: { src: string; alt?: string }[]; index: number } | null>(null);
+const preview = ref<{ images: { src: string; alt?: string; video?: boolean }[]; index: number } | null>(null);
 
 const PREVIEW_PREFIX = '/api/files/preview/';
 
@@ -107,9 +107,10 @@ const attachmentChips = computed<ConversationAttachment[]>(() =>
 );
 
 const brokenThumbs = ref<Record<string, boolean>>({});
+const unplayableVideos = ref<Record<string, boolean>>({});
 
 function thumbFailed(call: VisionCall): boolean {
-  return call.failed || brokenThumbs.value[call.id] === true;
+  return call.failed || (!call.video && brokenThumbs.value[call.id] === true);
 }
 
 function openVision(call: VisionCall): void {
@@ -118,6 +119,7 @@ function openVision(call: VisionCall): void {
     images: shown.map((one) => ({
       src: withAccessToken(visionImageSrc(one.id)),
       alt: imageBasename(one.image),
+      video: one.video,
     })),
     index: shown.findIndex((one) => one.id === call.id),
   };
@@ -219,7 +221,16 @@ function openAttachment(att: ConversationAttachment): void {
           "
           @click="openVision(call)"
         >
+          <video
+            v-if="call.video && !unplayableVideos[call.id]"
+            muted
+            preload="metadata"
+            :src="withAccessToken(visionImageSrc(call.id))"
+            @error="unplayableVideos[call.id] = true"
+          />
+          <span v-else-if="call.video" class="user-vision__placeholder"></span>
           <img
+            v-else
             loading="lazy"
             :src="withAccessToken(visionImageSrc(call.id))"
             :alt="imageBasename(call.image)"
@@ -230,6 +241,12 @@ function openAttachment(att: ConversationAttachment): void {
             name="triangle-alert"
             class="user-vision__mark"
             :size="16"
+          />
+          <Icon
+            v-else-if="call.video"
+            name="play"
+            class="user-vision__mark user-vision__mark--play"
+            :size="14"
           />
         </button>
       </li>

@@ -36,6 +36,13 @@ export const VISION_KEY = 'vision';
 
 export const VISION_IMAGE_FIELD = 'image';
 
+const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mpg', 'mpeg', 'flv', 'wmv', '3gp'];
+
+export function isVideoPath(path: string): boolean {
+  const dot = path.lastIndexOf('.');
+  return dot >= 0 && VIDEO_EXTENSIONS.includes(path.slice(dot + 1).toLowerCase());
+}
+
 const KINDS: CallKind[] = [
   { ...times('plan', 'list-todo', 'updated the plan'), hidden: true },
   { ...kind('bash', 'square-terminal', 'ran 1 command', 'ran {n} commands'), view: 'command' },
@@ -54,6 +61,7 @@ const KINDS: CallKind[] = [
   kind('artifact_modify.set_private', 'lock', 'hid 1 artifact', 'hid {n} artifacts', 'name'),
   kind('artifact_modify.delete', 'trash-2', 'deleted 1 artifact', 'deleted {n} artifacts', 'name'),
   kind(VISION_KEY, 'eye', 'looked at 1 image', 'looked at {n} images', VISION_IMAGE_FIELD),
+  kind('vision.video', 'play', 'watched 1 video', 'watched {n} videos', VISION_IMAGE_FIELD),
   kind('web_fetch', 'file-down', 'fetched 1 page', 'fetched {n} pages', 'url'),
   times('search_files', 'file-search', 'searched files'),
   times('search', 'search', 'searched the web'),
@@ -176,7 +184,13 @@ function unlistedKind(tool: string): CallKind {
   return tool.startsWith('_mcp_') ? MCP : kind(tool, 'wrench', `used ${tool}`, `used ${tool} {n} times`);
 }
 
+function visionAction(call: Pick<StepCall, 'tool_name' | 'params'>): string | undefined {
+  if (call.tool_name !== VISION_KEY) return undefined;
+  const image = call.params?.[VISION_IMAGE_FIELD];
+  return typeof image === 'string' && isVideoPath(image) ? 'video' : undefined;
+}
+
 export function callKind(call: Pick<StepCall, 'tool_name' | 'params'>): CallKind {
-  const action = call.params?.action;
+  const action = call.params?.action ?? visionAction(call);
   return CATALOG.get(`${call.tool_name}.${String(action)}`) ?? CATALOG.get(call.tool_name) ?? unlistedKind(call.tool_name);
 }

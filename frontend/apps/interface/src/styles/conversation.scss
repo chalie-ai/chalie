@@ -184,14 +184,22 @@
   border-radius: var(--radius);
 }
 
-.user-vision__thumb img {
+.user-vision__thumb img,
+.user-vision__thumb video {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.user-vision__thumb--failed img {
+.user-vision__placeholder {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--cell);
+}
+
+.user-vision__thumb--failed :is(img, video) {
   filter: blur(4px);
   transform: scale(1.15);
 }
@@ -205,6 +213,10 @@
   background: var(--surface);
   border-radius: var(--radius);
   color: var(--deny-text);
+}
+
+.user-vision__mark--play {
+  color: var(--text);
 }
 
 .speech-form__meta-wrap {

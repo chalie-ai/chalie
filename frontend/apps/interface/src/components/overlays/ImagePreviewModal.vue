@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 interface Image {
   src: string;
   alt?: string;
+  video?: boolean;
 }
 
 interface Props {
@@ -42,10 +43,14 @@ const MAX_ZOOM = 5;
 const zoom = ref({ scale: 1, x: 0, y: 0 });
 const pointers = new Map<number, { x: number; y: number }>();
 
-const fitStyle = computed(() => ({
-  ...(props.fill && ratio.value
+const fitBox = computed(() =>
+  props.fill && ratio.value
     ? { width: `min(${props.maxW}, calc(${props.maxH} * ${ratio.value}))` }
-    : { maxWidth: props.maxW, maxHeight: props.maxH }),
+    : { maxWidth: props.maxW, maxHeight: props.maxH },
+);
+
+const fitStyle = computed(() => ({
+  ...fitBox.value,
   transform: `translate(${zoom.value.x}px, ${zoom.value.y}px) scale(${zoom.value.scale})`,
 }));
 
@@ -159,9 +164,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         <Icon name="chevron-right" :size="16" />
       </button>
       <span v-if="total > 1" class="img-modal__position">{{ current + 1 }} / {{ total }}</span>
-      <img
-        class="img-modal__img"
+      <video
+        v-if="images[current].video"
         :key="current"
+        class="img-modal__video"
+        :src="images[current].src"
+        :style="fitBox"
+        controls
+        autoplay
+        playsinline
+        referrerpolicy="no-referrer"
+      />
+      <img
+        v-else
+        :key="current"
+        class="img-modal__img"
         :src="images[current].src"
         :alt="images[current].alt"
         :style="fitStyle"
@@ -191,6 +208,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
 .img-modal__img {
   object-fit: contain;
   touch-action: none;
+}
+
+.img-modal__video {
+  object-fit: contain;
 }
 
 .img-modal__close {
