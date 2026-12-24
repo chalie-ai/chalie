@@ -1,34 +1,26 @@
 import logging
 import mimetypes
+from collections.abc import Callable
+
+from exceptions import NotText
 
 logger = logging.getLogger(__name__)
 
 
-def extract_text(file_path: str, mime_type: str | None = None) -> str:
-    if not mime_type:
-        mime_type = detect_mime_type(file_path)
+def extract_text(file_path: str) -> str:
+    mime_type = detect_mime_type(file_path)
 
-    if mime_type.startswith('image/'):
-        raise ValueError(
-            f"extract_text cannot read '{mime_type}': images are described, not extracted. "
-            "Route images to services.image_description.ImageDescription()."
-        )
-
-    extractors = {
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document': _extract_docx,
-        'application/vnd.openxmlformats-officedocument.presentationml.presentation': _extract_pptx,
-        'text/plain': _extract_plain,
-        'text/markdown': _extract_plain,
-    }
-
-    extractor = extractors.get(mime_type)
+    extractor = EXTRACTORS.get(mime_type)
     if extractor:
         return extractor(file_path)
 
-    if mime_type.startswith('text/'):
-        return _extract_plain(file_path)
+    from services.file_kind import FileKind  # noqa: PLC0415
 
-    logger.warning(f"[TEXT EXTRACTOR] Unsupported mime type '{mime_type}' — attempting plain read")
+    if FileKind.of(file_path).kind != 'text':
+        from abilities.read import ReadAbility  # noqa: PLC0415
+
+        raise NotText(f"That file is not a text file, so {ReadAbility.NAME} cannot open it.")
+
     return _extract_plain(file_path)
 
 
@@ -124,6 +116,12 @@ def _extract_pptx(path: str) -> str:
     except Exception as e:
         logger.exception(f'[TEXT EXTRACTOR] PPTX extraction failed: {e}')
         return ''
+
+
+EXTRACTORS: dict[str, Callable[[str], str]] = {
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': _extract_docx,
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation': _extract_pptx,
+}
 
 
 def _extract_plain(path: str) -> str:

@@ -4,26 +4,13 @@ import logging
 import os as _os
 import shutil as _shutil
 
-from services.file_index_service import FileIndexService
 from services.file_mapper_service import FileMapperService
 
 logger = logging.getLogger(__name__)
 
 
 class FileParserService:
-    """Place a file in the documents store, and index the text it extracts."""
-
-    def _extract(self, path: str) -> str:
-        try:
-            from services.text_reader import TextReader
-
-            text = TextReader(path).get_value()
-        except Exception as exc:
-            raise ValueError(f"Extraction failed for {path!r}: {exc}") from exc
-
-        if not text or not text.strip():
-            raise ValueError(f"No content could be extracted from {path!r}.")
-        return text
+    """Place a file in the documents store."""
 
     def place(
         self,
@@ -42,11 +29,6 @@ class FileParserService:
             raise ValueError(f"Invalid subdir: {subdir!r}")
 
         return self._copy_to_store(src_path, stored_name, subdir)
-
-    def index(self, saved_path: str) -> str:
-        text = self._extract(saved_path)
-        FileIndexService().upsert_content(saved_path, text)
-        return text
 
     def _copy_to_store(
         self, src_path: str, stored_name: str, subdir: str | None
