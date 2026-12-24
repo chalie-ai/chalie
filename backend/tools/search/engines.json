@@ -9,7 +9,8 @@
     "url": ".//div[contains(@class,\"compTitle\")]//a/@href",
     "snippet": ".//div[contains(@class,\"compText\")]",
     "date": ".//div[contains(@class,\"compText\")]//span[contains(@class,\"fc-smoke\")]",
-    "unwrap": "^https?://r\\w?\\.search\\.yahoo\\.com/.*?/RU=([^/]+)/R[KS]="
+    "unwrap": "^https?://r\\w?\\.search\\.yahoo\\.com/.*?/RU=([^/]+)/R[KS]=",
+    "empty": "//ol[contains(@class,\"searchCenterMiddle\")][not(li/div[contains(concat(\" \",normalize-space(@class),\" \"),\" dd \")])]"
   },
   {
     "name": "duckduckgo_page",
