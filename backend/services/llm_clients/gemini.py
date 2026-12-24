@@ -432,6 +432,11 @@ class GeminiClient(ProviderClient):
                 retry_after_s=retry_after,
             ) from exc
 
+        if isinstance(exc_code, int) and 400 <= exc_code < 500:
+            raise ProviderResponseError(
+                str(exc), response_code=exc_code, provider='gemini', retry_after_s=retry_after,
+            ) from exc
+
         return False, None, None
 
     def _generate_with_fallback(self, client: "_GenaiClient", genai: "_Genai", contents: object, gen_cfg: "_GenCfg") -> object:

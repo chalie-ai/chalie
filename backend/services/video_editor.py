@@ -41,7 +41,9 @@ class VideoEditor:
         if fps is not None:
             filters.append(f"fps={fps}")
         if size is not None:
-            filters.append(f"scale='if(gte(iw,ih),{size},-2)':'if(gte(iw,ih),-2,{size})'")
+            filters.append(
+                f"scale='if(gte(iw,ih),min(iw,{size}),-2)':'if(gte(iw,ih),-2,min(ih,{size}))'"
+            )
         audio_options: list[str] = []
         if mute:
             audio_options = ["-an"]
@@ -77,7 +79,7 @@ class VideoEditor:
             mode="w+", encoding="utf-8", errors="replace",
         ) as progress:
             args = [
-                imageio_ffmpeg.get_ffmpeg_exe(),
+                self._ffmpeg(),
                 "-hide_banner",
                 "-nostdin",
                 "-loglevel",
@@ -123,18 +125,22 @@ class VideoEditor:
                 code = proc.returncode
                 if code:
                     stderr.seek(0)
-                    lines = [
-                        line.strip()
-                        for line in stderr.read().decode(errors="replace").splitlines()
-                        if line.strip()
-                    ]
+                    said = stderr.read().decode(errors="replace").strip()
                     self._discard(output)
-                    raise RuntimeError(lines[-1] if lines else f"ffmpeg exited with code {code}")
+                    raise RuntimeError(said or f"ffmpeg exited with code {code}")
             progress.seek(0)
             if self._frames(progress.read()) == 0:
                 self._discard(output)
                 raise NothingEncoded("nothing was encoded")
         return output
+
+    @staticmethod
+    def _ffmpeg() -> str:
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        packaged = os.path.join(os.path.dirname(imageio_ffmpeg.__file__), "binaries")
+        if os.path.dirname(os.path.realpath(exe)) != os.path.realpath(packaged):
+            raise RuntimeError("the packaged ffmpeg is missing")
+        return exe
 
     @staticmethod
     def _frames(report: str) -> int:

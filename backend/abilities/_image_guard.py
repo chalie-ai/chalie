@@ -61,6 +61,20 @@ def video_source_error(mp: "MessageProcessor | None", path: str, tool: str) -> T
     return _source_error(mp, path, tool, "video", readable)
 
 
+def saved_then_viewed(mp: "MessageProcessor", saved: str, path: str, ask: str) -> ToolResult:
+    from abilities.vision import VisionAbility, vision_params  # noqa: PLC0415
+
+    rendered = mp.dispatch_service.dispatch(VisionAbility.NAME, vision_params(mp, path, ask))
+    failed = vision_error(rendered)
+    if failed is not None:
+        return ToolResult.err(
+            f"Saved {saved} at {path}, but the look at it failed: {failed}",
+            code="vision-failed",
+            hint="check the vision provider in the brain interface or try again",
+        )
+    return ToolResult.ok(f"Saved {saved} at {path}.\n{rendered}")
+
+
 def vision_error(rendered: str) -> str | None:
     from abilities.vision import VisionAbility  # noqa: PLC0415
 

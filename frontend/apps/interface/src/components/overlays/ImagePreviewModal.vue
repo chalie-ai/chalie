@@ -120,7 +120,7 @@ function go(step: number): void {
 
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    if (total.value < 2) return;
+    if (total.value < 2 || e.target instanceof HTMLVideoElement) return;
     e.preventDefault();
     e.stopPropagation();
     go(e.key === 'ArrowRight' ? 1 : -1);
@@ -169,11 +169,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         :key="current"
         class="img-modal__video"
         :src="images[current].src"
-        :style="fitBox"
+        :aria-label="images[current].alt"
+        :style="{ maxWidth: maxW, maxHeight: maxH }"
         controls
         autoplay
         playsinline
-        referrerpolicy="no-referrer"
       />
       <img
         v-else

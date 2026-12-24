@@ -12,9 +12,8 @@ import logging
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
-from abilities._image_guard import video_source_error, vision_error
+from abilities._image_guard import video_source_error, saved_then_viewed
 from abilities._result import ToolResult
-from abilities.vision import VisionAbility, vision_params
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -115,14 +114,4 @@ class TrimVideoAbility(Ability[TrimVideoParamsBag]):
                 hint="check the file is readable and try again",
             )
 
-        rendered = mp.dispatch_service.dispatch(
-            VisionAbility.NAME, vision_params(mp, clip, params.instructions or _ASK),
-        )
-        failed = vision_error(rendered)
-        if failed is not None:
-            return ToolResult.err(
-                f"Saved the clip at {clip}, but the look at it failed: {failed}",
-                code="vision-failed",
-                hint="check the vision provider in the brain interface or try again",
-            )
-        return ToolResult.ok(f"Saved the clip at {clip}.\n{rendered}")
+        return saved_then_viewed(mp, "the clip", clip, params.instructions or _ASK)

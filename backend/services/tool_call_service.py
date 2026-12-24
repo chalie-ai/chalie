@@ -138,26 +138,32 @@ class ToolCallService:
         if call is None:
             raise LookupError(f"tool call {call_id} not found")
         original = self.shown(call)
+        self._store_failed(call, replacement)
+        self._shown[call_id] = replacement
+        self._emit(call)
+        return original
+
+    @staticmethod
+    def _store_failed(call: ToolCall, replacement: str) -> None:
         call.result = replacement
         call.state = ToolCall.ERROR
         call.ended_at = utc_now().isoformat()
         call.save()
-        self._shown[call_id] = replacement
-        self._emit(call)
-        return original
 
     def mark_oversized(self, original: str, replacement: str) -> bool:
         for call in reversed(self.by_exchange()):
             if self._shown.get(cast(int, call.id), call.result) != original:
                 continue
             try:
-                self.fail(cast(int, call.id), replacement)
+                self._store_failed(call, replacement)
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "[ToolCallService.mark_oversized] write failed (non-fatal): call=%s: %s",
                     call.id, exc,
                 )
                 return False
+            self._shown[cast(int, call.id)] = replacement
+            self._emit(call)
             return True
         return False
 

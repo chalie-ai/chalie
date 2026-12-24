@@ -113,6 +113,12 @@ function thumbFailed(call: VisionCall): boolean {
   return call.failed || (!call.video && brokenThumbs.value[call.id] === true);
 }
 
+function thumbLabel(call: VisionCall): string | undefined {
+  const name = imageBasename(call.image);
+  if (thumbFailed(call)) return `Vision failed on ${name}`;
+  return call.video ? name : undefined;
+}
+
 function openVision(call: VisionCall): void {
   const shown = props.visionCalls.filter((one) => one.id === call.id || !thumbFailed(one));
   preview.value = {
@@ -216,9 +222,7 @@ function openAttachment(att: ConversationAttachment): void {
           type="button"
           class="user-vision__thumb"
           :class="{ 'user-vision__thumb--failed': thumbFailed(call) }"
-          :aria-label="
-            thumbFailed(call) ? `Vision failed on ${imageBasename(call.image)}` : undefined
-          "
+          :aria-label="thumbLabel(call)"
           @click="openVision(call)"
         >
           <video

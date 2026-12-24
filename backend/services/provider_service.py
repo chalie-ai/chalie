@@ -101,22 +101,24 @@ class ProviderService:
         return self._resolve(ProviderType.CHAT)
 
     def image_limit(self) -> int:
-        from services.provider_db_service import ProviderDbService, effective_image_limit  # noqa: PLC0415
+        from services.provider_db_service import effective_image_limit  # noqa: PLC0415
 
-        provider_id = self._select(self.mp.provider_type()).get("id")
-        if not isinstance(provider_id, int):
-            return 0
-        row = ProviderDbService().get_provider_by_id(provider_id)
+        row = self._stored_row()
         return effective_image_limit(row) if row else 0
 
     def video_limit(self) -> int:
-        from services.provider_db_service import ProviderDbService, effective_video_limit  # noqa: PLC0415
+        from services.provider_db_service import effective_video_limit  # noqa: PLC0415
+
+        row = self._stored_row()
+        return effective_video_limit(row) if row else 0
+
+    def _stored_row(self) -> "dict[str, object] | None":
+        from services.provider_db_service import ProviderDbService  # noqa: PLC0415
 
         provider_id = self._select(self.mp.provider_type()).get("id")
         if not isinstance(provider_id, int):
-            return 0
-        row = ProviderDbService().get_provider_by_id(provider_id)
-        return effective_video_limit(row) if row else 0
+            return None
+        return ProviderDbService().get_provider_by_id(provider_id)
 
     def resolve_thinking_mode(self) -> str | None:
         return cast(

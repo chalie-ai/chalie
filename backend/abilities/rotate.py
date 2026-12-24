@@ -12,9 +12,8 @@ import logging
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
-from abilities._image_guard import image_source_error, vision_error
+from abilities._image_guard import image_source_error, saved_then_viewed
 from abilities._result import ToolResult
-from abilities.vision import VisionAbility, vision_params
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -105,17 +104,7 @@ class RotateAbility(Ability[RotateParamsBag]):
                 hint="check the file is readable and try again",
             )
 
-        rendered = mp.dispatch_service.dispatch(
-            VisionAbility.NAME, vision_params(mp, turned, params.instructions or _ASK),
-        )
-        failed = vision_error(rendered)
-        if failed is not None:
-            return ToolResult.err(
-                f"Saved the rotated image at {turned}, but the look at it failed: {failed}",
-                code="vision-failed",
-                hint="check the vision provider in the brain interface or try again",
-            )
-        return ToolResult.ok(f"Saved the rotated image at {turned}.\n{rendered}")
+        return saved_then_viewed(mp, "the rotated image", turned, params.instructions or _ASK)
 
     def _turned(self, params: RotateParamsBag) -> str:
         from PIL import Image  # noqa: PLC0415

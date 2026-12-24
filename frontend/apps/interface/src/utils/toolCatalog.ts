@@ -36,7 +36,9 @@ export const VISION_KEY = 'vision';
 
 export const VISION_IMAGE_FIELD = 'image';
 
-const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mpg', 'mpeg', 'flv', 'wmv', '3gp'];
+const VIDEO_EXTENSIONS = [
+  'mp4', 'm4v', 'mov', 'qt', 'webm', 'mkv', 'avi', 'mpg', 'mpeg', 'vob', 'flv', 'wmv', 'asf', '3gp', '3g2',
+];
 
 export function isVideoPath(path: string): boolean {
   const dot = path.lastIndexOf('.');

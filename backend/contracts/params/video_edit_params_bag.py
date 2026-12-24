@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Self
 
@@ -74,7 +75,7 @@ class VideoEditParamsBag(ParamBag):
                 speed = None
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             speed = float(value)
-        if speed is None or speed <= 0:
+        if speed is None or not math.isfinite(speed) or speed <= 0:
             return ToolResult.err(
                 "'speed' must be a number greater than 0.",
                 code="invalid-param",

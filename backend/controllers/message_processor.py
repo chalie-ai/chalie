@@ -801,6 +801,7 @@ class MessageProcessor:
         return any(message.get("images") for message in self._conversation[self._answered_through:])
 
     def _fail_fresh_looks(self, cause: Exception) -> bool:
+        videos_only = isinstance(cause, VideoNotAccepted)
         failed: list[str] = []
         doomed: list[dict[str, object]] = []
         for message in self._conversation:
@@ -808,7 +809,11 @@ class MessageProcessor:
             if not isinstance(images, list) or not images:
                 continue
             labels = self._labels(message, images)
-            fresh_list = [index for index, label in enumerate(labels) if label in self._media_calls]
+            fresh_list = [
+                index for index, label in enumerate(labels)
+                if label in self._media_calls
+                and (not videos_only or _kind(cast("dict[str, str]", images[index])) == "video")
+            ]
             if not fresh_list:
                 continue
             fresh = set(fresh_list)
@@ -879,6 +884,7 @@ class MessageProcessor:
                         if message["role"] == "user" and not message.get("images")
                     ),
                 ]
+                self._answered_through = min(self._answered_through, 1)
             self._replaced_tool_results.clear()
             return
         if not self.transcript_service.read():
@@ -924,6 +930,8 @@ class MessageProcessor:
             try:
                 response = self._send_with_retry(self._build_request())
             except ContextLimit as limit:
+                if self._fail_fresh_looks(limit):
+                    continue
                 self._context_limit_hits += 1
                 if self._context_limit_hits > _CONTEXT_LIMIT_RECOVERY_LIMIT:
                     raise
