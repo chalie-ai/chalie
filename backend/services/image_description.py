@@ -54,11 +54,15 @@ class ImageDescription:
 
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
-        description = MessageProcessor.process(
+        turn = MessageProcessor.process(
             config,
             raw_input=self._prompt,
             metadata={"image_path": self._file_path, "mime_type": media_type},
-        ).result()
+        )
+        description = turn.result()
+        crash = turn.crash_exception
+        if crash is not None:
+            raise RuntimeError(str(crash.__cause__ or crash)) from crash
         if not description or not description.strip():
             raise RuntimeError("The vision model returned no description")
         return description
