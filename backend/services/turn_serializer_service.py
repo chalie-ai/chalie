@@ -14,6 +14,7 @@ from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.browser_agent import BrowserAgentAbility
 from abilities.subtask_agent import reply_from, speaker
+from abilities.vision import looked_at_video
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
 from services.database import Database
@@ -125,6 +126,7 @@ def _tool_call_chips(
             "state": c["state"],
             "ended_at": c["ended_at"],
             "delegate": delegates.get(cast("int", c["id"])),
+            "video": looked_at_video(c["tool_name"], c["params"]),
         }
         for c in own_calls
         if c["tool_name"] not in COMPACTIONS
@@ -346,15 +348,17 @@ class TurnSerializerService:
         call = ToolCall.filter("id", call_id).first()
         if call is None:
             return None
+        params = json.loads(call.params)
         record: dict[str, object] = {
             "id": call_id,
             "tool_name": call.tool_name,
-            "params": json.loads(call.params),
+            "params": params,
             "result": call.result,
             "summary": call.summary or "",
             "state": call.state,
             "created_at": call.created_at,
             "ended_at": call.ended_at,
+            "video": looked_at_video(call.tool_name, params),
         }
         delegate = _delegates([record]).get(call_id)
         record["delegate"] = delegate

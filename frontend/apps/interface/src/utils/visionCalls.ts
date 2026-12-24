@@ -1,6 +1,6 @@
 import type { ConversationMessage, ToolCallChip } from '../api/conversation';
 import type { LiveToolPill } from './liveActTrail';
-import { VISION_IMAGE_FIELD, VISION_KEY, isVideoPath } from './toolCatalog';
+import { VISION_IMAGE_FIELD, VISION_KEY } from './toolCatalog';
 
 export interface VisionCall {
   id: string;
@@ -25,13 +25,13 @@ function imageParam(params: Record<string, unknown> | null): string {
 function fromChip(chip: ToolCallChip): VisionCall | null {
   if (chip.tool_name !== VISION_KEY) return null;
   const image = imageParam(chip.params);
-  return image ? { id: String(chip.id), image, video: isVideoPath(image), failed: chip.state === 'error' } : null;
+  return image ? { id: String(chip.id), image, video: chip.video, failed: chip.state === 'error' } : null;
 }
 
 function fromPill(pill: LiveToolPill): VisionCall | null {
   if (pill.name !== VISION_KEY) return null;
   const image = imageParam(pill.params);
-  return image ? { id: pill.id, image, video: isVideoPath(image), failed: pill.resolved && !pill.ok } : null;
+  return image ? { id: pill.id, image, video: pill.video, failed: pill.resolved && !pill.ok } : null;
 }
 
 export function visionCallsByMessage(

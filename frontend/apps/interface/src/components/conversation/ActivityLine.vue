@@ -49,6 +49,7 @@ const work = computed<StepWork>(() => ({
       summary: p.summary ?? '',
       state: p.resolved ? (p.ok ? 'done' : 'error') : 'started',
       delegate: p.delegate,
+      video: p.video,
     })),
   ],
 }));

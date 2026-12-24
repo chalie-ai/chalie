@@ -205,6 +205,9 @@ class ToolCallService:
         config_type = self.mp.config.type()
         call.type = config_type.value if config_type is not None else ""
         call.turn_id = self.mp.turn_id
+        from abilities.vision import looked_at_video  # noqa: PLC0415
+
+        call.video = looked_at_video(call.tool_name, json.loads(call.params))
         self.mp.push_websocket(call)
         if call.state != ToolCall.STARTED:
             self.mp.push_websocket(TurnSignal.updated(self.mp))

@@ -30,6 +30,17 @@ def vision_params(
     return {Keys.image: image, Keys.instructions: instructions}
 
 
+def looked_at_video(tool_name: object, params: object) -> bool:
+    if tool_name != VisionAbility.NAME or not isinstance(params, dict):
+        return False
+    image = params.get(Keys.image)
+    if not isinstance(image, str):
+        return False
+    from services.video_media import video_media_type  # noqa: PLC0415
+
+    return video_media_type(image) is not None
+
+
 class VisionAbility(Ability[VisionParamsBag]):
     """Thin router over the two vision tools; the caller's own sight picks one."""
 

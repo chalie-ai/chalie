@@ -42,6 +42,7 @@ class ToolCall(Model):
     type: str
     turn_id: int
     delegate: dict[str, object] | None = None
+    video: bool = False
 
     def to_json(self) -> str:
         return json.dumps(
@@ -54,6 +55,7 @@ class ToolCall(Model):
                 "ended_at": self.ended_at,
                 "state": self.state,
                 "delegate": self.delegate,
+                "video": self.video,
             },
             default=self._json_default,
         )

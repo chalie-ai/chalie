@@ -36,15 +36,6 @@ export const VISION_KEY = 'vision';
 
 export const VISION_IMAGE_FIELD = 'image';
 
-const VIDEO_EXTENSIONS = [
-  'mp4', 'm4v', 'mov', 'qt', 'webm', 'mkv', 'avi', 'mpg', 'mpeg', 'vob', 'flv', 'wmv', 'asf', '3gp', '3g2',
-];
-
-export function isVideoPath(path: string): boolean {
-  const dot = path.lastIndexOf('.');
-  return dot >= 0 && VIDEO_EXTENSIONS.includes(path.slice(dot + 1).toLowerCase());
-}
-
 const KINDS: CallKind[] = [
   { ...times('plan', 'list-todo', 'updated the plan'), hidden: true },
   { ...kind('bash', 'square-terminal', 'ran 1 command', 'ran {n} commands'), view: 'command' },
@@ -186,13 +177,12 @@ function unlistedKind(tool: string): CallKind {
   return tool.startsWith('_mcp_') ? MCP : kind(tool, 'wrench', `used ${tool}`, `used ${tool} {n} times`);
 }
 
-function visionAction(call: Pick<StepCall, 'tool_name' | 'params'>): string | undefined {
+function visionAction(call: Pick<StepCall, 'tool_name' | 'params' | 'video'>): string | undefined {
   if (call.tool_name !== VISION_KEY) return undefined;
-  const image = call.params?.[VISION_IMAGE_FIELD];
-  return typeof image === 'string' && isVideoPath(image) ? 'video' : undefined;
+  return call.video ? 'video' : undefined;
 }
 
-export function callKind(call: Pick<StepCall, 'tool_name' | 'params'>): CallKind {
+export function callKind(call: Pick<StepCall, 'tool_name' | 'params' | 'video'>): CallKind {
   const action = call.params?.action ?? visionAction(call);
   return CATALOG.get(`${call.tool_name}.${String(action)}`) ?? CATALOG.get(call.tool_name) ?? unlistedKind(call.tool_name);
 }

@@ -25,5 +25,6 @@ class ToolCallDetail(Response):
     created_at: str
     ended_at: str | None = None
     delegate: DelegateRef | None = None
+    video: bool = False
     pages: list[Page]
     card: object | None = None

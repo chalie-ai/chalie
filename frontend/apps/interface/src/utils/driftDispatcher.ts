@@ -108,9 +108,10 @@ function _dispatchToolCall(data: WsPushEvent): boolean {
     summary?: string;
     state?: string;
     delegate?: DelegateRef | null;
+    video?: boolean;
   };
   if (frame.state === 'started') {
-    startLiveTool(feed, turnId, frame.id ?? null, frame.tool_name ?? '', frame.summary, frame.params ?? null);
+    startLiveTool(feed, turnId, frame.id ?? null, frame.tool_name ?? '', frame.summary, frame.params ?? null, frame.video === true);
   } else {
     finishLiveTool(feed, turnId, frame.id ?? null, frame.state === 'done');
   }

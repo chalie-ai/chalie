@@ -149,7 +149,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         v-if="total > 1"
         class="img-modal__nav img-modal__nav--prev"
         type="button"
-        aria-label="Previous image"
+        aria-label="Previous"
         @click="go(-1)"
       >
         <Icon name="chevron-left" :size="16" />
@@ -158,7 +158,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         v-if="total > 1"
         class="img-modal__nav img-modal__nav--next"
         type="button"
-        aria-label="Next image"
+        aria-label="Next"
         @click="go(1)"
       >
         <Icon name="chevron-right" :size="16" />

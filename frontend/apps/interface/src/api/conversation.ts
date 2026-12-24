@@ -27,6 +27,7 @@ export interface ToolCallChip {
   state: 'started' | 'done' | 'error';
   ended_at: string | null;
   delegate: DelegateRef | null;
+  video: boolean;
 }
 
 export interface ToolCallPage {
