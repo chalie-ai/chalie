@@ -113,18 +113,25 @@ _PREEMPTIVE_COMPACTION_AT = 0.85
 _TOTAL_LINES = re.compile(r"total_lines=(\d+)")
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
 
-_IN_CONTEXT = "Image in context — {label}"
+_IN_CONTEXT = {"image": "Image in context — {label}", "video": "Video in context — {label}"}
 
-_DROPPED = "Image dropped (over this model's limit of {limit} images per request) — {label}"
+_DROPPED = {
+    "image": "Image dropped (over this model's limit of {limit} images per request) — {label}",
+    "video": "Video dropped (over this model's limit of {limit} videos per request) — {label}",
+}
 
 
-def _mark_dropped(content: str, labels: list[str], limit: int) -> str:
+def _kind(payload: dict[str, str]) -> str:
+    return "video" if str(payload.get("mime_type", "")).startswith("video/") else "image"
+
+
+def _mark_dropped(content: str, entries: list[tuple[str, str]], limit: int) -> str:
     lines = content.split("\n")
-    for label in labels:
-        line = _IN_CONTEXT.format(label=label)
+    for kind, label in entries:
+        line = _IN_CONTEXT[kind].format(label=label)
         if not label or line not in lines:
             continue
-        lines[lines.index(line)] = _DROPPED.format(label=label, limit=limit)
+        lines[lines.index(line)] = _DROPPED[kind].format(label=label, limit=limit)
     return "\n".join(lines)
 
 
@@ -223,6 +230,7 @@ class MessageProcessor:
         self._conversation: list[dict[str, object]] = []
         self._pending_images: list[tuple[str, dict[str, str]]] = []
         self._turn_image_limit: int | None = None
+        self._turn_video_limit: int | None = None
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
         self._interrupted_answer: tuple[str, int | None] | None = None
@@ -1027,7 +1035,8 @@ class MessageProcessor:
                 images.extend(payload for _, payload in self._pending_images)
                 labels.extend(label for label, _ in self._pending_images)
                 content += "".join(
-                    f"\n{_IN_CONTEXT.format(label=label)}" for label, _ in self._pending_images
+                    f"\n{_IN_CONTEXT[_kind(payload)].format(label=label)}"
+                    for label, payload in self._pending_images
                 )
                 self._pending_images = []
             message: dict[str, object] = {"role": "user", "content": content}
@@ -1111,28 +1120,44 @@ class MessageProcessor:
             self._turn_image_limit = self.provider_service.image_limit()
         return self._turn_image_limit
 
+    def video_limit(self) -> int:
+        if self._turn_video_limit is None:
+            self._turn_video_limit = self.provider_service.video_limit()
+        return self._turn_video_limit
+
     def _fit_images(self) -> None:
-        carrying: list[tuple[dict[str, object], list[object], list[str]]] = []
+        for kind, limit_of in (("image", self.image_limit), ("video", self.video_limit)):
+            self._fit_kind(kind, limit_of)
+
+    def _fit_kind(self, kind: str, limit_of: "Callable[[], int]") -> None:
+        carrying: list[tuple[dict[str, object], list[object], list[str], list[int]]] = []
         for message in self._conversation:
             images = message.get("images")
             if isinstance(images, list) and images:
-                carrying.append((message, images, self._labels(message, images)))
+                indices = [
+                    index
+                    for index, payload in enumerate(images)
+                    if isinstance(payload, dict) and _kind(cast("dict[str, str]", payload)) == kind
+                ]
+                if indices:
+                    carrying.append((message, images, self._labels(message, images), indices))
         if not carrying:
             return
-        limit = self.image_limit()
-        excess = sum(len(images) for _, images, _ in carrying) - limit
-        for message, images, labels in carrying:
+        limit = limit_of()
+        excess = sum(len(indices) for _, _, _, indices in carrying) - limit
+        for message, images, labels, indices in carrying:
             if excess <= 0:
                 return
-            drop = min(excess, len(images))
+            dropped = indices[: min(excess, len(indices))]
+            skip = set(dropped)
             content = message.get("content")
             if isinstance(content, str):
-                message["content"] = _mark_dropped(content, labels[:drop], limit)
-            del images[:drop]
-            del labels[:drop]
-            excess -= drop
-            if images:
-                message["image_labels"] = labels
+                message["content"] = _mark_dropped(content, [(kind, labels[index]) for index in dropped], limit)
+            message["images"] = [payload for index, payload in enumerate(images) if index not in skip]
+            kept_labels = [label for index, label in enumerate(labels) if index not in skip]
+            excess -= len(dropped)
+            if message["images"]:
+                message["image_labels"] = kept_labels
             else:
                 del message["images"]
                 message.pop("image_labels", None)
@@ -1149,7 +1174,9 @@ class MessageProcessor:
             return
         self._conversation.append({
             "role": "user",
-            "content": "\n".join(_IN_CONTEXT.format(label=label) for label, _ in self._pending_images),
+            "content": "\n".join(
+                _IN_CONTEXT[_kind(payload)].format(label=label) for label, payload in self._pending_images
+            ),
             "images": [payload for _, payload in self._pending_images],
             "image_labels": [label for label, _ in self._pending_images],
         })

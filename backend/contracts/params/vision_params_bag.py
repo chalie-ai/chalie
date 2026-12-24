@@ -9,33 +9,19 @@ from contracts.params.param_bag import ParamBag
 
 
 @dataclass(frozen=True, slots=True)
-class VisionNativeParamsBag(ParamBag):
-    """``image`` — the absolute filepath of the picture handed to the seeing caller."""
-
-    image: str
-
-    @classmethod
-    def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        image = cls.require_str(params, Keys.image)
-        if isinstance(image, ToolResult):
-            return image
-        return cls(image=image)
-
-
-@dataclass(frozen=True, slots=True)
-class VisionAgentParamsBag(ParamBag):
-    """``image`` — the absolute filepath to read; ``instructions`` — the stripped
+class VisionParamsBag(ParamBag):
+    """``image`` — the filepath handed to the vision tool; ``instructions`` — the
     natural-language question the vision agent answers."""
 
     image: str
-    instructions: str
+    instructions: str = ""
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
         image = cls.require_str(params, Keys.image)
         if isinstance(image, ToolResult):
             return image
-        instructions = cls.require_str(params, Keys.instructions)
+        instructions = cls.str_default(params, Keys.instructions, default="")
         if isinstance(instructions, ToolResult):
             return instructions
         return cls(image=image, instructions=instructions)

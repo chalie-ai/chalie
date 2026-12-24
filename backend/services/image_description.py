@@ -32,19 +32,30 @@ class ImageDescription:
         self._user_id = user_id
 
     def get_value(self) -> str:
+        from configs.channels.vision import VisionConfig  # noqa: PLC0415
+        from configs.channels.video import VideoConfig  # noqa: PLC0415
         from services.provider_db_service import ProviderDbService  # noqa: PLC0415
+        from services.video_media import video_media_type  # noqa: PLC0415
 
-        media_type = image_media_type(self._file_path)
+        video_mime = video_media_type(self._file_path)
+        media_type = image_media_type(self._file_path) if video_mime is None else video_mime
         if media_type is None:
             raise RuntimeError("Not an image Chalie can read")
-        if not ProviderDbService().seeing_vision_provider():
+        providers = ProviderDbService()
+        supported = (
+            (providers.get_video_provider() is not None)
+            if video_mime is not None
+            else providers.seeing_vision_provider()
+        )
+        if not supported:
             raise RuntimeError("Vision not supported")
+        config_class = VideoConfig if video_mime is not None else VisionConfig
+        config = config_class(self._user_id, PolicyChannel.SUBCONSCIOUS)
 
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
-        from configs.channels.vision import VisionConfig  # noqa: PLC0415
 
         description = MessageProcessor.process(
-            VisionConfig(self._user_id, PolicyChannel.SUBCONSCIOUS),
+            config,
             raw_input=self._prompt,
             metadata={"image_path": self._file_path, "mime_type": media_type},
         ).result()
