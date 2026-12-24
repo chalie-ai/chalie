@@ -6,15 +6,16 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""ProviderType — routes a provider call to the client tier that should serve it."""
-
 from __future__ import annotations
 
 from enum import Enum
 
 
 class ProviderType(Enum):
+    """Routes a provider call to the client tier that should serve it."""
+
     CHAT = "chat"
     VISION = "vision"
+    VIDEO = "video"
     DELEGATE = "delegate"
-    VISUAL_OUTPUT = "visual_output"  # reserved, not wired
+    VISUAL_OUTPUT = "visual_output"

@@ -176,3 +176,64 @@ def probe_image_limit(provider: Dict[str, object]) -> Optional[int]:
     except Exception as exc:
         logger.warning("[VisionProbe] image limit probe failed: %s", exc)
         return None
+
+
+_VIDEO_COLOUR_PROMPT = (
+    'What colours does this video show, in order? Respond with ONLY the colour names '
+    f'separated by commas. {_BARE_ANSWER}'
+)
+
+_VIDEO_COUNT_PROMPT = (
+    'How many videos are in this message? Start your answer with the number of videos as a digit.'
+)
+
+
+def probe_video_limit(provider: Dict[str, object]) -> int:
+    try:
+        from services.file_mapper_service import FileMapperService
+        from services import vision_service
+
+        asset_path = FileMapperService.get_backend_path('vision', 'video-test.mp4')
+        with open(asset_path, 'rb') as fh:
+            clip_bytes = fh.read()
+        config = vision_service.build_vision_config(provider)
+        name = safe(provider.get('name'))
+        clip: Tuple[bytes, str] = (clip_bytes, 'video/mp4')
+        try:
+            reply = vision_service.send_images_with_config(
+                config, [clip], _VIDEO_COLOUR_PROMPT,
+            )
+        except Exception as exc:
+            logger.warning(
+                "[VisionProbe] name=%s video colour raised: %s", name, safe(str(exc)),
+            )
+            return 0
+        quality = normalise_answer(reply or '') == 'red green blue'
+        logger.info(
+            "[VisionProbe] name=%s video colour answer=%r pass=%s",
+            name, safe((reply or '')[:80]), quality,
+        )
+        if not quality:
+            return 0
+        for count in (5, 4, 3, 2):
+            try:
+                reply = vision_service.send_images_with_config(
+                    config, [clip] * count, _VIDEO_COUNT_PROMPT,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "[VisionProbe] name=%s videos=%d raised: %s",
+                    name, count, safe(str(exc)),
+                )
+                continue
+            passed = _first_integer(reply) == count
+            logger.info(
+                "[VisionProbe] name=%s videos=%d answer=%r pass=%s",
+                name, count, safe((reply or '')[:80]), passed,
+            )
+            if passed:
+                return count
+        return 1
+    except Exception as exc:
+        logger.warning("[VisionProbe] video limit probe failed: %s", exc)
+        return 0

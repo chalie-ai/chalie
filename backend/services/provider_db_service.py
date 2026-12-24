@@ -12,7 +12,7 @@ from services.provider_api import DEFAULT_WINDOW_CAP, MAX_CONTEXT_WINDOW
 logger = logging.getLogger(__name__)
 
 PROVIDER_IN_USE_MSG = (
-    "This provider is in use as the main, vision, or delegate provider and "
+    "This provider is in use as the main, vision, video, or delegate provider and "
     "cannot be deleted. Clear or reassign that role first."
 )
 
@@ -33,6 +33,10 @@ def effective_image_limit(row: Dict[str, object]) -> int:
     if limit is not None:
         return cast(int, limit)
     return 1 if row.get("supports_vision") else 0
+
+
+def effective_video_limit(row: Dict[str, object]) -> int:
+    return cast(int, row.get("video_limit") or 0)
 
 
 class ProviderDbService:
@@ -66,6 +70,7 @@ class ProviderDbService:
             "timeout": provider.timeout,
             "supports_vision": bool(provider.supports_vision),
             "image_limit": provider.image_limit,
+            "video_limit": provider.video_limit,
             "context_window": provider.context_window,
         }
         if provider.api_key:
@@ -94,6 +99,7 @@ class ProviderDbService:
                 "timeout": row["timeout"],
                 "supports_vision": bool(cast(int, row["supports_vision"])),
                 "image_limit": row["image_limit"],
+                "video_limit": row["video_limit"],
                 "context_window": row.get("context_window"),
             }
             for row in ProviderModel.list_summaries()
@@ -155,6 +161,7 @@ class ProviderDbService:
 
         vision: int
         image_limit: Optional[int]
+        video_limit: int
         if platform == 'codex_cli' or (self._requires_key(platform) and not api_key_val):
             logger.warning(
                 "[Provider] Skipping vision probe on create for '%s' — "
@@ -162,9 +169,9 @@ class ProviderDbService:
                 safe(data.get('name')),
                 "codex_cli is chat-only" if platform == 'codex_cli' else "no api_key available",
             )
-            vision, image_limit = 0, 0
+            vision, image_limit, video_limit = 0, 0, 0
         else:
-            from services.vision_probe import probe_image_limit, probe_provider
+            from services.vision_probe import probe_image_limit, probe_provider, probe_video_limit
             probe_config = {
                 'platform': data.get('platform', ''),
                 'model': default_model,
@@ -175,6 +182,7 @@ class ProviderDbService:
             quality = probe_provider(probe_config)
             vision = 1 if quality else 0
             image_limit = probe_image_limit(probe_config) if quality else 0
+            video_limit = probe_video_limit(probe_config)
 
         context_window = data.get("context_window")
         if context_window is not None:
@@ -196,6 +204,7 @@ class ProviderDbService:
                 timeout=data.get("timeout", 120),
                 supports_vision=vision,
                 image_limit=image_limit,
+                video_limit=video_limit,
                 context_window=context_window,
             ).save()
         new_id = provider.id
@@ -240,6 +249,7 @@ class ProviderDbService:
                 if eff_platform == 'codex_cli':
                     updates["supports_vision"] = 0
                     updates["image_limit"] = 0
+                    updates["video_limit"] = 0
                 elif self._requires_key(eff_platform) and not eff_api_key:
                     logger.warning(
                         "[Provider] Skipping vision re-probe for id=%s — no api_key available",
@@ -247,8 +257,9 @@ class ProviderDbService:
                     )
                     updates["supports_vision"] = 0
                     updates["image_limit"] = 0
+                    updates["video_limit"] = 0
                 else:
-                    from services.vision_probe import probe_image_limit, probe_provider
+                    from services.vision_probe import probe_image_limit, probe_provider, probe_video_limit
                     probe_config = {
                         'platform': eff_platform, 'model': eff_model,
                         'api_key': eff_api_key, 'host': eff_host,
@@ -257,6 +268,7 @@ class ProviderDbService:
                     quality = probe_provider(probe_config)
                     updates["supports_vision"] = 1 if quality else 0
                     updates["image_limit"] = probe_image_limit(probe_config) if quality else 0
+                    updates["video_limit"] = probe_video_limit(probe_config)
 
                 if "context_window" not in data:
                     probed = self._probe_context_window(
@@ -268,6 +280,7 @@ class ProviderDbService:
             elif eff_platform == 'codex_cli':
                 updates["supports_vision"] = 0
                 updates["image_limit"] = 0
+                updates["video_limit"] = 0
 
         if "api_key" in data:
             if data["api_key"] is None:
@@ -371,11 +384,12 @@ class ProviderDbService:
         role_by_key = {
             'selected_provider_id': 'main',
             'vision_provider_id': 'vision',
+            'video_provider_id': 'video',
             'delegate_provider_id': 'delegate',
         }
         rows = Setting.filter_in(
             "key",
-            ['selected_provider_id', 'vision_provider_id', 'delegate_provider_id'],
+            ['selected_provider_id', 'vision_provider_id', 'video_provider_id', 'delegate_provider_id'],
         ).select("key", "value")
         assigned = set()
         for row in rows:
@@ -392,7 +406,7 @@ class ProviderDbService:
                     "provider roles", key, safe(value)
                 )
                 continue
-        return [role for role in ('main', 'vision', 'delegate') if role in assigned]
+        return [role for role in ('main', 'vision', 'video', 'delegate') if role in assigned]
 
     def delete_provider(self, provider_id: int) -> bool:
         from models.account_provider import AccountProvider  # noqa: PLC0415
@@ -471,6 +485,39 @@ class ProviderDbService:
                 Setting.set(
                     'vision_provider_id', str(provider_id), 'int',
                     'ID of the provider used for image understanding',
+                )
+
+    def _resolve_video_provider(self) -> tuple[Optional[Dict[str, object]], str]:
+        value = Setting.get_value('video_provider_id')
+        if value:
+            try:
+                pid = int(value)
+                provider = self.get_provider_by_id(pid)
+                if provider and effective_video_limit(provider) > 0:
+                    return provider, 'explicit'
+            except (ValueError, TypeError):
+                pass
+        selected = self.get_selected_provider()
+        if selected and effective_video_limit(selected) > 0:
+            return selected, 'auto'
+        return None, 'none'
+
+    def get_video_provider(self) -> Optional[Dict[str, object]]:
+        provider, _ = self._resolve_video_provider()
+        return provider
+
+    def get_video_provider_status(self) -> Dict[str, object]:
+        provider, source = self._resolve_video_provider()
+        return {'provider': provider, 'source': source}
+
+    def set_video_provider(self, provider_id: Optional[int]) -> None:
+        with Database.transaction():
+            if provider_id is None:
+                Setting.delete_key('video_provider_id')
+            else:
+                Setting.set(
+                    'video_provider_id', str(provider_id), 'int',
+                    'ID of the provider used for video understanding',
                 )
 
     def _resolve_delegate_provider(self) -> tuple[Optional[Dict[str, object]], str]:

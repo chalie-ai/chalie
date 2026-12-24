@@ -34,6 +34,7 @@ from .actions.providers.catalog import ProviderCatalog
 from .actions.providers.delegate import ProviderDelegate
 from .actions.providers.list_models import ProviderListModels
 from .actions.providers.selected import ProviderSelected
+from .actions.providers.video import ProviderVideo
 from .actions.providers.vision import ProviderVision
 from .actions.scheduler.turns import SchedulerTurns
 from .actions.settings.auto_archive import AutoArchiveAction
@@ -131,6 +132,7 @@ ROUTES: tuple[Endpoint, ...] = (
     ProviderDelegate("providers", "delegate"),
     ProviderListModels("providers", "list-models"),
     ProviderSelected("providers", "selected"),
+    ProviderVideo("providers", "video"),
     ProviderVision("providers", "vision"),
 
     Scheduler("scheduler"),

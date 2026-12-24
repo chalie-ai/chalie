@@ -109,6 +109,15 @@ class ProviderService:
         row = ProviderDbService().get_provider_by_id(provider_id)
         return effective_image_limit(row) if row else 0
 
+    def video_limit(self) -> int:
+        from services.provider_db_service import ProviderDbService, effective_video_limit  # noqa: PLC0415
+
+        provider_id = self._select(self.mp.provider_type()).get("id")
+        if not isinstance(provider_id, int):
+            return 0
+        row = ProviderDbService().get_provider_by_id(provider_id)
+        return effective_video_limit(row) if row else 0
+
     def resolve_thinking_mode(self) -> str | None:
         return cast(
             "str | None",
@@ -134,6 +143,11 @@ class ProviderService:
             if not vision:
                 raise RuntimeError("VISION type requested but no vision provider configured")
             return dict(vision)
+        if provider_type is ProviderType.VIDEO:
+            video = ProviderDbService().get_video_provider()
+            if not video:
+                raise RuntimeError("VIDEO type requested but no video provider configured")
+            return dict(video)
         if provider_type is ProviderType.DELEGATE:
             delegate = ProviderDbService().get_delegate_provider()
             if not delegate:

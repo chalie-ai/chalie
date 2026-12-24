@@ -27,6 +27,7 @@ class ProcessorConfig(ABC):
     BROADCASTS_STATE: ClassVar[bool] = False
     thinking_mode: ClassVar[str | None] = None
     uses_vision_provider: ClassVar[bool] = False
+    uses_video_provider: ClassVar[bool] = False
     uses_delegate_provider: ClassVar[bool] = False
     caches_prefix: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = False

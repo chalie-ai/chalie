@@ -1002,6 +1002,8 @@ class MessageProcessor:
         )
 
     def provider_type(self) -> ProviderType:
+        if self.config.uses_video_provider:
+            return ProviderType.VIDEO
         if self.config.uses_vision_provider:
             return ProviderType.VISION
         if self.config.uses_delegate_provider:

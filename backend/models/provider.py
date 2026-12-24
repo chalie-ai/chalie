@@ -19,6 +19,7 @@ class Provider(Model):
         "timeout",
         "supports_vision",
         "image_limit",
+        "video_limit",
         "context_window",
         "created_at",
         "updated_at",
@@ -33,6 +34,7 @@ class Provider(Model):
     timeout: int
     supports_vision: int
     image_limit: int | None
+    video_limit: int | None
     context_window: int | None
     created_at: str
     updated_at: str
@@ -46,7 +48,7 @@ class Provider(Model):
         cursor = cls._bound_connection().execute(
             "SELECT id, name, platform, model, host, "
             "(api_key IS NOT NULL) AS has_api_key, "
-            "dimensions, timeout, supports_vision, image_limit, context_window "
+            "dimensions, timeout, supports_vision, image_limit, video_limit, context_window "
             "FROM providers ORDER BY name"
         )
         return [dict(row) for row in cursor.fetchall()]

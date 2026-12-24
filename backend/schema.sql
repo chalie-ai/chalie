@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS providers (
     timeout INTEGER DEFAULT 120,
     supports_vision INTEGER DEFAULT 0,
     image_limit INTEGER,
+    video_limit INTEGER,
     context_window INTEGER,
     created_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now'))
