@@ -71,19 +71,21 @@ def vision_failed(cause: object, hint: str | None = None) -> ToolResult:
     return ToolResult.err(f"Vision is currently experiencing issues; {cause}", code="vision-failed", hint=hint)
 
 
-def video_worded(result: ToolResult) -> ToolResult:
+def video_worded(result: ToolResult, path: str) -> ToolResult:
     if result.status != "error" or result.code == "vision-failed":
         return result
     body = result.body
     return replace(
         result,
-        body=_as_video(body) if isinstance(body, str) else body,
-        hint=_as_video(result.hint) if result.hint else result.hint,
+        body=_as_video(body, path) if isinstance(body, str) else body,
+        hint=_as_video(result.hint, path) if result.hint else result.hint,
     )
 
 
-def _as_video(text: str) -> str:
-    return text.replace("image", "video").replace("Image", "Video")
+def _as_video(text: str, path: str) -> str:
+    return path.join(
+        part.replace("image", "video").replace("Image", "Video") for part in text.split(path)
+    )
 
 
 def _note(fitted: str, image_path: str, max_side: int) -> str:
@@ -166,7 +168,7 @@ class VisionNative(Ability[VisionParamsBag]):
         ]
 
     def get_search_tooltip(self) -> str:
-        return "read & see image contents"
+        return "read & see image or video contents"
 
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
@@ -247,14 +249,13 @@ class VisionAgent(Ability[VisionParamsBag]):
             "read the text from this screenshot",
             "what does the chart in this image show",
             "is there a person in this picture",
-            "what colour is the car in the image",
             "transcribe the handwriting in this scan",
             "what product is shown in this photo",
             "what happens in this video",
         ]
 
     def get_search_tooltip(self) -> str:
-        return "read & see image contents"
+        return "read & see image or video contents"
 
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS

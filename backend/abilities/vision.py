@@ -83,4 +83,4 @@ class VisionAbility(Ability[VisionParamsBag]):
             impl = VisionNative(mp) if native else VisionAgent(mp)
         impl.tool_call_id = self.tool_call_id
         result = impl.run(params)
-        return video_worded(result) if video else result
+        return video_worded(result, params.image) if video else result
