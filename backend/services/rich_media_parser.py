@@ -99,14 +99,19 @@ def rich_segment(
     }
 
 
-def latest_per_object(calls: list[dict[str, object]]) -> list[dict[str, object]]:
+def latest_per_object(calls: list[dict[str, object]], placed: set[int]) -> list[dict[str, object]]:
     latest: dict[tuple[str, object], dict[str, object]] = {}
     for call in calls:
-        tool_name = cast("str", call["tool_name"])
-        card = call["card"]
-        object_id = _card_object_id(tool_name, card)
-        latest[(tool_name, card if object_id is None else object_id)] = call
-    return list(latest.values())
+        latest[_object_key(call)] = call
+    placed_keys = {_object_key(call) for call in calls if cast("int", call["id"]) in placed}
+    return [call for call in latest.values() if _object_key(call) not in placed_keys]
+
+
+def _object_key(call: dict[str, object]) -> tuple[str, object]:
+    tool_name = cast("str", call["tool_name"])
+    card = call["card"]
+    object_id = _card_object_id(tool_name, card)
+    return (tool_name, card if object_id is None else object_id)
 
 
 def _card_object_id(tool_name: str, card: object) -> str | int | None:

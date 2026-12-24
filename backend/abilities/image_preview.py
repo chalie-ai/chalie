@@ -29,6 +29,7 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.file_path,)}
     NAME: ClassVar[str] = "image_preview"
     CARD_INSTRUCTION: ClassVar[str] = "Put <span id='{tag}'>your one line about the picture</span> in your reply where the picture goes."
+    CARD_TAG_OPTIONAL: ClassVar[bool] = True
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.MEDIA
 
     PARAMS: ClassVar[type[ParamBag] | None] = ImagePreviewParamsBag

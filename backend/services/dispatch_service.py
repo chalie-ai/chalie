@@ -176,7 +176,7 @@ class DispatchService:
         if tr.rich is not None and self.mp.config.RENDERS_CARDS:
             if ability.CARD_INSTRUCTION:
                 ordinal = self._next_ordinal(tool_name)
-            else:
+            if not ability.CARD_INSTRUCTION or ability.CARD_TAG_OPTIONAL:
                 card = json.dumps(tr.rich, ensure_ascii=False, separators=(",", ":"))
 
         state = ToolCall.ERROR if tr.status == "error" else ToolCall.DONE
