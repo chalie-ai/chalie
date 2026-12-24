@@ -18,6 +18,7 @@ from typing import ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
+from abilities._vision_impl import vision_failed
 from abilities.image_preview import ImagePreviewAbility
 from configs.enums.param_key import Keys
 from contracts.params.image_search_params_bag import ImageSearchParamsBag
@@ -102,11 +103,7 @@ class ImageSearchAbility(Ability[ImageSearchParamsBag]):
             checked, degraded, skipped = self._verify(query, results)
         except Exception as exc:  # noqa: BLE001 — vision provider failure, surfaced not swallowed
             logger.exception("[IMAGE_SEARCH] vision verification failed")
-            return ToolResult.err(
-                f"Vision is currently experiencing issues; {exc}",
-                code="vision-failed",
-                hint="check the vision provider in the brain interface or try again",
-            )
+            return vision_failed(exc, hint="check the vision provider in the brain interface or try again")
 
         lines: list[str] = [f"Found {len(checked)} image(s) for \"{query}\":"]
         for idx, result in enumerate(checked, start=1):

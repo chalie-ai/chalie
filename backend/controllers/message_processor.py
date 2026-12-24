@@ -30,7 +30,9 @@ from abilities.message_parent import MessageParentAbility, ended_on_message_pare
 from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
 from abilities._result import ToolResult, download
+from abilities._vision_impl import vision_failed
 from abilities.read import ReadAbility
+from abilities.vision import VisionAbility
 from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
@@ -229,6 +231,7 @@ class MessageProcessor:
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
         self._pending_images: list[tuple[str, dict[str, str]]] = []
+        self._media_calls: dict[str, int] = {}
         self._turn_image_limit: int | None = None
         self._turn_video_limit: int | None = None
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
@@ -793,6 +796,57 @@ class MessageProcessor:
         )
         return True
 
+    def _fail_fresh_looks(self, failure: Exception) -> bool:
+        failed: list[str] = []
+        doomed: list[dict[str, object]] = []
+        for message in self._conversation:
+            images = message.get("images")
+            if not isinstance(images, list) or not images:
+                continue
+            labels = self._labels(message, images)
+            fresh_list = [index for index, label in enumerate(labels) if label in self._media_calls]
+            if not fresh_list:
+                continue
+            fresh = set(fresh_list)
+            failed.extend(labels[index] for index in fresh_list)
+            drop = {
+                _IN_CONTEXT[_kind(cast("dict[str, str]", images[index]))].format(label=labels[index])
+                for index in fresh_list
+            }
+            content = message.get("content")
+            if isinstance(content, str):
+                message["content"] = "\n".join(
+                    line for line in content.split("\n") if line not in drop
+                )
+            kept = [index for index in range(len(images)) if index not in fresh]
+            if kept:
+                message["images"] = [images[index] for index in kept]
+                message["image_labels"] = [labels[index] for index in kept]
+            else:
+                del message["images"]
+                message.pop("image_labels", None)
+            remaining = message.get("content")
+            if not message.get("images") and isinstance(remaining, str) and not remaining.strip():
+                doomed.append(message)
+        if not failed:
+            return False
+        self._conversation = [
+            message for message in self._conversation if not any(message is gone for gone in doomed)
+        ]
+        cause = failure.__cause__ or failure
+        rendered = self.dispatch_service._render(VisionAbility.NAME, vision_failed(cause))
+        for label in failed:
+            original = self.tool_call_service.fail(self._media_calls.pop(label), rendered)
+            for message in self._conversation:
+                content = message.get("content")
+                if isinstance(content, str) and original in content:
+                    message["content"] = content.replace(original, rendered)
+        logger.warning(
+            "[MessageProcessor] turn %s: the request carrying %s freshly attached file(s) failed (%s) — failing their vision calls and re-sending the step",
+            self.turn_id, len(failed), cause,
+        )
+        return True
+
     def _recover_context(self, limit: ContextLimit) -> None:
         if TurnCompactionService.foldable_calls(self):
             logger.warning(
@@ -880,7 +934,12 @@ class MessageProcessor:
                 self._recover_context(limit)
                 self._context_occupied = None
                 continue
+            except (ProviderRetriesExhaustedError, VideoNotAccepted) as failure:
+                if not self._fail_fresh_looks(failure):
+                    raise
+                continue
             self._context_limit_hits = 0
+            self._media_calls.clear()
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
             return response
@@ -1110,10 +1169,12 @@ class MessageProcessor:
     def queue_follow_on(self, name: str, params: dict[str, object]) -> None:
         self._follow_ons.append((name, params))
 
-    def attach_image(self, label: str, path: str, mime_type: str) -> None:
+    def attach_image(self, label: str, path: str, mime_type: str, call_id: int | None) -> None:
         with open(path, "rb") as fh:
             data = base64.b64encode(fh.read()).decode()
         self._pending_images.append((label, {"data": data, "mime_type": mime_type}))
+        if call_id is not None:
+            self._media_calls[label] = call_id
 
     def image_limit(self) -> int:
         if self._turn_image_limit is None:

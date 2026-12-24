@@ -66,6 +66,10 @@ def watches_video(mp: "MessageProcessor | None") -> bool:
     return ProviderDbService().get_video_provider() is not None
 
 
+def vision_failed(cause: object, hint: str | None = None) -> ToolResult:
+    return ToolResult.err(f"Vision is currently experiencing issues; {cause}", code="vision-failed", hint=hint)
+
+
 def _note(fitted: str, image_path: str, max_side: int) -> str:
     from PIL import Image  # noqa: PLC0415
 
@@ -157,7 +161,7 @@ class VisionNative(Ability[VisionParamsBag]):
         video_mime = video_media_type(params.image)
         if video_mime is not None:
             label = f"vision call {self.tool_call_id}: {params.image}"
-            cast("MessageProcessor", self.mp).attach_image(label, params.image, video_mime)
+            cast("MessageProcessor", self.mp).attach_image(label, params.image, video_mime, self.tool_call_id)
             return ToolResult.ok(
                 f'The video {params.image} is attached to your next step as "{label}".'
             )
@@ -178,7 +182,7 @@ class VisionNative(Ability[VisionParamsBag]):
         fitted = _fit(pdf, image_path)
         label = f"vision call {self.tool_call_id}: {image_path}"
         mp = cast("MessageProcessor", self.mp)
-        mp.attach_image(label, fitted, image_media_type(fitted) or mime)
+        mp.attach_image(label, fitted, image_media_type(fitted) or mime, self.tool_call_id)
         return ToolResult.ok(
             f"The image {image_path} is attached to your next step as \"{label}\"."
             + _fit_note(pdf, fitted, image_path),
@@ -278,11 +282,7 @@ class VisionAgent(Ability[VisionParamsBag]):
             description = ImageDescription(fitted, instructions, mp.config.user_id).get_value()
         except Exception as exc:  # noqa: BLE001
             logger.exception("[VISION] describe failed")
-            return ToolResult.err(
-                f"Vision is currently experiencing issues; {exc}",
-                code="vision-failed",
-                hint="check the vision provider in the brain interface or try again",
-            )
+            return vision_failed(exc, hint="check the vision provider in the brain interface or try again")
 
         note = "" if video else _fit_note(pdf, fitted, image_path)
         return ToolResult.ok(description + note)
