@@ -9,6 +9,7 @@ export interface Provider {
   host: string | null;
   supports_vision: boolean;
   image_limit: number;
+  video_limit: number;
   attach_limit: number;
   decrypt_failed?: boolean;
   role?: string | null;
@@ -88,6 +89,18 @@ export const providers = {
 
   async setVision(providerId: number | null): Promise<ProviderRole> {
     const res = await api.post<SingleEnvelope<ProviderRole>>('/api/providers/vision', {
+      provider_id: providerId,
+    });
+    return res.result;
+  },
+
+  async getVideo(): Promise<ProviderRole> {
+    const res = await api.get<SingleEnvelope<ProviderRole>>('/api/providers/video');
+    return res.result;
+  },
+
+  async setVideo(providerId: number | null): Promise<ProviderRole> {
+    const res = await api.post<SingleEnvelope<ProviderRole>>('/api/providers/video', {
       provider_id: providerId,
     });
     return res.result;

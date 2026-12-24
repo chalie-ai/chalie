@@ -20,6 +20,8 @@ const loadError = ref('');
 const selectedId = ref<number | null>(null);
 const visionId = ref<number | null>(null);
 const visionSource = ref('none');
+const videoId = ref<number | null>(null);
+const videoSource = ref('none');
 const delegateId = ref<number | null>(null);
 const delegateSource = ref('none');
 const roleError = ref('');
@@ -69,16 +71,19 @@ function onBack(): void {
 async function load(): Promise<void> {
   loadError.value = '';
   try {
-    const [provRes, selRes, visRes, delRes] = await Promise.all([
+    const [provRes, selRes, visRes, vidRes, delRes] = await Promise.all([
       providers.list(),
       providers.getSelected(),
       providers.getVision(),
+      providers.getVideo(),
       providers.getDelegate(),
     ]);
     providerList.value = provRes;
     selectedId.value = selRes.provider ? selRes.provider.id : null;
     visionId.value = visRes.provider ? visRes.provider.id : null;
     visionSource.value = visRes.source || 'none';
+    videoId.value = vidRes.provider ? vidRes.provider.id : null;
+    videoSource.value = vidRes.source || 'none';
     delegateId.value = delRes.provider ? delRes.provider.id : null;
     delegateSource.value = delRes.source || 'none';
   } catch (e: unknown) {
@@ -105,6 +110,7 @@ function roleLabels(id: number): string[] {
   const labels: string[] = [];
   if (id === selectedId.value) labels.push('Main');
   if (visionSource.value === 'explicit' && id === visionId.value) labels.push('Vision');
+  if (videoSource.value === 'explicit' && id === videoId.value) labels.push('Video');
   if (delegateSource.value === 'explicit' && id === delegateId.value) labels.push('Delegate');
   return labels;
 }
@@ -128,6 +134,18 @@ async function onSetVision(value: string): Promise<void> {
     visionSource.value = res.source || (pid == null ? 'auto' : 'explicit');
   } catch (e: unknown) {
     roleError.value = apiErrorMessage(e, 'Failed to set vision provider');
+  }
+}
+
+async function onSetVideo(value: string): Promise<void> {
+  const pid = value === '' ? null : Number(value);
+  roleError.value = '';
+  try {
+    const res = await providers.setVideo(pid);
+    videoId.value = res.provider ? res.provider.id : null;
+    videoSource.value = res.source || (pid == null ? 'auto' : 'explicit');
+  } catch (e: unknown) {
+    roleError.value = apiErrorMessage(e, 'Failed to set video provider');
   }
 }
 
@@ -252,11 +270,14 @@ function backToList(): void {
         :selected-id="selectedId"
         :vision-id="visionId"
         :vision-source="visionSource"
+        :video-id="videoId"
+        :video-source="videoSource"
         :delegate-id="delegateId"
         :delegate-source="delegateSource"
         :error="roleError"
         @set-main="onSetMain"
         @set-vision="onSetVision"
+        @set-video="onSetVideo"
         @set-delegate="onSetDelegate"
       />
     </template>

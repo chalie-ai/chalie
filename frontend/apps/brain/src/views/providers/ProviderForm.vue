@@ -10,7 +10,7 @@ import type {
 } from '../../api/providers';
 import { providers } from '../../api/providers';
 import { apiErrorMessage } from '../../api/http';
-import { eyeTitle, formatTokens } from './format';
+import { eyeTitle, formatTokens, videoTitle } from './format';
 import InfoTip from '../../ui/InfoTip.vue';
 import ProviderLogo from './ProviderLogo.vue';
 
@@ -310,6 +310,14 @@ async function doDelete(): Promise<void> {
         <Icon name="eye" :size="16" :class="{ 'pv-edit-vision--off': !editing.supports_vision }" />
         {{ eyeTitle(editing) }}
       </span>
+      <span class="pv-edit-video" :title="videoTitle(editing)">
+        <Icon
+          name="play"
+          :size="16"
+          :class="{ 'pv-edit-video--off': editing.video_limit <= 0 }"
+        />
+        {{ videoTitle(editing) }}
+      </span>
       <span v-if="editing.decrypt_failed" class="pv-edit-warn">
         <Icon name="triangle-alert" :size="16" />
         Key can’t be read. Enter it again.
@@ -551,6 +559,16 @@ async function doDelete(): Promise<void> {
 }
 
 .pv-edit-vision--off {
+  opacity: 0.4;
+}
+
+.pv-edit-video {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pv-edit-video--off {
   opacity: 0.4;
 }
 

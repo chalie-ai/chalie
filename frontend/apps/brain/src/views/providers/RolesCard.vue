@@ -7,6 +7,8 @@ const props = defineProps<{
   selectedId: number | null;
   visionId: number | null;
   visionSource: string;
+  videoId: number | null;
+  videoSource: string;
   delegateId: number | null;
   delegateSource: string;
   error: string;
@@ -15,6 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   setMain: [value: string];
   setVision: [value: string];
+  setVideo: [value: string];
   setDelegate: [value: string];
 }>();
 
@@ -28,6 +31,16 @@ const visionSelectValue = computed(() => {
   return '';
 });
 
+const videoCapable = computed(() => props.providers.filter((p) => p.video_limit > 0));
+
+const videoSelectValue = computed(() => {
+  if (props.videoSource === 'explicit' && props.videoId != null) {
+    const p = props.providers.find((x) => x.id === props.videoId);
+    if (p && p.video_limit > 0) return String(p.id);
+  }
+  return '';
+});
+
 const delegateSelectValue = computed(() =>
   props.delegateSource === 'explicit' && props.delegateId != null ? String(props.delegateId) : '',
 );
@@ -36,10 +49,11 @@ const mainSelectValue = computed(() =>
   props.selectedId != null ? String(props.selectedId) : '',
 );
 
-function onRoleChange(event: Event, kind: 'main' | 'vision' | 'delegate'): void {
+function onRoleChange(event: Event, kind: 'main' | 'vision' | 'video' | 'delegate'): void {
   const el = event.target as HTMLSelectElement;
   if (kind === 'main') emit('setMain', el.value);
   else if (kind === 'vision') emit('setVision', el.value);
+  else if (kind === 'video') emit('setVideo', el.value);
   else emit('setDelegate', el.value);
   void nextTick(() => {
     el.value =
@@ -47,7 +61,9 @@ function onRoleChange(event: Event, kind: 'main' | 'vision' | 'delegate'): void 
         ? mainSelectValue.value
         : kind === 'vision'
           ? visionSelectValue.value
-          : delegateSelectValue.value;
+          : kind === 'video'
+            ? videoSelectValue.value
+            : delegateSelectValue.value;
   });
 }
 </script>
@@ -77,6 +93,18 @@ function onRoleChange(event: Event, kind: 'main' | 'vision' | 'delegate'): void 
       >
         <option value="">Use main provider</option>
         <option v-for="p in visionCapable" :key="p.id" :value="p.id">{{ p.name }}</option>
+      </select>
+    </div>
+    <div class="pv-role-row">
+      <div class="pv-role-name">Video</div>
+      <div class="pv-role-sub">Watches videos. Only providers that passed the video check are listed.</div>
+      <select
+        aria-label="Video provider"
+        :value="videoSelectValue"
+        @change="onRoleChange($event, 'video')"
+      >
+        <option value="">Use main provider</option>
+        <option v-for="p in videoCapable" :key="p.id" :value="p.id">{{ p.name }}</option>
       </select>
     </div>
     <div class="pv-role-row">
