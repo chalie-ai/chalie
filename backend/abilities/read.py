@@ -12,6 +12,7 @@ from contracts.params.read_params_bag import ReadParamsBag
 from exceptions import (
     NoTextContent,
     NotAFile,
+    NotText,
     SourceIsImage,
     SystemPathBlocked,
 )
@@ -123,6 +124,8 @@ class ReadAbility(Ability[ReadParamsBag]):
                 hint=f"use the {VisionAbility.NAME} tool to see it",
                 source=source,
             )
+        except NotText as e:
+            return ToolResult.err(str(e), code="not-text", source=source)
         except NoTextContent as e:
             return ToolResult.err(str(e), code="no-text-content", source=source)
 

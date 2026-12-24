@@ -6,17 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""ImagePreviewAbility — show one image to the user as a rich card.
-
-Takes a local path or a direct http(s) URL. A URL is handed straight to the
-browser as an ``<img src>``: it is already fetchable from where the picture is
-being looked at, so copying it through this process would buy nothing and cost a
-download. A local file is proved to be an image by its BYTES and then served by
-the existing attachment route — in place when it already lives under the
-documents root, otherwise copied in by the same ``FileParserService.place`` every
-chat attachment goes through, so the card survives the source moving.
-"""
-
 from __future__ import annotations
 
 import os
@@ -29,22 +18,18 @@ from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.image_preview_params_bag import ImagePreviewParamsBag
 from contracts.params.param_bag import ParamBag
+from services.attachment_store import AttachmentStore
 from services.file_mapper_service import FileMapperService
 from services.file_parser_service import FileParserService
 from tools.image_preview.sniff import sniff_image
 
-_SNIFF_BYTES = 512  # covers every signature, including an SVG prolog
+_SNIFF_BYTES = 512
 _SUBTITLE_WORD_LIMIT = 8
 
 
 class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
-    # Action-less single-purpose tool: the dispatcher pre-gate rejects a MISSING
-    # or empty file_path as code=missing-params before run() is reached.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.file_path,)}
     NAME: ClassVar[str] = "image_preview"
-    # Media, not Conversation History — that heading is where the transcript
-    # retrieval tools live, and a model hunting for "how do I show a picture"
-    # would never look under it.
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.MEDIA
 
     PARAMS: ClassVar[type[ParamBag] | None] = ImagePreviewParamsBag
@@ -104,9 +89,6 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
     def run(self, params: ImagePreviewParamsBag) -> ToolResult:
         source = params.file_path.strip()
 
-        # A remote image is rendered from its own URL — the browser fetches it,
-        # nothing is downloaded, sniffed or stored here. An <img> renders images
-        # and nothing else, so there is no byte gate to run on bytes we never hold.
         if source.lower().startswith(("http://", "https://")):
             return self._card(source, self._url_name(source), params.subtitle)
 
@@ -115,9 +97,6 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
             return resolved
         path, name = resolved
 
-        # THE GATE. image_preview is INTERNAL — it bypasses the policy layer on
-        # every channel — so this content check is the only thing stopping a
-        # non-image server file being copied into the served store. Bytes only.
         with open(path, "rb") as handle:
             head = handle.read(_SNIFF_BYTES)
         if sniff_image(head) is None:
@@ -131,12 +110,6 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
 
     @staticmethod
     def _card(url: str, name: str, subtitle: str | None) -> ToolResult:
-        """Build the one success shape: the rich card, plus what the model is told.
-
-        The caption is clamped to eight words and MARKED via
-        ``subtitle_truncated`` — decoration sized to the card, cut loudly rather
-        than dropped.
-        """
         caption, truncated = truncate(
             subtitle or "", _SUBTITLE_WORD_LIMIT, words=True, suffix="…"
         )
@@ -151,7 +124,6 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
 
     @staticmethod
     def _resolve_local(source: str) -> tuple[str, str] | ToolResult:
-        """Resolve a local path to (realpath, display name), or an error result."""
         path = os.path.realpath(os.path.expanduser(source))
         if not os.path.isfile(path):
             return ToolResult.err(
@@ -163,19 +135,13 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
 
     @staticmethod
     def _url_name(url: str) -> str:
-        """Best-effort filename for a URL, for the card's alt text."""
         return os.path.basename(unquote(urlparse(url).path)) or "image"
 
     @staticmethod
     def _land(path: str) -> str:
-        """Return the documents-root-relative path the preview route serves.
-
-        The route only ever serves what is under the documents root, so a file
-        from elsewhere on disk is copied in by the SAME primitive chat
-        attachments use — no second notion of a servable file, and no bespoke
-        copier to keep in step with it. A file already inside the root is served
-        in place: copying the user's own file there would duplicate it to no end.
-        """
+        held = AttachmentStore.link_of(path)
+        if held is not None:
+            return held
         if not FileMapperService.validate_document_path(path):
             path = FileParserService().place(path)
         root = str(FileMapperService.get_documents_path())

@@ -32,6 +32,7 @@ _KIND_CHALIE_DB = "chalie_db"
 _KIND_MCP_TOOLS = "mcp_tools"
 _KIND_SECURE = "secure"
 _KIND_DOCUMENTS = "documents"
+_KIND_ATTACHMENTS = "attachments"
 _KIND_SKILLS = "skills"
 _KIND_VERSION = "version"
 
@@ -39,7 +40,7 @@ _SINGLE_FILE_DB_KINDS = (_KIND_CHALIE_DB, _KIND_MCP_TOOLS)
 
 _SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm")
 
-_TREE_KINDS = (_KIND_SECURE, _KIND_DOCUMENTS, _KIND_SKILLS)
+_TREE_KINDS = (_KIND_SECURE, _KIND_DOCUMENTS, _KIND_ATTACHMENTS, _KIND_SKILLS)
 
 _KNOWN_KINDS = frozenset((*_SINGLE_FILE_DB_KINDS, _KIND_VERSION, *_TREE_KINDS))
 
@@ -74,6 +75,7 @@ class SnapshotService:
         roots = {
             _KIND_SECURE: self._fm.get_secure_dir(),
             _KIND_DOCUMENTS: self._fm.get_documents_path(),
+            _KIND_ATTACHMENTS: self._fm.get_attachments_path(),
             _KIND_SKILLS: self._fm.get_data_path("skills"),
         }
         return roots[kind]

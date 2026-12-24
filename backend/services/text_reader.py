@@ -79,22 +79,22 @@ class TextReader:
         if not os.access(resolved, os.R_OK):
             raise PermissionError("That file exists but cannot be read (no permission).")
 
-        from services.pdf_image import is_pdf  # noqa: PLC0415
-        from services.text_extractor import detect_mime_type, extract_text
-
-        mime_type = detect_mime_type(resolved)
         from abilities.read import ReadAbility  # noqa: PLC0415
+        from services.file_kind import FileKind  # noqa: PLC0415
+        from services.text_extractor import extract_text  # noqa: PLC0415
 
-        if mime_type.startswith("image/"):
+        kind = FileKind.of(resolved)
+
+        if kind.kind == "image":
             raise SourceIsImage(f"That file is an image, not a text file — {ReadAbility.NAME} cannot see images.")
 
-        if is_pdf(resolved) or mime_type == "application/pdf":
+        if kind.kind == "pdf":
             raise SourceIsImage(
                 f"That file is a PDF — {ReadAbility.NAME} cannot read PDFs; "
                 "the vision tool sees them as one tall image."
             )
 
-        content = extract_text(resolved, mime_type)
+        content = extract_text(resolved)
 
         if not content or not content.strip():
             raise NoTextContent("No text content could be extracted from that file.")

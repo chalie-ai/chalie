@@ -62,6 +62,7 @@ from models.turn_signal import TurnSignal
 from models.transcript import Transcript
 from models.transcript_thinking import TranscriptThinking
 from services.agent_service import AgentService
+from services.attachment_store import AttachmentStore
 from services.compaction_service import CompactionService
 from services.database import Database
 from services.dispatch_service import DispatchService
@@ -235,7 +236,9 @@ class MessageProcessor:
         self.consumed_joins: dict[int, list[Transcript]] = {}
         self.memory_pointers: str = ""
         self.skill_pointers: str = ""
+        self.attachment_block: str = ""
         self._held: tuple[int, list[Callable[[], None]]] | None = None
+        self._renames: list[tuple[str, str]] = []
 
         self.db = Database()
 
@@ -272,11 +275,17 @@ class MessageProcessor:
     def _atomic(self) -> Iterator[None]:
         sends: list[Callable[[], None]] = []
         self._held = (get_ident(), sends)
+        self._renames = []
         try:
             with self.db.transaction():
                 yield
+        except BaseException:
+            for held, filed in self._renames:
+                AttachmentStore.unplace(held, filed)
+            raise
         finally:
             self._held = None
+            self._renames = []
         for emit in sends:
             emit()
 
@@ -376,15 +385,17 @@ class MessageProcessor:
         with mp._atomic():
             sealed = not get_vault_service().is_unlocked()
             agent = AgentService.of_channel(mp.channel)
-            if thread_id > 0:
-                thread = ThreadRow.of(mp.channel, thread_id)
-                if thread is not None and thread.archived:
-                    raise ThreadArchived(mp.channel, thread_id)
+            thread = ThreadRow.of(mp.channel, thread_id) if thread_id > 0 else None
+            if thread is not None and thread.archived:
+                raise ThreadArchived(mp.channel, thread_id)
             busy = _lane_busy(mp.channel, thread_id, config.type_value(), agent, role)
             if busy or sealed or MessageQueue.oldest(mp.channel, thread_id) is not None:
                 queued, idle = True, not busy
+                queued_files = files or []
+                if thread is not None:
+                    queued_files = [mp._place_attachment(path) for path in queued_files]
                 if MessageQueueService.enqueue(
-                    mp.channel, role, thread_id, text, user_id=config.user_id, files=files,
+                    mp.channel, role, thread_id, text, user_id=config.user_id, files=queued_files,
                     tool_call_id=tool_call_id, origin=origin, response_id=response_id,
                 ):
                     mp.push_websocket(TurnSignal.message_queue(mp, thread_id))
@@ -558,15 +569,24 @@ class MessageProcessor:
         )
 
     def _link_files(self, files: list[str]) -> None:
-        import os
-
         from models.transcript_file import TranscriptFile
-        from services.file_mapper_service import FileMapperService
 
-        for rel in files:
-            self._placed_attachments.append(os.path.join(FileMapperService.get_documents_path(), rel))
+        for path in files:
+            link = self._place_attachment(path) if AttachmentStore.is_held(path) else path
+            self._placed_attachments.append(AttachmentStore.locate(link)[0])
             if self.uid is not None:
-                TranscriptFile(transcript_id=self.uid, path=rel).link()
+                TranscriptFile(transcript_id=self.uid, path=link).link()
+
+    def _place_attachment(self, path: str) -> str:
+        thread = ThreadRow.of(self.channel, self.turn_id)
+        if thread is None:
+            raise RuntimeError(
+                f"{self.channel}/{self.turn_id}: no thread row to file an attachment under"
+            )
+        filed = AttachmentStore.place(cast("int", thread.id), path)
+        if filed != path:
+            self._renames.append((path, filed))
+        return filed
 
     def result(self) -> str:
         if self._thread is not None:
@@ -1013,6 +1033,7 @@ class MessageProcessor:
                 self.compaction_service.checkpoint(self.prompt_service.user_prompt())
                 + self.memory_pointers
                 + self.skill_pointers
+                + self.attachment_block
             )
             images: list[dict[str, str]] = []
             labels: list[str] = []
@@ -1237,6 +1258,7 @@ class MessageProcessor:
         self.skill_pointers = (
             self.prompt_service.skill_pointers() if self.config.memory_seed else ""
         )
+        self.attachment_block = self.prompt_service.attachment_block()
         self.active_tools = list(self.config.always_available or [])
         if holds(self.agent):
             self.active_tools.append(MessageParentAbility.NAME)
@@ -1289,58 +1311,22 @@ class MessageProcessor:
         finally:
             self.seeding_turn_zero = False
 
-    @classmethod
-    def place_uploads(cls, paths: list[str]) -> list[str]:
-        import os
-
-        from services.tmp_storage import TMP_PATH_PREFIX
-        from services.file_mapper_service import FileMapperService
-        from services.file_parser_service import FileParserService
-
-        placed: list[str] = []
-        for path in paths:
-            real = os.path.realpath(path)
-            if not real.startswith(TMP_PATH_PREFIX) or not os.path.isfile(real):
-                logger.warning("[MessageProcessor] refusing attachment outside tmp sandbox: %s", path)
-                continue
-            basename = re.sub(r"^chalie_([0-9a-f]{8}_)?", "", os.path.basename(real)) or os.path.basename(real)
-            saved_path = FileParserService().place(real, name=basename, subdir="uploads")
-            try:
-                os.unlink(real)
-            except OSError:
-                logger.warning("[MessageProcessor] staged attachment not cleaned up: %s", real)
-            placed.append(os.path.relpath(saved_path, FileMapperService.get_documents_path()))
-        return placed
-
     def _seed_upload_attachment(self, saved_path: str) -> None:
-        import mimetypes
+        from services.file_kind import FileKind  # noqa: PLC0415
 
-        from services.pdf_image import is_pdf  # noqa: PLC0415
-
-        mime = mimetypes.guess_type(saved_path)[0] or ""
-        pdf = is_pdf(saved_path)
-        if mime.startswith("image/") or pdf:
-            from abilities.vision import VisionAbility, vision_params  # noqa: PLC0415
-
-            kind = "PDF" if pdf else "image"
-            self.dispatch_service.dispatch(
-                VisionAbility.NAME,
-                vision_params(
-                    self, saved_path, f"The user attached this {kind} to their message."
-                ),
-            )
+        kind = FileKind.of(saved_path)
+        if kind.kind not in ("image", "pdf"):
             return
 
-        from services.file_parser_service import FileParserService
+        from abilities.vision import VisionAbility, vision_params  # noqa: PLC0415
 
-        try:
-            FileParserService().index(saved_path)
-        except Exception:  # noqa: BLE001 — indexing is derived; the turn outlives it
-            logger.exception(
-                "[MessageProcessor] indexing %s failed for turn-zero dispatch", saved_path,
-            )
-
-        self.dispatch_service.dispatch("read", {"source": saved_path})
+        label = "PDF" if kind.kind == "pdf" else "image"
+        self.dispatch_service.dispatch(
+            VisionAbility.NAME,
+            vision_params(
+                self, saved_path, f"The user attached this {label} to their message."
+            ),
+        )
 
     def _maybe_fire_gist(self) -> None:
         try:

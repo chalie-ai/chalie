@@ -12,6 +12,7 @@ from contracts.constants.auth import MASTER_USER_ID
 from exceptions import ConflictError
 from models.data_graph import DataGraphRow
 from models.user import User
+from services.attachment_store import AttachmentStore
 from services.auth_token_service import AuthTokenService
 from services.database import Database
 from services.file_mapper_service import FileMapperService
@@ -204,6 +205,7 @@ class AccountService:
             raise ValueError("the master account cannot be deleted")
         user = User.get(user_id)
         guard = _working_guard(user.username if user is not None else str(user_id))
+        thread_row_ids: list[int] = []
         with Database.transaction() as conn:
             threads = [
                 (str(row[0]), int(row[1]))
@@ -212,7 +214,7 @@ class AccountService:
                 ).fetchall()
             ]
             for channel, turn_id in threads:
-                ThreadDeleteService.remove(channel, turn_id, user_id, guard)
+                thread_row_ids.extend(ThreadDeleteService.remove(channel, turn_id, user_id, guard))
             item_ids = [
                 int(row[0])
                 for row in conn.execute(
@@ -270,6 +272,7 @@ class AccountService:
                 "llm_call_log",
             ):
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+        AttachmentStore.remove_thread_folders(thread_row_ids)
         from capabilities import drop_capabilities  # noqa: PLC0415
 
         AuthTokenService().end_user(user_id)

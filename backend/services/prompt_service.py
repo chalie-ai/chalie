@@ -33,8 +33,11 @@ from models.transcript import Transcript
 from models.transcript_file import TranscriptFile
 from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
+from services.file_kind import FileKind
+from services.file_size import human_size
 from services.markup import PROMPT_TAGS
 from services.personality.personality_service import personality_service
+from services.text_extractor import EXTRACTORS, detect_mime_type
 from services import skill_service
 from services.locale_service import read_locale_fields
 from services.time_formatter_service import TimeFormatterService
@@ -67,6 +70,8 @@ _CONTENT_FIELD_PLACEHOLDER = "{{provider_content_field_name}}"
 _MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
 
 _STAMP_FORMAT = "%a %Y-%m-%d %H:%M"
+
+_ATTACHMENTS_HEADER = "The user attached these files:"
 
 _MEMORY_POINTER_HEADER = (
     "Memories whose keywords appear in this message "
@@ -411,6 +416,23 @@ class PromptService:
             parts.append(trail)
 
         return "\n".join(parts)
+
+    def attachment_block(self) -> str:
+        lines: list[str] = []
+        for path in self.mp._placed_attachments:
+            kind = FileKind.of(path).kind
+            if kind in ("image", "pdf"):
+                continue
+            if kind == "text":
+                shape = "text"
+            elif detect_mime_type(path) in EXTRACTORS:
+                shape = "document"
+            else:
+                shape = "binary"
+            lines.append(f"- {path} ({shape}, {human_size(os.path.getsize(path))})")
+        if not lines:
+            return ""
+        return f"\n\n{_ATTACHMENTS_HEADER}\n" + "\n".join(lines)
 
     def _substitute_content_field(self, body: str) -> str:
         if _CONTENT_FIELD_PLACEHOLDER not in body:

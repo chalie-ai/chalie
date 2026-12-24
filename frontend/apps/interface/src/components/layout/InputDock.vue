@@ -424,6 +424,12 @@ onBeforeUnmount(() => {
 
     <OffScreenAsks v-if="turnId != null || !session.threadOpen" />
 
+    <p
+      v-if="isActiveDock && attachments.notice"
+      class="input-dock__notice"
+      role="status"
+    >{{ attachments.notice }}</p>
+
     <ImageAttachStrip v-if="isActiveDock" :limit="attachLimit" />
 
     <QuoteComposer :blocks="blocks" @remove="removeBlock" />

@@ -16,6 +16,7 @@ from abilities.browser_agent import BrowserAgentAbility
 from abilities.subtask_agent import reply_from, speaker
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
+from services.attachment_store import AttachmentStore
 from services.database import Database
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
@@ -51,15 +52,21 @@ def _fetch_tool_calls_for_transcripts(
 
 
 def attachment_of(relpath: str) -> dict[str, object] | None:
-    abs_path = os.path.join(str(FileMapperService.get_documents_path()), relpath)
-    if not os.path.exists(abs_path):
+    held = AttachmentStore.is_held(relpath)
+    try:
+        path = str(FileMapperService.get_data_path(relpath)) if held else AttachmentStore.locate(relpath)[0]
+    except ValueError:
+        logger.warning("[TurnSerializer] attachment link does not resolve: %s", relpath)
         return None
-    mime = mimetypes.guess_type(relpath)[0] or ""
+    if not os.path.exists(path):
+        return None
+    name = AttachmentStore.display_name(relpath)
+    mime = mimetypes.guess_type(name)[0] or ""
     return {
-        "filename": os.path.basename(relpath),
+        "filename": name,
         "mime_type": mime,
         "is_image": mime.startswith("image/"),
-        "url": f"/api/files/preview/{urllib.parse.quote(relpath)}",
+        "url": "" if held else f"/api/files/preview/{urllib.parse.quote(relpath)}",
     }
 
 

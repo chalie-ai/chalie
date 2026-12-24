@@ -12,6 +12,7 @@ from api.thread_scope import ThreadScope
 from exceptions import ConflictError, NotFoundError
 from models.thread import Thread
 from models.turn_signal import TurnSignal
+from services.attachment_store import AttachmentStore
 from services.thread_archive_service import ThreadArchiveService
 from services.thread_delete_service import ThreadDeleteService
 from services.websocket import Websocket
@@ -40,6 +41,7 @@ class ThreadsDelete(Action):
     def delete(self, id: int | str) -> ResponseReturnValue:
         scope = ThreadScope.from_query()
         turn_id = cast("int", id)
-        ThreadDeleteService.remove(scope.channel, turn_id, cast(int, g.user_id), _guard)
+        removed = ThreadDeleteService.remove(scope.channel, turn_id, cast(int, g.user_id), _guard)
+        AttachmentStore.remove_thread_folders(removed)
         Websocket.send_to(cast(int, g.user_id), TurnSignal.deleted(scope.type, turn_id))
         return ThreadDelete(thread_id=turn_id, type=scope.type).single()
