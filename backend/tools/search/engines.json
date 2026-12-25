@@ -1,7 +1,7 @@
 [
   {
     "name": "yahoo_web",
-    "category": "web",
+    "use_for": "Anything on the open web: shops, how-tos, official sites, long-tail pages.",
     "request": "https://search.yahoo.com/search?p={query}",
     "reply": "html",
     "items": "//div[contains(concat(\" \",normalize-space(@class),\" \"),\" algo \") and not(contains(concat(\" \",normalize-space(@class),\" \"),\" ads \"))]",
@@ -14,7 +14,7 @@
   },
   {
     "name": "duckduckgo_page",
-    "category": "web",
+    "use_for": "Anything on the open web, as the second door beside Yahoo.",
     "request": "https://html.duckduckgo.com/html/?q={query}",
     "reply": "html",
     "items": "//div[contains(concat(\" \",normalize-space(@class),\" \"),\" web-result \") and not(contains(concat(\" \",normalize-space(@class),\" \"),\" result--no-result \")) and not(contains(concat(\" \",normalize-space(@class),\" \"),\" result--ad \"))]",
@@ -28,7 +28,7 @@
   },
   {
     "name": "wikipedia",
-    "category": "reference",
+    "use_for": "People, places, concepts, history, definitions.",
     "request": "https://en.wikipedia.org/w/rest.php/v1/search/page?q={query}&limit=10",
     "reply": "json",
     "items": "pages",
@@ -42,7 +42,7 @@
   },
   {
     "name": "wikidata",
-    "category": "reference",
+    "use_for": "Structured facts about one named thing: dates, identifiers, relations.",
     "request": "https://www.wikidata.org/w/api.php?action=wbsearchentities&search={query}&language=en&format=json&limit=10",
     "reply": "json",
     "items": "search",
@@ -55,7 +55,7 @@
   },
   {
     "name": "openstreetmap",
-    "category": "places",
+    "use_for": "Turn an address, town or landmark into coordinates.",
     "request": "https://nominatim.openstreetmap.org/search?q={query}&format=json&limit=10",
     "reply": "json",
     "items": "",
@@ -73,7 +73,7 @@
   },
   {
     "name": "github_repos",
-    "category": "code",
+    "use_for": "Open-source projects and libraries.",
     "request": "https://api.github.com/search/repositories?q={query}&per_page=10",
     "reply": "json",
     "items": "items",
@@ -84,7 +84,7 @@
   },
   {
     "name": "github_issues",
-    "category": "code",
+    "use_for": "Bug reports, error messages, changes discussed in a project.",
     "request": "https://api.github.com/search/issues?q={query}&per_page=10",
     "reply": "json",
     "items": "items",
@@ -95,7 +95,7 @@
   },
   {
     "name": "stack_exchange",
-    "category": "code",
+    "use_for": "Programming questions and answers from Stack Overflow.",
     "request": "https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q={query}&site=stackoverflow&pagesize=10",
     "reply": "json",
     "items": "items",
@@ -111,7 +111,7 @@
   },
   {
     "name": "hacker_news",
-    "category": "tech_discussion",
+    "use_for": "Tech discussion, launches, opinions from practitioners.",
     "request": "https://hn.algolia.com/api/v1/search?query={query}&hitsPerPage=10",
     "reply": "json",
     "items": "hits",
@@ -132,7 +132,7 @@
   },
   {
     "name": "mdn",
-    "category": "code",
+    "use_for": "Web platform documentation: HTML, CSS, JavaScript, browser features.",
     "request": "https://developer.mozilla.org/api/v1/search?q={query}&locale=en-US",
     "reply": "json",
     "items": "documents",
@@ -142,7 +142,7 @@
   },
   {
     "name": "hugging_face_models",
-    "category": "ai_models",
+    "use_for": "AI models: names, sizes, licences, popularity.",
     "request": "https://huggingface.co/api/models?search={query}&limit=10",
     "reply": "json",
     "items": "",
@@ -158,7 +158,7 @@
   },
   {
     "name": "hugging_face_datasets",
-    "category": "ai_models",
+    "use_for": "Datasets for training and evaluation.",
     "request": "https://huggingface.co/api/datasets?search={query}&limit=10",
     "reply": "json",
     "items": "",
@@ -176,7 +176,7 @@
   },
   {
     "name": "arxiv",
-    "category": "papers",
+    "use_for": "Papers in physics, maths, computer science and AI.",
     "request": "https://export.arxiv.org/api/query?search_query=all:{query}&max_results=10",
     "reply": "xml",
     "items": "/feed/entry",
@@ -189,7 +189,7 @@
   },
   {
     "name": "crossref",
-    "category": "papers",
+    "use_for": "Published papers in any field, with their permanent links.",
     "request": "https://api.crossref.org/works?query={query}&rows=10",
     "reply": "json",
     "items": "message.items",
@@ -204,7 +204,7 @@
   },
   {
     "name": "europe_pmc",
-    "category": "papers",
+    "use_for": "Medicine, biology and health research.",
     "request": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query={query}&format=json&pageSize=10",
     "reply": "json",
     "items": "resultList.result",
@@ -219,7 +219,7 @@
   },
   {
     "name": "google_news",
-    "category": "news",
+    "use_for": "Recent news on any topic.",
     "request": "https://news.google.com/rss/search?q={query}&hl=en&gl={country}&ceid={country}:en",
     "reply": "xml",
     "items": "/rss/channel/item",
@@ -231,7 +231,7 @@
   },
   {
     "name": "bing_news",
-    "category": "news",
+    "use_for": "Recent news, as a second source beside Google News.",
     "request": "https://www.bing.com/news/search?q={query}&format=rss&cc={country}",
     "reply": "xml",
     "items": "/rss/channel/item",
@@ -247,7 +247,7 @@
   },
   {
     "name": "open_library",
-    "category": "books",
+    "use_for": "Books, authors, editions.",
     "request": "https://openlibrary.org/search.json?q={query}&limit=10",
     "reply": "json",
     "items": "docs",
@@ -258,7 +258,7 @@
   },
   {
     "name": "yahoo_video",
-    "category": "videos",
+    "use_for": "Videos on any topic, mostly YouTube, as a second route.",
     "request": "https://video.search.yahoo.com/search/video?p={query}",
     "reply": "html",
     "items": "//a[contains(concat(\" \",normalize-space(@class),\" \"),\" video-tile \")]",
@@ -276,7 +276,7 @@
   },
   {
     "name": "itunes",
-    "category": "music",
+    "use_for": "Songs, albums, artists, podcasts, films and apps.",
     "request": "https://itunes.apple.com/search?term={query}&limit=10&media=all",
     "reply": "json",
     "items": "results",
@@ -299,7 +299,7 @@
   },
   {
     "name": "deezer",
-    "category": "music",
+    "use_for": "Songs, albums and artists, with links to listen.",
     "request": "https://api.deezer.com/search?q={query}&limit=10",
     "reply": "json",
     "items": "data",
@@ -312,7 +312,7 @@
   },
   {
     "name": "yahoo_news",
-    "category": "news",
+    "use_for": "Recent news, as a third source when the two feeds are rate-limited.",
     "request": "https://news.search.yahoo.com/search?p={query}",
     "reply": "html",
     "items": "//div[contains(concat(\" \",normalize-space(@class),\" \"),\" NewsArticle \")]",
@@ -328,7 +328,7 @@
   },
   {
     "name": "photon",
-    "category": "places",
+    "use_for": "Places by name or kind, with coordinates.",
     "request": "https://photon.komoot.io/api/?q={query}&limit=10",
     "reply": "json",
     "items": "features",
@@ -348,7 +348,7 @@
   },
   {
     "name": "bing_images",
-    "category": "images",
+    "use_for": "Pictures of anything, with the address of the page each one comes from.",
     "request": "https://www.bing.com/images/search?q={query}",
     "reply": "html",
     "items": "//a[contains(concat(\" \",normalize-space(@class),\" \"),\" iusc \")]/@m",
@@ -361,7 +361,7 @@
   },
   {
     "name": "openverse",
-    "category": "images",
+    "use_for": "Freely licensed photos and illustrations.",
     "request": "https://api.openverse.org/v1/images/?q={query}&page_size=10&format=json",
     "reply": "json",
     "items": "results",
@@ -371,7 +371,7 @@
   },
   {
     "name": "wikimedia_commons",
-    "category": "images",
+    "use_for": "Free images, sound and video.",
     "request": "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch={query}&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url&format=json&formatversion=2",
     "reply": "json",
     "items": "query.pages",
@@ -382,7 +382,7 @@
   },
   {
     "name": "duckduckgo_images",
-    "category": "images",
+    "use_for": "Pictures of anything, as a second source beside Bing Images.",
     "request": "",
     "reply": "ddgs_images",
     "items": "",
@@ -392,7 +392,7 @@
   },
   {
     "name": "amazon_search",
-    "category": "products",
+    "use_for": "Products for sale: what exists, names, ratings and prices.",
     "request": "https://www.amazon.com/s?k={query}",
     "reply": "html",
     "items": "//div[@data-component-type=\"s-search-result\" and not(contains(@class,\"AdHolder\")) and not(.//*[contains(@class,\"puis-sponsored-label\")])]",
