@@ -119,10 +119,6 @@ class FileMapperService:
         return cls._DATA_DIR / "file_index.sqlite"
 
     @classmethod
-    def get_abilities_sha_path(cls) -> Path:
-        return cls._PRETRAINED_DIR / "abilities_sha.json"
-
-    @classmethod
     def get_chalie_root(cls, *parts: str) -> Path:
         return cls._CHALIE_ROOT.joinpath(*parts) if parts else cls._CHALIE_ROOT
 

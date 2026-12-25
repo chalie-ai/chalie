@@ -635,8 +635,7 @@ class MessageProcessor:
                 self._append_reply(response, response.text or "")
                 self._append(re_ask)
                 return self._step()
-            response.text = self.config.complete_answer(response.text or "", self.tool_call_service.by_exchange)
-            self._append_reply(response, response.text)
+            self._append_reply(response, response.text or "")
             return response
         response.text = _without_echoed_calls(response.text, tool_calls)
         self._model_steps += 1
@@ -883,20 +882,25 @@ class MessageProcessor:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
             nudge = self._owes_nudge() and not self._blocks_waiting()
+            written: tuple[str, int | None] | None = None
+            if response.tool_calls:
+                written = (response.text, None if self.config.skip_transcript else self.current_transcript_id)
+            elif not nudge and not (response.text or "").strip():
+                written = self._interrupted_answer
+            text = response.text if written is None else written[0]
+            response.text = text if nudge else self.config.complete_answer(
+                text or "", self.tool_call_service.by_exchange,
+            )
+            if written is None:
+                self._store(response.text, settled=not nudge)
+                if nudge and (response.text or "").strip():
+                    self._interrupted_answer = (response.text, self.current_transcript_id)
+            elif not nudge and written[1] is not None:
+                rewritten = None if response.text == text else self._format(response.text)
+                self.transcript_service.settle(written[1], rewritten)
+                self.current_transcript_id = written[1]
             if not response.tool_calls:
-                if not nudge and self._interrupted_answer is not None and not (response.text or "").strip():
-                    response.text, answer_row = self._interrupted_answer
-                    if answer_row is not None:
-                        self.transcript_service.settle(answer_row)
-                        self.current_transcript_id = answer_row
-                else:
-                    self._store(response.text, settled=not nudge)
-                    if nudge and (response.text or "").strip():
-                        self._interrupted_answer = (response.text, self.current_transcript_id)
                 self._capture_thinking_trace(response)
-            else:
-                if not nudge and not self.config.skip_transcript:
-                    self.transcript_service.settle(cast("int", self.current_transcript_id))
             if nudge:
                 self.transcript_service.append_input(PLAN_NUDGE, joined=True)
                 self._idle_since_nudge = True

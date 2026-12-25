@@ -164,8 +164,3 @@ class AbilityRegistry:
             result.append(ability.get_input_schema())
 
         return result
-
-
-def _reset_for_tests() -> None:
-    global _registry
-    _registry = None

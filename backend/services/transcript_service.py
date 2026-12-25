@@ -111,8 +111,9 @@ class TranscriptService:
         self.mp.push_websocket(TurnSignal.updated(self.mp))
         return row_id
 
-    def settle(self, row_id: int) -> None:
-        Transcript.filter("id", row_id).update(settled=1)
+    def settle(self, row_id: int, content: str | None = None) -> None:
+        rewrite = {} if content is None else {"content": content}
+        Transcript.filter("id", row_id).update(settled=1, **rewrite)
         self.mp.push_websocket(TurnSignal.updated(self.mp))
 
     @classmethod

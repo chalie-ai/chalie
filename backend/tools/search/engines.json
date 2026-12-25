@@ -38,7 +38,7 @@
       "{description}",
       "{excerpt}"
     ],
-    "markup": true
+    "markup": "html"
   },
   {
     "name": "wikidata",
@@ -58,6 +58,7 @@
     "use_for": "Turn an address, town or landmark into coordinates.",
     "request": "https://nominatim.openstreetmap.org/search?q={query}&format=json&limit=10",
     "reply": "json",
+    "identify": true,
     "items": "",
     "title": [
       "{name}",
@@ -107,7 +108,7 @@
       "{tags}"
     ],
     "date": "{creation_date}",
-    "markup": true
+    "markup": "html"
   },
   {
     "name": "hacker_news",
@@ -128,7 +129,7 @@
       "{comment_text}"
     ],
     "date": "{created_at}",
-    "markup": true
+    "markup": "html"
   },
   {
     "name": "mdn",
@@ -200,7 +201,7 @@
       "{abstract}"
     ],
     "date": "{issued.date-parts.0}",
-    "markup": true
+    "markup": "html"
   },
   {
     "name": "europe_pmc",

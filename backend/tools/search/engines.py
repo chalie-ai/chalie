@@ -16,13 +16,14 @@ from lxml import etree
 from lxml import html as lxml_html
 
 from exceptions import SearchEngineError
-from services.web_fetch import BROWSER, fetch_page
+from services.web_fetch import BROWSER, DOWNLOAD, fetch_page
 from tools.search.engine import Engine
 from tools.search.search_result import SearchResult
 
 _ENGINES_FILE = Path(__file__).with_name("engines.json")
 
 _DEFAULT_COUNTRY = "US"
+_LIBRARY_EMPTY = "No results found."
 
 _COUNTRY_CODES: dict[str, str] = {
     "united states": "US", "united kingdom": "GB", "malta": "MT",
@@ -68,7 +69,7 @@ def search(name: str, query: str, country: str = _DEFAULT_COUNTRY) -> list[Searc
         return _read_library(engine, query)
     address = engine.request.replace("{query}", quote_plus(query)).replace("{country}", quote(country))
     try:
-        text, content_type = fetch_page(address, profile=BROWSER, verify=True)
+        text, content_type = fetch_page(address, profile=DOWNLOAD if engine.identify else BROWSER, verify=True)
     except requests.HTTPError as exc:
         status = "unknown" if exc.response is None else exc.response.status_code
         raise _failure(engine, f"HTTP status {status}") from exc
@@ -101,6 +102,8 @@ def _read_library(engine: Engine, query: str) -> list[SearchResult]:
     try:
         records: list[object] = list(DDGS().images(query, max_results=10))
     except DDGSException as exc:
+        if str(exc) == _LIBRARY_EMPTY:
+            return []
         raise _failure(engine, f"the library call broke with {type(exc).__name__}: {exc}") from exc
     return _results(engine, "", records)
 

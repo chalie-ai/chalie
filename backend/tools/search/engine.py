@@ -21,6 +21,7 @@ class Engine:
     blocked: str
     markup: str
     pause: float
+    identify: bool
 
     @classmethod
     def from_entry(cls, entry: dict[str, object]) -> Engine:
@@ -40,6 +41,7 @@ class Engine:
             blocked=str(entry.get("blocked", "")),
             markup=str(entry.get("markup", "")),
             pause=float(pause) if isinstance(pause, int | float) else 0.0,
+            identify=entry.get("identify") is True,
         )
 
 

@@ -77,7 +77,7 @@ Answer with a brief summary of what you found for the request. End with the page
 - [<page title>](<full address>)"""
 
     def complete_answer(self, text: str, calls: Callable[[], list[ToolCall]]) -> str:
-        """Invoked by MessageProcessor._step on the turn's final text."""
+        """Invoked by MessageProcessor._settle on the turn's final text."""
         if not text.strip():
             return text
         heading = None
