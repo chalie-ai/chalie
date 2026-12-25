@@ -24,6 +24,7 @@ _ENGINES_FILE = Path(__file__).with_name("engines.json")
 
 _DEFAULT_COUNTRY = "US"
 _LIBRARY_EMPTY = "No results found."
+_NOTHING_BACK = "it returned nothing: no image matched, or the image service refused the request"
 
 _COUNTRY_CODES: dict[str, str] = {
     "united states": "US", "united kingdom": "GB", "malta": "MT",
@@ -103,7 +104,7 @@ def _read_library(engine: Engine, query: str) -> list[SearchResult]:
         records: list[object] = list(DDGS().images(query, max_results=10))
     except DDGSException as exc:
         if str(exc) == _LIBRARY_EMPTY:
-            return []
+            raise _failure(engine, _NOTHING_BACK) from exc
         raise _failure(engine, f"the library call broke with {type(exc).__name__}: {exc}") from exc
     return _results(engine, "", records)
 

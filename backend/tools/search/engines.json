@@ -56,7 +56,7 @@
   {
     "name": "openstreetmap",
     "use_for": "Turn an address, town or landmark into coordinates.",
-    "request": "https://nominatim.openstreetmap.org/search?q={query}&format=json&limit=10",
+    "request": "https://nominatim.openstreetmap.org/search?q={query}&format=json&limit=10&accept-language=en",
     "reply": "json",
     "identify": true,
     "items": "",
