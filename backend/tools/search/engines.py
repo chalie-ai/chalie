@@ -5,7 +5,10 @@ import json
 import re
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
@@ -18,11 +21,17 @@ from lxml import html as lxml_html
 from exceptions import SearchEngineError
 from services.web_fetch import BROWSER, fetch_page
 from tools.search.engine import Engine
+from tools.search.search_page import SearchPage
 from tools.search.search_result import SearchResult
 
 _ENGINES_FILE = Path(__file__).with_name("engines.json")
 
 _DEFAULT_COUNTRY = "US"
+
+PAGE_SIZE = 10
+_REMEMBERED_SEARCHES = 32
+
+_Found = tuple[tuple[SearchResult, ...], tuple[tuple[str, str], ...]]
 
 _COUNTRY_CODES: dict[str, str] = {
     "united states": "US", "united kingdom": "GB", "malta": "MT",
@@ -42,8 +51,11 @@ _BLOCK_TAG = re.compile(r"<(?=/?(?:p|br|li|div|jats:p|jats:title)\b)", re.IGNORE
 _ISO_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T")
 _EPOCH = re.compile(r"\d{9,10}")
 
-_pause_lock = threading.Lock()
+_pause_locks: dict[str, threading.Lock] = {}
 _last_call: dict[str, float] = {}
+
+_remembered_lock = threading.Lock()
+_remembered: OrderedDict[tuple[str, str, str], _Found] = OrderedDict()
 
 
 @cache
@@ -52,8 +64,12 @@ def load_engines() -> dict[str, Engine]:
     return {engine.name: engine for engine in map(Engine.from_entry, entries)}
 
 
-def engine_list() -> str:
-    return "\n".join(f"- {engine.name}: {engine.use_for}" for engine in load_engines().values())
+@cache
+def load_categories() -> dict[str, tuple[Engine, ...]]:
+    categories: dict[str, tuple[Engine, ...]] = {}
+    for engine in load_engines().values():
+        categories[engine.category] = (*categories.get(engine.category, ()), engine)
+    return categories
 
 
 def country_code(location_name: str) -> str:
@@ -80,10 +96,74 @@ def search(name: str, query: str, country: str = _DEFAULT_COUNTRY) -> list[Searc
     return _read_document(engine, address, text, content_type)
 
 
+def search_category(category: str, query: str, country: str, page: int) -> SearchPage:
+    key = (category, query, country)
+    found = _recall(key) if page > 1 else None
+    if found is None:
+        found = _ask_category(category, query, country)
+        _remember(key, found)
+    results, failures = found
+    start = (page - 1) * PAGE_SIZE
+    return SearchPage(results=results[start:start + PAGE_SIZE], total=len(results), number=page, failures=failures)
+
+
+def _ask_category(category: str, query: str, country: str) -> _Found:
+    engines = load_categories()[category]
+    with ThreadPoolExecutor(max_workers=len(engines)) as pool:
+        calls = [(engine.name, pool.submit(search, engine.name, query, country)) for engine in engines]
+    replies: list[list[SearchResult]] = []
+    failures: list[tuple[str, str]] = []
+    for name, call in calls:
+        try:
+            replies.append(call.result())
+        except SearchEngineError as exc:
+            failures.append((name, str(exc)))
+    return _merge(replies), tuple(failures)
+
+
+def _merge(replies: Sequence[Sequence[SearchResult]]) -> tuple[SearchResult, ...]:
+    found: dict[tuple[str, str, str], list[tuple[int, int, SearchResult]]] = {}
+    for engine_order, reply in enumerate(replies):
+        for position, result in enumerate(reply):
+            found.setdefault(_link_key(result.url), []).append((position, engine_order, result))
+    links = [sorted(occurrences, key=lambda occurrence: occurrence[:2]) for occurrences in found.values()]
+    links.sort(key=lambda link: (-len({engine_order for _, engine_order, _ in link}), link[0][:2]))
+    return tuple(_combined([result for _, _, result in link]) for link in links)
+
+
+def _link_key(url: str) -> tuple[str, str, str]:
+    parts = urlsplit(url)
+    return parts.netloc.lower().removeprefix("www."), parts.path.removesuffix("/"), parts.query
+
+
+def _combined(occurrences: Sequence[SearchResult]) -> SearchResult:
+    return replace(
+        occurrences[0],
+        date=next((result.date for result in occurrences if result.date), ""),
+        snippet=next((result.snippet for result in occurrences if result.snippet), ""),
+    )
+
+
+def _recall(key: tuple[str, str, str]) -> _Found | None:
+    with _remembered_lock:
+        found = _remembered.get(key)
+        if found is not None:
+            _remembered.move_to_end(key)
+        return found
+
+
+def _remember(key: tuple[str, str, str], found: _Found) -> None:
+    with _remembered_lock:
+        _remembered[key] = found
+        _remembered.move_to_end(key)
+        while len(_remembered) > _REMEMBERED_SEARCHES:
+            _remembered.popitem(last=False)
+
+
 def _wait_turn(engine: Engine) -> None:
     if not engine.pause:
         return
-    with _pause_lock:
+    with _pause_locks.setdefault(engine.name, threading.Lock()):
         delay = _last_call.get(engine.name, float("-inf")) + engine.pause - time.monotonic()
         if delay > 0:
             time.sleep(delay)

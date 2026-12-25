@@ -8,7 +8,7 @@ class Engine:
     """One entry of engines.json: how an engine is called and how its reply is read."""
 
     name: str
-    use_for: str
+    category: str
     request: str
     reply: str
     items: str
@@ -27,7 +27,7 @@ class Engine:
         pause = entry.get("pause", 0)
         return cls(
             name=str(entry["name"]),
-            use_for=str(entry["use_for"]),
+            category=str(entry["category"]),
             request=str(entry["request"]),
             reply=str(entry["reply"]),
             items=str(entry["items"]),

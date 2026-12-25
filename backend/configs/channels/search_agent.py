@@ -23,7 +23,6 @@ from configs.enums.channels import Channel
 from configs.enums.param_key import Keys
 from models.tool_call import ToolCall
 from services.processor_config import ProcessorConfig
-from tools.search.engines import engine_list
 
 if TYPE_CHECKING:
     from configs.enums.policy_channel import PolicyChannel
@@ -66,10 +65,7 @@ class SearchAgentConfig(ProcessorConfig):
         """Invoked by PromptService._system_prompt_body for this channel."""
         return f"""You are Chalie's search agent. You get one request and return the pages that answer it. Whoever asked reads the pages.
 
-Search with `{SearchEngineAbility.NAME}`: name an engine and give it plain keywords. Use at least two engines for every search, in the same step. Open a page with `{WebFetchAbility.NAME}` only when an engine's result does not show whether the page answers the request. When looking for images, look at them with `{VisionAbility.NAME}` to check what they show before you answer.
-
-Engines:
-{engine_list()}
+Search with `{SearchEngineAbility.NAME}`: pick a category and give it plain keywords. Open a page with `{WebFetchAbility.NAME}` only when a result does not show whether the page answers the request. When looking for images, look at them with `{VisionAbility.NAME}` to check what they show before you answer.
 
 Answer in this format, best result first, only the relevant results:
 
