@@ -71,9 +71,7 @@ Search with `{SearchEngineAbility.NAME}`: name an engine and give it plain keywo
 Engines:
 {engine_list()}
 
-Answer with a brief summary of what you found for the request, then the pages it comes from:
-
-<summary>
+Answer with a brief summary of what you found for the request. End with the pages it comes from:
 
 ## Sources
 - [<page title>](<full address>)"""
