@@ -33,7 +33,7 @@ class Channel(str, Enum):
     DELEGATE_PIM_AGENT     = "delegate:pim_agent"
     DELEGATE_THREAD_GIST = "delegate:thread_gist"
     DELEGATE_BROWSER_AGENT = "delegate:browser_agent"
-    DELEGATE_WEB_AGENT   = "delegate:web_agent"
+    DELEGATE_SEARCH      = "delegate:search"
     DELEGATE_VISION      = "delegate:vision"
     DELEGATE_CODE_AGENT  = "delegate:code_agent"
     DELEGATE_ARTIFACT_AGENT = "delegate:artifact_agent"
@@ -51,7 +51,7 @@ class Channel(str, Enum):
 
 
 WATCHABLE_DELEGATE_CHANNELS: frozenset[str] = frozenset({
-    Channel.DELEGATE_WEB_AGENT.value,
+    Channel.DELEGATE_SEARCH.value,
     Channel.DELEGATE_BROWSER_AGENT.value,
     Channel.DELEGATE_PIM_AGENT.value,
     Channel.DELEGATE_CODE_AGENT.value,

@@ -114,7 +114,7 @@ def models(chat_provider: sqlite3.Connection) -> tuple[int, int]:
 
 @pytest.fixture
 def earlier_agents(db: sqlite3.Connection) -> None:
-    from abilities.web_agent import WebAgentAbility
+    from abilities.search import SearchAbility
     from configs.enums.channels import Channel
     from models.agent import Agent
     from services.database import Database
@@ -123,7 +123,7 @@ def earlier_agents(db: sqlite3.Connection) -> None:
     with Database.transaction():
         for n in range(1, EARLIER_AGENTS + 1):
             agent = Agent(
-                type=WebAgentAbility.NAME, prompt="an earlier search",
+                type=SearchAbility.NAME, prompt="an earlier search",
                 spawned_by_channel=Channel.SCHEDULE.value, spawned_in_turn=n, turn_id=100_000 + n,
                 context_id=None,
             ).insert()

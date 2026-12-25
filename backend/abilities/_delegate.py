@@ -50,6 +50,7 @@ class DelegateAbility(Ability[B], ABC):
     :meth:`spawn`."""
 
     FOLLOW_UP_TOOLS: ClassVar[tuple[str, ...]] = ()
+    OPEN_TO_SUBAGENTS: ClassVar[bool] = False
 
     @classmethod
     @abstractmethod

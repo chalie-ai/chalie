@@ -124,8 +124,8 @@ class UnroutedPromptChannel(ChalieException):
         self.channel = channel
 
 
-class RateLimitException(ChalieException):
-    """Raised when a downstream search engine enforces a rate limit."""
+class SearchEngineError(ChalieException):
+    """One engine call that failed; the message names the engine and what happened."""
 
 
 class McpToolUnknown(ChalieException):
@@ -142,17 +142,11 @@ class McpServerUnreachable(ChalieException):
 
 class DownloadTooLarge(ChalieException):
     """Raised by :func:`stream_to_file` when a download exceeds its byte cap.
-
-    The partial file is removed before this is raised — never a silent truncation.
-    """
+    The partial file is removed before this is raised — never a silent truncation."""
 
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"download exceeds the {max_bytes}-byte cap")
         self.max_bytes = max_bytes
-
-
-class NewsFetchError(ChalieException):
-    pass
 
 
 class TelegramApiError(ChalieException):
@@ -165,9 +159,7 @@ class UnifiCallFailed(ChalieException):
 
 class AskReplyInvalid(ChalieException):
     """A reply whose value is wrong for its ask's kind; the ask stays open.
-
-    The message names the kind only, never the value.
-    """
+    The message names the kind only, never the value."""
 
 
 class VaultLockedError(ChalieException):
@@ -181,34 +173,24 @@ class SnapshotError(ChalieException):
 
 class SystemPathBlocked(ChalieException):
     """Reading a system path (/etc, /proc, /dev, /sys, /var/run) was refused.
-
-    The ``read`` ability maps this to ``code=system-path-blocked``.
-    """
+    The ``read`` ability maps this to ``code=system-path-blocked``."""
 
 
 class NotAFile(ChalieException):
     """The path exists but is not a regular file.
-
-    The ``read`` ability maps this to ``code=not-a-file``.
-    """
+    The ``read`` ability maps this to ``code=not-a-file``."""
 
 
 class SourceIsImage(ChalieException):
     """The source is an image; ``read`` is a text reader.
-
-    The ``read`` ability maps this to ``code=not-text``.
-    """
+    The ``read`` ability maps this to ``code=not-text``."""
 
 
 class NoTextContent(ChalieException):
     """A file was read but yielded no text.
-
-    The ``read`` ability maps this to ``code=no-text-content``.
-    """
+    The ``read`` ability maps this to ``code=no-text-content``."""
 
 
 class NoReadableContent(ChalieException):
     """A URL was fetched but yielded no readable text.
-
-    The ``read`` ability maps this to ``code=no-readable-content``.
-    """
+    The ``read`` ability maps this to ``code=no-readable-content``."""

@@ -1,6 +1,3 @@
-"""ImageSearchParamsBag — the typed input contract of the ``image_search``
-ability."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,14 +9,18 @@ from contracts.params.param_bag import ParamBag
 
 
 @dataclass(frozen=True, slots=True)
-class ImageSearchParamsBag(ParamBag):
-    """``query`` — natural-language text to search for images, required."""
+class SearchEngineParamsBag(ParamBag):
+    """The engine to call and the plain keywords to send it."""
 
+    engine: str
     query: str
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
+        engine = cls.require_str(params, Keys.engine)
+        if isinstance(engine, ToolResult):
+            return engine
         query = cls.require_str(params, Keys.query)
         if isinstance(query, ToolResult):
             return query
-        return cls(query=query)
+        return cls(engine=engine.lower(), query=query)

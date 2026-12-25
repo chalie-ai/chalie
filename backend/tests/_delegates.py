@@ -24,7 +24,7 @@ from abilities.find_tools import FindToolsAbility
 from configs.channels.browser_agent import BrowserAgentConfig
 from configs.channels.code_agent import CodeAgentConfig
 from configs.channels.pim_agent import PimAgentConfig
-from configs.channels.web_agent import WebAgentConfig
+from configs.channels.search_agent import SearchAgentConfig
 from configs.enums.channels import Channel, delegate_agent_id
 from configs.enums.policy_channel import PolicyChannel
 from contracts.constants.auth import MASTER_USER_ID
@@ -47,7 +47,7 @@ WAIT_S = 15.0
 EARLIER_AGENTS = 100
 
 _DELEGATE_CONFIGS: dict[str, Callable[[int, PolicyChannel], ProcessorConfig]] = {
-    "web_agent": WebAgentConfig,
+    "search": SearchAgentConfig,
     "browser_agent": BrowserAgentConfig,
     "code_agent": CodeAgentConfig,
     "pim_agent": PimAgentConfig,

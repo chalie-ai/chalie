@@ -1,23 +1,3 @@
-"""One outbound HTTP stack with named profiles.
-
-Three abilities used to each carry their own fetch code: ``read`` (a browser-like
-``requests.Session``), ``web_download`` (a streaming ``requests.get``) — both
-URL roles since folded into ``web_fetch`` — and ``programming_docs_search``
-(a ``urllib.request`` opener with a bot UA). They duplicated headers and
-timeouts.
-
-This module is the single place those concerns live:
-
-* Three header profiles (plain dicts): ``BROWSER`` (impersonates Chrome, for
-  article/page reads), ``API`` (a polite identified bot, for JSON/HTML doc
-  APIs), and ``DOWNLOAD`` (minimal headers for binary file pulls).
-* :func:`fetch_text` — GET a URL and return the decoded text.
-* :func:`stream_to_file` — GET a URL and stream the body to a path in fixed-size
-  chunks (never buffering the whole file in memory).
-
-Any host is reachable — public, private, or on the local network.
-"""
-
 from __future__ import annotations
 
 import os
@@ -26,14 +6,10 @@ import requests
 
 from exceptions import DownloadTooLarge
 
-# Default chunk size for streamed downloads (bytes).
 DEFAULT_CHUNK_SIZE = 8192
 
-# Default request timeout (seconds) when a caller does not specify one.
 DEFAULT_TIMEOUT = 15
 
-#: Impersonates a current Chrome on macOS — used by ``read`` so article and page
-#: servers that gate on a real browser UA serve their content.
 BROWSER: dict[str, str] = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -58,41 +34,9 @@ BROWSER: dict[str, str] = {
     "Upgrade-Insecure-Requests": "1",
 }
 
-#: A politely identified bot — used against documentation search APIs that prefer
-#: an honest, attributable User-Agent over browser impersonation.
-API: dict[str, str] = {
-    "User-Agent": "Mozilla/5.0 (compatible; ChalieBot/1.0; +https://chalie.ai)",
-    "Accept": "text/html,application/xhtml+xml,application/json",
-    "Accept-Language": "en-US,en;q=0.9",
-}
-
-#: Minimal headers for pulling binary files; no Accept gymnastics.
 DOWNLOAD: dict[str, str] = {
     "User-Agent": "Mozilla/5.0 (compatible; ChalieBot/1.0; +https://chalie.ai)",
 }
-
-
-def fetch_text(
-    url: str,
-    *,
-    profile: dict[str, str] = BROWSER,
-    timeout: float = DEFAULT_TIMEOUT,
-    verify: bool = False,
-    allow_redirects: bool = True,
-) -> str:
-    """GET *url* and return the decoded response text.
-
-    Raises :class:`requests.RequestException` (incl. ``raise_for_status``) on any
-    HTTP failure — errors bubble so callers surface them, never swallow.
-    """
-    text, _ = fetch_page(
-        url,
-        profile=profile,
-        timeout=timeout,
-        verify=verify,
-        allow_redirects=allow_redirects,
-    )
-    return text
 
 
 def fetch_page(
@@ -103,17 +47,6 @@ def fetch_page(
     verify: bool = False,
     allow_redirects: bool = True,
 ) -> tuple[str, str]:
-    """GET *url*; return ``(text, content_type)``.
-
-    The bare ``Content-Type`` header — lower-cased, charset suffix stripped (the
-    part before any ``;``) — is returned alongside the decoded body so a caller
-    can decide whether the body is HTML to extract or plain text to pass through
-    verbatim (the ``read`` ability's ``.diff`` / ``.patch`` case). An empty string
-    is returned when the server sends no ``Content-Type``.
-
-    Raises :class:`requests.RequestException` (incl. ``raise_for_status``) on any
-    HTTP failure — errors bubble so callers surface them, never swallow.
-    """
     with requests.Session() as session:
         session.headers.update(profile)
         response = session.get(
@@ -133,18 +66,6 @@ def stream_to_file(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     max_bytes: int | None = None,
 ) -> tuple[int, str]:
-    """GET *url* and stream the body to *dest_path*.
-
-    When *max_bytes* is set: the ``Content-Length`` header is checked upfront so
-    an obviously-oversized download is aborted before the body is pulled, and the
-    running byte count is also checked during streaming so a server that
-    under-declares (or omits) its length is still stopped. On over-cap the
-    partial file is removed and :class:`DownloadTooLarge` is raised — never a
-    silent truncation.
-
-    Raises :class:`DownloadTooLarge` when the cap is exceeded and
-    :class:`requests.RequestException` on any HTTP failure.
-    """
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
 
     response = requests.get(

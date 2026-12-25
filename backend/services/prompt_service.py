@@ -20,7 +20,7 @@ from abilities.read import ReadAbility
 from abilities.search_files import SearchFilesAbility
 from abilities.skill import SkillAbility
 from abilities.subtask_agent import SubtaskAgentAbility, speaker
-from abilities.web_agent import WebAgentAbility
+from abilities.search import SearchAbility
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.policy_channel import PolicyChannel
@@ -50,7 +50,7 @@ _CHANNEL_SCHEDULE = Channel.SCHEDULE
 _CHANNEL_THREAD_GIST = Channel.DELEGATE_THREAD_GIST
 _CHANNEL_VISION = Channel.DELEGATE_VISION
 _CHANNEL_BROWSER_AGENT = Channel.DELEGATE_BROWSER_AGENT
-_CHANNEL_WEB_AGENT = Channel.DELEGATE_WEB_AGENT
+_CHANNEL_SEARCH = Channel.DELEGATE_SEARCH
 _CHANNEL_PIM_AGENT = Channel.DELEGATE_PIM_AGENT
 _CHANNEL_CODE_AGENT = Channel.DELEGATE_CODE_AGENT
 _CHANNEL_ARTIFACT_AGENT = Channel.DELEGATE_ARTIFACT_AGENT
@@ -114,7 +114,7 @@ _KEEPING_THE_CHAT_MOVING = (
     "job of several steps — goes to a subagent: "
     f"`{CodeAgentAbility.NAME}` for coding, `{ArtifactAgentAbility.NAME}` for a page to show the user, "
     f"`{BrowserAgentAbility.NAME}` for working a website, "
-    f"`{WebAgentAbility.NAME}` for research on the web, `{PimAgentAbility.NAME}` for email, "
+    f"`{SearchAbility.NAME}` for research on the web, `{PimAgentAbility.NAME}` for email, "
     f"calendar and contacts, `{SubtaskAgentAbility.NAME}` for anything else. Load it with "
     f"`{FindToolsAbility.NAME}` when it is not among your tools yet, then start it, tell the "
     "user in a sentence or two what you started and that you will come back to "
@@ -218,7 +218,7 @@ class PromptService:
 
     def user_prompt(self) -> str:
         channel = self._channel()
-        if channel in (_CHANNEL_USER, _CHANNEL_BROWSER_AGENT, _CHANNEL_WEB_AGENT, _CHANNEL_PIM_AGENT, _CHANNEL_CODE_AGENT, _CHANNEL_ARTIFACT_AGENT):
+        if channel in (_CHANNEL_USER, _CHANNEL_BROWSER_AGENT, _CHANNEL_SEARCH, _CHANNEL_PIM_AGENT, _CHANNEL_CODE_AGENT, _CHANNEL_ARTIFACT_AGENT):
             return self._chat_prompt(UserSynthesisRow.latest_content(self.mp.config.user_id))
         if channel == _CHANNEL_SCHEDULE:
             return self._schedule_prompt()

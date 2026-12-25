@@ -12,6 +12,7 @@ from configs.channels._common import DEFAULT_ALWAYS_AVAILABLE
 from configs.channels.browser_agent import BrowserAgentConfig
 from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
+from configs.channels.search_agent import SearchAgentConfig
 from configs.channels.subtask_agent import (
     ExternalAgentSubtaskAgentConfig,
     ScheduledSubtaskAgentConfig,
@@ -22,7 +23,6 @@ from configs.channels.thread_gist import ThreadGistConfig
 from configs.channels.user import UserConfig
 from configs.channels.user_synthesis import UserSynthesisConfig
 from configs.channels.vision import VisionConfig
-from configs.channels.web_agent import WebAgentConfig
 from configs.enums.config_type import ConfigTypeEnum
 from services.processor_config import ProcessorConfig
 
@@ -44,11 +44,11 @@ __all__ = [
     "ProjectSummaryConfig",
     "ScheduledConfig",
     "ScheduledSubtaskAgentConfig",
+    "SearchAgentConfig",
     "ThreadGistConfig",
     "UserConfig",
     "UserSubtaskAgentConfig",
     "UserSynthesisConfig",
     "VisionConfig",
-    "WebAgentConfig",
     "config_for",
 ]

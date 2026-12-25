@@ -20,7 +20,7 @@ function fakeBackend(input: RequestInfo | URL): Promise<Response> {
 }
 
 const TURN = 7;
-const CH = 'delegate:web_agent';
+const CH = 'delegate:search';
 const STARTED_AT = '2026-01-01T00:00:00Z';
 
 function msg(id: string, role: ConversationMessage['role'], content: string, settled = false): ConversationMessage {
