@@ -36,7 +36,7 @@ _SEARCH_AGENT_TOOLS: tuple[str, ...] = (
     PlanAbility.NAME,
 )
 
-_SOURCES_HEADING: re.Pattern[str] = re.compile(r"^##[ \t]+Sources[ \t]*:?[ \t]*$", re.MULTILINE | re.IGNORECASE)
+_SOURCES_HEADING: re.Pattern[str] = re.compile(r"^##[ \t]+Sources[ \t]*(?::[ \t]*)?$", re.MULTILINE | re.IGNORECASE)
 _NEXT_HEADING: re.Pattern[str] = re.compile(r"^#{1,2}[ \t]", re.MULTILINE)
 
 
@@ -80,9 +80,8 @@ Answer with a brief summary of what you found for the request. End with the page
         """Invoked by MessageProcessor._settle on the turn's final text."""
         if not text.strip():
             return text
-        heading = None
-        for heading in _SOURCES_HEADING.finditer(text):
-            pass
+        headings = list(_SOURCES_HEADING.finditer(text))
+        heading = headings[-1] if headings else None
         start = len(text) if heading is None else heading.end()
         following = _NEXT_HEADING.search(text, start)
         end = len(text) if following is None else following.start()

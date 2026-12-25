@@ -200,17 +200,16 @@ def _value(record: object, spec: str, *, encode: bool = False) -> str:
             found = found.xpath("string()")
         return " ".join(str(found).split())
 
-    missing = False
     encode = encode and _PLACEHOLDER.fullmatch(spec) is None
+    values = {name: " ".join(_render(_dig(record, name)).split()) for name in _PLACEHOLDER.findall(spec)}
+    if not all(values.values()):
+        return ""
 
     def fill(match: re.Match[str]) -> str:
-        nonlocal missing
-        value = " ".join(_render(_dig(record, match.group(1))).split())
-        missing = missing or not value
+        value = values[match.group(1)]
         return quote(value, safe="/:,()'") if encode else value
 
-    filled = _PLACEHOLDER.sub(fill, spec)
-    return "" if missing else filled.strip()
+    return _PLACEHOLDER.sub(fill, spec).strip()
 
 
 def _dig(value: object, path: str) -> object:
