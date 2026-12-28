@@ -332,6 +332,7 @@ function showKeyboard(open: boolean): void {
 
 function onPointerDown(e: PointerEvent): void {
   if (e.pointerType === 'touch') {
+    if (!e.isPrimary && touch?.scrolling) return;
     touch = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -343,6 +344,7 @@ function onPointerDown(e: PointerEvent): void {
     if (pagePoint(e)?.inside && document.activeElement !== keysRef.value) focusPage();
     return;
   }
+  touch = null;
   const point = pagePoint(e);
   if (!point?.inside) return;
   focusPage();
@@ -567,6 +569,7 @@ defineExpose({ focusPage });
       @compositionstart="onCompositionStart"
       @compositionend="onCompositionEnd"
       @paste="onPaste"
+      @wheel="onWheel"
     />
     <p v-if="ended" class="browser-view__note">This tab closed.</p>
     <LoadingSkeleton
