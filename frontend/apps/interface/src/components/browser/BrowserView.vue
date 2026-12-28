@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
 import { browser as browserApi } from '../../api';
 import { useBrowserStore } from '../../stores/browser';
@@ -35,12 +35,15 @@ const RETRY_MAX_MS = 30_000;
 const SIZE_SETTLE_MS = 150;
 const TAP_SLOP_PX = 8;
 const TEXT_MAX = 4096;
+const PASTE_BOX_WIDTH = 120;
+const PASTE_BOX_HEIGHT = 44;
 
 const browser = useBrowserStore();
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const keysRef = ref<HTMLTextAreaElement | null>(null);
 const live = ref(false);
 const ended = ref(false);
+const pasteBox = ref<{ left: number; top: number } | null>(null);
 
 let socket: WebSocket | null = null;
 let retryDelay = RETRY_FIRST_MS;
@@ -64,6 +67,7 @@ let touch: {
   lastY: number;
   scrolling: boolean;
 } | null = null;
+let pasteSpot: { x: number; y: number } | null = null;
 let composing = false;
 const held = new Map<string, KeyInput>();
 
@@ -285,14 +289,42 @@ function focusPage(): void {
   keysRef.value?.focus({ preventScroll: true });
 }
 
+const pasteBoxStyle = computed(() => {
+  const box = pasteBox.value;
+  if (!box) return undefined;
+  return {
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${PASTE_BOX_WIDTH}px`,
+    height: `${PASTE_BOX_HEIGHT}px`,
+    lineHeight: `${PASTE_BOX_HEIGHT}px`,
+  };
+});
+
 function showKeyboard(open: boolean): void {
   const keys = keysRef.value;
   if (!keys) return;
+  const spot = pasteSpot;
+  pasteSpot = null;
   if (!open) {
+    pasteBox.value = null;
     keys.inputMode = 'none';
     return;
   }
   if (document.activeElement !== keys) return;
+  const canvas = canvasRef.value;
+  if (spot && canvas) {
+    pasteBox.value = {
+      left: Math.min(
+        Math.max(spot.x - PASTE_BOX_WIDTH / 2, 0),
+        Math.max(canvas.clientWidth - PASTE_BOX_WIDTH, 0),
+      ),
+      top: Math.min(
+        Math.max(spot.y - PASTE_BOX_HEIGHT / 2, 0),
+        Math.max(canvas.clientHeight - PASTE_BOX_HEIGHT, 0),
+      ),
+    };
+  }
   keys.inputMode = 'text';
   focusPage();
 }
@@ -337,6 +369,7 @@ function onPointerMove(e: PointerEvent): void {
   )
     return;
   touch.scrolling = true;
+  pasteBox.value = null;
   const canvas = canvasRef.value;
   const page = pageSize();
   if (!canvas || !page) return;
@@ -353,6 +386,13 @@ function onPointerUp(e: PointerEvent): void {
     touch = null;
     const point = pagePoint(e);
     if (!tapped || !point?.inside) return;
+    if (e.target !== keysRef.value) {
+      const canvas = canvasRef.value;
+      if (canvas) {
+        const rect = canvas.getBoundingClientRect();
+        pasteSpot = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      }
+    }
     flushPending();
     send(mouse('mouseMoved', point, 'none', 0, e));
     send(mouse('mousePressed', point, 'left', 1, e));
@@ -488,12 +528,18 @@ defineExpose({ focusPage });
     <textarea
       ref="keysRef"
       class="browser-view__keys"
+      :class="{ 'browser-view__keys--paste': pasteBox }"
+      :style="pasteBoxStyle"
       aria-label="Type into the page"
       inputmode="none"
       autocomplete="off"
       autocorrect="off"
       autocapitalize="off"
       spellcheck="false"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerCancel"
       @keydown="onKey($event, 'keyDown')"
       @keyup="onKey($event, 'keyUp')"
       @blur="onBlur"
@@ -539,6 +585,17 @@ defineExpose({ focusPage });
   font-size: 16px;
   caret-color: transparent;
   pointer-events: none;
+}
+
+.browser-view__keys--paste {
+  opacity: 1;
+  color: transparent;
+  background-color: transparent;
+  outline: none;
+  pointer-events: auto;
+  touch-action: none;
+  overflow: hidden;
+  text-align: center;
 }
 
 .browser-view__loading {
