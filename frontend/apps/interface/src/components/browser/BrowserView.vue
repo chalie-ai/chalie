@@ -60,14 +60,16 @@ let decoding = false;
 
 let lastPress: Press | null = null;
 let pressedPointer: number | null = null;
-let touch: {
+interface TouchTrack {
   pointerId: number;
   startX: number;
   startY: number;
   lastX: number;
   lastY: number;
   scrolling: boolean;
-} | null = null;
+}
+let touch: TouchTrack | null = null;
+let displaced: TouchTrack | null = null;
 let pasteSpot: { x: number; y: number } | null = null;
 let composing = false;
 const held = new Map<string, KeyInput>();
@@ -333,6 +335,7 @@ function showKeyboard(open: boolean): void {
 function onPointerDown(e: PointerEvent): void {
   if (e.pointerType === 'touch') {
     if (!e.isPrimary && touch?.scrolling) return;
+    displaced = touch;
     touch = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -345,6 +348,7 @@ function onPointerDown(e: PointerEvent): void {
     return;
   }
   touch = null;
+  displaced = null;
   const point = pagePoint(e);
   if (!point?.inside) return;
   focusPage();
@@ -363,13 +367,21 @@ function onPointerMove(e: PointerEvent): void {
     schedule();
     return;
   }
-  if (touch?.pointerId !== e.pointerId) return;
+  if (touch?.pointerId !== e.pointerId) {
+    if (
+      displaced?.pointerId !== e.pointerId ||
+      Math.hypot(e.clientX - displaced.startX, e.clientY - displaced.startY) < TAP_SLOP_PX
+    )
+      return;
+    touch = displaced;
+  }
   if (
     !touch.scrolling &&
     Math.hypot(e.clientX - touch.startX, e.clientY - touch.startY) < TAP_SLOP_PX
   )
     return;
   touch.scrolling = true;
+  displaced = null;
   pasteBox.value = null;
   const canvas = canvasRef.value;
   const page = pageSize();
