@@ -8,6 +8,7 @@ import {
   heldButton,
   isPasteShortcut,
   keyMessage,
+  keylessText,
   letterbox,
   modifiersOf,
   nextPress,
@@ -331,17 +332,15 @@ function showKeyboard(open: boolean): void {
 
 function onPointerDown(e: PointerEvent): void {
   if (e.pointerType === 'touch') {
-    if (e.isPrimary) {
-      touch = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        lastX: e.clientX,
-        lastY: e.clientY,
-        scrolling: false,
-      };
-      if (pagePoint(e)?.inside && document.activeElement !== keysRef.value) focusPage();
-    }
+    touch = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      scrolling: false,
+    };
+    if (pagePoint(e)?.inside && document.activeElement !== keysRef.value) focusPage();
     return;
   }
   const point = pagePoint(e);
@@ -379,24 +378,29 @@ function onPointerMove(e: PointerEvent): void {
   touch.lastY = e.clientY;
 }
 
+function sendTap(e: MouseEvent): void {
+  const point = pagePoint(e);
+  if (!point?.inside) return;
+  if (e.target !== keysRef.value) {
+    const canvas = canvasRef.value;
+    if (canvas) {
+      const rect = canvas.getBoundingClientRect();
+      pasteSpot = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+  }
+  flushPending();
+  send(mouse('mouseMoved', point, 'none', 0, e));
+  send(mouse('mousePressed', point, 'left', 1, e));
+  send({ ...mouse('mouseReleased', point, 'left', 1, e), touch: true });
+}
+
 function onPointerUp(e: PointerEvent): void {
   if (e.pointerType === 'touch') {
     if (touch?.pointerId !== e.pointerId) return;
     const tapped = !touch.scrolling;
     touch = null;
-    const point = pagePoint(e);
-    if (!tapped || !point?.inside) return;
-    if (e.target !== keysRef.value) {
-      const canvas = canvasRef.value;
-      if (canvas) {
-        const rect = canvas.getBoundingClientRect();
-        pasteSpot = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      }
-    }
-    flushPending();
-    send(mouse('mouseMoved', point, 'none', 0, e));
-    send(mouse('mousePressed', point, 'left', 1, e));
-    send({ ...mouse('mouseReleased', point, 'left', 1, e), touch: true });
+    if (!tapped) return;
+    sendTap(e);
     return;
   }
   if (e.pointerId !== pressedPointer || !lastPress) return;
@@ -406,9 +410,17 @@ function onPointerUp(e: PointerEvent): void {
   if (point) send(mouse('mouseReleased', point, buttonName(lastPress.button), lastPress.count, e));
 }
 
+function onClick(e: MouseEvent): void {
+  if (!touch || touch.scrolling) return;
+  if (Math.hypot(e.clientX - touch.startX, e.clientY - touch.startY) >= TAP_SLOP_PX) return;
+  touch = null;
+  sendTap(e);
+}
+
 function onPointerCancel(e: PointerEvent): void {
-  if (e.pointerType === 'touch') touch = null;
-  else onPointerUp(e);
+  if (e.pointerType === 'touch') {
+    if (touch?.pointerId === e.pointerId) touch = null;
+  } else onPointerUp(e);
 }
 
 function onWheel(e: WheelEvent): void {
@@ -428,6 +440,12 @@ function onKey(e: KeyboardEvent, event: KeyInput['event']): void {
   if (e.key === 'F6') return;
   e.stopPropagation();
   if (e.isComposing || e.keyCode === 229) return;
+  const loose = event === 'keyDown' ? keylessText(e) : null;
+  if (loose !== null) {
+    e.preventDefault();
+    sendText(loose);
+    return;
+  }
   const id = e.code || e.key;
   if (event === 'keyUp') {
     if (!held.delete(id)) return;
@@ -522,6 +540,7 @@ defineExpose({ focusPage });
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointercancel="onPointerCancel"
+      @click="onClick"
       @mousedown.prevent
       @contextmenu.prevent
     />
@@ -540,6 +559,7 @@ defineExpose({ focusPage });
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointercancel="onPointerCancel"
+      @click="onClick"
       @keydown="onKey($event, 'keyDown')"
       @keyup="onKey($event, 'keyUp')"
       @blur="onBlur"
