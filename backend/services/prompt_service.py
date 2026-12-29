@@ -145,7 +145,8 @@ NEVER use markdown syntax. Use <b> not **, use <i> not _, use <h1> not #, use <u
 _PLAIN_TEXT_REPLY = "\n\nReply with plain text, no markdown, formatting of any kind."
 
 _SITE_OR_SEARCH = (
-    f"\n\nKnow the site that has the answer? Open it with `{WebFetchAbility.NAME}`. "
+    "\n\nLook up anything that can change over time. "
+    f"Know the site that has the answer? Open it with `{WebFetchAbility.NAME}`. "
     f"Otherwise, or for research, find pages with `{SearchAbility.NAME}`."
 )
 
