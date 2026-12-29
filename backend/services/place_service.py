@@ -6,6 +6,8 @@ from typing import ClassVar
 
 import requests
 
+from services.telemetry_service import TelemetryService
+
 logger = logging.getLogger(__name__)
 
 
@@ -49,6 +51,7 @@ class PlaceService:
                 "limit": cls.SEARCH_LIMIT,
                 "format": "jsonv2",
                 "accept-language": "en",
+                "addressdetails": 1,
             },
         )
         items: list[dict[str, object]] = response.json()
@@ -71,9 +74,25 @@ class PlaceService:
                 "lat": round(float(raw_lat), cls.COORDINATE_DECIMALS),
                 "lon": round(float(raw_lon), cls.COORDINATE_DECIMALS),
             }
+            raw_address = item.get("address")
+            if isinstance(raw_address, dict):
+                for field in ("city", "town", "village", "municipality"):
+                    value = raw_address.get(field)
+                    if isinstance(value, str) and value:
+                        result["city"] = value
+                        break
         if result is not None:
             cls._LOCATE_CACHE[key] = result
         return result
+
+    @classmethod
+    def here(cls, user_id: int) -> dict[str, object] | None:
+        location = TelemetryService.read(user_id).location or {}
+        lat = location.get("lat")
+        lon = location.get("lon")
+        if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+            return None
+        return {"name": "Your location", "lat": lat, "lon": lon}
 
     @classmethod
     def of_kind(cls, tag: str, lat: float, lon: float) -> list[dict[str, object]]:
