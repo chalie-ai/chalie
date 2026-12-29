@@ -9,18 +9,18 @@ from contracts.params.param_bag import ParamBag
 
 
 @dataclass(frozen=True, slots=True)
-class SearchEngineParamsBag(ParamBag):
-    """The engine to call and the plain keywords to send it."""
+class SearchParamsBag(ParamBag):
+    """The category to search and the plain keywords to send its engines."""
 
-    engine: str
+    category: str
     query: str
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        engine = cls.require_str(params, Keys.engine)
-        if isinstance(engine, ToolResult):
-            return engine
+        category = cls.require_str(params, Keys.category)
+        if isinstance(category, ToolResult):
+            return category
         query = cls.require_str(params, Keys.query)
         if isinstance(query, ToolResult):
             return query
-        return cls(engine=engine.lower(), query=query)
+        return cls(category=category.lower(), query=query)

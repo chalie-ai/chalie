@@ -54,7 +54,7 @@ class MessageSubagentAbility(AgentAbility[AgentMessageParams]):
             "tell the subagent to focus on prices only",
             "send agent 2 the file path it asked for",
             "reply to the subagent's question",
-            "let the web search know I only want results from this year",
+            "let the browser agent know I only want results from this year",
             "tell the code agent to skip the tests",
             "answer the browsing agent: use the second account",
         ]

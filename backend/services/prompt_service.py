@@ -17,10 +17,11 @@ from abilities.message_parent import chat_turn, first_turn
 from abilities.pim_agent import PimAgentAbility
 from abilities.plan import PlanAbility, plans
 from abilities.read import ReadAbility
+from abilities.search import SearchAbility
 from abilities.search_files import SearchFilesAbility
 from abilities.skill import SkillAbility
 from abilities.subtask_agent import SubtaskAgentAbility, speaker
-from abilities.search import SearchAbility
+from abilities.web_fetch import WebFetchAbility
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.policy_channel import PolicyChannel
@@ -50,7 +51,6 @@ _CHANNEL_SCHEDULE = Channel.SCHEDULE
 _CHANNEL_THREAD_GIST = Channel.DELEGATE_THREAD_GIST
 _CHANNEL_VISION = Channel.DELEGATE_VISION
 _CHANNEL_BROWSER_AGENT = Channel.DELEGATE_BROWSER_AGENT
-_CHANNEL_SEARCH = Channel.DELEGATE_SEARCH
 _CHANNEL_PIM_AGENT = Channel.DELEGATE_PIM_AGENT
 _CHANNEL_CODE_AGENT = Channel.DELEGATE_CODE_AGENT
 _CHANNEL_ARTIFACT_AGENT = Channel.DELEGATE_ARTIFACT_AGENT
@@ -144,6 +144,11 @@ NEVER use markdown syntax. Use <b> not **, use <i> not _, use <h1> not #, use <u
 
 _PLAIN_TEXT_REPLY = "\n\nReply with plain text, no markdown, formatting of any kind."
 
+_SITE_OR_SEARCH = (
+    f"\n\nKnow the site that has the answer? Open it with `{WebFetchAbility.NAME}`. "
+    f"Otherwise, or for research, find pages with `{SearchAbility.NAME}`."
+)
+
 _SHELL_FILE_HINT = (
     "\n\nYou may use your "
     f"{BashAbility.NAME} tool to quickly find files, keywords with `grep`, `glob`, etc.. "
@@ -168,6 +173,8 @@ class PromptService:
             base += _SAVING_MEMORIES
         if replies_late(self.mp.config.type()):
             base += _KEEPING_THE_CHAT_MOVING
+        if self._can_search():
+            base += _SITE_OR_SEARCH
         if self._can_call_bash():
             base += _SHELL_FILE_HINT
         if self.mp.config.always_available:
@@ -182,6 +189,10 @@ class PromptService:
         if prompt_close := self.mp.config.prompt_close:
             base += f"\n\n{prompt_close}"
         return self._substitute_content_field(base)
+
+    def _can_search(self) -> bool:
+        available = self.mp.config.always_available
+        return SearchAbility.NAME in available or FindToolsAbility.NAME in available
 
     def _can_call_bash(self) -> bool:
         config = self.mp.config
@@ -218,7 +229,7 @@ class PromptService:
 
     def user_prompt(self) -> str:
         channel = self._channel()
-        if channel in (_CHANNEL_USER, _CHANNEL_BROWSER_AGENT, _CHANNEL_SEARCH, _CHANNEL_PIM_AGENT, _CHANNEL_CODE_AGENT, _CHANNEL_ARTIFACT_AGENT):
+        if channel in (_CHANNEL_USER, _CHANNEL_BROWSER_AGENT, _CHANNEL_PIM_AGENT, _CHANNEL_CODE_AGENT, _CHANNEL_ARTIFACT_AGENT):
             return self._chat_prompt(UserSynthesisRow.latest_content(self.mp.config.user_id))
         if channel == _CHANNEL_SCHEDULE:
             return self._schedule_prompt()

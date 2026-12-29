@@ -6,6 +6,8 @@ import re
 import threading
 import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
@@ -44,7 +46,7 @@ _BLOCK_TAG = re.compile(r"<(?=/?(?:p|br|li|div|jats:p|jats:title)\b)", re.IGNORE
 _ISO_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T")
 _EPOCH = re.compile(r"\d{9,10}")
 
-_pause_lock = threading.Lock()
+_pause_locks: dict[str, threading.Lock] = {}
 _last_call: dict[str, float] = {}
 
 
@@ -54,8 +56,13 @@ def load_engines() -> dict[str, Engine]:
     return {engine.name: engine for engine in map(Engine.from_entry, entries)}
 
 
-def engine_list() -> str:
-    return "\n".join(f"- {engine.name}: {engine.use_for}" for engine in load_engines().values())
+@cache
+def load_categories() -> dict[str, tuple[Engine, ...]]:
+    categories: dict[str, tuple[Engine, ...]] = {}
+    for engine in load_engines().values():
+        if engine.category:
+            categories[engine.category] = (*categories.get(engine.category, ()), engine)
+    return categories
 
 
 def country_code(location_name: str) -> str:
@@ -77,15 +84,57 @@ def search(name: str, query: str, country: str = _DEFAULT_COUNTRY) -> list[Searc
     except requests.RequestException as exc:
         raise _failure(engine, f"no reply ({type(exc).__name__})") from exc
 
-    if engine.reply == "json":
-        return _read_json(engine, address, text, content_type)
-    return _read_document(engine, address, text, content_type)
+    try:
+        if engine.reply == "json":
+            return _read_json(engine, address, text, content_type)
+        return _read_document(engine, address, text, content_type)
+    except (RecursionError, ValueError, etree.LxmlError) as exc:
+        raise _failure(engine, f"the reply could not be read ({type(exc).__name__})") from exc
+
+
+def search_category(category: str, query: str, country: str) -> tuple[list[SearchResult], list[str]]:
+    engines = load_categories()[category]
+    with ThreadPoolExecutor(max_workers=len(engines)) as pool:
+        calls = [pool.submit(search, engine.name, query, country) for engine in engines]
+    replies: list[list[SearchResult]] = []
+    failures: list[str] = []
+    for call in calls:
+        try:
+            replies.append(call.result())
+        except SearchEngineError as exc:
+            failures.append(str(exc))
+    if not replies:
+        raise SearchEngineError(" ".join(failures))
+    return _merge(replies), failures
+
+
+def _merge(replies: Sequence[Sequence[SearchResult]]) -> list[SearchResult]:
+    found: dict[tuple[str, str, str], list[tuple[int, int, SearchResult]]] = {}
+    for engine_order, reply in enumerate(replies):
+        for position, result in enumerate(reply):
+            found.setdefault(_link_key(result.url), []).append((position, engine_order, result))
+    links = [sorted(occurrences, key=lambda occurrence: occurrence[:2]) for occurrences in found.values()]
+    links.sort(key=lambda link: (-len({engine_order for _, engine_order, _ in link}), link[0][:2]))
+    return [_combined([result for _, _, result in link]) for link in links]
+
+
+def _link_key(url: str) -> tuple[str, str, str]:
+    parts = urlsplit(url)
+    return parts.netloc.lower().removeprefix("www."), parts.path.rstrip("/"), parts.query
+
+
+def _combined(occurrences: Sequence[SearchResult]) -> SearchResult:
+    return replace(
+        occurrences[0],
+        date=next((result.date for result in occurrences if result.date), ""),
+        snippet=next((result.snippet for result in occurrences if result.snippet), ""),
+    )
 
 
 def _wait_turn(engine: Engine) -> None:
     if not engine.pause:
         return
-    with _pause_lock:
+    with _pause_locks.setdefault(engine.name, threading.Lock()):
         delay = _last_call.get(engine.name, float("-inf")) + engine.pause - time.monotonic()
         if delay > 0:
             time.sleep(delay)
@@ -180,7 +229,7 @@ def _results(engine: Engine, address: str, records: Sequence[object]) -> list[Se
                     date=_date(_first(record, engine.date)),
                 )
             )
-        except ValueError:
+        except (ValueError, etree.LxmlError):
             continue
     if records and not results:
         raise _failure(engine, f"none of the {len(records)} entries in the reply had a title and an address")

@@ -10,14 +10,12 @@ from __future__ import annotations
 
 import copy
 from abc import ABC
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
     from configs.enums.config_type import ConfigTypeEnum
     from configs.enums.policy_channel import PolicyChannel
-    from models.tool_call import ToolCall
 
 
 @dataclass(frozen=True)
@@ -58,9 +56,6 @@ class ProcessorConfig(ABC):
 
     def re_ask(self, text: str) -> str:
         return ""
-
-    def complete_answer(self, text: str, calls: Callable[[], "list[ToolCall]"]) -> str:
-        return text
 
     def type(self) -> "ConfigTypeEnum | None":
         return None

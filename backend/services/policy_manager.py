@@ -20,7 +20,6 @@ from abilities.question import QuestionAbility
 from abilities.rename_thread import RenameThreadAbility
 from abilities.restore_thread import RestoreThreadAbility
 from abilities.search import SearchAbility
-from abilities.search_engine import SearchEngineAbility
 from abilities.set_thread_project import SetThreadProjectAbility
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
@@ -46,7 +45,7 @@ INTERNAL = frozenset({
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
     "pim_agent", "plan", QuestionAbility.NAME, "read",
     RenameThreadAbility.NAME, RestoreThreadAbility.NAME, "review_tool_calls", "review_transcript",
-    "save_synthesis", SearchAbility.NAME, SearchEngineAbility.NAME, SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
+    "save_synthesis", SearchAbility.NAME, SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
     "web_fetch",
 })
 
