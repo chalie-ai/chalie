@@ -36,6 +36,8 @@ const ACTION_LABELS: Record<string, string> = {
   news: 'Fetch News',
   search: 'Web Search',
   weather: 'Check Weather',
+  places: 'Find Places',
+  route: 'Make Route',
   timer: 'Set Timer',
 };
 

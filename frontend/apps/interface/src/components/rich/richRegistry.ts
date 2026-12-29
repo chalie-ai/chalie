@@ -8,6 +8,7 @@ export interface RichCardEntry {
 
 const loaders: Record<string, () => Promise<{ default: Component }>> = {
   weather: () => import('./WeatherCard.vue'),
+  route: () => import('./RouteCard.vue'),
   schedule: () => import('./SchedulerCard.vue'),
   list: () => import('./ListCard.vue'),
   timer: () => import('./TimerCard.vue'),
