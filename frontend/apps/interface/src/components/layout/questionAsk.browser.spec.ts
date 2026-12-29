@@ -21,7 +21,7 @@ createApp({ render: () => h(InputDock, { dockId: 'thread_dock', turnId: 7 }) }).
 void useAsksStore(pinia).refreshOpen();
 `;
 
-const CONTENT_TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
+const CONTENT_TYPES: Record<string, string> = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 
 const QUESTION =
   'Before I book anything for the crossing next week I need to know which of these you would actually prefer, ' +

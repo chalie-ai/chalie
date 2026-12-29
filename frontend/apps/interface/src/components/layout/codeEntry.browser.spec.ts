@@ -1,21 +1,3 @@
-/**
- * A sign-in code entered the way an authenticator shows it — feature spec, in
- * a real browser.
- *
- * Many authenticator apps show a code as two groups, "048 217". A person
- * types it key by key, or pastes it whole. The field keeps only its digits, so
- * either way it must end up holding all six, with Sign in on. A paste lands
- * in one insertion, and a browser cuts an insertion short to any length limit
- * on the field before the page sees it: a limit of six would keep "048 21",
- * five digits, and Sign in would stay off. A value set from script is never
- * cut short, which is why this runs in a browser and not in happy-dom.
- *
- * Real throughout: the input dock's asks, Pinia and the api layer, bundled by
- * vite with the app's own config and run in Chrome, typed into through
- * Playwright's keyboard. The pasted code is inserted as one piece of text,
- * without touching the machine's clipboard. The only fake is the backend,
- * answered at the network; every other host is refused.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -27,11 +9,9 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ORIGIN = 'http://chalie.test';
 const ENTRY = 'virtual:code-entry-page';
 
-/** The code as an authenticator shows it, and the six digits it stands for. */
 const SHOWN = '048 217';
 const CODE = '048217';
 
-/** The off-screen asks of the input dock on their own, loaded from the open asks as on connect. */
 const PAGE_SCRIPT = `
 import '@chalie/shared/styles/main.scss';
 import '/src/styles/interface.scss';
@@ -44,9 +24,8 @@ createApp({ render: () => h(OffScreenAsks) }).use(pinia).mount('#app');
 void useAsksStore(pinia).refreshOpen();
 `;
 
-const CONTENT_TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
+const CONTENT_TYPES: Record<string, string> = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 
-/** A UniFi sign-in from a scheduled run, waiting on its code. */
 const SIGN_IN = {
   ask_id: 'c1',
   kind: 'code',
@@ -58,7 +37,6 @@ let files: Map<string, { type: string; body: string | Uint8Array }>;
 let browser: Browser;
 let page: Page;
 
-/** Bundle the page in memory, keyed by the path the browser asks for. */
 async function bundle(): Promise<Map<string, { type: string; body: string | Uint8Array }>> {
   const result = (await build({
     root: ROOT,
@@ -94,7 +72,6 @@ function json(route: Route, body: unknown, status = 200): Promise<void> {
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-/** The backend: the open asks, and an answer that closes the sign-in. */
 function serve(route: Route): Promise<void> {
   const request = route.request();
   const url = new URL(request.url());
