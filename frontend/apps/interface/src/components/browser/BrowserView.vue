@@ -292,6 +292,10 @@ function focusPage(): void {
   keysRef.value?.focus({ preventScroll: true });
 }
 
+function fromPage(e: Event): boolean {
+  return e.target === canvasRef.value || e.target === keysRef.value;
+}
+
 const pasteBoxStyle = computed(() => {
   const box = pasteBox.value;
   if (!box) return undefined;
@@ -333,6 +337,7 @@ function showKeyboard(open: boolean): void {
 }
 
 function onPointerDown(e: PointerEvent): void {
+  if (!fromPage(e)) return;
   if (e.pointerType === 'touch') {
     if (!e.isPrimary && touch?.scrolling) return;
     displaced = touch;
@@ -360,6 +365,7 @@ function onPointerDown(e: PointerEvent): void {
 }
 
 function onPointerMove(e: PointerEvent): void {
+  if (!fromPage(e)) return;
   const point = pagePoint(e);
   if (!point) return;
   if (e.pointerType !== 'touch') {
@@ -425,6 +431,7 @@ function onPointerUp(e: PointerEvent): void {
 }
 
 function onClick(e: MouseEvent): void {
+  if (!fromPage(e)) return;
   if (!touch || touch.scrolling) return;
   if (Math.hypot(e.clientX - touch.startX, e.clientY - touch.startY) >= TAP_SLOP_PX) return;
   touch = null;
@@ -546,15 +553,21 @@ defineExpose({ focusPage });
 </script>
 
 <template>
-  <div class="browser-view" role="application" aria-label="Live page">
+  <div
+    class="browser-view"
+    role="application"
+    aria-label="Live page"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerCancel"
+    @click="onClick"
+    @keydown="onKey($event, 'keyDown')"
+    @keyup="onKey($event, 'keyUp')"
+  >
     <canvas
       ref="canvasRef"
       class="browser-view__canvas"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerCancel"
-      @click="onClick"
       @mousedown.prevent
       @contextmenu.prevent
     />
@@ -569,13 +582,6 @@ defineExpose({ focusPage });
       autocorrect="off"
       autocapitalize="off"
       spellcheck="false"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerCancel"
-      @click="onClick"
-      @keydown="onKey($event, 'keyDown')"
-      @keyup="onKey($event, 'keyUp')"
       @blur="onBlur"
       @input="onInput"
       @compositionstart="onCompositionStart"
