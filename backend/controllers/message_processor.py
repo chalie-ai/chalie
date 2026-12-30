@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import base64
+import html
 import json
 import logging
 import re
@@ -908,20 +909,17 @@ class MessageProcessor:
             if not response.tool_calls:
                 if not nudge and self._interrupted_answer is not None and not (response.text or "").strip():
                     response.text, answer_row = self._interrupted_answer
-                    formatted = self._format(response.text)
                     if answer_row is not None:
                         if ends:
                             self.transcript_service.settle(answer_row)
                         self.current_transcript_id = answer_row
                 else:
-                    formatted = self._store(response.text, settled=ends)
+                    self._store(response.text, settled=ends)
                     if not ends and (response.text or "").strip():
                         self._interrupted_answer = (response.text, self.current_transcript_id)
                 self._capture_thinking_trace(response)
-            else:
-                formatted = self._format(response.text or "")
-                if ends and not self.config.skip_transcript:
-                    self.transcript_service.settle(cast("int", self.current_transcript_id))
+            elif ends and not self.config.skip_transcript:
+                self.transcript_service.settle(cast("int", self.current_transcript_id))
             if nudge:
                 self.transcript_service.append_input(PLAN_NUDGE, joined=True)
                 self._idle_since_nudge = True
@@ -938,7 +936,7 @@ class MessageProcessor:
                     raise _TurnCancelled()
                 self.transcript_service.settle(cast("int", self.current_transcript_id))
                 self._complete()
-        self._result_text = formatted
+        self._result_text = response.text or ""
         return True
 
     def _complete(self) -> None:
@@ -1110,12 +1108,11 @@ class MessageProcessor:
         self._conversation.append({"role": "user", "content": content})
 
 
-    def _store(self, text: str, *, settled: bool) -> str:
-        formatted = self._format(text or "")
+    def _store(self, text: str, *, settled: bool) -> None:
         if self.config.skip_transcript:
-            return formatted
+            return
+        formatted = self._format(text or "")
         self.current_transcript_id = self.transcript_service.append_assistant(formatted, settled=settled)
-        return formatted
 
     def _capture_thinking_trace(self, response: "ProviderResponse") -> None:
         if self.config.skip_transcript:
@@ -1138,6 +1135,8 @@ class MessageProcessor:
         if self.config.RENDERS_HTML:
             from services.markup import markdown_to_html, sanitize  # noqa: PLC0415
             return sanitize(markdown_to_html(text))
+        if delegate_type(self.channel) is not None:
+            return html.escape(text or "", quote=False)
         return text or ""
 
     def _guard_runaway(self, text: str) -> None:

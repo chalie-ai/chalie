@@ -22,6 +22,7 @@ from abilities.message_thread import MessageThreadAbility
 from abilities.question import QuestionAbility
 from abilities.rename_thread import RenameThreadAbility
 from abilities.restore_thread import RestoreThreadAbility
+from abilities.search import SearchAbility
 from abilities.set_goal import SetGoalAbility
 from abilities.set_thread_project import SetThreadProjectAbility
 from abilities.thread_compaction import ThreadCompaction
@@ -46,10 +47,10 @@ INTERNAL = frozenset({
     "find_tools", ForkThreadAbility.NAME, GoalCriticAbility.NAME, GoalStatusAbility.NAME, GoalsAbility.NAME, "image_preview", "list_agents", ListThreadsAbility.NAME,
     "mcp_tools", MemoryDelete.NAME, MemoryRead.NAME, MemorySearch.NAME, MemoryWrite.NAME,
     "message_parent", "message_subagent", MessageThreadAbility.NAME,
-    "news", "pim_agent", "plan", QuestionAbility.NAME, "read",
+    "pim_agent", "plan", QuestionAbility.NAME, "read",
     RenameThreadAbility.NAME, RestoreThreadAbility.NAME, "review_tool_calls", "review_transcript",
-    "save_synthesis", "search", SetGoalAbility.NAME, SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
-    "web_fetch", "web_agent",
+    "save_synthesis", SearchAbility.NAME, SetGoalAbility.NAME, SetThreadProjectAbility.NAME, "stop_subagent", "subtask_agent", TurnCompaction.NAME,
+    "web_fetch",
 })
 
 _BLOCK = "The {permission} action is not allowed. Do NOT retry."

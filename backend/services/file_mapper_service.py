@@ -20,7 +20,6 @@ class FileMapperService:
     _RESOURCES_DIR: Path = _CHALIE_ROOT / "resources"
     _ABILITIES_DIR: Path = _BACKEND_DIR / "abilities"
     _CONFIGS_DIR: Path = _BACKEND_DIR / "configs"
-    _PRETRAINED_DIR: Path = _BACKEND_DIR / "pre-trained"
     _CAPABILITIES_DIR: Path = _BACKEND_DIR / "capabilities"
     _MODELS_DIR: Path = _DATA_DIR / "models"
     _DOCUMENTS_DIR: Path = _DATA_DIR / "documents"
@@ -119,14 +118,6 @@ class FileMapperService:
         return cls._DATA_DIR / "file_index.sqlite"
 
     @classmethod
-    def get_search_providers_db_path(cls) -> Path:
-        return cls._BACKEND_DIR / "tools" / "search" / "assets" / "search_tool_providers.sqlite"
-
-    @classmethod
-    def get_abilities_sha_path(cls) -> Path:
-        return cls._PRETRAINED_DIR / "abilities_sha.json"
-
-    @classmethod
     def get_chalie_root(cls, *parts: str) -> Path:
         return cls._CHALIE_ROOT.joinpath(*parts) if parts else cls._CHALIE_ROOT
 
@@ -161,10 +152,6 @@ class FileMapperService:
     @classmethod
     def get_configs_path(cls, *parts: str) -> Path:
         return cls._CONFIGS_DIR.joinpath(*parts) if parts else cls._CONFIGS_DIR
-
-    @classmethod
-    def get_pretrained_path(cls, *parts: str) -> Path:
-        return cls._PRETRAINED_DIR.joinpath(*parts) if parts else cls._PRETRAINED_DIR
 
     @classmethod
     def get_models_path(cls, *parts: str) -> Path:

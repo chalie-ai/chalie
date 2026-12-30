@@ -49,12 +49,12 @@ class FindToolsAbility(Ability):
     def get_examples(self) -> list[str]:
         from abilities.pim_agent import PimAgentAbility  # noqa: PLC0415
         from abilities.read import ReadAbility  # noqa: PLC0415
-        from abilities.web_agent import WebAgentAbility  # noqa: PLC0415
+        from abilities.search import SearchAbility  # noqa: PLC0415
         from abilities.web_fetch import WebFetchAbility  # noqa: PLC0415
 
         return [
             'Check the weather — query ["weather"]',
-            f'Search the web — query ["{WebAgentAbility.NAME}"]',
+            f'Search the web — query ["{SearchAbility.NAME}"]',
             'Work with files — query ["write_file", "make_dir", "delete"]',
             f'Read a file — query ["{ReadAbility.NAME}"]',
             f'Fetch a web page — query ["{WebFetchAbility.NAME}"]',
