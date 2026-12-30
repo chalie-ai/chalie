@@ -85,7 +85,7 @@ class RouteService:
             order = sorted(
                 range(len(points)), key=lambda i: waypoints[i]["waypoint_index"]
             )
-            if cast("int", optimized["minutes"]) < minutes:
+            if order != list(range(len(points))) and cast("int", optimized["minutes"]) < minutes:
                 return {
                     "quicker_order": {
                         "order": order,

@@ -94,7 +94,7 @@ class RouteAbility(Ability[RouteParamsBag]):
             "distance_m": route["distance_m"],
             "minutes": route["minutes"],
         }
-        note = self._order_note(route, stop_payloads)
+        note = self._order_note(route, [text for text, _ in resolved])
         if note is not None:
             payload["note"] = note
         payload["stops"] = stop_payloads
@@ -102,14 +102,12 @@ class RouteAbility(Ability[RouteParamsBag]):
         return ToolResult.ok(payload, rich=payload)
 
     def _order_note(
-        self, route: dict[str, object], stop_payloads: list[dict[str, object]]
+        self, route: dict[str, object], stop_texts: list[str]
     ) -> str | None:
         quicker = route["quicker_order"]
         if isinstance(quicker, dict):
             order = cast("list[int]", quicker["order"])
-            names = "; ".join(
-                cast("str", stop_payloads[index]["name"]) for index in order
-            )
+            names = "; ".join(stop_texts[index] for index in order)
             return (
                 f"Quicker order: {names} "
                 f"({quicker['distance_m']} m, {quicker['minutes']} min)."
