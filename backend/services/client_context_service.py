@@ -3,10 +3,9 @@ from typing import cast
 
 import requests
 
+from services.nominatim_service import NominatimService
 from services.telemetry_service import TelemetryService
 
-_NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
-_NOMINATIM_USER_AGENT = "Chalie/1.0"
 _NOMINATIM_TIMEOUT_S = 3
 
 
@@ -22,14 +21,11 @@ class ClientContextService:
                 "accept-language": "en",
                 "addressdetails": 1,
             }
-            resp = requests.get(
-                _NOMINATIM_REVERSE_URL,
-                params=params,
-                headers={"User-Agent": _NOMINATIM_USER_AGENT},
-                timeout=_NOMINATIM_TIMEOUT_S,
-            )
-            resp.raise_for_status()
-            place = cast("dict[str, object]", resp.json())
+            place = cast("dict[str, object]", NominatimService.get(
+                "reverse",
+                params,
+                _NOMINATIM_TIMEOUT_S,
+            ))
             if not place:
                 return None
             if (error := place.get("error")) is not None:

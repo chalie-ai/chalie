@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_VALID_MODES = ("walk", "cycle", "drive")
 _COORDINATE_STOP = re.compile(r"\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*")
 
 
@@ -36,15 +35,11 @@ class RouteAbility(Ability[RouteParamsBag]):
     def get_examples(self) -> list[str]:
         return [
             "make me a walking tour of London",
-            "plan a walk past the main sights",
             "how do I get from the station to the museum",
             "how long does it take to walk to the castle",
             "how far is it by bike to the beach",
             "driving directions to the airport",
-            "route between these places",
             "show me the way on a map",
-            "sightseeing walk for this afternoon",
-            "distance between two addresses",
         ]
 
     def get_search_tooltip(self) -> str:
@@ -70,26 +65,48 @@ class RouteAbility(Ability[RouteParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: RouteParamsBag) -> ToolResult:
-        stops = params.stops
-        if len(stops) < 2:
+        if len(params.stops) < 2:
             return ToolResult.err(
                 "A route needs at least 2 stops.",
                 code="too-few-stops",
                 hint="use 'here' for the user's location",
             )
         by = params.by.lower()
-        if by not in _VALID_MODES:
+        if by not in RouteService.MODES:
             return ToolResult.err(
                 "'by' must be walk, cycle or drive.",
                 code="invalid-by",
-                valid=_VALID_MODES,
+                valid=RouteService.MODES,
             )
+        resolved = self._resolve_stops(params)
+        if isinstance(resolved, ToolResult):
+            return resolved
+        route = self._get_route(resolved, by)
+        if isinstance(route, ToolResult):
+            return route
+        legs = cast("list[dict[str, object]]", route["legs"])
+        stop_payloads: list[dict[str, object]] = []
+        for i, (text, place) in enumerate(resolved):
+            leg = legs[i - 1] if i > 0 else None
+            stop_payloads.append(self._stop_payload(text, place, leg))
+        payload: dict[str, object] = {
+            "by": by,
+            "distance_m": route["distance_m"],
+            "minutes": route["minutes"],
+            "stops": stop_payloads,
+            "line": route["line"],
+        }
+        return ToolResult.ok(payload, rich=payload)
+
+    def _resolve_stops(
+        self, params: RouteParamsBag
+    ) -> list[tuple[str, dict[str, object]]] | ToolResult:
         mp = cast("MessageProcessor", self.mp)
         user_id = mp.config.user_id
         resolved: list[tuple[str, dict[str, object]]] = []
         missing: list[str] = []
         try:
-            for stop in stops:
+            for stop in params.stops:
                 if stop.strip().lower() == "here":
                     place = PlaceService.here(user_id)
                     if place is None:
@@ -104,7 +121,7 @@ class RouteAbility(Ability[RouteParamsBag]):
                         missing.append(stop)
                         continue
                 resolved.append((stop, place))
-        except (requests.RequestException, ValueError) as exc:
+        except requests.RequestException as exc:
             logger.warning(f"[ROUTE] place lookup failed: {exc}")
             return ToolResult.err(
                 "The places service did not answer.",
@@ -118,12 +135,17 @@ class RouteAbility(Ability[RouteParamsBag]):
                 code="not-found",
                 hint="add the city, e.g. 'National Gallery, London'",
             )
+        return resolved
+
+    def _get_route(
+        self, resolved: list[tuple[str, dict[str, object]]], by: str
+    ) -> dict[str, object] | ToolResult:
         points = [
             (cast("float", place["lat"]), cast("float", place["lon"]))
             for _, place in resolved
         ]
         try:
-            result = RouteService.route(points, by)
+            return RouteService.route(points, by)
         except requests.RequestException as exc:
             logger.warning(f"[ROUTE] routing failed: {exc}")
             return ToolResult.err(
@@ -137,32 +159,24 @@ class RouteAbility(Ability[RouteParamsBag]):
                 code="no-route",
                 hint="check the stops or change 'by'",
             )
-        legs = cast("list[dict[str, object]]", result["legs"])
-        stop_payloads: list[dict[str, object]] = []
-        for i, (text, place) in enumerate(resolved):
-            exact = text.strip().lower() == "here" or _COORDINATE_STOP.fullmatch(text)
-            entry: dict[str, object] = {
-                "name": cast("str", place["name"]) if exact else text
-            }
-            if not exact:
-                looked_up = cast("str", place["name"])
-                if looked_up.lower() != text.split(",")[0].lower():
-                    entry["found"] = looked_up
-                city = place.get("city")
-                if isinstance(city, str) and city:
-                    entry["city"] = city
-            entry["lat"] = place["lat"]
-            entry["lon"] = place["lon"]
-            if i > 0:
-                leg = legs[i - 1]
-                entry["distance_m"] = leg["distance_m"]
-                entry["minutes"] = leg["minutes"]
-            stop_payloads.append(entry)
-        payload: dict[str, object] = {
-            "by": by,
-            "distance_m": result["distance_m"],
-            "minutes": result["minutes"],
-            "stops": stop_payloads,
-            "line": result["line"],
+
+    def _stop_payload(
+        self, text: str, place: dict[str, object], leg: dict[str, object] | None
+    ) -> dict[str, object]:
+        exact = text.strip().lower() == "here" or _COORDINATE_STOP.fullmatch(text)
+        entry: dict[str, object] = {
+            "name": cast("str", place["name"]) if exact else text
         }
-        return ToolResult.ok(payload, rich=payload)
+        if not exact:
+            looked_up = cast("str", place["name"])
+            if looked_up.lower() != text.split(",")[0].lower():
+                entry["found"] = looked_up
+            city = place.get("city")
+            if isinstance(city, str) and city:
+                entry["city"] = city
+        entry["lat"] = place["lat"]
+        entry["lon"] = place["lon"]
+        if leg is not None:
+            entry["distance_m"] = leg["distance_m"]
+            entry["minutes"] = leg["minutes"]
+        return entry

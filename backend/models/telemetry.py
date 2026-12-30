@@ -30,6 +30,17 @@ class Telemetry:
         return self._dict_field("location")
 
     @property
+    def coordinates(self) -> tuple[float, float] | None:
+        location = self.location
+        if location is None:
+            return None
+        lat = location.get("lat")
+        lon = location.get("lon")
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+            return (lat, lon)
+        return None
+
+    @property
     def location_name_stale(self) -> bool:
         return bool(self._ctx.get("_location_name_stale", False))
 

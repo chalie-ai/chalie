@@ -1,9 +1,27 @@
 import logging
-from typing import ClassVar
+from typing import ClassVar, NotRequired, TypedDict, cast
 
 import requests
 
+from services.open_data import OPEN_DATA_USER_AGENT
+
 logger = logging.getLogger(__name__)
+
+
+class _Leg(TypedDict):
+    distance: float
+    duration: float
+
+
+class _Route(TypedDict):
+    geometry: str
+    legs: list[_Leg]
+
+
+class _RouteResponse(TypedDict):
+    code: str
+    message: NotRequired[str]
+    routes: NotRequired[list[_Route]]
 
 
 class RouteService:
@@ -14,12 +32,12 @@ class RouteService:
     WALK_SPEED_KMH: ClassVar[float] = 4.0
     REQUEST_TIMEOUT_SECONDS: ClassVar[int] = 15
     WALK_SNAP_RADIUS_METERS: ClassVar[int] = 25
-    USER_AGENT: ClassVar[str] = "Chalie/1.0 (+https://chalie.ai)"
     _COSTING: ClassVar[dict[str, str]] = {
         "walk": "pedestrian",
         "cycle": "bicycle",
         "drive": "auto",
     }
+    MODES: ClassVar[tuple[str, ...]] = tuple(_COSTING)
     _BACKUP_PROFILE: ClassVar[dict[str, str]] = {
         "walk": "foot",
         "cycle": "bike",
@@ -28,8 +46,6 @@ class RouteService:
 
     @classmethod
     def route(cls, points: list[tuple[float, float]], mode: str) -> dict[str, object]:
-        if mode not in cls._COSTING:
-            raise ValueError(f"unsupported routing mode: {mode!r}")
         try:
             return cls._parse(cls._fetch_main(points, mode))
         except requests.RequestException as exc:
@@ -37,7 +53,7 @@ class RouteService:
         return cls._parse(cls._fetch_backup(points, mode), walk_speed=mode == "walk")
 
     @classmethod
-    def _fetch_main(cls, points: list[tuple[float, float]], mode: str) -> dict[str, object]:
+    def _fetch_main(cls, points: list[tuple[float, float]], mode: str) -> _RouteResponse:
         response = requests.post(
             cls.MAIN_URL,
             json={
@@ -71,28 +87,25 @@ class RouteService:
                     else {}
                 ),
             },
-            headers={"User-Agent": cls.USER_AGENT},
+            headers={"User-Agent": OPEN_DATA_USER_AGENT},
             timeout=cls.REQUEST_TIMEOUT_SECONDS,
         )
         cls._raise_for_error(response)
-        payload: dict[str, object] = response.json()
-        return payload
+        return cast("_RouteResponse", response.json())
 
     @staticmethod
     def _raise_for_error(response: requests.Response) -> None:
         if response.status_code == 400:
             try:
-                body = response.json()
+                body = cast("dict[str, object]", response.json())
             except ValueError:
-                body = None
-            if isinstance(body, dict):
-                message = body.get("message")
-                if isinstance(message, str):
-                    raise ValueError(message)
+                body = {}
+            if "message" in body:
+                raise ValueError(body["message"])
         response.raise_for_status()
 
     @classmethod
-    def _fetch_backup(cls, points: list[tuple[float, float]], mode: str) -> dict[str, object]:
+    def _fetch_backup(cls, points: list[tuple[float, float]], mode: str) -> _RouteResponse:
         coords = ";".join(f"{lon},{lat}" for lat, lon in points)
         url = (
             f"{cls.BACKUP_URL}/routed-{cls._BACKUP_PROFILE[mode]}"
@@ -100,39 +113,23 @@ class RouteService:
         )
         response = requests.get(
             url,
-            headers={"User-Agent": cls.USER_AGENT},
+            headers={"User-Agent": OPEN_DATA_USER_AGENT},
             timeout=cls.REQUEST_TIMEOUT_SECONDS,
         )
         cls._raise_for_error(response)
-        payload: dict[str, object] = response.json()
-        return payload
+        return cast("_RouteResponse", response.json())
 
     @classmethod
-    def _parse(cls, payload: dict[str, object], walk_speed: bool = False) -> dict[str, object]:
-        if payload.get("code") != "Ok":
-            raise ValueError(str(payload.get("message", "routing response code is not Ok")))
-        routes = payload.get("routes")
-        if not isinstance(routes, list) or not routes or not isinstance(routes[0], dict):
-            raise ValueError("routing response contains no usable route")
-        route: dict[str, object] = routes[0]
-        line = route.get("geometry")
-        if not isinstance(line, str):
-            raise ValueError("routing response route has no geometry")
-        raw_legs = route.get("legs")
-        if not isinstance(raw_legs, list) or not raw_legs:
-            raise ValueError("routing response route has no legs")
+    def _parse(cls, payload: _RouteResponse, walk_speed: bool = False) -> dict[str, object]:
+        if payload["code"] != "Ok":
+            raise ValueError(payload.get("message", "routing response code is not Ok"))
+        route: _Route = payload["routes"][0]
         legs: list[dict[str, object]] = []
         total_distance_m = 0.0
         total_seconds = 0.0
-        for raw_leg in raw_legs:
-            if not isinstance(raw_leg, dict):
-                raise ValueError("routing response leg is not an object")
-            distance = raw_leg.get("distance")
-            seconds = raw_leg.get("duration")
-            if not isinstance(distance, (int, float)) or not isinstance(seconds, (int, float)):
-                raise ValueError("routing response leg lacks distance or duration")
-            leg_distance_m = float(distance)
-            leg_seconds = float(seconds)
+        for leg in route["legs"]:
+            leg_distance_m = float(leg["distance"])
+            leg_seconds = float(leg["duration"])
             if walk_speed:
                 leg_seconds = leg_distance_m / 1000.0 * 3600.0 / cls.WALK_SPEED_KMH
             leg_minutes = round(leg_seconds / 60.0)
@@ -152,6 +149,6 @@ class RouteService:
         return {
             "distance_m": round(total_distance_m),
             "minutes": total_minutes,
-            "line": line,
+            "line": route["geometry"],
             "legs": legs,
         }

@@ -32,15 +32,10 @@ class PlacesAbility(Ability[PlacesParamsBag]):
         return [
             "find a pharmacy near me",
             "what sights are around here",
-            "where's the closest supermarket",
-            "restaurants within walking distance",
             "what is there to see in Rome",
             "coffee shops near the National Gallery",
             "is there a petrol station nearby",
-            "nearest cash machine",
-            "parks around here",
-            "tourist attractions in this area",
-            "playgrounds nearby",
+            "restaurants within walking distance",
         ]
 
     def get_search_tooltip(self) -> str:
@@ -66,44 +61,62 @@ class PlacesAbility(Ability[PlacesParamsBag]):
 
     def run(self, params: PlacesParamsBag) -> ToolResult:
         kind = params.kind
-        near = params.near
         if kind != "sights" and "=" not in kind:
-            return ToolResult.err(
-                "'kind' must be 'sights' or an OpenStreetMap tag.",
-                code="invalid-kind",
-                hint="e.g. 'amenity=pharmacy'",
-            )
-        mp = cast("MessageProcessor", self.mp)
+            return self._invalid_kind()
         try:
-            if near:
-                centre = PlaceService.locate(near)
-            else:
-                centre = PlaceService.here(mp.config.user_id)
-            if centre is None:
-                if near:
-                    return ToolResult.err(
-                        f"No place found for '{near}'.",
-                        code="not-found",
-                        hint="add the city, e.g. 'National Gallery, London'",
-                    )
-                return ToolResult.err(
-                    "The user's location is not available.",
-                    code="missing-location",
-                    hint="pass near, e.g. near=London",
-                )
+            centre = self._centre(params)
+            if isinstance(centre, ToolResult):
+                return centre
             lat = cast("float", centre["lat"])
             lon = cast("float", centre["lon"])
             if kind == "sights":
                 places = PlaceService.sights(lat, lon)
+                details_loaded = True
             else:
-                places = PlaceService.of_kind(kind, lat, lon)
-        except (requests.RequestException, ValueError) as exc:
+                places, details_loaded = PlaceService.of_kind(kind, lat, lon)
+        except requests.RequestException as exc:
             logger.warning(f"[PLACES] places lookup failed: {exc}")
             return ToolResult.err(
                 "The places service did not answer.",
                 code="provider-unreachable",
                 hint="try again shortly.",
             )
+        except ValueError:
+            return self._invalid_kind()
         if not places:
             return ToolResult.no_results(hint="try another tag or another place")
-        return ToolResult.ok({"near": cast("str", centre["name"]), "places": places})
+        payload: dict[str, object] = {
+            "near": cast("str", centre["name"]),
+            "places": places,
+        }
+        if not details_loaded:
+            payload["note"] = "Hours, phones and websites did not load."
+        return ToolResult.ok(payload)
+
+    def _invalid_kind(self) -> ToolResult:
+        return ToolResult.err(
+            "'kind' must be 'sights' or an OpenStreetMap tag.",
+            code="invalid-kind",
+            hint="e.g. 'amenity=pharmacy'",
+        )
+
+    def _centre(self, params: PlacesParamsBag) -> ToolResult | dict[str, object]:
+        mp = cast("MessageProcessor", self.mp)
+        near = params.near
+        if near:
+            centre = PlaceService.locate(near)
+        else:
+            centre = PlaceService.here(mp.config.user_id)
+        if centre is not None:
+            return centre
+        if near:
+            return ToolResult.err(
+                f"No place found for '{near}'.",
+                code="not-found",
+                hint="add the city, e.g. 'National Gallery, London'",
+            )
+        return ToolResult.err(
+            "The user's location is not available.",
+            code="missing-location",
+            hint="pass near, e.g. near=London",
+        )

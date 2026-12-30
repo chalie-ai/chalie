@@ -1,32 +1,99 @@
+import functools
 import logging
 import math
-import threading
 import time
-from typing import ClassVar
+from typing import ClassVar, NotRequired, TypedDict, cast
 
 import requests
 
+from services.nominatim_service import NominatimService
+from services.open_data import OPEN_DATA_USER_AGENT
 from services.telemetry_service import TelemetryService
 
 logger = logging.getLogger(__name__)
 
 
+class _NominatimAddress(TypedDict):
+    city: NotRequired[str]
+    town: NotRequired[str]
+    village: NotRequired[str]
+    municipality: NotRequired[str]
+
+
+class _NominatimSearchHit(TypedDict):
+    name: str
+    display_name: str
+    lat: str
+    lon: str
+    address: _NominatimAddress
+
+
+class _NominatimLookupItem(TypedDict):
+    osm_type: str
+    osm_id: int
+    extratags: NotRequired[dict[str, str] | None]
+
+
+class _PhotonProperties(TypedDict):
+    name: NotRequired[str]
+    street: NotRequired[str]
+    housenumber: NotRequired[str]
+    city: NotRequired[str]
+    osm_type: str
+    osm_id: int
+
+
+class _PhotonGeometry(TypedDict):
+    coordinates: list[float]
+
+
+class _PhotonFeature(TypedDict):
+    properties: _PhotonProperties
+    geometry: _PhotonGeometry
+
+
+class _PhotonResponse(TypedDict):
+    features: list[_PhotonFeature]
+
+
+class _WikipediaCoordinates(TypedDict):
+    lat: float
+    lon: float
+
+
+class _WikipediaPage(TypedDict):
+    title: str
+    index: int
+    description: NotRequired[str]
+    coordinates: NotRequired[list[_WikipediaCoordinates]]
+
+
+class _WikipediaQuery(TypedDict):
+    pages: list[_WikipediaPage]
+
+
+class _WikipediaError(TypedDict):
+    code: str
+    info: str
+
+
+class _WikipediaResponse(TypedDict):
+    error: NotRequired[_WikipediaError]
+    query: NotRequired[_WikipediaQuery]
+
+
 class PlaceService:
     """Looks up place locations, nearby amenities, and nearby sights from OpenStreetMap and Wikipedia."""
 
-    NOMINATIM_SEARCH_URL: ClassVar[str] = "https://nominatim.openstreetmap.org/search"
-    NOMINATIM_LOOKUP_URL: ClassVar[str] = "https://nominatim.openstreetmap.org/lookup"
     PHOTON_REVERSE_URL: ClassVar[str] = "https://photon.komoot.io/reverse"
     WIKIPEDIA_API_URL: ClassVar[str] = "https://en.wikipedia.org/w/api.php"
     REQUEST_TIMEOUT_SECONDS: ClassVar[int] = 15
-    USER_AGENT: ClassVar[str] = "Chalie/1.0 (+https://chalie.ai)"
     SEARCH_LIMIT: ClassVar[int] = 1
     REVERSE_RADIUS_KM: ClassVar[int] = 5000
     REVERSE_LIMIT: ClassVar[int] = 50
     WIKI_RADIUS_M: ClassVar[int] = 1500
     WIKI_LIMIT: ClassVar[int] = 30
     WIKI_COORD_LIMIT: ClassVar[int] = 500
-    NOMINATIM_MIN_INTERVAL_SECONDS: ClassVar[float] = 1.0
     WIKI_BUSY_RETRY_SECONDS: ClassVar[int] = 2
     EARTH_RADIUS_M: ClassVar[float] = 6371000.0
     COORDINATE_DECIMALS: ClassVar[int] = 5
@@ -35,67 +102,52 @@ class PlaceService:
         "W": "way",
         "R": "relation",
     }
-    _NOMINATIM_LOCK: ClassVar[threading.Lock] = threading.Lock()
-    _NOMINATIM_LAST_CALL: ClassVar[float] = 0.0
-    _LOCATE_CACHE: ClassVar[dict[str, dict[str, object]]] = {}
 
     @classmethod
     def locate(cls, name: str) -> dict[str, object] | None:
-        key = name.strip().lower()
-        if key in cls._LOCATE_CACHE:
-            return cls._LOCATE_CACHE[key]
-        response = cls._nominatim_get(
-            cls.NOMINATIM_SEARCH_URL,
+        return cls._locate_cached(name.strip().lower())
+
+    @staticmethod
+    @functools.lru_cache
+    def _locate_cached(key: str) -> dict[str, object] | None:
+        items = cast("list[_NominatimSearchHit]", NominatimService.get(
+            "search",
             {
-                "q": name,
-                "limit": cls.SEARCH_LIMIT,
+                "q": key,
+                "limit": PlaceService.SEARCH_LIMIT,
                 "format": "jsonv2",
                 "accept-language": "en",
                 "addressdetails": 1,
             },
-        )
-        items: list[dict[str, object]] = response.json()
-        result: dict[str, object] | None = None
-        if items:
-            item = items[0]
-            raw_name = item.get("name")
-            display_name = item.get("display_name")
-            raw_lat = item.get("lat")
-            raw_lon = item.get("lon")
-            if not isinstance(raw_lat, (str, int, float)) or not isinstance(raw_lon, (str, int, float)):
-                raise ValueError("nominatim search result lacks coordinates")
-            place_name = ""
-            if isinstance(raw_name, str) and raw_name:
-                place_name = raw_name
-            elif isinstance(display_name, str) and display_name:
-                place_name = display_name.split(",")[0]
-            result = {
-                "name": place_name,
-                "lat": round(float(raw_lat), cls.COORDINATE_DECIMALS),
-                "lon": round(float(raw_lon), cls.COORDINATE_DECIMALS),
-            }
-            raw_address = item.get("address")
-            if isinstance(raw_address, dict):
-                for field in ("city", "town", "village", "municipality"):
-                    value = raw_address.get(field)
-                    if isinstance(value, str) and value:
-                        result["city"] = value
-                        break
-        if result is not None:
-            cls._LOCATE_CACHE[key] = result
+            PlaceService.REQUEST_TIMEOUT_SECONDS,
+        ))
+        if not items:
+            return None
+        item = items[0]
+        result: dict[str, object] = {
+            "name": item["name"] or item["display_name"].split(",")[0],
+            "lat": round(float(item["lat"]), PlaceService.COORDINATE_DECIMALS),
+            "lon": round(float(item["lon"]), PlaceService.COORDINATE_DECIMALS),
+        }
+        for field in ("city", "town", "village", "municipality"):
+            value = item["address"].get(field)
+            if value:
+                result["city"] = value
+                break
         return result
 
     @classmethod
     def here(cls, user_id: int) -> dict[str, object] | None:
-        location = TelemetryService.read(user_id).location or {}
-        lat = location.get("lat")
-        lon = location.get("lon")
-        if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+        coordinates = TelemetryService.read(user_id).coordinates
+        if coordinates is None:
             return None
+        lat, lon = coordinates
         return {"name": "Your location", "lat": lat, "lon": lon}
 
     @classmethod
-    def of_kind(cls, tag: str, lat: float, lon: float) -> list[dict[str, object]]:
+    def of_kind(
+        cls, tag: str, lat: float, lon: float
+    ) -> tuple[list[dict[str, object]], bool]:
         params: dict[str, str | int | float] = {
             "lat": lat,
             "lon": lon,
@@ -107,25 +159,21 @@ class PlaceService:
         response = requests.get(
             cls.PHOTON_REVERSE_URL,
             params=params,
-            headers={"User-Agent": cls.USER_AGENT},
+            headers={"User-Agent": OPEN_DATA_USER_AGENT},
             timeout=cls.REQUEST_TIMEOUT_SECONDS,
         )
+        if response.status_code == 400:
+            raise ValueError(f"Photon rejected the tag '{tag}': {response.text}")
         response.raise_for_status()
-        payload: dict[str, object] = response.json()
-        features = payload.get("features")
-        if not isinstance(features, list) or not features:
-            return []
-        details = cls._lookup_details(features)
-        fallback_name = tag.split("=", 1)[1].replace("_", " ") if "=" in tag else ""
-        entries: list[tuple[int, dict[str, object]]] = []
-        for feature in features:
-            if not isinstance(feature, dict):
-                continue
-            entry = cls._place_from_feature(feature, lat, lon, fallback_name, details)
-            if entry is not None:
-                entries.append(entry)
+        features = cast("_PhotonResponse", response.json())["features"]
+        details, details_loaded = cls._lookup_details(features)
+        fallback_name = tag.split("=", 1)[1].replace("_", " ")
+        entries = [
+            cls._place_from_feature(feature, lat, lon, fallback_name, details)
+            for feature in features
+        ]
         entries.sort(key=lambda entry: entry[0])
-        return [place for _, place in entries]
+        return [place for _, place in entries], details_loaded
 
     @classmethod
     def sights(cls, lat: float, lon: float) -> list[dict[str, object]]:
@@ -140,173 +188,138 @@ class PlaceService:
             "prop": "description|coordinates",
             "colimit": cls.WIKI_COORD_LIMIT,
         }
-        payload: dict[str, object] = {}
-        for attempt in range(2):
-            response = requests.get(
-                cls.WIKIPEDIA_API_URL,
-                params=params,
-                headers={"User-Agent": cls.USER_AGENT},
-                timeout=cls.REQUEST_TIMEOUT_SECONDS,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            error = payload.get("error")
-            if not isinstance(error, dict):
-                break
-            if error.get("code") != "cirrussearch-too-busy-error" or attempt == 1:
-                info = error.get("info")
-                raise ValueError(str(info) if isinstance(info, str) else "Wikipedia search failed")
-            time.sleep(cls.WIKI_BUSY_RETRY_SECONDS)
+        payload = cls._wikipedia_search(params)
         query = payload.get("query")
-        if not isinstance(query, dict):
+        if query is None:
             return []
-        pages = query.get("pages")
-        if not isinstance(pages, list):
-            return []
-        entries: list[tuple[int, dict[str, object]]] = []
-        for position, page in enumerate(pages):
-            if not isinstance(page, dict):
-                continue
-            title = page.get("title")
-            if not isinstance(title, str) or not title:
-                continue
-            sight: dict[str, object] = {"name": title}
-            description = page.get("description")
-            if isinstance(description, str) and description:
-                sight["about"] = description
-            coordinates = page.get("coordinates")
-            if isinstance(coordinates, list) and coordinates and isinstance(coordinates[0], dict):
-                point = coordinates[0]
-                point_lat = point.get("lat")
-                point_lon = point.get("lon")
-                if isinstance(point_lat, (int, float)) and isinstance(point_lon, (int, float)):
-                    sight["lat"] = round(float(point_lat), cls.COORDINATE_DECIMALS)
-                    sight["lon"] = round(float(point_lon), cls.COORDINATE_DECIMALS)
-                    sight["distance_m"] = cls._distance_m(lat, lon, float(point_lat), float(point_lon))
-            index = page.get("index")
-            rank = int(index) if isinstance(index, (int, float)) else position
-            entries.append((rank, sight))
+        entries: list[tuple[int, dict[str, object]]] = [
+            (page["index"], cls._sight_from_page(page, lat, lon))
+            for page in query["pages"]
+        ]
         entries.sort(key=lambda entry: entry[0])
         return [sight for _, sight in entries]
 
     @classmethod
-    def _lookup_details(cls, features: list[object]) -> dict[str, dict[str, object]]:
-        osm_ids: list[str] = []
-        for feature in features:
-            if not isinstance(feature, dict):
-                continue
-            properties = feature.get("properties")
-            if not isinstance(properties, dict):
-                continue
-            osm_type = properties.get("osm_type")
-            osm_id = properties.get("osm_id")
-            if isinstance(osm_type, str) and osm_id is not None:
-                osm_ids.append(f"{osm_type}{osm_id}")
+    def _wikipedia_search(cls, params: dict[str, str | int]) -> _WikipediaResponse:
+        payload = cls._wikipedia_request(params)
+        error = payload.get("error")
+        if error is not None and error["code"] == "cirrussearch-too-busy-error":
+            time.sleep(cls.WIKI_BUSY_RETRY_SECONDS)
+            payload = cls._wikipedia_request(params)
+            error = payload.get("error")
+        if error is not None:
+            raise requests.RequestException(error["info"])
+        return payload
+
+    @classmethod
+    def _wikipedia_request(cls, params: dict[str, str | int]) -> _WikipediaResponse:
+        response = requests.get(
+            cls.WIKIPEDIA_API_URL,
+            params=params,
+            headers={"User-Agent": OPEN_DATA_USER_AGENT},
+            timeout=cls.REQUEST_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        return cast("_WikipediaResponse", response.json())
+
+    @staticmethod
+    def _sight_from_page(page: _WikipediaPage, lat: float, lon: float) -> dict[str, object]:
+        sight: dict[str, object] = {"name": page["title"]}
+        description = page.get("description")
+        if description:
+            sight["about"] = description
+        coordinates = page.get("coordinates")
+        if coordinates:
+            point = coordinates[0]
+            point_lat = point["lat"]
+            point_lon = point["lon"]
+            sight["lat"] = round(point_lat, PlaceService.COORDINATE_DECIMALS)
+            sight["lon"] = round(point_lon, PlaceService.COORDINATE_DECIMALS)
+            sight["distance_m"] = PlaceService._distance_m(lat, lon, point_lat, point_lon)
+        return sight
+
+    @classmethod
+    def _lookup_details(
+        cls, features: list[_PhotonFeature]
+    ) -> tuple[dict[str, dict[str, object]], bool]:
+        osm_ids = [
+            f"{feature['properties']['osm_type']}{feature['properties']['osm_id']}"
+            for feature in features
+        ]
         if not osm_ids:
-            return {}
+            return {}, True
         try:
-            response = cls._nominatim_get(
-                cls.NOMINATIM_LOOKUP_URL,
+            items = cast("list[_NominatimLookupItem]", NominatimService.get(
+                "lookup",
                 {
                     "osm_ids": ",".join(osm_ids),
                     "extratags": 1,
                     "format": "jsonv2",
                     "accept-language": "en",
                 },
-            )
-            items: list[dict[str, object]] = response.json()
-        except (requests.RequestException, ValueError) as exc:
+                cls.REQUEST_TIMEOUT_SECONDS,
+            ))
+        except requests.RequestException as exc:
             logger.warning(f"[PLACES] Nominatim lookup failed: {exc}")
-            return {}
+            return {}, False
         details: dict[str, dict[str, object]] = {}
         for item in items:
-            if not isinstance(item, dict):
-                continue
-            osm_type = item.get("osm_type")
-            osm_id = item.get("osm_id")
-            if not isinstance(osm_type, str) or osm_id is None:
-                continue
-            entry: dict[str, object] = {}
-            extratags = item.get("extratags")
-            if isinstance(extratags, dict):
-                hours = extratags.get("opening_hours")
-                if isinstance(hours, str) and hours:
-                    entry["hours"] = hours
-                phone = extratags.get("contact:phone") or extratags.get("phone")
-                if isinstance(phone, str) and phone:
-                    entry["phone"] = phone
-                website = extratags.get("contact:website") or extratags.get("website")
-                if isinstance(website, str) and website:
-                    entry["website"] = website
+            key = f"{item['osm_type']}{item['osm_id']}"
+            entry = cls._entry_from_lookup_item(item)
             if entry:
-                details[f"{osm_type}{osm_id}"] = entry
-        return details
+                details[key] = entry
+        return details, True
+
+    @staticmethod
+    def _entry_from_lookup_item(item: _NominatimLookupItem) -> dict[str, object]:
+        entry: dict[str, object] = {}
+        extratags = item.get("extratags")
+        if not extratags:
+            return entry
+        hours = extratags.get("opening_hours")
+        if hours:
+            entry["hours"] = hours
+        phone = extratags.get("contact:phone") or extratags.get("phone")
+        if phone:
+            entry["phone"] = phone
+        website = extratags.get("contact:website") or extratags.get("website")
+        if website:
+            entry["website"] = website
+        return entry
 
     @classmethod
     def _place_from_feature(
         cls,
-        feature: dict[str, object],
+        feature: _PhotonFeature,
         lat: float,
         lon: float,
         fallback_name: str,
         details: dict[str, dict[str, object]],
-    ) -> tuple[int, dict[str, object]] | None:
-        properties = feature.get("properties")
-        if not isinstance(properties, dict):
-            return None
-        geometry = feature.get("geometry")
-        coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
-        if not isinstance(coordinates, list) or len(coordinates) < 2:
-            return None
-        try:
-            place_lon = float(coordinates[0])
-            place_lat = float(coordinates[1])
-        except (TypeError, ValueError):
-            return None
+    ) -> tuple[int, dict[str, object]]:
+        properties = feature["properties"]
+        place_lon, place_lat = feature["geometry"]["coordinates"]
         distance_m = cls._distance_m(lat, lon, place_lat, place_lon)
         place: dict[str, object] = {}
-        name = properties.get("name")
-        if isinstance(name, str) and name:
+        name = properties.get("name") or fallback_name
+        if name:
             place["name"] = name
-        elif fallback_name:
-            place["name"] = fallback_name
         street = properties.get("street")
         housenumber = properties.get("housenumber")
         city = properties.get("city")
-        street_part = " ".join(part for part in [street, housenumber] if isinstance(part, str) and part)
-        address = ", ".join(part for part in [street_part, city] if isinstance(part, str) and part)
+        street_part = " ".join(part for part in (street, housenumber) if part)
+        address = ", ".join(part for part in (street_part, city) if part)
         if address:
             place["address"] = address
         place["lat"] = round(place_lat, cls.COORDINATE_DECIMALS)
         place["lon"] = round(place_lon, cls.COORDINATE_DECIMALS)
         place["distance_m"] = distance_m
-        osm_type = properties.get("osm_type")
-        osm_id = properties.get("osm_id")
-        if isinstance(osm_type, str) and osm_id is not None:
-            word = cls._OSM_TYPE_WORDS.get(osm_type, osm_type)
-            detail = details.get(f"{word}{osm_id}")
-            if detail:
-                for key in ("hours", "phone", "website"):
-                    value = detail.get(key)
-                    if value:
-                        place[key] = value
-        return (distance_m, place)
-
-    @classmethod
-    def _nominatim_get(cls, url: str, params: dict[str, str | int]) -> requests.Response:
-        with cls._NOMINATIM_LOCK:
-            wait = cls.NOMINATIM_MIN_INTERVAL_SECONDS - (time.monotonic() - cls._NOMINATIM_LAST_CALL)
-            if wait > 0:
-                time.sleep(wait)
-            cls._NOMINATIM_LAST_CALL = time.monotonic()
-            response = requests.get(
-                url,
-                params=params,
-                headers={"User-Agent": cls.USER_AGENT},
-                timeout=cls.REQUEST_TIMEOUT_SECONDS,
+        osm_type = properties["osm_type"]
+        place.update(
+            details.get(
+                f"{cls._OSM_TYPE_WORDS.get(osm_type, osm_type)}{properties['osm_id']}", {}
             )
-            response.raise_for_status()
-            return response
+        )
+        return (distance_m, place)
 
     @staticmethod
     def _distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
