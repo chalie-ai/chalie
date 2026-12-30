@@ -8,6 +8,7 @@ from abilities.memory_read import MemoryRead
 from abilities.memory_search import MemorySearch
 from abilities.plan import PlanAbility
 from abilities.question import QuestionAbility
+from abilities.set_goal import SetGoalAbility
 from configs.channels._common import DEFAULT_ALWAYS_AVAILABLE
 from configs.enums.channels import Channel
 from configs.enums.config_type import ConfigTypeEnum
@@ -56,7 +57,12 @@ class UserConfig(ProcessorConfig):
             channel=Channel.USER.value,
             role="user",
             policy_channel=PolicyChannel.CHAT,
-            always_available=[*DEFAULT_ALWAYS_AVAILABLE, PlanAbility.NAME, QuestionAbility.NAME],
+            always_available=[
+                *DEFAULT_ALWAYS_AVAILABLE,
+                PlanAbility.NAME,
+                QuestionAbility.NAME,
+                SetGoalAbility.NAME,
+            ],
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,

@@ -43,7 +43,11 @@ class SetGoalAbility(Ability[SetGoalParams]):
     }
 
     def get_summary(self) -> str:
-        return "Set a goal the user wants met."
+        return (
+            "Set a goal the user wants met. Always use this when the request takes several steps or "
+            "should end in a finished piece of work, such as building, researching or fixing something. "
+            "Don't use it for quick questions or single-step tasks."
+        )
 
     def get_examples(self) -> list[str]:
         return [
@@ -56,7 +60,7 @@ class SetGoalAbility(Ability[SetGoalParams]):
         ]
 
     def get_search_tooltip(self) -> str:
-        return self.get_summary()
+        return "Set a goal the user wants met."
 
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
