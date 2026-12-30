@@ -23,7 +23,6 @@ from configs.channels.user import UserConfig
 from configs.channels.user_synthesis import UserSynthesisConfig
 from configs.channels.video import VideoConfig
 from configs.channels.vision import VisionConfig
-from configs.channels.web_agent import WebAgentConfig
 from configs.enums.config_type import ConfigTypeEnum
 from services.processor_config import ProcessorConfig
 
@@ -51,6 +50,5 @@ __all__ = [
     "UserSynthesisConfig",
     "VideoConfig",
     "VisionConfig",
-    "WebAgentConfig",
     "config_for",
 ]
