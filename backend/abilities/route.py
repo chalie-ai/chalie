@@ -100,6 +100,10 @@ class RouteAbility(Ability[RouteParamsBag]):
             "distance_m": route["distance_m"],
             "minutes": route["minutes"],
         }
+        if not route["order_found"]:
+            payload["note"] = (
+                "The best order could not be worked out. The stops are in the order given."
+            )
         payload["stops"] = stop_payloads
         payload["line"] = route["line"]
         return ToolResult.ok(payload, rich=payload)

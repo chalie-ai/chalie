@@ -100,7 +100,7 @@ class PlacesAbility(Ability[PlacesParamsBag]):
 
     def _centre(self, params: PlacesParamsBag) -> ToolResult | dict[str, object]:
         mp = cast("MessageProcessor", self.mp)
-        near = params.near
+        near = "" if params.near.lower() == "here" else params.near
         if near:
             centre = PlaceService.locate(near)
         else:

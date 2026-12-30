@@ -125,7 +125,7 @@ class PlaceService:
             return None
         item = items[0]
         result: dict[str, object] = {
-            "name": item["name"] or item["display_name"].split(",")[0],
+            "name": item["name"] or ", ".join(item["display_name"].split(", ")[:2]),
             "lat": round(float(item["lat"]), PlaceService.COORDINATE_DECIMALS),
             "lon": round(float(item["lon"]), PlaceService.COORDINATE_DECIMALS),
         }
@@ -208,11 +208,22 @@ class PlaceService:
 
     @classmethod
     def not_found_hint(cls, names: list[str]) -> str:
+        found = [
+            (name, suggestion)
+            for name in names
+            if (suggestion := cls._suggest(name)) is not None
+        ]
+        if not found:
+            return (
+                "add the city, or try the name in the country's own language, "
+                "e.g. 'Galleria degli Uffizi, Florence'"
+            )
         if len(names) == 1:
-            suggestion = cls._suggest(names[0])
-            if suggestion is not None:
-                return f"did you mean '{suggestion}'?"
-        return "add the city, e.g. 'National Gallery, London'"
+            return f"did you mean '{found[0][1]}'?"
+        parts = ", ".join(
+            f"'{suggestion}' for '{name}'" for name, suggestion in found
+        )
+        return f"did you mean {parts}?"
 
     @classmethod
     def sights(cls, lat: float, lon: float) -> list[dict[str, object]]:

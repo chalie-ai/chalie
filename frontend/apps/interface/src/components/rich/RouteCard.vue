@@ -87,7 +87,10 @@ const metaLabel = computed<string>(() => {
 const captionHtml = computed<string>(() => (props.synthesis ? renderMarkup(props.synthesis) : ''));
 
 function stopTitle(stop: RouteStop): string {
-  return stop.name.split(',')[0].trim();
+  const parts = stop.name.split(',');
+  const first = parts[0]?.trim() ?? '';
+  const second = parts[1]?.trim() ?? '';
+  return second && /^\d[0-9A-Za-z/-]*$/.test(first) ? `${first} ${second}` : first;
 }
 
 function legLabel(stop: RouteStop, index: number): string {
