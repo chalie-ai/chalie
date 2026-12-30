@@ -41,6 +41,8 @@ class Endpoint(ABC):
 
     max_limit: ClassVar[int] = 100
 
+    max_content_length: ClassVar[int | None] = None
+
     owner_only_methods: ClassVar[frozenset[str]] = frozenset()
 
     url_token_auth: ClassVar[bool] = False
@@ -239,6 +241,8 @@ class Endpoint(ABC):
         return self._guard(dispatch)
 
     def _handle_post(self, raw_id: str) -> ResponseReturnValue:
+        if self.max_content_length is not None:
+            request.max_content_length = self.max_content_length
 
         def dispatch() -> ResponseReturnValue:
             self._require_owner("post")

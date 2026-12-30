@@ -222,6 +222,14 @@ class FileMapperService:
         return cls.get_avatar_dir(user_id) / f"{token}.png"
 
     @classmethod
+    def get_attachments_path(cls) -> Path:
+        return cls._DATA_DIR / "attachments"
+
+    @classmethod
+    def get_thread_attachment_dir(cls, thread_id: int) -> Path:
+        return cls.get_attachments_path() / str(thread_id)
+
+    @classmethod
     def validate_document_path(cls, full_path: str) -> bool:
         import os
         real = os.path.realpath(full_path)
