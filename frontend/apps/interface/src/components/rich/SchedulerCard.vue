@@ -20,7 +20,6 @@ export interface SchedulerPayload {
 
 const props = defineProps<{
   payload: SchedulerPayload;
-  synthesis?: string;
 }>();
 
 const record = computed(() => props.payload.record);
@@ -31,7 +30,7 @@ const whenDay = computed(() => (startAt.value ? DAYS[startAt.value.getUTCDay()] 
 const whenDate = computed(() => (startAt.value ? String(startAt.value.getUTCDate()) : '—'));
 const whenMon = computed(() => (startAt.value ? MONTHS[startAt.value.getUTCMonth()] : ''));
 
-const title = computed(() => record.value.message || props.synthesis || '');
+const title = computed(() => record.value.message || '');
 
 const metaTime = computed(() => (startAt.value ? formatClock(startAt.value) : null));
 

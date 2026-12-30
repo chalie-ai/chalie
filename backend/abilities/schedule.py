@@ -49,6 +49,7 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
     PARAMS: ClassVar[type[ParamBag] | None] = ScheduleParamsBag
     NAME: ClassVar[str] = "schedule"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.PRODUCTIVITY
+    CARD_OBJECT: ClassVar[tuple[str, ...]] = ("record", "id")
 
     def get_summary(self) -> str:
         from abilities.pim_agent import PimAgentAbility  # noqa: PLC0415

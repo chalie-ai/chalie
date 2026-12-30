@@ -13,7 +13,7 @@ from typing import ClassVar
 from urllib.parse import unquote, urlparse
 
 from abilities._ability import Ability
-from abilities._result import ToolResult, truncate
+from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.image_preview_params_bag import ImagePreviewParamsBag
@@ -24,12 +24,13 @@ from services.file_parser_service import FileParserService
 from tools.image_preview.sniff import sniff_image
 
 _SNIFF_BYTES = 512
-_SUBTITLE_WORD_LIMIT = 8
 
 
 class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.file_path,)}
     NAME: ClassVar[str] = "image_preview"
+    CARD_INSTRUCTION: ClassVar[str] = "Put <span id='{tag}'>your one line about the picture</span> in your reply where the picture goes."
+    CARD_TAG_OPTIONAL: ClassVar[bool] = True
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.MEDIA
 
     PARAMS: ClassVar[type[ParamBag] | None] = ImagePreviewParamsBag
@@ -44,8 +45,8 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
     def get_summary(self) -> str:
         return (
             "Use this tool to show an image to the user. It takes a local file path "
-            "or an image URL and renders the picture directly in the conversation, "
-            "with an optional short caption. This is the only way the user actually "
+            "or an image URL and renders the picture directly in the conversation. "
+            "This is the only way the user actually "
             "SEES an image — describing one in text does not show it."
         )
 
@@ -72,13 +73,6 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
                     "machine, or a direct http(s) URL to an image."
                 ),
             },
-            Keys.subtitle: {
-                "type": "string",
-                "description": (
-                    "Optional short caption shown under the image. "
-                    "At most 8 words — anything longer is trimmed."
-                ),
-            },
         },
         "required": [Keys.file_path],
     }
@@ -90,7 +84,7 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
         source = params.file_path.strip()
 
         if source.lower().startswith(("http://", "https://")):
-            return self._card(source, self._url_name(source), params.subtitle)
+            return self._card(source, self._url_name(source))
 
         resolved = self._resolve_local(source)
         if isinstance(resolved, ToolResult):
@@ -106,20 +100,13 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
                 hint="pass a path or URL to a real image (png, jpg, gif, svg, webp)",
             )
 
-        return self._card(f"/api/files/preview/{self._land(path)}", name, params.subtitle)
+        return self._card(f"/api/files/preview/{self._land(path)}", name)
 
     @staticmethod
-    def _card(url: str, name: str, subtitle: str | None) -> ToolResult:
-        caption, truncated = truncate(
-            subtitle or "", _SUBTITLE_WORD_LIMIT, words=True, suffix="…"
-        )
-        body = f"Showed '{name}' to the user."
-        if caption:
-            body += f" Caption: {caption}"
+    def _card(url: str, name: str) -> ToolResult:
         return ToolResult.ok(
-            body,
-            rich={"url": url, "subtitle": caption, "alt": name},
-            subtitle_truncated=truncated,
+            f"Showed '{name}' to the user.",
+            rich={"url": url, "alt": name},
         )
 
     @staticmethod
