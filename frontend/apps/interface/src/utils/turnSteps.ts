@@ -109,8 +109,8 @@ export function summarizeCalls(shown: readonly StepCall[], repliesLate: boolean,
 }
 
 function targetsOf(kind: CallKind, call: StepCall): string[] {
-  const value = kind.target ? call.params?.[kind.target] : undefined;
-  return [value].flat().filter((v) => v != null && v !== '').map((v) => JSON.stringify(v));
+  const values = [kind.target ?? []].flat().map((field) => call.params?.[field]);
+  return values.flat().filter((v) => v != null && v !== '').map((v) => JSON.stringify(v));
 }
 
 function countPhrase(phrases: Pick<CallKind, 'one' | 'many'>, n: number): string {

@@ -12,6 +12,8 @@ import os
 from typing import ClassVar
 from urllib.parse import unquote, urlparse
 
+import requests
+
 from abilities._ability import Ability
 from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
@@ -21,16 +23,15 @@ from contracts.params.param_bag import ParamBag
 from services.attachment_store import AttachmentStore
 from services.file_mapper_service import FileMapperService
 from services.file_parser_service import FileParserService
+from services.web_fetch import fetch_first_bytes
 from tools.image_preview.sniff import sniff_image
 
 _SNIFF_BYTES = 512
 
 
 class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
-    ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.file_path,)}
+    ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.url,)}
     NAME: ClassVar[str] = "image_preview"
-    CARD_INSTRUCTION: ClassVar[str] = "Put <span id='{tag}'>your one line about the picture</span> in your reply where the picture goes."
-    CARD_TAG_OPTIONAL: ClassVar[bool] = True
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.MEDIA
 
     PARAMS: ClassVar[type[ParamBag] | None] = ImagePreviewParamsBag
@@ -66,7 +67,7 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
     _PARAMETERS: ClassVar[dict[str, object]] = {
         "type": "object",
         "properties": {
-            Keys.file_path: {
+            Keys.url: {
                 "type": "string",
                 "description": (
                     "The image to show: either an absolute path to a file on this "
@@ -74,16 +75,20 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
                 ),
             },
         },
-        "required": [Keys.file_path],
+        "required": [Keys.url],
     }
 
     def get_parameters(self) -> dict[str, object]:
         return self._PARAMETERS
 
     def run(self, params: ImagePreviewParamsBag) -> ToolResult:
-        source = params.file_path.strip()
+        source = params.url.strip()
 
         if source.lower().startswith(("http://", "https://")):
+            if not self._loads_as_image(source):
+                return ToolResult.err(
+                    "That address does not load as an image.", code="not-an-image"
+                )
             return self._card(source, self._url_name(source))
 
         resolved = self._resolve_local(source)
@@ -101,6 +106,14 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
             )
 
         return self._card(f"/api/files/preview/{self._land(path)}", name)
+
+    @staticmethod
+    def _loads_as_image(url: str) -> bool:
+        try:
+            head = fetch_first_bytes(url, _SNIFF_BYTES)
+        except (requests.RequestException, ValueError):
+            return False
+        return sniff_image(head) is not None
 
     @staticmethod
     def _card(url: str, name: str) -> ToolResult:

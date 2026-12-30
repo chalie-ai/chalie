@@ -11,13 +11,13 @@ export interface CallKind {
   one: string;
   many: string;
   running?: Pick<CallKind, 'one' | 'many'>;
-  target?: string;
+  target?: string | string[];
   hidden?: boolean;
   view?: CallView;
   fields?: string[];
 }
 
-const kind = (key: string, icon: IconName, one: string, many: string, target?: string): CallKind => ({
+const kind = (key: string, icon: IconName, one: string, many: string, target?: string | string[]): CallKind => ({
   key, icon, one, many, target,
 });
 
@@ -47,7 +47,7 @@ const KINDS: CallKind[] = [
   kind('move', 'folder-input', 'moved 1 item', 'moved {n} items', 'current_path'),
   kind('set_permissions', 'lock', 'changed permissions on 1 item', 'changed permissions on {n} items', 'path'),
   kind('run_script', 'file-code', 'ran 1 script', 'ran {n} scripts', 'path'),
-  kind('image_preview', 'image', 'showed 1 image', 'showed {n} images', 'file_path'),
+  kind('image_preview', 'image', 'showed 1 image', 'showed {n} images', ['url', 'file_path']),
   kind('artifact_share', 'share-2', 'shared 1 artifact', 'shared {n} artifacts', 'name'),
   times('artifact_search', 'folder-search', 'searched your artifacts'),
   kind('artifact_modify.set_public', 'globe', 'made 1 artifact public', 'made {n} artifacts public', 'name'),
@@ -163,7 +163,7 @@ const KINDS: CallKind[] = [
 
 const CATALOG = new Map(KINDS.map((k) => [k.key, k]));
 
-export const SUMMARY_FIELDS: readonly string[] = ['action', ...new Set(KINDS.flatMap((k) => (k.target ? [k.target] : [])))];
+export const SUMMARY_FIELDS: readonly string[] = ['action', ...new Set(KINDS.flatMap((k) => k.target ?? []))];
 
 const MCP = kind('_mcp', 'plug', 'used 1 MCP tool', 'used {n} MCP tools');
 
