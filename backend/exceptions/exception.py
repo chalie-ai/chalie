@@ -191,6 +191,10 @@ class NoTextContent(ChalieException):
     The ``read`` ability maps this to ``code=no-text-content``."""
 
 
+class NotText(ChalieException):
+    """The file's bytes are not text; ``read`` refuses it with ``code=not-text``."""
+
+
 class NoReadableContent(ChalieException):
     """A URL was fetched but yielded no readable text.
     The ``read`` ability maps this to ``code=no-readable-content``."""
