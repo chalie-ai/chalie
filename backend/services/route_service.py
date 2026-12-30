@@ -35,6 +35,7 @@ class RouteService:
     MAIN_URL: ClassVar[str] = "https://valhalla1.openstreetmap.de"
     BACKUP_URL: ClassVar[str] = "https://routing.openstreetmap.de"
     MIN_STOPS_TO_REORDER: ClassVar[int] = 4
+    MAIN_MAX_STOPS: ClassVar[int] = 10
     WALK_SPEED_KMH: ClassVar[float] = 4.0
     REQUEST_TIMEOUT_SECONDS: ClassVar[int] = 15
     WALK_SNAP_RADIUS_METERS: ClassVar[int] = 25
@@ -52,18 +53,24 @@ class RouteService:
 
     @classmethod
     def route(cls, points: list[tuple[float, float]], mode: str) -> dict[str, object]:
+        if len(points) > cls.MAIN_MAX_STOPS:
+            return cls._backup_result(points, mode)
         try:
             result = cls._parse(cls._fetch_main(points, mode, "route"))
         except requests.RequestException as exc:
             logger.warning(f"[ROUTE] Valhalla failed for mode '{mode}': {exc}")
-            backup = cls._parse(
-                cls._fetch_backup(points, mode), walk_speed=mode == "walk"
-            )
-            return backup | {
-                "quicker_order": None,
-                "order_checked": len(points) < cls.MIN_STOPS_TO_REORDER,
-            }
+            return cls._backup_result(points, mode)
         return result | cls._check_order(points, mode, cast("int", result["minutes"]))
+
+    @classmethod
+    def _backup_result(
+        cls, points: list[tuple[float, float]], mode: str
+    ) -> dict[str, object]:
+        backup = cls._parse(cls._fetch_backup(points, mode), walk_speed=mode == "walk")
+        return backup | {
+            "quicker_order": None,
+            "order_checked": len(points) < cls.MIN_STOPS_TO_REORDER,
+        }
 
     @classmethod
     def _check_order(
