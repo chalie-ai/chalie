@@ -187,6 +187,10 @@ class FileMapperService:
         return cls._DATA_DIR / "browser" / "profile"
 
     @classmethod
+    def get_browser_app_path(cls) -> Path:
+        return cls._DATA_DIR / "browser" / "Chalie Browser.app"
+
+    @classmethod
     def get_voice_path(cls, *parts: str) -> Path:
         return cls._VOICE_DIR.joinpath(*parts) if parts else cls._VOICE_DIR
 

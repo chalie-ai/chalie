@@ -21,6 +21,7 @@ from typing import Callable, NamedTuple, TypeVar
 from urllib.parse import urlsplit
 
 from services.file_mapper_service import FileMapperService
+from tools.browser.executable import find_executable
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,8 @@ _LAUNCH_ARGS = (
         "OptimizationHints",
         "msForceBrowserSignIn",
         "msEdgeUpdateLaunchServicesPreferredVersion",
+        "MacAppCodeSignClone",
+        "KeychainKeyProviderUserDataDirProtection",
     )),
     "--enable-features=CDPScreenshotNewSurface",
     "--allow-pre-commit-input",
@@ -85,7 +88,7 @@ _LAUNCH_ARGS = (
     "--disable-infobars",
     "--disable-sync",
     "--enable-unsafe-swiftshader",
-    "--headless",
+    "--headless=new",
     "--hide-scrollbars",
     "--mute-audio",
     "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
@@ -164,16 +167,6 @@ def get_objects(payload: dict[str, object], key: str) -> list[dict[str, object]]
 def site(url: str) -> Site:
     parts = urlsplit(url)
     return parts.hostname or "", parts.port or 443
-
-
-def find_executable() -> str:
-    executable = FileMapperService.get_browser_executable_path()
-    if not os.access(executable, os.X_OK):
-        raise RuntimeError(
-            f"Headless chromium executable is missing: {executable}. "
-            "Re-run the installer to download it."
-        )
-    return str(executable)
 
 
 def _fd_above_4(fd: int) -> int:
