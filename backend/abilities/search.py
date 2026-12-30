@@ -28,7 +28,7 @@ class SearchAbility(Ability[SearchParamsBag]):
     NAME: ClassVar[str] = "search"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.WEB
 
-    ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.category, Keys.query)}
+    ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.query,)}
 
     PARAMS: ClassVar[type[ParamBag] | None] = SearchParamsBag
     UNTRUSTED_CONTENT: ClassVar[dict[str, str]] = {
