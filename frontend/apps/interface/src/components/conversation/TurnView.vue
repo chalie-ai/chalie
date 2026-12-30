@@ -50,8 +50,6 @@ const pendingAsk = computed<InlineAsk | null>(() =>
 
 const liveLine = computed(() => ({
   pills: props.live ? liveTrailsFor(channel.value ?? props.type, props.threadId).flatMap((t) => t.pills) : [],
-  undoable: channel.value == null,
-  stopControl: channel.value == null,
   ask: pendingAsk.value,
   repliesLate: repliesLate.value,
 }));

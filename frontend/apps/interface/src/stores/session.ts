@@ -17,6 +17,7 @@ import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
 import {
   getTurnEl,
   isTurnWorking,
+  lastUserText,
   liveWorkingKeys,
   removeTurn,
   nextTicket,
@@ -235,7 +236,6 @@ export const useSessionStore = defineStore('session', {
       target: number | DelegateRef | null = null,
       type: string = ConfigType.USER,
       dockScope: number | null = null,
-      restoreText: string = '',
     ): Promise<void> {
       if (target != null && typeof target === 'object') {
         if (!(await this._stop(target, type))) return;
@@ -249,6 +249,7 @@ export const useSessionStore = defineStore('session', {
       const dock = dockScope != null ? resolveScopeContainer(dockScope, type) : null;
       const copy = target != null && dock ? getTurnEl(target, type, dock) : null;
       const handBack = copy == null || copy.querySelector('[data-dropped-on-cancel]') != null;
+      const restoreText = copy == null ? '' : lastUserText(copy);
 
       if (stopId != null && !(await this._stop(stopId, type))) return;
 

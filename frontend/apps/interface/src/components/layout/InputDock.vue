@@ -41,10 +41,10 @@ import ProgressRing from '../shared/ProgressRing.vue';
 import VoicePlayerDialog from '../voice/VoicePlayerDialog.vue';
 import DictationOverlay from '../voice/DictationOverlay.vue';
 
-const props = withDefaults(defineProps<{ dockId: string; turnId?: number | null; type?: string }>(), {
-  turnId: null,
-  type: ConfigType.USER,
-});
+const props = withDefaults(
+  defineProps<{ dockId: string; turnId?: number | null; type?: string; turnRunning?: boolean }>(),
+  { turnId: null, type: ConfigType.USER, turnRunning: false },
+);
 
 const startsThread = props.turnId == null || props.turnId === NEW_THREAD_ID;
 
@@ -83,6 +83,7 @@ const EFFORT_STEPS = [
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const backdropRef = ref<HTMLElement | null>(null);
 const sendBtnRef = ref<HTMLButtonElement | null>(null);
+const stopBtnRef = ref<HTMLButtonElement | null>(null);
 const text = ref('');
 const blocks = ref<QuoteBlock[]>([]);
 
@@ -161,7 +162,22 @@ const canSend = computed(
     attachments.getFiles().length > 0,
 );
 
-async function handleSend(): Promise<void> {
+const showStop = computed(() => props.turnRunning && !canSend.value);
+
+watch(showStop, (visible) => {
+  if (!visible && stopBtnRef.value?.matches(':focus-visible')) {
+    textareaRef.value?.focus();
+  }
+});
+
+async function handleStop(e: MouseEvent): Promise<void> {
+  if (e.detail > 1) return;
+  const { turnId, type, dockScope } = readDomContext(footerRef.value);
+  await session.requestStop(turnId, type, dockScope);
+}
+
+async function handleSend(e: MouseEvent): Promise<void> {
+  if (e.detail > 1) return;
   const { turnId, type } = readDomContext(footerRef.value);
   const panel = session.newThreadPanel(type);
   if (dictating.value && isActiveDock.value) await voiceStore.toggleRecording();
@@ -480,11 +496,23 @@ onBeforeUnmount(() => {
         </div>
 
         <button
+          v-if="showStop"
+          ref="stopBtnRef"
+          class="btn-action btn-action--stop"
+          aria-label="Stop and undo"
+          title="Stop &amp; undo"
+          type="button"
+          @click="handleStop"
+        >
+          <Icon name="circle-stop" :size="16" />
+        </button>
+        <button
+          v-else
           ref="sendBtnRef"
           class="btn-action btn-action--send"
           aria-label="Send message"
           :disabled="!canSend"
-          @click="handleSend()"
+          @click="handleSend"
         >
           <Icon name="send" :size="16" />
         </button>

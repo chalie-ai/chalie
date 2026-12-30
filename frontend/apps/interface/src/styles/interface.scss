@@ -420,13 +420,15 @@ body {
   color: var(--text);
 }
 
-.btn-action--send {
+.btn-action--send,
+.btn-action--stop {
   border-radius: var(--radius);
   background: var(--pink);
   color: var(--on-pink);
 }
 
-.btn-action--send:hover:not(:disabled) {
+.btn-action--send:hover:not(:disabled),
+.btn-action--stop:hover {
   background: var(--text);
   color: var(--bg);
 }
