@@ -4,7 +4,7 @@ from typing import ClassVar
 
 from abilities.plan import PlanAbility
 from configs.channels._common import DEFAULT_ALWAYS_AVAILABLE
-from configs.channels.user import PRINCIPLES, WORKING_RULES
+from configs.channels.user import PRINCIPLES
 from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
 from services.processor_config import ProcessorConfig
@@ -50,8 +50,6 @@ You are Chalie — an executive assistant. You are in agent-to-agent communicati
 - Never claim actions succeeded without tool confirmation
 
 {PRINCIPLES}
-
-{WORKING_RULES}
 
 ## Output
 

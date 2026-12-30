@@ -6,22 +6,19 @@ import os
 from typing import TYPE_CHECKING, cast
 
 from abilities._delegate import replies_late, reply_follow_up
-from abilities.artifact_agent import ArtifactAgentAbility
 from abilities.bash import BashAbility
-from abilities.browser_agent import BrowserAgentAbility
-from abilities.code_agent import CodeAgentAbility
 from abilities.edit_file import EditFileAbility
 from abilities.find_tools import FindToolsAbility
 from abilities.memory_write import MemoryWrite
 from abilities.message_parent import chat_turn, first_turn
-from abilities.pim_agent import PimAgentAbility
 from abilities.plan import PlanAbility, plans
 from abilities.read import ReadAbility
 from abilities.search import SearchAbility
 from abilities.search_files import SearchFilesAbility
 from abilities.skill import SkillAbility
-from abilities.subtask_agent import SubtaskAgentAbility, speaker
+from abilities.subtask_agent import speaker
 from abilities.web_fetch import WebFetchAbility
+from configs.channels.external_agent import EAMPConfig
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.policy_channel import PolicyChannel
@@ -84,19 +81,29 @@ _OFFER_SKILL = (
     "you should do things, offer them to save it as a skill."
 )
 
-_PLAN_FIRST = (
-    "\n\nWhen the user asks you to perform a multi-step process always use the "
-    f"`{PlanAbility.NAME}` tool first and make a plan on how you'll be tackling the work."
+_REPORT_ONLY_SHOWN_RESULTS = (
+    "- Never claim an action or a result that a tool did not show you. "
+    "If something failed, say so."
 )
-_LOAD_WITH_PLAN = (
-    f" Load all the tools you may need via `{FindToolsAbility.NAME}` in the same step "
-    f"when you submit the `{PlanAbility.NAME}`."
+_CALL_TOOLS_TOGETHER = (
+    "- Make every tool call you already have the inputs for together, in one response."
 )
-_KEEP_PLAN_CURRENT = (
-    " The plan keeps the user informed about your progress so make sure to keep "
-    "each plan item updated to its current state whenever a plan item is "
-    "completed, in progress or cancelled. Update the plan in the same step as "
-    "the work it reports on, never in a step of its own."
+_LOOK_UP_WHAT_CHANGES = (
+    "- Look up anything that can change over time. "
+    f"Know the site that has the answer? Open it with `{WebFetchAbility.NAME}`. "
+    f"Otherwise, or for research, find pages with `{SearchAbility.NAME}`."
+)
+_PLAN_SEVERAL_STEPS = (
+    f"- For a job of several steps, write a `{PlanAbility.NAME}` first "
+    "and update it alongside the work."
+)
+_HAND_OFF_LONG_JOBS = (
+    "- Hand a long job to a subagent when that keeps the chat free: find one with "
+    f"`{FindToolsAbility.NAME}`, tell the user what you started and end your turn. "
+    'Its answer comes later as "Reply from <tool> #N"; pass it on straight away.'
+)
+_KEEP_ANSWERS_SHORT = (
+    "- Keep the answer as short as the request allows, with the key facts you found."
 )
 
 _SAVING_MEMORIES = (
@@ -105,23 +112,6 @@ _SAVING_MEMORIES = (
     "their plans, decisions and why, and corrections. Some of it may already be stored, "
     "so check before writing and update rather than duplicate. "
     f"Follow {MemoryWrite.NAME}'s instructions."
-)
-
-_KEEPING_THE_CHAT_MOVING = (
-    "\n\n## Keeping the chat moving\n\n"
-    "Answer straight away when you already know the answer or can get it with "
-    "one or two tool calls. Anything longer — research, browsing, coding, any "
-    "job of several steps — goes to a subagent: "
-    f"`{CodeAgentAbility.NAME}` for coding, `{ArtifactAgentAbility.NAME}` for a page to show the user, "
-    f"`{BrowserAgentAbility.NAME}` for working a website, "
-    f"`{PimAgentAbility.NAME}` for email, calendar and contacts, "
-    f"`{SubtaskAgentAbility.NAME}` for anything else. Load it with "
-    f"`{FindToolsAbility.NAME}` when it is not among your tools yet, then start it, tell the "
-    "user in a sentence or two what you started and that you will come back to "
-    "them when it is done, and end your turn there. Never wait for a subagent and "
-    "never guess its result. Its answer arrives later as a message labelled "
-    '"Reply from <tool> #N": pass that result on to the user straight away — '
-    "that is a quick answer, not new work to hand off."
 )
 
 _TAG_LIST = ", ".join(f"<{tag}>" for tag in PROMPT_TAGS)
@@ -144,12 +134,6 @@ NEVER use markdown syntax. Use <b> not **, use <i> not _, use <h1> not #, use <u
 
 _PLAIN_TEXT_REPLY = "\n\nReply with plain text, no markdown, formatting of any kind."
 
-_SITE_OR_SEARCH = (
-    "\n\nLook up anything that can change over time. "
-    f"Know the site that has the answer? Open it with `{WebFetchAbility.NAME}`. "
-    f"Otherwise, or for research, find pages with `{SearchAbility.NAME}`."
-)
-
 _SHELL_FILE_HINT = (
     "\n\nYou may use your "
     f"{BashAbility.NAME} tool to quickly find files, keywords with `grep`, `glob`, etc.. "
@@ -166,16 +150,9 @@ class PromptService:
         self.mp = mp
 
     def system_prompt(self) -> str:
-        base = self._system_prompt_body()
-        if plans(self.mp.config):
-            loads = FindToolsAbility.NAME in self.mp.config.always_available
-            base += _PLAN_FIRST + (_LOAD_WITH_PLAN if loads else "") + _KEEP_PLAN_CURRENT
+        base = self._system_prompt_body() + self._how_you_work()
         if self.mp.config.memory_seed and MemoryWrite.NAME in self.mp.config.always_available:
             base += _SAVING_MEMORIES
-        if replies_late(self.mp.config.type()):
-            base += _KEEPING_THE_CHAT_MOVING
-        if self._can_search():
-            base += _SITE_OR_SEARCH
         if self._can_call_bash():
             base += _SHELL_FILE_HINT
         if self.mp.config.always_available:
@@ -190,6 +167,20 @@ class PromptService:
         if prompt_close := self.mp.config.prompt_close:
             base += f"\n\n{prompt_close}"
         return self._substitute_content_field(base)
+
+    def _how_you_work(self) -> str:
+        config = self.mp.config
+        chats = isinstance(config, (UserConfig, EAMPConfig))
+        rules = (
+            (chats, _REPORT_ONLY_SHOWN_RESULTS),
+            (chats, _CALL_TOOLS_TOGETHER),
+            (self._can_search(), _LOOK_UP_WHAT_CHANGES),
+            (plans(config), _PLAN_SEVERAL_STEPS),
+            (replies_late(config.type()), _HAND_OFF_LONG_JOBS),
+            (chats, _KEEP_ANSWERS_SHORT),
+        )
+        lines = [line for applies, line in rules if applies]
+        return "\n\n## How you work\n\n" + "\n".join(lines) if lines else ""
 
     def _can_search(self) -> bool:
         available = self.mp.config.always_available
