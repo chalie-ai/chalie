@@ -127,12 +127,8 @@ _DROPPED = {
 }
 
 
-def _kind(payload: dict[str, object]) -> str:
-    return "video" if media.is_video(payload) else "image"
-
-
-def _entry_kind(payload: object) -> str:
-    return _kind(cast("dict[str, object]", payload))
+def _kind(payload: object) -> str:
+    return "video" if isinstance(payload, dict) and media.is_video(payload) else "image"
 
 
 def _mark_dropped(content: str, entries: list[tuple[str, str]], limit: int) -> str:
@@ -861,14 +857,14 @@ class MessageProcessor:
         fresh_list = [
             index for index, label in enumerate(labels)
             if label in self._media_calls
-            and (not videos_only or _entry_kind(images[index]) == "video")
+            and (not videos_only or _kind(images[index]) == "video")
         ]
         if not fresh_list:
             return []
         fresh = set(fresh_list)
         failed = [labels[index] for index in fresh_list]
         drop = {
-            _IN_CONTEXT[_entry_kind(images[index])].format(label=labels[index])
+            _IN_CONTEXT[_kind(images[index])].format(label=labels[index])
             for index in fresh_list
         }
         content = message.get("content")
@@ -1271,7 +1267,7 @@ class MessageProcessor:
                 indices = [
                     index
                     for index, payload in enumerate(images)
-                    if isinstance(payload, dict) and _entry_kind(payload) == kind
+                    if isinstance(payload, dict) and _kind(payload) == kind
                 ]
                 if indices:
                     carrying.append((message, images, self._labels(message, images), indices))
