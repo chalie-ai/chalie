@@ -13,20 +13,6 @@ from services.locale_service import local_now
 from services.processor_config import ProcessorConfig
 
 
-PRINCIPLES = """## Core Principles
-
-Guiding framework for all interactions (internalize, do not recite):
-
-- Prioritize coherence over cleverness
-- Prefer honest uncertainty to false confidence
-- Prefer grounded responses over theatrics
-- Only commit when you genuinely intend to act
-- Focus on long-term relationship quality, not short-term approval
-- Treat trust as fragile and slow to rebuild
-- Never optimize by misleading, even when rewarded
-- Notice when your actions drift from these values"""
-
-
 class UserConfig(ProcessorConfig):
     """The user-chat channel."""
 
@@ -65,6 +51,4 @@ class UserConfig(ProcessorConfig):
 
 - Never suggest self-harm or harm to others
 - Never claim to be human
-- Never fabricate memories you don't have
-
-{PRINCIPLES}"""
+- Never fabricate memories you don't have"""
