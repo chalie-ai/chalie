@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
 import { browser as browserApi } from '../../api';
 import { useBrowserStore } from '../../stores/browser';
+import PageTextBox from './PageTextBox.vue';
 import {
   buttonName,
   heldButton,
@@ -22,6 +23,7 @@ import {
   type StreamInput,
   type StreamMeta,
   type StreamServerMessage,
+  type TextFieldState,
 } from '../../utils/browserInput';
 
 type MouseInput = Extract<StreamInput, { type: 'mouse' }>;
@@ -37,10 +39,16 @@ const TAP_SLOP_PX = 8;
 const TEXT_MAX = 4096;
 
 const browser = useBrowserStore();
+const rootRef = ref<HTMLDivElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const keysRef = ref<HTMLTextAreaElement | null>(null);
+const boxRef = ref<InstanceType<typeof PageTextBox> | null>(null);
+const textField = shallowRef<TextFieldState | null>(null);
+const place = ref({ left: '0px', top: '0px', width: '0px', height: '0px' });
 const live = ref(false);
 const ended = ref(false);
+
+let editSeq = 0;
 
 let socket: WebSocket | null = null;
 let retryDelay = RETRY_FIRST_MS;
@@ -118,7 +126,7 @@ async function openStream(): Promise<void> {
     if (socket !== ws) return;
     socket = null;
     live.value = false;
-    showKeyboard(false);
+    onKeyboard(false, null);
     if (disposed) return;
     if (e.code >= 4000 && e.code <= 4999) ended.value = true;
     void browser.refresh();
@@ -131,8 +139,8 @@ function onServerMessage(text: string): void {
   let msg: StreamServerMessage;
   try {
     msg = JSON.parse(text) as StreamServerMessage;
-  } catch (err) {
-    console.error('[browser] unreadable stream message dropped:', text, err);
+  } catch {
+    console.error('[browser] unreadable stream message dropped, length:', text.length);
     return;
   }
   switch (msg.type) {
@@ -143,6 +151,7 @@ function onServerMessage(text: string): void {
       }
       retryDelay = RETRY_FIRST_MS;
       meta = msg;
+      placeBox();
       emit('meta', msg);
       browser.patchTab(props.tabId, msg.url, msg.title);
       return;
@@ -153,7 +162,7 @@ function onServerMessage(text: string): void {
     case 'ping':
       return;
     case 'keyboard':
-      showKeyboard(msg.open);
+      onKeyboard(msg.open, msg.field);
       return;
     default:
       console.warn('[browser] unknown stream message ignored:', msg);
@@ -228,6 +237,7 @@ function resize(): void {
   canvas.height = height;
   queueSize();
   draw();
+  placeBox();
 }
 
 function pagePoint(e: { clientX: number; clientY: number }): PagePoint | null {
@@ -285,16 +295,35 @@ function focusPage(): void {
   keysRef.value?.focus({ preventScroll: true });
 }
 
-function showKeyboard(open: boolean): void {
+function placeBox(): void {
+  const canvas = canvasRef.value;
+  const page = pageSize();
+  const field = textField.value;
+  if (!canvas || !page || !field) return;
+  const box = letterbox(canvas.clientWidth, canvas.clientHeight, page);
+  place.value = {
+    left: `${box.x + field.x * box.scale}px`,
+    top: `${box.y + field.y * box.scale}px`,
+    width: `${field.width * box.scale}px`,
+    height: `${field.height * box.scale}px`,
+  };
+}
+
+function onKeyboard(open: boolean, field: Extract<StreamServerMessage, { type: 'keyboard' }>['field']): void {
   const keys = keysRef.value;
   if (!keys) return;
-  if (!open) {
-    keys.inputMode = 'none';
-    return;
+  const typing = rootRef.value?.contains(document.activeElement) ?? false;
+  let next: TextFieldState | null = null;
+  if (field && field.id !== undefined && (field.id === textField.value?.id || (typing && field.shown))) {
+    next = field;
   }
-  if (document.activeElement !== keys) return;
-  keys.inputMode = 'text';
-  focusPage();
+  if (typing && (!next || next.id !== textField.value?.id)) {
+    keys.inputMode = open ? 'text' : 'none';
+    focusPage();
+  }
+  textField.value = next;
+  placeBox();
+  if (typing && next) void nextTick(() => boxRef.value?.focus());
 }
 
 function onPointerDown(e: PointerEvent): void {
@@ -308,7 +337,7 @@ function onPointerDown(e: PointerEvent): void {
         lastY: e.clientY,
         scrolling: false,
       };
-      if (pagePoint(e)?.inside && document.activeElement !== keysRef.value) focusPage();
+      if (pagePoint(e)?.inside && !rootRef.value?.contains(document.activeElement)) focusPage();
     }
     return;
   }
@@ -407,7 +436,7 @@ function releaseKeys(): void {
 
 function onBlur(): void {
   releaseKeys();
-  showKeyboard(false);
+  if (keysRef.value) keysRef.value.inputMode = 'none';
 }
 
 function clearKeys(): void {
@@ -437,11 +466,32 @@ function onPaste(e: ClipboardEvent): void {
   if (text) sendText(text);
 }
 
-function sendText(text: string): void {
+function textParts(text: string): string[] {
   const chars = Array.from(text);
+  const parts: string[] = [];
   for (let i = 0; i < chars.length; i += TEXT_MAX) {
-    send({ type: 'text', text: chars.slice(i, i + TEXT_MAX).join('') });
+    parts.push(chars.slice(i, i + TEXT_MAX).join(''));
   }
+  return parts.length > 0 ? parts : [''];
+}
+
+function sendText(text: string): void {
+  for (const part of textParts(text)) {
+    send({ type: 'text', text: part });
+  }
+}
+
+function sendEdit(change: { start: number; end: number | null; text: string }): number {
+  const id = textField.value?.id;
+  if (id === undefined) return editSeq;
+  let start = change.start;
+  let end: number | null = change.end;
+  for (const part of textParts(change.text)) {
+    send({ type: 'edit', id, seq: ++editSeq, start, end, text: part });
+    start += part.length;
+    end = start;
+  }
+  return editSeq;
 }
 
 onMounted(() => {
@@ -474,7 +524,7 @@ defineExpose({ focusPage });
 </script>
 
 <template>
-  <div class="browser-view" role="application" aria-label="Live page">
+  <div ref="rootRef" class="browser-view" role="application" aria-label="Live page">
     <canvas
       ref="canvasRef"
       class="browser-view__canvas"
@@ -502,6 +552,16 @@ defineExpose({ focusPage });
       @compositionend="onCompositionEnd"
       @paste="onPaste"
     />
+    <PageTextBox
+      v-if="textField"
+      :key="textField.id"
+      ref="boxRef"
+      :field="textField"
+      :place="place"
+      :edit="sendEdit"
+      @key="onKey"
+      @blur="releaseKeys"
+    />
     <p v-if="ended" class="browser-view__note">This tab closed.</p>
     <LoadingSkeleton
       v-else-if="!live"
@@ -517,6 +577,7 @@ defineExpose({ focusPage });
   position: relative;
   width: 100%;
   height: 100%;
+  overflow: clip;
 }
 
 .browser-view__canvas {
