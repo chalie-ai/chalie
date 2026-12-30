@@ -49,44 +49,60 @@ from services.provider_api import (
 logger = logging.getLogger(__name__)
 
 
+def _responses_assistant_message(msg: "_Msg") -> "list[_Msg]":
+    result: "list[_Msg]" = []
+    if msg.get('content'):
+        result.append({"role": "assistant", "content": msg['content']})
+    for tc in cast("list[_Msg]", msg['tool_calls']):
+        result.append({
+            "type": "function_call",
+            "call_id": cast(str, tc['id']),
+            "name": cast(str, tc['name']),
+            "arguments": json.dumps(tc['input']),
+        })
+    return result
+
+
+def _responses_tool_message(msg: "_Msg") -> "_Msg":
+    return {
+        "type": "function_call_output",
+        "call_id": msg['tool_call_id'],
+        "output": str(msg.get('content') or ''),
+    }
+
+
+def _responses_image_message(msg: "_Msg", images: "list[_Msg]") -> "_Msg":
+    parts: "list[_Msg]" = []
+    if msg.get('content'):
+        parts.append({"type": "input_text", "text": msg['content']})
+    for img in images:
+        if str(img['mime_type']).startswith('video/'):
+            raise VideoNotAccepted()
+        parts.append({
+            "type": "input_image",
+            "image_url": f"data:{img['mime_type']};base64,{img['data']}",
+        })
+    return {"role": msg['role'], "content": parts}
+
+
+def _responses_convert_message(msg: "_Msg", platform: str) -> "list[_Msg]":
+    native = native_message(msg, platform)
+    if native is not None:
+        return cast("list[_Msg]", native.get('items') or [])
+    if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        return _responses_assistant_message(msg)
+    if msg['role'] == 'tool':
+        return [_responses_tool_message(msg)]
+    images = cast("list[_Msg]", msg.get('images') or [])
+    if images:
+        return [_responses_image_message(msg, images)]
+    return [without_native(msg)]
+
+
 def _responses_convert_messages(messages: "list[_Msg]", platform: str) -> "list[_Msg]":
     result: "list[_Msg]" = []
     for msg in messages:
-        native = native_message(msg, platform)
-        if native is not None:
-            result.extend(cast("list[_Msg]", native.get('items') or []))
-        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
-            if msg.get('content'):
-                result.append({"role": "assistant", "content": msg['content']})
-            for tc in cast("list[_Msg]", msg['tool_calls']):
-                result.append({
-                    "type": "function_call",
-                    "call_id": cast(str, tc['id']),
-                    "name": cast(str, tc['name']),
-                    "arguments": json.dumps(tc['input']),
-                })
-        elif msg['role'] == 'tool':
-            result.append({
-                "type": "function_call_output",
-                "call_id": msg['tool_call_id'],
-                "output": str(msg.get('content') or ''),
-            })
-        else:
-            images = cast("list[_Msg]", msg.get('images') or [])
-            if images:
-                parts: "list[_Msg]" = []
-                if msg.get('content'):
-                    parts.append({"type": "input_text", "text": msg['content']})
-                for img in images:
-                    if str(img['mime_type']).startswith('video/'):
-                        raise VideoNotAccepted()
-                    parts.append({
-                        "type": "input_image",
-                        "image_url": f"data:{img['mime_type']};base64,{img['data']}",
-                    })
-                result.append({"role": msg['role'], "content": parts})
-            else:
-                result.append(without_native(msg))
+        result.extend(_responses_convert_message(msg, platform))
     return result
 
 

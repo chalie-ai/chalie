@@ -106,57 +106,71 @@ def _select_models_entry(entries: "Sequence[object]", target: str) -> object | N
     return entries[0] if len(entries) == 1 else None
 
 
+def _openai_assistant_message(msg: "_Msg") -> "_Msg":
+    return {
+        "role": "assistant",
+        "content": msg.get('content') or None,
+        "tool_calls": [
+            {
+                "id": cast(str, tc['id']),
+                "type": "function",
+                "function": {
+                    "name": cast(str, tc['name']),
+                    "arguments": json.dumps(tc['input']),
+                },
+            }
+            for tc in cast("list[_Msg]", msg['tool_calls'])
+        ],
+    }
+
+
+def _openai_image_parts(
+    msg: "_Msg",
+    images: "list[_Msg]",
+    video_block: Callable[["_Msg"], "_Msg"] | None = None,
+) -> "list[_Msg]":
+    parts: "list[_Msg]" = []
+    if msg.get('content'):
+        parts.append({"type": "text", "text": msg['content']})
+    for img in images:
+        if str(img['mime_type']).startswith('video/'):
+            if video_block is None:
+                raise VideoNotAccepted()
+            parts.append(video_block(img))
+        else:
+            parts.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:{img['mime_type']};base64,{img['data']}"},
+            })
+    return parts
+
+
+def _openai_convert_message(
+    msg: "_Msg",
+    video_block: Callable[["_Msg"], "_Msg"] | None = None,
+) -> "_Msg":
+    native = native_message(msg, 'openai')
+    if native is not None:
+        return native
+    if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        return _openai_assistant_message(msg)
+    if msg['role'] == 'tool':
+        return {
+            "role": "tool",
+            "tool_call_id": msg['tool_call_id'],
+            "content": msg.get('content', ''),
+        }
+    images = cast("list[_Msg]", msg.get('images') or [])
+    if images:
+        return {"role": msg['role'], "content": _openai_image_parts(msg, images, video_block)}
+    return without_native(msg)
+
+
 def _openai_convert_messages(
     messages: "list[_Msg]",
     video_block: Callable[["_Msg"], "_Msg"] | None = None,
 ) -> "list[_Msg]":
-    result: "list[_Msg]" = []
-    for msg in messages:
-        native = native_message(msg, 'openai')
-        if native is not None:
-            result.append(native)
-        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
-            result.append({
-                "role": "assistant",
-                "content": msg.get('content') or None,
-                "tool_calls": [
-                    {
-                        "id": cast(str, tc['id']),
-                        "type": "function",
-                        "function": {
-                            "name": cast(str, tc['name']),
-                            "arguments": json.dumps(tc['input']),
-                        },
-                    }
-                    for tc in cast("list[_Msg]", msg['tool_calls'])
-                ],
-            })
-        elif msg['role'] == 'tool':
-            result.append({
-                "role": "tool",
-                "tool_call_id": msg['tool_call_id'],
-                "content": msg.get('content', ''),
-            })
-        else:
-            images = cast("list[_Msg]", msg.get('images') or [])
-            if images:
-                parts: "list[_Msg]" = []
-                if msg.get('content'):
-                    parts.append({"type": "text", "text": msg['content']})
-                for img in images:
-                    if str(img['mime_type']).startswith('video/'):
-                        if video_block is None:
-                            raise VideoNotAccepted()
-                        parts.append(video_block(img))
-                    else:
-                        parts.append({
-                            "type": "image_url",
-                            "image_url": {"url": f"data:{img['mime_type']};base64,{img['data']}"},
-                        })
-                result.append({"role": msg['role'], "content": parts})
-            else:
-                result.append(without_native(msg))
-    return result
+    return [_openai_convert_message(msg, video_block) for msg in messages]
 
 
 def _native_message(msg: "_ChatMessage") -> "_Msg":

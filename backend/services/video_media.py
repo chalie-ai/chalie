@@ -14,6 +14,16 @@ _IMAGE_BRANDS = frozenset(
 )
 
 
+def _ftyp_brand_type(brand: bytes) -> str | None:
+    if brand == b"qt  ":
+        return "video/quicktime"
+    if brand.startswith((b"3gp", b"3g2")):
+        return "video/3gpp"
+    if brand in _AUDIO_BRANDS or brand in _IMAGE_BRANDS:
+        return None
+    return "video/mp4"
+
+
 def video_media_type(path: str) -> str | None:
     try:
         with open(path, "rb") as fh:
@@ -21,14 +31,7 @@ def video_media_type(path: str) -> str | None:
     except (OSError, ValueError):
         return None
     if len(head) >= 12 and head[4:8] == b"ftyp":
-        brand = head[8:12]
-        if brand == b"qt  ":
-            return "video/quicktime"
-        if brand.startswith(b"3gp") or brand.startswith(b"3g2"):
-            return "video/3gpp"
-        if brand in _AUDIO_BRANDS or brand in _IMAGE_BRANDS:
-            return None
-        return "video/mp4"
+        return _ftyp_brand_type(head[8:12])
     if head[:4] == b"\x1a\x45\xdf\xa3":
         return "video/webm" if b"webm" in head[:64] else "video/x-matroska"
     if head[:4] == b"RIFF" and head[8:12] == b"AVI ":

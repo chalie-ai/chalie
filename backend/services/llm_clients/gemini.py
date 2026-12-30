@@ -372,6 +372,27 @@ class GeminiClient(ProviderClient):
         thinking_block = '\n'.join(thinking_parts) or None
         return '\n'.join(text_parts), tool_calls or None, finish_reason, thinking_block
 
+    def _thinking_fallback(self, gen_cfg: "_GenCfg") -> tuple[bool, Optional[int], Optional[str]]:
+        thinking_config = gen_cfg.get('thinking_config')
+        native_level = getattr(thinking_config, 'thinking_level', None)
+        if isinstance(native_level, str) and native_level:
+            sent_level = str(getattr(native_level, 'value', native_level)).lower()
+            logger.info(
+                "[THINKING] native flag rejected by provider=gemini model=%s thinking_level=%s",
+                self.model, sent_level,
+            )
+            if sent_level in GEMINI_RETRYABLE_THINKING_LEVELS:
+                return True, None, 'low'
+            return True, None, None
+        budget = int(getattr(thinking_config, 'thinking_budget', 0) or 0)
+        logger.info(
+            "[THINKING] native flag rejected by provider=gemini model=%s budget=%d",
+            self.model, budget,
+        )
+        if budget == 0:
+            return True, GEMINI_NONE_FALLBACK_BUDGET, None
+        return True, None, None
+
     def _classify_and_raise(self, exc: Exception, gen_cfg: "_GenCfg") -> tuple[bool, Optional[int], Optional[str]]:
         exc_code = getattr(exc, 'code', None)
         exc_status = getattr(exc, 'status', None) or ''
@@ -400,25 +421,7 @@ class GeminiClient(ProviderClient):
         if 'thinking_config' in gen_cfg and (
             'thinking' in exc_str or 'unsupported' in exc_str
         ):
-            thinking_config = gen_cfg['thinking_config']
-            native_level = getattr(thinking_config, 'thinking_level', None)
-            if isinstance(native_level, str) and native_level:
-                sent_level = str(getattr(native_level, 'value', native_level)).lower()
-                logger.info(
-                    "[THINKING] native flag rejected by provider=gemini model=%s thinking_level=%s",
-                    self.model, sent_level,
-                )
-                if sent_level in GEMINI_RETRYABLE_THINKING_LEVELS:
-                    return True, None, 'low'
-                return True, None, None
-            budget = int(getattr(thinking_config, 'thinking_budget', 0) or 0)
-            logger.info(
-                "[THINKING] native flag rejected by provider=gemini model=%s budget=%d",
-                self.model, budget,
-            )
-            if budget == 0:
-                return True, GEMINI_NONE_FALLBACK_BUDGET, None
-            return True, None, None
+            return self._thinking_fallback(gen_cfg)
 
         if exc_code == 400 and exc_status == 'INVALID_ARGUMENT':
             logger.warning(

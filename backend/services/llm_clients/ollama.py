@@ -59,37 +59,44 @@ def _validate_host(raw_host: object) -> str:
     return text
 
 
+def _ollama_assistant_message(msg: dict[str, object]) -> dict[str, object]:
+    return {
+        "role": "assistant",
+        "content": msg.get('content', ''),
+        "tool_calls": [
+            {"function": {"name": cast(dict[str, object], tc)['name'], "arguments": cast(dict[str, object], tc)['input']}}
+            for tc in cast(list[object], msg['tool_calls'])
+        ],
+    }
+
+
+def _ollama_image_message(msg: dict[str, object], images: list[dict[str, object]]) -> dict[str, object]:
+    for img in images:
+        if str(img['mime_type']).startswith('video/'):
+            raise VideoNotAccepted()
+    return {
+        "role": msg['role'],
+        "content": msg.get('content', ''),
+        "images": [img['data'] for img in images],
+    }
+
+
+def _ollama_convert_message(msg: dict[str, object]) -> dict[str, object]:
+    native = native_message(msg, 'ollama')
+    if native is not None:
+        return native
+    if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        return _ollama_assistant_message(msg)
+    if msg['role'] == 'tool':
+        return {"role": "tool", "content": msg.get('content', '')}
+    images = cast(list[dict[str, object]], msg.get('images') or [])
+    if images:
+        return _ollama_image_message(msg, images)
+    return without_native(msg)
+
+
 def _ollama_convert_messages(messages: list[dict[str, object]]) -> list[dict[str, object]]:
-    result: list[dict[str, object]] = []
-    for msg in messages:
-        native = native_message(msg, 'ollama')
-        if native is not None:
-            result.append(native)
-        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
-            result.append({
-                "role": "assistant",
-                "content": msg.get('content', ''),
-                "tool_calls": [
-                    {"function": {"name": cast(dict[str, object], tc)['name'], "arguments": cast(dict[str, object], tc)['input']}}
-                    for tc in cast(list[object], msg['tool_calls'])
-                ],
-            })
-        elif msg['role'] == 'tool':
-            result.append({"role": "tool", "content": msg.get('content', '')})
-        else:
-            images = cast(list[dict[str, object]], msg.get('images') or [])
-            if images:
-                for img in images:
-                    if str(img['mime_type']).startswith('video/'):
-                        raise VideoNotAccepted()
-                result.append({
-                    "role": msg['role'],
-                    "content": msg.get('content', ''),
-                    "images": [img['data'] for img in images],
-                })
-            else:
-                result.append(without_native(msg))
-    return result
+    return [_ollama_convert_message(msg) for msg in messages]
 
 
 def _parse_chat_response(data: dict[str, object], default_model: str) -> ProviderApiResponse:

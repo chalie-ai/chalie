@@ -16,20 +16,27 @@ from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 
 
+def _units_from_str(value: str) -> list[float] | None:
+    parts = value.strip().split(":")
+    if not 1 <= len(parts) <= 3:
+        return None
+    units: list[float] = []
+    for part in parts:
+        try:
+            unit = float(part)
+        except ValueError:
+            return None
+        if unit < 0:
+            return None
+        units.append(unit)
+    return units
+
+
 def _seconds_of(value: object) -> float | None:
     if isinstance(value, str):
-        parts = value.strip().split(":")
-        if not 1 <= len(parts) <= 3:
+        units = _units_from_str(value)
+        if units is None:
             return None
-        units: list[float] = []
-        for part in parts:
-            try:
-                unit = float(part)
-            except ValueError:
-                return None
-            if unit < 0:
-                return None
-            units.append(unit)
     elif isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     else:

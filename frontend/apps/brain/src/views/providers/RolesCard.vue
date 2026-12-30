@@ -49,6 +49,13 @@ const mainSelectValue = computed(() =>
   props.selectedId != null ? String(props.selectedId) : '',
 );
 
+const roleSelectValues: Record<'main' | 'vision' | 'video' | 'delegate', () => string> = {
+  main: () => mainSelectValue.value,
+  vision: () => visionSelectValue.value,
+  video: () => videoSelectValue.value,
+  delegate: () => delegateSelectValue.value,
+};
+
 function onRoleChange(event: Event, kind: 'main' | 'vision' | 'video' | 'delegate'): void {
   const el = event.target as HTMLSelectElement;
   if (kind === 'main') emit('setMain', el.value);
@@ -56,14 +63,7 @@ function onRoleChange(event: Event, kind: 'main' | 'vision' | 'video' | 'delegat
   else if (kind === 'video') emit('setVideo', el.value);
   else emit('setDelegate', el.value);
   void nextTick(() => {
-    el.value =
-      kind === 'main'
-        ? mainSelectValue.value
-        : kind === 'vision'
-          ? visionSelectValue.value
-          : kind === 'video'
-            ? videoSelectValue.value
-            : delegateSelectValue.value;
+    el.value = roleSelectValues[kind]();
   });
 }
 </script>

@@ -130,6 +130,10 @@ def _kind(payload: dict[str, str]) -> str:
     return "video" if str(payload.get("mime_type", "")).startswith("video/") else "image"
 
 
+def _entry_kind(payload: object) -> str:
+    return _kind(cast("dict[str, str]", payload))
+
+
 def _mark_dropped(content: str, entries: list[tuple[str, str]], limit: int) -> str:
     lines = content.split("\n")
     for kind, label in entries:
@@ -827,38 +831,7 @@ class MessageProcessor:
         failed: list[str] = []
         doomed: list[dict[str, object]] = []
         for message in self._conversation:
-            images = message.get("images")
-            if not isinstance(images, list) or not images:
-                continue
-            labels = self._labels(message, images)
-            fresh_list = [
-                index for index, label in enumerate(labels)
-                if label in self._media_calls
-                and (not videos_only or _kind(cast("dict[str, str]", images[index])) == "video")
-            ]
-            if not fresh_list:
-                continue
-            fresh = set(fresh_list)
-            failed.extend(labels[index] for index in fresh_list)
-            drop = {
-                _IN_CONTEXT[_kind(cast("dict[str, str]", images[index]))].format(label=labels[index])
-                for index in fresh_list
-            }
-            content = message.get("content")
-            if isinstance(content, str):
-                message["content"] = "\n".join(
-                    line for line in content.split("\n") if line not in drop
-                )
-            kept = [index for index in range(len(images)) if index not in fresh]
-            if kept:
-                message["images"] = [images[index] for index in kept]
-                message["image_labels"] = [labels[index] for index in kept]
-            else:
-                del message["images"]
-                message.pop("image_labels", None)
-            remaining = message.get("content")
-            if not message.get("images") and isinstance(remaining, str) and not remaining.strip():
-                doomed.append(message)
+            failed.extend(self._strip_fresh_files(message, videos_only, doomed))
         if not failed:
             return False
         self._conversation = [
@@ -876,6 +849,43 @@ class MessageProcessor:
             self.turn_id, len(failed), cause,
         )
         return True
+
+    def _strip_fresh_files(
+        self, message: dict[str, object], videos_only: bool, doomed: list[dict[str, object]]
+    ) -> list[str]:
+        images = message.get("images")
+        if not isinstance(images, list) or not images:
+            return []
+        labels = self._labels(message, images)
+        fresh_list = [
+            index for index, label in enumerate(labels)
+            if label in self._media_calls
+            and (not videos_only or _entry_kind(images[index]) == "video")
+        ]
+        if not fresh_list:
+            return []
+        fresh = set(fresh_list)
+        failed = [labels[index] for index in fresh_list]
+        drop = {
+            _IN_CONTEXT[_entry_kind(images[index])].format(label=labels[index])
+            for index in fresh_list
+        }
+        content = message.get("content")
+        if isinstance(content, str):
+            message["content"] = "\n".join(
+                line for line in content.split("\n") if line not in drop
+            )
+        kept = [index for index in range(len(images)) if index not in fresh]
+        if kept:
+            message["images"] = [images[index] for index in kept]
+            message["image_labels"] = [labels[index] for index in kept]
+        else:
+            del message["images"]
+            message.pop("image_labels", None)
+        remaining = message.get("content")
+        if not message.get("images") and isinstance(remaining, str) and not remaining.strip():
+            doomed.append(message)
+        return failed
 
     def _recover_context(self, limit: ContextLimit) -> None:
         if TurnCompactionService.foldable_calls(self):
@@ -1232,17 +1242,7 @@ class MessageProcessor:
             self._fit_kind(kind, limit_of)
 
     def _fit_kind(self, kind: str, limit_of: "Callable[[], int]") -> None:
-        carrying: list[tuple[dict[str, object], list[object], list[str], list[int]]] = []
-        for message in self._conversation:
-            images = message.get("images")
-            if isinstance(images, list) and images:
-                indices = [
-                    index
-                    for index, payload in enumerate(images)
-                    if isinstance(payload, dict) and _kind(cast("dict[str, str]", payload)) == kind
-                ]
-                if indices:
-                    carrying.append((message, images, self._labels(message, images), indices))
+        carrying = self._carrying_of_kind(kind)
         if not carrying:
             return
         limit = limit_of()
@@ -1263,6 +1263,22 @@ class MessageProcessor:
             else:
                 del message["images"]
                 message.pop("image_labels", None)
+
+    def _carrying_of_kind(
+        self, kind: str
+    ) -> list[tuple[dict[str, object], list[object], list[str], list[int]]]:
+        carrying: list[tuple[dict[str, object], list[object], list[str], list[int]]] = []
+        for message in self._conversation:
+            images = message.get("images")
+            if isinstance(images, list) and images:
+                indices = [
+                    index
+                    for index, payload in enumerate(images)
+                    if isinstance(payload, dict) and _entry_kind(payload) == kind
+                ]
+                if indices:
+                    carrying.append((message, images, self._labels(message, images), indices))
+        return carrying
 
     @staticmethod
     def _labels(message: dict[str, object], images: list[object]) -> list[str]:
