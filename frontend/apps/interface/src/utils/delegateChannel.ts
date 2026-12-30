@@ -17,7 +17,6 @@ export interface SubagentKind {
 
 const SUBAGENT_KINDS = new Map<string, SubagentKind>([
   ['subtask_agent', { name: 'Subtask', icon: 'bot' }],
-  ['web_agent', { name: 'Web search', icon: 'search' }],
   ['browser_agent', { name: 'Web browsing', icon: 'globe' }],
   ['pim_agent', { name: 'Mail & calendar', icon: 'mail' }],
   ['code_agent', { name: 'Coding', icon: 'square-terminal' }],

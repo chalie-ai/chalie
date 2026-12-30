@@ -18,26 +18,18 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Model config
 _MODEL_ID = "Alibaba-NLP/gte-modernbert-base"
 _MODEL_SUBDIR = "gte-modernbert-base"
 _ONNX_FILENAME = "onnx/model.onnx"
 
-# Hard ceiling = ModernBERT's positional-embedding limit. The tokenizer's own
-# model_max_length is the HuggingFace "no limit" sentinel (~1e30), so we must
-# enforce the architectural cap here to guard against pathological inputs.
-# Tokeniser uses padding=True so short inputs pay no extra compute for a high
-# ceiling — the tensor is sized to the actual token count, not to this value.
 _MODEL_MAX_TOKENS = 8192
 
-# Singleton (lazy loaded, thread-safe)
 _session = None
 _tokenizer = None
 _output_names: List[str] = []
 _input_names: List[str] = []
 _model_lock = threading.Lock()
 
-# Cache TTL — 1 hour covers all request-scoped reuse and short-term repeats
 _CACHE_TTL = 3600
 _CACHE_PREFIX = 'emb:'
 
@@ -84,12 +76,6 @@ def _build_session() -> tuple[object, Path]:
     opts.intra_op_num_threads = _resolve_thread_count()
     opts.inter_op_num_threads = 1
     opts.enable_mem_pattern = True
-    # Arena OFF: ORT's BFCArena never returns scratch to the OS — it grows to
-    # the largest activation ever allocated and holds it for the process
-    # lifetime. Batch shape here is (32 x longest text in the batch), so one
-    # long web page permanently raises the floor for every later batch.
-    # Measured on gte-modernbert-base over an alternating short/long workload:
-    # steady state 3,482 MiB with the arena on vs 773 MiB with it off.
     opts.enable_cpu_mem_arena = False
 
     if optimized_path.exists():
@@ -110,8 +96,6 @@ def _build_session() -> tuple[object, Path]:
 def _tokenizer_path() -> str:
     from huggingface_hub import hf_hub_download  # noqa: PLC0415
 
-    # tokenizer.json — cached in the HF default cache after the first download,
-    # so an upgraded install finds the file the previous tokenizer library left.
     try:
         tokenizer_path = hf_hub_download(_MODEL_ID, "tokenizer.json", local_files_only=True)
         logger.info("[EMBEDDING] Tokenizer loaded from cache")
@@ -183,7 +167,6 @@ def _encode_batch(texts: List[str]) -> np.ndarray:
 
     outputs = cast(_IS, session).run(None, feed)
 
-    # Use pre-pooled output if available, otherwise mean pool last_hidden_state
     if "sentence_embedding" in _output_names:
         pooled = outputs[_output_names.index("sentence_embedding")]
     else:
@@ -201,17 +184,6 @@ def _get_store() -> object:
     from services.memory_client import MemoryClientService
     return MemoryClientService.create_connection()
 
-
-# ── Inference queue ─────────────────────────────────────────────────────────
-#
-# A single daemon worker serializes ALL ORT inference calls.  Multiple
-# EmbeddingService instances (list_service, search router, …)
-# all share this one queue via the module-level globals, preventing concurrent
-# session.run() calls that otherwise allocate 500 MB+ each and OOM under bulk
-# ingestion.
-#
-# Worker is started lazily on the first job submission so that importing this
-# module in tests never spawns a real ONNX thread.
 
 _embedding_queue: queue.Queue[tuple[List[str], concurrent.futures.Future[np.ndarray]]] = queue.Queue()
 _embedding_worker_started = threading.Lock()
@@ -251,7 +223,6 @@ def _submit_for_inference(texts: List[str], mp: object = None) -> np.ndarray:
         return future.result()
 
 
-# Singleton EmbeddingService instance
 _embedding_service_instance = None
 
 
@@ -282,7 +253,6 @@ class EmbeddingService:
             pass
 
     def generate_embedding(self, text: str, mp: object = None) -> list[float]:
-        # Cache check FIRST — bypass the queue entirely on a hit.
         cached = self._cache_get(text)
         if cached is not None:
             return cached
@@ -296,7 +266,6 @@ class EmbeddingService:
             raise
 
     def generate_embedding_np(self, text: str, mp: object = None) -> np.ndarray:
-        # Cache check FIRST — bypass the queue entirely on a hit.
         cached = self._cache_get(text)
         if cached is not None:
             return np.array(cached, dtype=np.float32)
@@ -307,21 +276,4 @@ class EmbeddingService:
             return embedding
         except Exception as e:
             logger.exception(f"[EMBEDDING] Generation failed: {e}")
-            raise
-
-    def generate_embeddings_batch(self, texts: List[str], mp: object = None) -> List[np.ndarray]:
-        if not texts:
-            return []
-
-        try:
-            results: list[np.ndarray] = []
-            # Process in chunks of 32 to bound memory usage per job.
-            chunk_size = 32
-            for i in range(0, len(texts), chunk_size):
-                chunk = texts[i:i + chunk_size]
-                embeddings = _submit_for_inference(chunk, mp)
-                results.extend(embeddings)
-            return results
-        except Exception as e:
-            logger.exception(f"[EMBEDDING] Batch generation failed: {e}")
             raise
