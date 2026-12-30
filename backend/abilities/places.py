@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class PlacesAbility(Ability[PlacesParamsBag]):
-    """Finds sights or OpenStreetMap-tagged places near a named location or the user's position."""
+    """Finds sights or one kind of place near a named location or the user's position."""
 
     PARAMS: ClassVar[type[ParamBag] | None] = PlacesParamsBag
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("nearby", "sights")
@@ -46,7 +46,7 @@ class PlacesAbility(Ability[PlacesParamsBag]):
         "properties": {
             Keys.kind: {
                 "type": "string",
-                "description": "'sights', or an OpenStreetMap tag such as 'amenity=pharmacy'.",
+                "description": "'sights', or a kind of place in OpenStreetMap's words, such as 'pharmacy', 'cafe' or 'fuel'.",
             },
             Keys.near: {
                 "type": "string",
@@ -60,9 +60,7 @@ class PlacesAbility(Ability[PlacesParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: PlacesParamsBag) -> ToolResult:
-        kind = params.kind
-        if kind != "sights" and "=" not in kind:
-            return self._invalid_kind()
+        kind = params.kind.lower().replace(" ", "_")
         try:
             centre = self._centre(params)
             if isinstance(centre, ToolResult):
@@ -84,7 +82,7 @@ class PlacesAbility(Ability[PlacesParamsBag]):
         except ValueError:
             return self._invalid_kind()
         if not places:
-            return ToolResult.no_results(hint="try another tag or another place")
+            return ToolResult.no_results(hint="try another kind or another place")
         payload: dict[str, object] = {
             "near": cast("str", centre["name"]),
             "places": places,
@@ -95,9 +93,9 @@ class PlacesAbility(Ability[PlacesParamsBag]):
 
     def _invalid_kind(self) -> ToolResult:
         return ToolResult.err(
-            "'kind' must be 'sights' or an OpenStreetMap tag.",
+            "'kind' must be 'sights' or a kind of place.",
             code="invalid-kind",
-            hint="e.g. 'amenity=pharmacy'",
+            hint="e.g. 'pharmacy'",
         )
 
     def _centre(self, params: PlacesParamsBag) -> ToolResult | dict[str, object]:

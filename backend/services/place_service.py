@@ -146,14 +146,14 @@ class PlaceService:
 
     @classmethod
     def of_kind(
-        cls, tag: str, lat: float, lon: float
+        cls, kind: str, lat: float, lon: float
     ) -> tuple[list[dict[str, object]], bool]:
         params: dict[str, str | int | float] = {
             "lat": lat,
             "lon": lon,
             "radius": cls.REVERSE_RADIUS_KM,
             "limit": cls.REVERSE_LIMIT,
-            "osm_tag": tag.replace("=", ":", 1),
+            "osm_tag": f":{kind}",
             "lang": "en",
         }
         response = requests.get(
@@ -163,11 +163,11 @@ class PlaceService:
             timeout=cls.REQUEST_TIMEOUT_SECONDS,
         )
         if response.status_code == 400:
-            raise ValueError(f"Photon rejected the tag '{tag}': {response.text}")
+            raise ValueError(f"Photon rejected the kind '{kind}': {response.text}")
         response.raise_for_status()
         features = cast("_PhotonResponse", response.json())["features"]
         details, details_loaded = cls._lookup_details(features)
-        fallback_name = tag.split("=", 1)[1].replace("_", " ")
+        fallback_name = kind.replace("_", " ")
         entries = [
             cls._place_from_feature(feature, lat, lon, fallback_name, details)
             for feature in features
