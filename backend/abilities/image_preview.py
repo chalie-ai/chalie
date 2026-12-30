@@ -18,6 +18,7 @@ from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.image_preview_params_bag import ImagePreviewParamsBag
 from contracts.params.param_bag import ParamBag
+from services.attachment_store import AttachmentStore
 from services.file_mapper_service import FileMapperService
 from services.file_parser_service import FileParserService
 from tools.image_preview.sniff import sniff_image
@@ -125,6 +126,9 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
 
     @staticmethod
     def _land(path: str) -> str:
+        held = AttachmentStore.link_of(path)
+        if held is not None:
+            return held
         if not FileMapperService.validate_document_path(path):
             path = FileParserService().place(path)
         root = str(FileMapperService.get_documents_path())
