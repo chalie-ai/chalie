@@ -233,6 +233,15 @@ body {
   padding: 4px 2px;
 }
 
+.input-dock__notice {
+  max-width: var(--dock-width);
+  margin: 0 auto;
+  font-size: var(--fs-mono);
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .input-dock__field {
   position: relative;
   flex: 1;
