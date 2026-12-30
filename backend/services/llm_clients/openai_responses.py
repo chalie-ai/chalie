@@ -49,11 +49,15 @@ from services.provider_api import (
 logger = logging.getLogger(__name__)
 
 
+def _entries(value: object) -> "list[_Msg]":
+    return cast("list[_Msg]", value)
+
+
 def _responses_assistant_message(msg: "_Msg") -> "list[_Msg]":
     result: "list[_Msg]" = []
     if msg.get('content'):
         result.append({"role": "assistant", "content": msg['content']})
-    for tc in cast("list[_Msg]", msg['tool_calls']):
+    for tc in _entries(msg['tool_calls']):
         result.append({
             "type": "function_call",
             "call_id": cast(str, tc['id']),
@@ -88,12 +92,12 @@ def _responses_image_message(msg: "_Msg", images: "list[_Msg]") -> "_Msg":
 def _responses_convert_message(msg: "_Msg", platform: str) -> "list[_Msg]":
     native = native_message(msg, platform)
     if native is not None:
-        return cast("list[_Msg]", native.get('items') or [])
+        return _entries(native.get('items') or [])
     if msg['role'] == 'assistant' and msg.get('tool_calls'):
         return _responses_assistant_message(msg)
     if msg['role'] == 'tool':
         return [_responses_tool_message(msg)]
-    images = cast("list[_Msg]", msg.get('images') or [])
+    images = _entries(msg.get('images') or [])
     if images:
         return [_responses_image_message(msg, images)]
     return [without_native(msg)]
