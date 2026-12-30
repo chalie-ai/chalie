@@ -94,6 +94,9 @@ class TextReader:
                 "the vision tool sees them as one tall image."
             )
 
+        if kind.kind == "video":
+            raise SourceIsImage(f"That file is a video, not a text file — {ReadAbility.NAME} cannot see videos.")
+
         content = extract_text(resolved)
 
         if not content or not content.strip():

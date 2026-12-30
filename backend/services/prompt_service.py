@@ -440,7 +440,7 @@ class PromptService:
                 continue
             try:
                 kind = FileKind.of(path).kind
-                if kind in ("image", "pdf"):
+                if kind in ("image", "pdf", "video"):
                     continue
                 if kind == "text":
                     shape = "text"

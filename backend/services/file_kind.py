@@ -4,11 +4,12 @@ from dataclasses import dataclass
 from typing import Literal
 
 from services.pdf_image import is_pdf
+from services.video_media import video_media_type
 from tools.image_preview.sniff import sniff_image
 
 _HEAD_BYTES = 8000
 
-Kind = Literal["image", "pdf", "text", "other"]
+Kind = Literal["image", "pdf", "video", "text", "other"]
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,9 @@ class FileKind:
 
         if is_pdf(path):
             return cls("pdf")
+
+        if video_media_type(path) is not None:
+            return cls("video")
 
         if b"\x00" not in head:
             return cls("text")

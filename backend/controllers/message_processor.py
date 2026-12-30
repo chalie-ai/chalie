@@ -113,6 +113,8 @@ _GROWTH_MARGIN_STEPS = 2
 
 _PREEMPTIVE_COMPACTION_AT = 0.85
 
+_SEEN_ON_UPLOAD = {"image": "image", "pdf": "PDF", "video": "video"}
+
 _TOTAL_LINES = re.compile(r"total_lines=(\d+)")
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
 
@@ -1423,13 +1425,12 @@ class MessageProcessor:
     def _seed_upload_attachment(self, saved_path: str) -> None:
         from services.file_kind import FileKind  # noqa: PLC0415
 
-        kind = FileKind.of(saved_path)
-        if kind.kind not in ("image", "pdf"):
+        label = _SEEN_ON_UPLOAD.get(FileKind.of(saved_path).kind)
+        if label is None:
             return
 
         from abilities.vision import VisionAbility, vision_params  # noqa: PLC0415
 
-        label = "PDF" if kind.kind == "pdf" else "image"
         self.dispatch_service.dispatch(
             VisionAbility.NAME,
             vision_params(
