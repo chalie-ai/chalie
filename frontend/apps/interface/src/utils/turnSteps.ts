@@ -55,6 +55,10 @@ export function visibleCalls(calls: readonly StepCall[] | null | undefined): Ste
   return (calls ?? []).filter((c) => !callKind(c).hidden);
 }
 
+export function hasReply(message: Pick<ConversationMessage, 'content' | 'segments'>): boolean {
+  return Boolean(message.content?.trim()) || Boolean(message.segments?.some((s) => s.type === 'rich'));
+}
+
 export function showsWork(work: StepWork): boolean {
   return Boolean(thought(work.thinking) || visibleCalls(work.tool_calls).length);
 }

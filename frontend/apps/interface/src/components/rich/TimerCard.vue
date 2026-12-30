@@ -10,7 +10,7 @@ export interface TimerPayload {
   time_zone?: string;
 }
 
-const props = defineProps<{ payload: TimerPayload; synthesis?: string; createdAt?: string | null }>();
+const props = defineProps<{ payload: TimerPayload; createdAt?: string | null }>();
 
 const RING_PATH_LENGTH = 100;
 
@@ -75,7 +75,7 @@ function startAlarm(): AlarmHandle {
   };
 }
 
-const title = (props.payload.title || props.synthesis || 'Timer').toString();
+const title = props.payload.title || 'Timer';
 const totalSeconds = Number(props.payload.duration_seconds) || 0;
 const startedAtMs = parseAnchor(props.createdAt);
 const isInvalid = totalSeconds <= 0 || startedAtMs == null;

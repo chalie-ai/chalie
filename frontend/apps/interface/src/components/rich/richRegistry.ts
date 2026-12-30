@@ -11,7 +11,6 @@ const loaders: Record<string, () => Promise<{ default: Component }>> = {
   schedule: () => import('./SchedulerCard.vue'),
   list: () => import('./ListCard.vue'),
   timer: () => import('./TimerCard.vue'),
-  calendar: () => import('./CalendarCard.vue'),
   contacts: () => import('./ContactsCard.vue'),
   image_preview: () => import('./ImagePreviewCard.vue'),
   artifact_share: () => import('./ArtifactShareCard.vue'),
