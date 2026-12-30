@@ -10,6 +10,7 @@ from simple_websocket import Server as _WS
 
 from api import _deployment_origins
 from api.request.browser import (
+    BrowserEditInput,
     BrowserKeyInput,
     BrowserMouseInput,
     BrowserSizeInput,
@@ -149,6 +150,9 @@ def _forward(viewer: Viewer, raw: str | bytes) -> None:
         return
     if isinstance(message, BrowserSizeInput):
         viewer.resize(int(message.width), int(message.height), message.scale)
+        return
+    if isinstance(message, BrowserEditInput):
+        viewer.edit(message.id, message.seq, message.start, message.end, message.text)
         return
     viewer.input(*_cdp_input(message), touch=isinstance(message, BrowserMouseInput) and message.touch)
 

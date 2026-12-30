@@ -18,7 +18,7 @@ from simple_websocket import ConnectionClosed
 
 from tools.browser.cdp import BrowserError, get, get_objects
 from tools.browser.tabs import Tab
-from tools.browser.text_focus import text_field_focused
+from tools.browser.text_focus import edit_field, focused_field
 
 if TYPE_CHECKING:
     from simple_websocket import Server
@@ -44,6 +44,7 @@ class Viewer:
         self.tapped = False
         self.touched = -1
         self.checks = 0
+        self.seq = 0
         self.clicks = self.keys = self.texts = 0
 
     def open(self) -> None:
@@ -80,6 +81,14 @@ class Viewer:
             return
         self.tab.browser.post(method, params, session_id=self.tab.session_id)
 
+    def edit(self, field_id: int, seq: int, start: int, end: int | None, text: str) -> None:
+        self.texts += 1
+        edit_field(self.tab, _REPLY_TIMEOUT, field_id, start, end, text)
+        with self.tab.changed:
+            self.seq = seq
+            self.checks += 1
+            self.tab.changed.notify_all()
+
     def close(self) -> None:
         with self.tab.changed:
             self.gone = True
@@ -98,6 +107,7 @@ def stream(ws: Server, viewer: Viewer) -> None:
     sent_commits = tab.commits
     sent_checks = 0
     meta: dict[str, object] | None = None
+    last_keyboard: dict[str, object] = {"type": "keyboard", "open": False, "field": None}
     last_sent = time.monotonic()
     try:
         while True:
@@ -111,7 +121,7 @@ def stream(ws: Server, viewer: Viewer) -> None:
                 live, frames, frame, metas = tab.live, tab.frames, tab.frame, tab.metas
                 focuses = tab.focuses
                 commits = tab.commits
-                checks, tapped = viewer.checks, viewer.tapped
+                checks, tapped, seq = viewer.checks, viewer.tapped, viewer.seq
                 viewer.tapped = False
             if not live:
                 ws.send(json.dumps({"type": "closed"}))
@@ -129,21 +139,27 @@ def stream(ws: Server, viewer: Viewer) -> None:
             sent_focuses = focuses
             committed = commits != sent_commits
             sent_commits = commits
-            if checks != sent_checks or refocused or ((moved or committed) and viewer.keyboard):
-                sent_checks = checks
-                asked = tapped or refocused
-                keyboard = (viewer.touched == tab.commits and (asked or viewer.keyboard)
-                            and text_field_focused(tab, _REPLY_TIMEOUT, watch=asked)
-                            and viewer.touched == tab.commits)
-                if tapped or keyboard != viewer.keyboard:
-                    ws.send(json.dumps({"type": "keyboard", "open": keyboard}))
-                    last_sent = time.monotonic()
-                viewer.keyboard = keyboard
-            if frames != sent_frames:
+            new_frame = frames != sent_frames
+            if new_frame:
                 sent_frames = frames
                 if frame:
                     ws.send(base64.b64decode(frame))
                     last_sent = time.monotonic()
+            if checks != sent_checks or refocused or ((new_frame or moved or committed) and viewer.keyboard):
+                sent_checks = checks
+                asked = tapped or refocused
+                field: dict[str, object] | None = None
+                if viewer.touched == tab.commits and (asked or viewer.keyboard):
+                    field = focused_field(tab, _REPLY_TIMEOUT, watch=asked)
+                    if viewer.touched != tab.commits:
+                        field = None
+                keyboard: dict[str, object] = {"type": "keyboard", "open": field is not None,
+                                               "field": {**field, "seq": seq} if field else None}
+                if tapped or keyboard != last_keyboard:
+                    last_keyboard = keyboard
+                    ws.send(json.dumps(keyboard))
+                    last_sent = time.monotonic()
+                viewer.keyboard = field is not None
             if time.monotonic() - last_sent >= _PING_AFTER:
                 ws.send(json.dumps({"type": "ping"}))
                 last_sent = time.monotonic()

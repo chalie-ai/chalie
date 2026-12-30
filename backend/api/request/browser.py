@@ -83,6 +83,17 @@ class BrowserTextInput(Request):
     text: str = Field(..., min_length=1, max_length=_TEXT_MAX)
 
 
+class BrowserEditInput(Request):
+    """Text replacing a range of the focused field."""
+
+    type: Literal["edit"]
+    id: int = Field(..., ge=1)
+    seq: int = Field(..., ge=1)
+    start: int = Field(..., ge=0)
+    end: Annotated[int, Field(ge=0)] | None
+    text: str = Field(..., max_length=_TEXT_MAX)
+
+
 class BrowserSizeInput(Request):
     """The viewer's size in CSS px and its device pixel ratio — the window the tab's page lays out for."""
 
@@ -93,7 +104,8 @@ class BrowserSizeInput(Request):
 
 
 BrowserInput = Annotated[
-    BrowserMouseInput | BrowserWheelInput | BrowserKeyInput | BrowserTextInput | BrowserSizeInput,
+    (BrowserMouseInput | BrowserWheelInput | BrowserKeyInput | BrowserTextInput | BrowserSizeInput
+     | BrowserEditInput),
     Field(discriminator="type"),
 ]
 browser_input: TypeAdapter[BrowserInput] = TypeAdapter(BrowserInput)
