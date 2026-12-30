@@ -298,6 +298,7 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     ended_at      TEXT,
     state         TEXT NOT NULL DEFAULT 'started'
                   CHECK (state IN ('started', 'done', 'error')),
+    card          TEXT,
     FOREIGN KEY (transcript_id) REFERENCES transcript(id)
 );
 

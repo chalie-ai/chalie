@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { withAccessToken } from '@chalie/shared';
+import { renderMarkup } from '../../composables/useMarkup';
 import ImagePreviewModal from '../overlays/ImagePreviewModal.vue';
 
 export interface ImagePreviewPayload {
@@ -25,6 +26,10 @@ const thumbStyle = computed(() =>
   ratio.value ? { width: `min(${THUMB_CAP}px, 90vw, ${THUMB_CAP * ratio.value}px)` } : undefined,
 );
 
+const synthesisHtml = computed<string>(() =>
+  props.synthesis?.trim() ? renderMarkup(props.synthesis) : '',
+);
+
 function onLoad(e: Event): void {
   const img = e.target as HTMLImageElement;
   if (img.naturalWidth && img.naturalHeight) ratio.value = img.naturalWidth / img.naturalHeight;
@@ -41,19 +46,22 @@ function close(): void {
 
 <template>
   <div class="rich-card image-preview-card">
-    <button type="button" class="image-preview-card__open" aria-haspopup="dialog" @click="open">
-      <img
-        class="image-preview-card__img"
-        :src="src"
-        :alt="payload.alt || 'preview'"
-        :style="thumbStyle"
-        referrerpolicy="no-referrer"
-        @load="onLoad"
-      />
-    </button>
-    <p v-if="payload.subtitle" class="image-preview-card__caption">
-      {{ payload.subtitle }}
-    </p>
+    <figure class="image-preview-card__figure" :style="thumbStyle">
+      <button type="button" class="image-preview-card__open" aria-haspopup="dialog" @click="open">
+        <img
+          class="image-preview-card__img"
+          :src="src"
+          :alt="payload.alt || 'preview'"
+          referrerpolicy="no-referrer"
+          @load="onLoad"
+        />
+      </button>
+      <figcaption v-if="payload.subtitle" class="image-preview-card__caption">
+        {{ payload.subtitle }}
+      </figcaption>
+      <!-- eslint-disable-next-line vue/no-v-html -->
+      <div v-if="synthesisHtml" class="image-preview-card__caption chalie-markup" v-html="synthesisHtml" />
+    </figure>
     <ImagePreviewModal
       v-if="isOpen"
       :src="src"
@@ -67,8 +75,19 @@ function close(): void {
 </template>
 
 <style scoped lang="scss">
+.image-preview-card {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.image-preview-card__figure {
+  margin: 0;
+  max-width: 100%;
+}
+
 .image-preview-card__open {
   display: block;
+  width: 100%;
   margin: 0;
   padding: 0;
   background: none;
@@ -85,9 +104,9 @@ function close(): void {
 
 .image-preview-card__caption {
   margin: 10px 0 0;
-  padding: 0 16px;
   color: var(--muted);
   font-size: var(--fs-body);
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 </style>

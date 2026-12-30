@@ -2,7 +2,7 @@
 import { ref, watch, type Component } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
 import { renderMarkup } from '../../composables/useMarkup';
-import { lastDetail, readDetail } from '../../utils/toolCallDetails';
+import { lastDetail, rereadDetail } from '../../utils/toolCallDetails';
 
 const props = defineProps<{
   component: Component;
@@ -20,7 +20,7 @@ watch(
     payload.value = lastDetail(id)?.card ?? null;
     failed.value = false;
     try {
-      const detail = await readDetail({ id, state: 'done' });
+      const detail = await rereadDetail({ id, state: 'done' });
       if (id !== props.toolCallId) return;
       payload.value = detail.card ?? null;
       failed.value = detail.card == null;
