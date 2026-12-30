@@ -55,6 +55,19 @@ class GoalStatusParams(ParamBag):
 
 
 @dataclass(frozen=True, slots=True)
+class GoalCriticParams(ParamBag):
+    """``goal_id`` — the goal the critic reviews."""
+
+    goal_id: int
+
+    @classmethod
+    def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
+        if isinstance(goal_id := cls.require_int(params, Keys.goal_id, lo=1), ToolResult):
+            return goal_id
+        return cls(goal_id=goal_id)
+
+
+@dataclass(frozen=True, slots=True)
 class GoalsParams(ParamBag):
     """``goal_id`` — one goal's full row; left out, every goal of the thread."""
 

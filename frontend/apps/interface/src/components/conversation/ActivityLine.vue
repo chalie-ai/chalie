@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import { readDomContext } from '../../utils/domContext';
 import { lastUserText } from '../../utils/turnDom';
 import type { LiveToolPill } from '../../utils/liveActTrail';
-import type { StepCall, StepWork } from '../../utils/turnSteps';
+import { criticRunning, CRITIC_LIVE_LABEL, type StepCall, type StepWork } from '../../utils/turnSteps';
 import { useSessionStore } from '../../stores/session';
 import {
   AskCodeEntry,
@@ -53,6 +53,10 @@ const work = computed<StepWork>(() => ({
   ],
 }));
 
+const label = computed(
+  () => askLabel.value ?? (criticRunning(work.value.tool_calls) ? CRITIC_LIVE_LABEL : null),
+);
+
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -86,7 +90,7 @@ async function onStop(): Promise<void> {
   <ThinkingAndCalls
     class="activity"
     :work="work"
-    :label="askLabel"
+    :label="label"
     :replies-late="repliesLate"
     live
   >

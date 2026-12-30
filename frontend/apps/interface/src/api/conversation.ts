@@ -37,6 +37,7 @@ export interface ToolCallPage {
 export interface ToolCallDetail extends ToolCallChip {
   params: Record<string, unknown>;
   result: string | null;
+  critic_reply?: string | null;
   created_at: string;
   pages: ToolCallPage[];
   card?: Record<string, unknown> | null;
@@ -54,7 +55,7 @@ export interface ConversationMessage {
   settled?: boolean | null;
   joined?: boolean | null;
   speaker?: string | null;
-  reply_from?: { tool_name: string | null; summary: string | null; kind: 'message' | 'reply' | 'thread' | 'schedule' | 'subagent' | 'outside_agent' | 'goal_critic' } | null;
+  reply_from?: { tool_name: string | null; summary: string | null; kind: 'message' | 'reply' | 'thread' | 'schedule' | 'subagent' | 'outside_agent' } | null;
   voice_state?: 'pending' | 'ready' | 'failed' | null;
   thinking?: { count: number; duration_ms: number; tokens: number } | null;
   plan?: PlanTask[] | null;

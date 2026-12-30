@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable
 from typing import TypeVar, cast
 
+from abilities.goal_critic import GoalCriticAbility
 from models.agent import Agent
 from models.compaction import Compaction
 from models.message_queue import MessageQueue
@@ -35,7 +36,8 @@ class ThreadDeleteService:
             lanes = ThreadDeleteService._lanes(channel, turn_id)
             for lane_channel, lane_turn in lanes:
                 thread_row_ids.extend(ThreadDeleteService._purge(lane_channel, lane_turn))
-            Transcript.retire_turn_id(channel, turn_id)
+                if lane_turn is not None:
+                    Transcript.retire_turn_id(lane_channel, lane_turn)
             if channel == ScheduledItem.SCHEDULE_CHANNEL:
                 delete_scheduled_item(turn_id, user_id)
         logger.info("[THREAD DELETE] channel=%s turn=%d removed lanes=%d", channel, turn_id, len(lanes))
@@ -57,6 +59,13 @@ class ThreadDeleteService:
                 if agent.channel not in seen:
                     seen.add(agent.channel)
                     lanes.append((agent.channel, None))
+        reviews = {
+            cast("int", call.id): (call.created_at, call.ended_at)
+            for call in ToolCall.by_turn(channel, turn_id)
+            if call.tool_name == GoalCriticAbility.NAME
+        }
+        for entry in Transcript.delegate_turns(reviews).values():
+            lanes.append((cast("str", entry["channel"]), cast("int", entry["thread_id"])))
         return lanes
 
     @staticmethod

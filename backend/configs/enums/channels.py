@@ -28,7 +28,6 @@ class Channel(str, Enum):
     MEMORY_CONVERSION = "memory_conversion"
     USER_SYNTHESIS    = "user_synthesis"
     COMPACTION      = "compaction"
-    GOAL_CRITIC     = "goal_critic"
     SKILL_KEYWORDS    = "skill_keywords"
     SKILL_DESCRIPTION = "skill_description"
     DELEGATE_PIM_AGENT     = "delegate:pim_agent"
@@ -40,6 +39,7 @@ class Channel(str, Enum):
     DELEGATE_ARTIFACT_AGENT = "delegate:artifact_agent"
     DELEGATE_SUBTASK_AGENT  = "delegate:subtask_agent"
     DELEGATE_PROJECT_SUMMARY = "delegate:project_summary"
+    DELEGATE_GOAL_CRITIC = "delegate:goal_critic"
     EXTERNAL_AGENT = "external-agent"
 
     @classmethod

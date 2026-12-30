@@ -27,3 +27,4 @@ class ToolCallDetail(Response):
     delegate: DelegateRef | None = None
     pages: list[Page]
     card: object | None = None
+    critic_reply: str | None = None

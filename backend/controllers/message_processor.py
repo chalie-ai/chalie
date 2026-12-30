@@ -24,6 +24,7 @@ from threading import Thread, get_ident
 from typing import TYPE_CHECKING, Literal, cast, overload
 
 from abilities._delegate import agent_config, replies_late, reply_follow_on, reply_to_caller, replying_tools
+from abilities.goal_critic import GoalCriticAbility
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
 from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds
@@ -51,6 +52,7 @@ from exceptions import (
     VaultLockedError,
 )
 from models.agent import Agent
+from models.goal import Goal, chat_thread
 from models.plan_task import PLAN_NUDGE, PlanTask
 from models.provider_request import ProviderRequest
 from models.message_queue import MessageQueue
@@ -611,7 +613,7 @@ class MessageProcessor:
             self.turn_execution_service.finish(TurnExecution.CRASHED, str(exc))
         else:
             answer = response.text or ""
-            self._post_turn(answer)
+            self._post_turn()
         self._close_browser_tab()
         self._report_to_caller(answer)
         self.drain(self.channel)
@@ -901,34 +903,67 @@ class MessageProcessor:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
             nudge = self._owes_nudge() and not self._blocks_waiting()
+            goals: list[Goal] = [] if nudge else self._goals_to_review()
+            ends = not nudge and not goals
             if not response.tool_calls:
                 if not nudge and self._interrupted_answer is not None and not (response.text or "").strip():
                     response.text, answer_row = self._interrupted_answer
                     formatted = self._format(response.text)
                     if answer_row is not None:
-                        self.transcript_service.settle(answer_row)
+                        if ends:
+                            self.transcript_service.settle(answer_row)
                         self.current_transcript_id = answer_row
                 else:
-                    formatted = self._store(response.text, settled=not nudge)
-                    if nudge and (response.text or "").strip():
+                    formatted = self._store(response.text, settled=ends)
+                    if not ends and (response.text or "").strip():
                         self._interrupted_answer = (response.text, self.current_transcript_id)
                 self._capture_thinking_trace(response)
             else:
                 formatted = self._format(response.text or "")
-                if not nudge and not self.config.skip_transcript:
+                if ends and not self.config.skip_transcript:
                     self.transcript_service.settle(cast("int", self.current_transcript_id))
             if nudge:
                 self.transcript_service.append_input(PLAN_NUDGE, joined=True)
                 self._idle_since_nudge = True
-            else:
-                closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)
-                if closed is None and self.execution is not None:
-                    raise RuntimeError("the turn's execution could not be closed")
+            elif ends:
+                self._complete()
         if nudge:
             self._consume_joined()
             return False
+        if goals:
+            if self._review(goals):
+                return False
+            with self._atomic():
+                if self.turn_execution_service.should_stop():
+                    raise _TurnCancelled()
+                self.transcript_service.settle(cast("int", self.current_transcript_id))
+                self._complete()
         self._result_text = formatted
         return True
+
+    def _complete(self) -> None:
+        closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)
+        if closed is None and self.execution is not None:
+            raise RuntimeError("the turn's execution could not be closed")
+
+    def _goals_to_review(self) -> list[Goal]:
+        thread = chat_thread(self.channel, self.turn_id)
+        if thread is None or awaits_reply(self.channel, self.turn_id):
+            return []
+        return Goal.open_for_thread(cast("int", thread.id))
+
+    def _review(self, goals: list[Goal]) -> bool:
+        appended = False
+        for goal in goals:
+            if self.turn_execution_service.should_stop():
+                raise _TurnCancelled()
+            params: dict[str, object] = {"goal_id": goal.goal_id}
+            rendered = self.dispatch_service.dispatch(GoalCriticAbility.NAME, params)
+            if rendered.startswith(f"[{GoalCriticAbility.NAME}(status=error"):
+                continue
+            self._append_call(GoalCriticAbility.NAME, params, rendered)
+            appended = True
+        return appended
 
     def _consume_joined(self) -> None:
         rows = Transcript.joined_since(self.channel, self.turn_id, self._consumed_through)
@@ -1180,17 +1215,20 @@ class MessageProcessor:
             rendered = self.dispatch_service.dispatch(name, params)
             if not self._conversation:
                 continue
-            call_id = f"{name}_{uuid.uuid4().hex}"
-            self._conversation.append({
+            self._append_call(name, params, rendered)
+        if self._conversation:
+            self._flush_images()
+
+    def _append_call(self, name: str, params: dict[str, object], rendered: str) -> None:
+        call_id = f"{name}_{uuid.uuid4().hex}"
+        self._conversation += [
+            {
                 "role": "assistant", "content": "", "tool_calls": [
                     {"id": call_id, "name": name, "input": params},
                 ],
-            })
-            self._conversation.append({
-                "role": "tool", "tool_call_id": call_id, "name": name, "content": rendered,
-            })
-        if self._conversation:
-            self._flush_images()
+            },
+            {"role": "tool", "tool_call_id": call_id, "name": name, "content": rendered},
+        ]
 
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
         for call in tool_calls:
@@ -1206,7 +1244,7 @@ class MessageProcessor:
         self._run_follow_ons()
 
 
-    def _post_turn(self, answer: str) -> None:
+    def _post_turn(self) -> None:
         role = self.config.role
         try:
             if role == "user" and self.channel == Channel.USER:
@@ -1214,30 +1252,9 @@ class MessageProcessor:
         except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
         try:
-            self._maybe_review_goals(answer)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[post_turn] goal critic handler failed (isolated): %s", exc)
-        try:
             self._mark_project_summary_pending()
         except Exception as exc:  # noqa: BLE001
             logger.warning("[post_turn] project-summary handler failed (isolated): %s", exc)
-
-    def _maybe_review_goals(self, answer: str) -> None:
-        if self.channel != Channel.USER:
-            return
-        from models.goal import Goal  # noqa: PLC0415
-        from services.goal_critic_service import GoalCriticService  # noqa: PLC0415
-
-        thread = ThreadRow.of(self.channel, self.turn_id)
-        if thread is None:
-            return
-        thread_id = cast("int", thread.id)
-        if not Goal.open_for_thread(thread_id):
-            return
-        Thread(
-            target=GoalCriticService().review,
-            args=(thread_id, answer), daemon=True, name=f"goal-critic-{self.turn_id}",
-        ).start()
 
     def _mark_project_summary_pending(self) -> None:
         execution = self.turn_execution_service.latest_for_turn()

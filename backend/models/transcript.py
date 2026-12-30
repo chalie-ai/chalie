@@ -132,6 +132,23 @@ class Transcript(Model):
         return [cls.hydrate(row) for row in rows]
 
     @classmethod
+    def user_messages_since(cls, channel: str, turn_id: int, since: str) -> list[Transcript]:
+        rows = cls._bound_connection().execute(
+            "SELECT transcript.* FROM transcript "
+            "WHERE channel = ? AND turn_id = ? AND internal = 0 AND copied = 0 "
+            "AND NOT (joined = 1 AND content = ?) "
+            "AND role = 'user' AND tool_call_id IS NULL "
+            "ORDER BY transcript.id",
+            (channel, turn_id, PLAN_NUDGE),
+        ).fetchall()
+        hydrated: list[Transcript] = [cls.hydrate(row) for row in rows]
+        start = 0
+        for index, transcript in enumerate(hydrated):
+            if transcript.created_at <= since:
+                start = index
+        return hydrated[start:]
+
+    @classmethod
     def ids_for_turn(cls, channel: str, turn_id: int) -> list[int]:
         rows = cls._bound_connection().execute(
             "SELECT id FROM transcript WHERE channel = ? AND turn_id = ? ORDER BY id",

@@ -55,6 +55,22 @@ export function visibleCalls(calls: readonly StepCall[] | null | undefined): Ste
   return (calls ?? []).filter((c) => !callKind(c).hidden);
 }
 
+export const CRITIC_LIVE_LABEL = 'The critic is checking the work';
+
+export const CRITIC_HEAD: StepHead = { name: '', icon: 'glasses', word: 'Critic review' };
+
+function criticCalls(calls: readonly StepCall[] | null | undefined): StepCall[] {
+  return (calls ?? []).filter((c) => c.tool_name === 'goal_critic');
+}
+
+export function finishedCritics(calls: readonly StepCall[] | null | undefined): StepCall[] {
+  return criticCalls(calls).filter((c) => c.state !== 'started');
+}
+
+export function criticRunning(calls: readonly StepCall[] | null | undefined): boolean {
+  return criticCalls(calls).some((c) => c.state === 'started');
+}
+
 export function showsWork(work: StepWork): boolean {
   return Boolean(thought(work.thinking) || visibleCalls(work.tool_calls).length);
 }

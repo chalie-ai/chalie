@@ -71,11 +71,14 @@ class GoalStatusAbility(Ability[GoalStatusParams]):
         mp = self.mp
         if mp is None:
             raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-        thread = chat_thread(mp.channel, mp.turn_id)
-        if thread is None:
-            return ToolResult.err(NOT_A_CHAT_THREAD, code="not-a-chat-thread")
-        thread_id = cast("int", thread.id)
-        goal = Goal.in_thread(thread_id, params.goal_id)
+        review = mp.config.goal_under_review
+        if review is not None:
+            goal = Goal.in_thread(review.thread_id, params.goal_id) if params.goal_id == review.goal_id else None
+        else:
+            thread = chat_thread(mp.channel, mp.turn_id)
+            if thread is None:
+                return ToolResult.err(NOT_A_CHAT_THREAD, code="not-a-chat-thread")
+            goal = Goal.in_thread(cast("int", thread.id), params.goal_id)
         if goal is None:
             return ToolResult.err(f"No goal {params.goal_id} in this thread.", code="goal-not-found")
         with Database.transaction():

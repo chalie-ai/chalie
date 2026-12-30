@@ -110,15 +110,8 @@ THREAD = "thread"
 SCHEDULE = "schedule"
 SUBAGENT = "subagent"
 OUTSIDE_AGENT = "outside_agent"
-GOAL_CRITIC = "goal_critic"
 
-_WORDS = {
-    THREAD: "thread",
-    SCHEDULE: "schedule",
-    SUBAGENT: "subagent",
-    OUTSIDE_AGENT: "outside agent",
-    GOAL_CRITIC: "critic",
-}
+_WORDS = {THREAD: "thread", SCHEDULE: "schedule", SUBAGENT: "subagent", OUTSIDE_AGENT: "outside agent"}
 
 
 @dataclass(frozen=True)

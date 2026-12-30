@@ -132,7 +132,11 @@ def _gemini_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
             else:
                 result.append({"role": "user", "parts": [_gemini_tool_response(msg)]})
         elif msg['role'] == 'assistant' and msg.get('tool_calls'):
-            result.append(_gemini_assistant_parts(msg))
+            called = _gemini_assistant_parts(msg)
+            if result and result[-1]['role'] == 'model':
+                spoken = cast(list[dict[str, object]], result.pop()['parts'])
+                called['parts'] = [*spoken, *cast(list[dict[str, object]], called['parts'])]
+            result.append(called)
         else:
             result.append(_gemini_plain_parts(msg, role))
     return result

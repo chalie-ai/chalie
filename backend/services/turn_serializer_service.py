@@ -12,6 +12,7 @@ from typing import cast
 from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.browser_agent import BrowserAgentAbility
+from abilities.goal_critic import GoalCriticAbility
 from abilities.subtask_agent import reply_from, speaker
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
@@ -19,6 +20,7 @@ from services.attachment_store import AttachmentStore
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
 from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
+from services.markup import markdown_to_html, sanitize
 from services.rich_media_parser import card as _rich_card
 from services.rich_media_parser import parse as _parse_rich_media
 from services.rich_media_parser import tags as _rich_tags
@@ -176,6 +178,29 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
         if page and (not pages or pages[-1]["url"] != page["url"]):
             pages.append(page)
     return pages
+
+
+def _critic_reply(call: ToolCall) -> str | None:
+    if call.tool_name != GoalCriticAbility.NAME:
+        return None
+    call_id = cast("int", call.id)
+    delegate = Transcript.delegate_turns(
+        {call_id: (call.created_at, call.ended_at)},
+    ).get(call_id)
+    if delegate is None:
+        return None
+    answer_id = Transcript.last_answer_id(
+        cast("str", delegate["channel"]), cast("int", delegate["thread_id"]),
+    )
+    if answer_id is None:
+        return None
+    row = Transcript.get(answer_id)
+    if row is None:
+        return None
+    content = row.content.strip()
+    if not content:
+        return None
+    return sanitize(markdown_to_html(content))
 
 
 def _apply_assistant_fields(msg: dict[str, object], cycle_ids: list[int], user_id: int) -> None:
@@ -357,6 +382,7 @@ class TurnSerializerService:
         record["delegate"] = delegate
         record["pages"] = _pages(call, delegate)
         record["card"] = _rich_card(call.tool_name, call.result, user_id)
+        record["critic_reply"] = _critic_reply(call)
         return record
 
     def thinking(self, transcript_id: int) -> list[str] | None:

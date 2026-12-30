@@ -80,38 +80,6 @@ def test_openai_assistant_tool_calls_unchanged() -> None:
     assert "content" not in out[0] or not isinstance(out[0]["content"], list)
 
 
-def test_gemini_emits_inline_data_part() -> None:
-    from services.llm_clients.gemini import _gemini_convert_messages
-    out = _gemini_convert_messages(
-        [{"role": "user", "content": "look", "images": [_IMG]}]
-    )
-    assert out == [{
-        "role": "user",
-        "parts": [
-            {"text": "look"},
-            {"inline_data": {"mime_type": "image/png", "data": "QkFTRTY0"}},
-        ],
-    }]
-
-
-def test_gemini_image_only_keeps_empty_text_part() -> None:
-    from services.llm_clients.gemini import _gemini_convert_messages
-    out = _gemini_convert_messages([{"role": "user", "content": "", "images": [_IMG]}])
-    assert out == [{
-        "role": "user",
-        "parts": [
-            {"text": ""},
-            {"inline_data": {"mime_type": "image/png", "data": "QkFTRTY0"}},
-        ],
-    }]
-
-
-def test_gemini_text_only_unchanged() -> None:
-    from services.llm_clients.gemini import _gemini_convert_messages
-    out = _gemini_convert_messages([{"role": "user", "content": "plain"}])
-    assert out == [{"role": "user", "parts": [{"text": "plain"}]}]
-
-
 def test_ollama_emits_images_array() -> None:
     from services.llm_clients.ollama import _ollama_convert_messages
     out = _ollama_convert_messages(

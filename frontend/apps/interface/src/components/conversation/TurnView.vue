@@ -4,7 +4,7 @@ import { ConfigType, LoadingSkeleton, useAsksStore } from '@chalie/shared';
 import type { InlineAsk } from '@chalie/shared';
 import type { ConversationMessage } from '../../api/conversation';
 import { liveTrailsFor } from '../../utils/liveActTrail';
-import { didWork, mergeWork, showsWork } from '../../utils/turnSteps';
+import { criticRunning, didWork, finishedCritics, mergeWork, showsWork } from '../../utils/turnSteps';
 import { visionCallsByMessage } from '../../utils/visionCalls';
 import UserBubble from './UserBubble.vue';
 import ChalieBubble from './ChalieBubble.vue';
@@ -155,7 +155,7 @@ const displayRows = computed<DisplayRow[]>(() => {
       }
       continue;
     }
-    const live = !activity.message && kept.length < calls.length;
+    const live = !activity.message && (kept.length < calls.length || (props.live && criticRunning(kept)));
     const work = live || didWork(message);
     const text = message.content.trim();
     if (text) {
@@ -165,7 +165,7 @@ const displayRows = computed<DisplayRow[]>(() => {
     } else {
       const steps = [...(run?.steps ?? []), message];
       const merged = { ...steps[0], ...mergeWork(steps) };
-      if (live || showsWork(merged)) {
+      if (live || showsWork(merged) || finishedCritics(merged.tool_calls).length) {
         const row = live || run?.row === activity ? activity : (run?.row ?? own);
         row.message = merged;
         if (run) body[run.at] = row;
