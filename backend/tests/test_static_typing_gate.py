@@ -41,7 +41,7 @@ _SKIP_DIRS = frozenset(
     }
 )
 
-_PY_FREE_DIRS = frozenset({"pre-trained", "vision", "stubs", "skills"})
+_PY_FREE_DIRS = frozenset({"vision", "stubs", "skills"})
 
 _TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore")
 

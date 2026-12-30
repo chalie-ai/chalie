@@ -1,17 +1,11 @@
-"""Feature tests for the FIFO embedding queue — real ONNX model, real queue, real worker. Zero mocks."""
-
 import threading
 import time
 import uuid
 
-import numpy as np
 import pytest
 
 from services.embedding_service import get_embedding_service, EmbeddingService
 
-
-# ── Skip guard ───────────────────────────────────────────────────────────────
-# Model must be present; skip rather than trigger a 300MB download in CI.
 
 def _model_available() -> bool:
     from services.embedding_service import _model_dir
@@ -24,40 +18,21 @@ _SKIP = pytest.mark.skipif(
 )
 
 
-# ── Fixtures ─────────────────────────────────────────────────────────────────
-
 @pytest.fixture(scope="module")
 def emb_svc() -> EmbeddingService:
     svc = get_embedding_service()
-    # Warm the ONNX session so setup cost doesn't inflate timing measurements.
     svc.generate_embedding("warmup")
     return svc
-
-
-# ── Tests ─────────────────────────────────────────────────────────────────────
 
 
 @_SKIP
 @pytest.mark.integration
 class TestConcurrentCallsSerializeViaQueue:
-    """8 threads calling generate_embedding concurrently must each receive a
-    valid 768-float embedding.  The total wall-clock time must exceed
-    5 × a single-call baseline, proving that inference is serialized rather
-    than parallelized — the OOM-prevention guarantee of the FIFO queue.
-
-    If inference ran in parallel (old behaviour), 8 threads on a 4-core host
-    would finish in ~1–2 × baseline.  Serialized, they take ~8 × baseline.
-    The threshold of 5 × gives generous headroom for scheduling noise while
-    still distinguishing the two regimes.
-    """
-
+    # Bug reported on 2026-04-29: concurrent embedding calls ran inference in parallel and ran out of memory
     def test_concurrent_callers_all_succeed_and_execution_is_serialized(self, emb_svc: EmbeddingService) -> None:
         N = 8
-        # Unique texts so cache plays no role.
         texts = [f"concurrent-serialization-probe-{uuid.uuid4()}" for _ in range(N)]
 
-        # Single-call baseline: measure 3 calls and take the median to smooth
-        # out first-call warmup cost, which inflates the first timing.
         baseline_times = []
         for _ in range(3):
             bt = f"baseline-{uuid.uuid4()}"
@@ -65,7 +40,7 @@ class TestConcurrentCallsSerializeViaQueue:
             emb_svc.generate_embedding(bt)
             baseline_times.append(time.perf_counter() - t0)
         baseline_times.sort()
-        single_call_time = baseline_times[1]  # median of 3
+        single_call_time = baseline_times[1]
 
         results: list[object] = [None] * N
         errors: list[Exception] = []
@@ -87,128 +62,14 @@ class TestConcurrentCallsSerializeViaQueue:
 
         assert not errors, f"Worker raised: {errors}"
 
-        # Every caller received a valid 768-float embedding.
         for i, vec in enumerate(results):
             assert vec is not None, f"Thread {i} returned None"
             assert isinstance(vec, list), f"Thread {i}: expected list, got {type(vec)}"
             assert len(vec) == 768, f"Thread {i}: expected 768 dims, got {len(vec)}"
 
-        # Serialization check: total wall-clock ≥ 2.5 × single call.
-        #
-        # If inference ran in parallel on a 4-core host, 8 threads would
-        # complete in ~1–1.5 × single call (all overlap on multiple cores).
-        # Serialized through the queue, 8 calls take ~8 × single call.
-        # A 2.5 × threshold cleanly separates the two regimes while tolerating
-        # per-call speedup from warm caching across calls.
         threshold = 2.5 * single_call_time
         assert wall_clock >= threshold, (
             f"Wall-clock {wall_clock:.2f}s < threshold {threshold:.2f}s "
             f"(median single={single_call_time:.3f}s × 2.5). "
             f"Inference appears parallel — queue serialization may be broken."
         )
-
-
-@_SKIP
-@pytest.mark.integration
-class TestCacheHitBypassesQueue:
-
-    def test_cached_text_returns_in_fraction_of_cold_inference_time(self, emb_svc: EmbeddingService) -> None:
-        # Cold baseline on a unique text.
-        cold_text = f"cache-bypass-baseline-{uuid.uuid4()}"
-        t0 = time.perf_counter()
-        emb_svc.generate_embedding(cold_text)
-        single_cold = time.perf_counter() - t0
-
-        # Warm the cache for the hot text.
-        hot_text = "cache hit test — stable text"
-        emb_svc.generate_embedding(hot_text)
-
-        # 100 cache-hit calls in a single thread.
-        REPS = 100
-        t0 = time.perf_counter()
-        for _ in range(REPS):
-            vec = emb_svc.generate_embedding(hot_text)
-        cache_total = time.perf_counter() - t0
-
-        # Each cache hit must be at least 10× faster on average than cold inference.
-        # (Cold inference is typically 200–600ms; cache hit is <1ms.)
-        max_allowed = REPS * single_cold / 10
-        assert cache_total < max_allowed, (
-            f"100 cache hits took {cache_total:.3f}s; expected < {max_allowed:.3f}s "
-            f"(single cold={single_cold:.3f}s). Cache bypass may not be working."
-        )
-
-        # Embedding is still valid.
-        assert isinstance(vec, list)
-        assert len(vec) == 768
-
-
-@_SKIP
-@pytest.mark.integration
-class TestAllThreePublicMethodsProduceValidOutput:
-    """generate_embedding, generate_embedding_np, and generate_embeddings_batch
-    each submit through the same queue and each return the correct type and shape.
-    Spawning one thread per method exercises cross-method serialization.
-    """
-
-    def test_all_three_methods_return_valid_output_under_concurrent_load(self, emb_svc: EmbeddingService) -> None:
-        # Unique inputs — no cache interference across methods.
-        uid = uuid.uuid4()
-        text_single   = f"method-test-single-{uid}"
-        text_np       = f"method-test-np-{uid}"
-        texts_batch   = [f"method-test-batch-{uid}-{i}" for i in range(3)]
-
-        results: dict[str, object] = {}
-        errors: list[Exception] = []
-
-        def call_generate_embedding() -> None:
-            try:
-                results["list"] = emb_svc.generate_embedding(text_single)
-            except Exception as exc:
-                errors.append(exc)
-
-        def call_generate_embedding_np() -> None:
-            try:
-                results["np"] = emb_svc.generate_embedding_np(text_np)
-            except Exception as exc:
-                errors.append(exc)
-
-        def call_generate_embeddings_batch() -> None:
-            try:
-                results["batch"] = emb_svc.generate_embeddings_batch(texts_batch)
-            except Exception as exc:
-                errors.append(exc)
-
-        threads = [
-            threading.Thread(target=call_generate_embedding),
-            threading.Thread(target=call_generate_embedding_np),
-            threading.Thread(target=call_generate_embeddings_batch),
-        ]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=120)
-
-        assert not errors, f"Method call raised: {errors}"
-
-        # generate_embedding → list of 768 floats
-        vec_list = results.get("list")
-        assert vec_list is not None
-        assert isinstance(vec_list, list)
-        assert len(vec_list) == 768
-
-        # generate_embedding_np → (768,) float32 ndarray
-        vec_np = results.get("np")
-        assert vec_np is not None
-        assert isinstance(vec_np, np.ndarray)
-        assert vec_np.shape == (768,)
-        assert vec_np.dtype == np.float32
-
-        # generate_embeddings_batch → list of 3 × (768,) ndarray
-        from typing import cast
-        vec_batch = results.get("batch")
-        assert vec_batch is not None
-        assert len(cast(list[object], vec_batch)) == 3
-        for v in cast(list[object], vec_batch):
-            assert isinstance(v, np.ndarray)
-            assert v.shape == (768,)

@@ -268,25 +268,6 @@ def _resolve_ssl_context() -> "ssl.SSLContext | None":
     return None
 
 
-def _check_asset_caches() -> None:
-    import sqlite3 as _sql
-    from services.file_mapper_service import FileMapperService
-
-    try:
-        _search_db = FileMapperService.get_search_providers_db_path()
-        if _search_db.exists():
-            _c = _sql.connect(str(_search_db))
-            _tables = [r[0] for r in _c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
-            _c.close()
-            if "example_embeddings" in _tables:
-                logger.info("[Startup] Search router cache ready")
-            else:
-                logger.warning("[Startup] Search embeddings missing — run 'cd backend && python -m utils.generate_search_cache'")
-        else:
-            logger.warning("[Startup] search_tool_providers.sqlite not found")
-    except Exception as e:
-        logger.warning(f"[Startup] Search cache check failed: {e}")
-
 def _warmup_models() -> None:
     import threading as _t
     try:
@@ -344,7 +325,6 @@ def main() -> None:
 
     _reply_to_swept_delegates(_swept)
 
-    _check_asset_caches()
     _warmup_models()
 
     from consumer import WorkerManager

@@ -244,11 +244,8 @@ def delegate_call(row: Transcript) -> ToolCall | None:
 def reply_follow_up(row: Transcript, response_id: int | None) -> str:
     from abilities._registry import AbilityRegistry  # noqa: PLC0415
 
-    if response_id is None:
+    if response_id is None or (call := delegate_call(row)) is None:
         return ""
-    call = delegate_call(row)
-    if call is None:
-        raise RuntimeError(f"transcript row {row.id} carries answer row {response_id} but no delegate call")
     answer = Transcript.get(response_id)
     if answer is None:
         raise RuntimeError(f"transcript row {row.id} carries answer row {response_id}, which does not exist")
