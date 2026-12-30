@@ -28,6 +28,11 @@ class RouteAbility(Ability[RouteParamsBag]):
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("directions", "walking tour", "map")
     NAME: ClassVar[str] = "route"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.INFORMATION
+    CARD_INSTRUCTION: ClassVar[str] = (
+        "You MUST present this result by wrapping your synthesis in "
+        "<span id='{tag}'>your synthesis here</span>. The span renders as a card; "
+        "without it the user sees only plain text."
+    )
 
     def get_summary(self) -> str:
         return "Make a route between places. When this tool is called, the route is automatically shown to the user."

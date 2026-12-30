@@ -26,6 +26,7 @@ class ArtifactShareAbility(Ability[ArtifactNameParamsBag]):
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.MEDIA
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.name_,)}
     PARAMS: ClassVar[type[ParamBag] | None] = ArtifactNameParamsBag
+    CARD_OBJECT: ClassVar[tuple[str, ...]] = ("name",)
 
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = (
         "share artifact",

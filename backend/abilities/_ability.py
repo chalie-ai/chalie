@@ -44,6 +44,12 @@ class Ability(ABC, Generic[B]):
 
     UNTRUSTED_CONTENT: ClassVar[dict[str, str]] = {}
 
+    CARD_INSTRUCTION: ClassVar[str] = ""
+
+    CARD_TAG_OPTIONAL: ClassVar[bool] = False
+
+    CARD_OBJECT: ClassVar[tuple[str, ...]] = ()
+
     PARAMS: ClassVar["type[ParamBag] | None"] = None
 
     NAME: ClassVar[str]

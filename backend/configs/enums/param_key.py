@@ -120,7 +120,6 @@ class Keys(StrEnum):
     status = "status"
     stops = "stops"
     subject = "subject"
-    subtitle = "subtitle"
     summary = "summary"
     tags = "tags"
     target = "target"
