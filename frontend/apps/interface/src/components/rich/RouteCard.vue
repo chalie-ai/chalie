@@ -38,6 +38,9 @@ const GOOGLE_MODES: Record<RoutePayload['by'], string> = {
 
 const MAX_WAYPOINTS = 9;
 
+const ROUTE_PADDING = 40;
+const CREDIT_CLEARANCE = 20;
+
 function decodePolyline(line: string): Array<[number, number]> {
   let index = 0;
   const readVarint = (): number => {
@@ -171,6 +174,7 @@ function onDocumentClick(e: MouseEvent): void {
 const mapEl = ref<HTMLDivElement | null>(null);
 const mapFailed = ref(false);
 let map: maplibregl.Map | null = null;
+let creditObserver: ResizeObserver | null = null;
 
 function pinkColor(): string {
   return getComputedStyle(document.documentElement).getPropertyValue('--pink').trim();
@@ -184,6 +188,27 @@ function routeBounds(): maplibregl.LngLatBounds {
   const bounds = new maplibregl.LngLatBounds();
   for (const point of points) bounds.extend(point);
   return bounds;
+}
+
+function fitRoute(credit: HTMLElement): void {
+  if (!map) return;
+  map.resize();
+  map.fitBounds(routeBounds(), {
+    padding: {
+      top: ROUTE_PADDING,
+      left: ROUTE_PADDING,
+      right: ROUTE_PADDING,
+      bottom: credit.offsetHeight + CREDIT_CLEARANCE,
+    },
+    duration: 0,
+  });
+}
+
+function keepRouteClearOfCredit(el: HTMLElement): void {
+  const credit = el.querySelector<HTMLElement>('.maplibregl-ctrl-attrib');
+  if (!credit) return;
+  creditObserver = new ResizeObserver(() => fitRoute(credit));
+  creditObserver.observe(credit);
 }
 
 function markerElement(index: number): HTMLElement {
@@ -237,7 +262,6 @@ onMounted(() => {
       container: el,
       style: 'https://tiles.openfreemap.org/styles/liberty',
       bounds: routeBounds(),
-      fitBoundsOptions: { padding: 40 },
       cooperativeGestures: true,
       attributionControl: {
         compact: false,
@@ -250,12 +274,14 @@ onMounted(() => {
     mapFailed.value = true;
     return;
   }
+  keepRouteClearOfCredit(el);
   drawStops();
   map.on('style.load', drawRouteLine);
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick);
+  creditObserver?.disconnect();
   map?.remove();
   map = null;
 });

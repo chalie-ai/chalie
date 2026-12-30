@@ -128,7 +128,8 @@ class RouteAbility(Ability[RouteParamsBag]):
                 else:
                     place = PlaceService.locate(stop)
                     if place is None:
-                        missing.append(stop)
+                        if stop not in missing:
+                            missing.append(stop)
                         continue
                 resolved.append((stop, place))
         except requests.RequestException as exc:
