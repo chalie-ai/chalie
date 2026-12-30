@@ -178,7 +178,7 @@ class VisionNative(Ability[VisionParamsBag]):
 
         video_mime = video_media_type(params.image)
         if video_mime is not None:
-            label = f"vision call {self.tool_call_id}: {params.image}"
+            label = f"{self.NAME} call {self.tool_call_id}: {params.image}"
             cast("MessageProcessor", self.mp).attach_image(label, params.image, video_mime, self.tool_call_id)
             return ToolResult.ok(
                 f'The video {params.image} is attached to your next step as "{label}".'
@@ -198,7 +198,7 @@ class VisionNative(Ability[VisionParamsBag]):
             mime = "application/pdf"
 
         fitted = _fit(pdf, image_path)
-        label = f"vision call {self.tool_call_id}: {image_path}"
+        label = f"{self.NAME} call {self.tool_call_id}: {image_path}"
         mp = cast("MessageProcessor", self.mp)
         mp.attach_image(label, fitted, image_media_type(fitted) or mime, self.tool_call_id)
         return ToolResult.ok(
