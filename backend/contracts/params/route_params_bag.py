@@ -10,10 +10,11 @@ from contracts.params.param_bag import ParamBag
 
 @dataclass(frozen=True, slots=True)
 class RouteParamsBag(ParamBag):
-    """``stops`` — required list of stop names; ``by`` — transport mode, defaults to 'walk'."""
+    """``stops`` — list of stop names; ``by`` — transport mode; ``keep_order`` — keep the given order."""
 
     stops: list[str]
     by: str
+    keep_order: bool
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
@@ -23,4 +24,7 @@ class RouteParamsBag(ParamBag):
         by = cls.str_default(params, Keys.by, default="walk")
         if isinstance(by, ToolResult):
             return by
-        return cls(stops=stops, by=by.strip())
+        keep_order = cls.bool_default(params, Keys.keep_order, default=False)
+        if isinstance(keep_order, ToolResult):
+            return keep_order
+        return cls(stops=stops, by=by.strip(), keep_order=keep_order)

@@ -69,6 +69,7 @@ class Keys(StrEnum):
     instructions = "instructions"
     item_id = "item_id"
     items = "items"
+    keep_order = "keep_order"
     key = "key"
     keyword = "keyword"
     keywords = "keywords"

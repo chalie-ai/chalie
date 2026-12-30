@@ -22,7 +22,7 @@ _COORDINATE_STOP = re.compile(r"\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*")
 
 
 class RouteAbility(Ability[RouteParamsBag]):
-    """Plans a route between ordered places and shows it to the user."""
+    """Plans a route between places and shows it to the user."""
 
     PARAMS: ClassVar[type[ParamBag] | None] = RouteParamsBag
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("directions", "walking tour", "map")
@@ -51,7 +51,11 @@ class RouteAbility(Ability[RouteParamsBag]):
             Keys.stops: {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Place names in order, such as 'National Gallery, London'. 'here' is the user's location.",
+                "description": "Place names, such as 'National Gallery, London'. The first is the start and the last is the end. 'here' is the user's location.",
+            },
+            Keys.keep_order: {
+                "type": "boolean",
+                "description": "true keeps the stops in this order, for when the user wants it or a time matters. Default false: the best order is worked out.",
             },
             Keys.by: {
                 "type": "string",
@@ -81,10 +85,12 @@ class RouteAbility(Ability[RouteParamsBag]):
         resolved = self._resolve_stops(params)
         if isinstance(resolved, ToolResult):
             return resolved
-        route = self._get_route(resolved, by)
+        route = self._get_route(resolved, by, params.keep_order)
         if isinstance(route, ToolResult):
             return route
         legs = cast("list[dict[str, object]]", route["legs"])
+        order = cast("list[int]", route["order"])
+        resolved = [resolved[i] for i in order]
         stop_payloads: list[dict[str, object]] = []
         for i, (text, place) in enumerate(resolved):
             leg = legs[i - 1] if i > 0 else None
@@ -94,27 +100,9 @@ class RouteAbility(Ability[RouteParamsBag]):
             "distance_m": route["distance_m"],
             "minutes": route["minutes"],
         }
-        note = self._order_note(route, [text for text, _ in resolved])
-        if note is not None:
-            payload["note"] = note
         payload["stops"] = stop_payloads
         payload["line"] = route["line"]
         return ToolResult.ok(payload, rich=payload)
-
-    def _order_note(
-        self, route: dict[str, object], stop_texts: list[str]
-    ) -> str | None:
-        quicker = route["quicker_order"]
-        if isinstance(quicker, dict):
-            order = cast("list[int]", quicker["order"])
-            names = "; ".join(stop_texts[index] for index in order)
-            return (
-                f"Quicker order: {names} "
-                f"({quicker['distance_m']} m, {quicker['minutes']} min)."
-            )
-        if route["order_checked"] is False:
-            return "Stop order was not checked."
-        return None
 
     def _resolve_stops(
         self, params: RouteParamsBag
@@ -151,19 +139,22 @@ class RouteAbility(Ability[RouteParamsBag]):
             return ToolResult.err(
                 f"No place found for {names}.",
                 code="not-found",
-                hint="add the city, e.g. 'National Gallery, London'",
+                hint=PlaceService.not_found_hint(missing),
             )
         return resolved
 
     def _get_route(
-        self, resolved: list[tuple[str, dict[str, object]]], by: str
+        self,
+        resolved: list[tuple[str, dict[str, object]]],
+        by: str,
+        keep_order: bool,
     ) -> dict[str, object] | ToolResult:
         points = [
             (cast("float", place["lat"]), cast("float", place["lon"]))
             for _, place in resolved
         ]
         try:
-            return RouteService.route(points, by)
+            return RouteService.route(points, by, keep_order)
         except requests.RequestException as exc:
             logger.warning(f"[ROUTE] routing failed: {exc}")
             return ToolResult.err(

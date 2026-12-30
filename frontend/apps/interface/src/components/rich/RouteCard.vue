@@ -2,7 +2,7 @@
 import * as maplibregl from 'maplibre-gl';
 import maplibreglWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { renderMarkup } from '../../composables/useMarkup';
 
 export interface RoutePayload {
@@ -13,7 +13,6 @@ export interface RoutePayload {
   stops: {
     name: string;
     found?: string;
-    city?: string;
     lat: number;
     lon: number;
     distance_m?: number;
@@ -97,26 +96,74 @@ function legLabel(stop: RouteStop, index: number): string {
   return formatMinutes(stop.minutes);
 }
 
-function stopQuery(stop: RouteStop): string {
-  const city = stop.city;
-  if (!city) return `${stop.lat},${stop.lon}`;
-  if (stop.name.includes(city)) return stop.name;
-  return `${stop.name}, ${city}`;
+function coordinates(stop: RouteStop): string {
+  return `${stop.lat},${stop.lon}`;
 }
 
-const mapsUrl = computed<string | null>(() => {
+interface MapLink { name: string; url: string }
+
+const mapLinks = computed<MapLink[]>(() => {
   const stops = props.payload.stops;
   const waypoints = stops.slice(1, -1);
-  if (waypoints.length > MAX_WAYPOINTS) return null;
-  const params = new URLSearchParams({
-    api: '1',
-    origin: stopQuery(stops[0]),
-    destination: stopQuery(stops[stops.length - 1]),
-    travelmode: GOOGLE_MODES[props.payload.by],
-  });
-  if (waypoints.length > 0) params.set('waypoints', waypoints.map(stopQuery).join('|'));
-  return `https://www.google.com/maps/dir/?${params.toString()}`;
+  const appleParams = new URLSearchParams();
+  appleParams.set('source', coordinates(stops[0]));
+  for (const stop of waypoints) appleParams.append('waypoint', coordinates(stop));
+  appleParams.set('destination', coordinates(stops[stops.length - 1]));
+  appleParams.set('mode', MODE_WORDS[props.payload.by]);
+  const links: MapLink[] = [
+    { name: 'Apple Maps', url: `https://maps.apple.com/directions?${appleParams.toString()}` },
+  ];
+  if (waypoints.length <= MAX_WAYPOINTS) {
+    const googleParams = new URLSearchParams({
+      api: '1',
+      origin: coordinates(stops[0]),
+      destination: coordinates(stops[stops.length - 1]),
+      travelmode: GOOGLE_MODES[props.payload.by],
+    });
+    if (waypoints.length > 0) googleParams.set('waypoints', waypoints.map(coordinates).join('|'));
+    links.push({ name: 'Google Maps', url: `https://www.google.com/maps/dir/?${googleParams.toString()}` });
+  }
+  return links;
 });
+
+const wrapRef = ref<HTMLElement | null>(null);
+const triggerRef = ref<HTMLButtonElement | null>(null);
+const menuRef = ref<HTMLElement | null>(null);
+const menuOpen = ref(false);
+
+function closeMenu(): void {
+  menuOpen.value = false;
+}
+
+async function toggleMenu(): Promise<void> {
+  menuOpen.value = !menuOpen.value;
+  await focusFirstItem();
+}
+
+async function focusFirstItem(): Promise<void> {
+  await nextTick();
+  menuRef.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+}
+
+function onMenuKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape') {
+    e.stopPropagation();
+    closeMenu();
+    triggerRef.value?.focus();
+    return;
+  }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  const items = Array.from(menuRef.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const step = e.key === 'ArrowDown' ? 1 : -1;
+  items[(at + step + items.length) % items.length]?.focus();
+}
+
+function onDocumentClick(e: MouseEvent): void {
+  const wrap = wrapRef.value;
+  if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
+}
 
 const mapEl = ref<HTMLDivElement | null>(null);
 const mapFailed = ref(false);
@@ -179,6 +226,7 @@ function drawRouteLine(): void {
 maplibregl.setWorkerUrl(maplibreglWorkerUrl);
 
 onMounted(() => {
+  document.addEventListener('click', onDocumentClick);
   const el = mapEl.value;
   if (!el) return;
   try {
@@ -204,6 +252,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick);
   map?.remove();
   map = null;
 });
@@ -228,13 +277,35 @@ onBeforeUnmount(() => {
       </li>
     </ol>
 
-    <a
-      v-if="mapsUrl"
-      class="route-card__maps"
-      :href="mapsUrl"
-      target="_blank"
-      rel="noopener noreferrer"
-    >Open in Google Maps</a>
+    <div ref="wrapRef" class="route-card__open">
+      <button
+        ref="triggerRef"
+        type="button"
+        class="route-card__open-button"
+        aria-haspopup="menu"
+        :aria-expanded="menuOpen"
+        @click.stop="toggleMenu"
+      >Open in…</button>
+      <div
+        v-if="menuOpen"
+        ref="menuRef"
+        class="menu-panel route-card__menu"
+        role="menu"
+        aria-label="Open in"
+        @keydown="onMenuKeydown"
+      >
+        <a
+          v-for="link in mapLinks"
+          :key="link.name"
+          class="menu-item"
+          role="menuitem"
+          :href="link.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          @click="closeMenu"
+        >{{ link.name }}</a>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -333,17 +404,35 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.route-card__maps {
-  display: block;
+.route-card__open {
+  position: relative;
   margin: 0 22px 18px;
+}
+
+.route-card__open-button {
+  display: block;
+  width: 100%;
   padding: 13px 0;
   text-align: center;
+  border: none;
   border-radius: var(--radius);
   background: var(--pink);
   color: var(--on-pink);
   font-family: var(--font-ui);
   font-size: var(--fs-body);
   font-weight: 600;
+  cursor: pointer;
+}
+
+.route-card__menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 200;
+}
+
+.route-card__menu .menu-item {
   text-decoration: none;
 }
 </style>

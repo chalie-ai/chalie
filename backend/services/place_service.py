@@ -2,7 +2,7 @@ import functools
 import logging
 import math
 import time
-from typing import ClassVar, NotRequired, TypedDict, cast
+from typing import ClassVar, Literal, NotRequired, TypedDict, cast
 
 import requests
 
@@ -85,7 +85,7 @@ class _WikipediaResponse(TypedDict):
 class PlaceService:
     """Looks up place locations, nearby amenities, and nearby sights from OpenStreetMap and Wikipedia."""
 
-    PHOTON_REVERSE_URL: ClassVar[str] = "https://photon.komoot.io/reverse"
+    PHOTON_URL: ClassVar[str] = "https://photon.komoot.io"
     WIKIPEDIA_API_URL: ClassVar[str] = "https://en.wikipedia.org/w/api.php"
     REQUEST_TIMEOUT_SECONDS: ClassVar[int] = 15
     SEARCH_LIMIT: ClassVar[int] = 1
@@ -156,12 +156,7 @@ class PlaceService:
             "osm_tag": f":{kind}",
             "lang": "en",
         }
-        response = requests.get(
-            cls.PHOTON_REVERSE_URL,
-            params=params,
-            headers={"User-Agent": OPEN_DATA_USER_AGENT},
-            timeout=cls.REQUEST_TIMEOUT_SECONDS,
-        )
+        response = cls._photon_get("reverse", params)
         if response.status_code == 400:
             raise ValueError(f"Photon rejected the kind '{kind}': {response.text}")
         response.raise_for_status()
@@ -174,6 +169,50 @@ class PlaceService:
         ]
         entries.sort(key=lambda entry: entry[0])
         return [place for _, place in entries], details_loaded
+
+    @classmethod
+    def _photon_get(
+        cls,
+        path: Literal["api", "reverse"],
+        params: dict[str, str | int | float],
+    ) -> requests.Response:
+        return requests.get(
+            f"{cls.PHOTON_URL}/{path}",
+            params=params,
+            headers={"User-Agent": OPEN_DATA_USER_AGENT},
+            timeout=cls.REQUEST_TIMEOUT_SECONDS,
+        )
+
+    @classmethod
+    def _suggest(cls, name: str) -> str | None:
+        try:
+            response = cls._photon_get(
+                "api",
+                {"q": name, "limit": cls.SEARCH_LIMIT, "lang": "en"},
+            )
+            response.raise_for_status()
+            features = cast("_PhotonResponse", response.json())["features"]
+        except requests.RequestException as exc:
+            logger.warning(f"[PLACES] Photon suggestion failed: {exc}")
+            return None
+        if not features:
+            return None
+        properties = features[0]["properties"]
+        feature_name = properties.get("name")
+        if not feature_name:
+            return None
+        city = properties.get("city")
+        if city:
+            return f"{feature_name}, {city}"
+        return feature_name
+
+    @classmethod
+    def not_found_hint(cls, names: list[str]) -> str:
+        if len(names) == 1:
+            suggestion = cls._suggest(names[0])
+            if suggestion is not None:
+                return f"did you mean '{suggestion}'?"
+        return "add the city, e.g. 'National Gallery, London'"
 
     @classmethod
     def sights(cls, lat: float, lon: float) -> list[dict[str, object]]:

@@ -111,7 +111,7 @@ class PlacesAbility(Ability[PlacesParamsBag]):
             return ToolResult.err(
                 f"No place found for '{near}'.",
                 code="not-found",
-                hint="add the city, e.g. 'National Gallery, London'",
+                hint=PlaceService.not_found_hint([near]),
             )
         return ToolResult.err(
             "The user's location is not available.",

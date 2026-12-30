@@ -30,7 +30,7 @@ class _RouteResponse(TypedDict):
 
 
 class RouteService:
-    """Plans routes between ordered points, preferring Valhalla with OSRM as backup."""
+    """Plans routes in the best stop order, preferring Valhalla with OSRM as backup."""
 
     MAIN_URL: ClassVar[str] = "https://valhalla1.openstreetmap.de"
     BACKUP_URL: ClassVar[str] = "https://routing.openstreetmap.de"
@@ -52,62 +52,63 @@ class RouteService:
     }
 
     @classmethod
-    def route(cls, points: list[tuple[float, float]], mode: str) -> dict[str, object]:
-        if len(points) > cls.MAIN_MAX_STOPS:
-            return cls._backup_result(points, mode)
-        try:
-            result = cls._parse(cls._fetch_main(points, mode, "route"))
-        except requests.RequestException as exc:
-            logger.warning(f"[ROUTE] Valhalla failed for mode '{mode}': {exc}")
-            return cls._backup_result(points, mode)
-        return result | cls._check_order(points, mode, cast("int", result["minutes"]))
+    def route(
+        cls, points: list[tuple[float, float]], mode: str, keep_order: bool
+    ) -> dict[str, object]:
+        order = list(range(len(points)))
+        order_found = True
+        if not keep_order and len(points) >= cls.MIN_STOPS_TO_REORDER:
+            try:
+                order = cls._best_order(points, mode)
+            except (requests.RequestException, LookupError, ValueError) as exc:
+                logger.warning(f"[ROUTE] best order failed for mode '{mode}': {exc}")
+                order_found = False
+        ordered = [points[i] for i in order]
+        result: dict[str, object]
+        if len(ordered) > cls.MAIN_MAX_STOPS:
+            result = cls._backup_result(ordered, mode)
+        else:
+            try:
+                result = cls._parse(cls._fetch_main(ordered, mode))
+            except requests.RequestException as exc:
+                logger.warning(f"[ROUTE] Valhalla failed for mode '{mode}': {exc}")
+                result = cls._backup_result(ordered, mode)
+        return result | {"order": order, "order_found": order_found}
 
     @classmethod
     def _backup_result(
         cls, points: list[tuple[float, float]], mode: str
     ) -> dict[str, object]:
-        backup = cls._parse(cls._fetch_backup(points, mode), walk_speed=mode == "walk")
-        return backup | {
-            "quicker_order": None,
-            "order_checked": len(points) < cls.MIN_STOPS_TO_REORDER,
-        }
+        return cls._parse(
+            cls._get_backup(
+                points, mode, "route", "overview=simplified&geometries=polyline"
+            ),
+            walk_speed=mode == "walk",
+        )
 
     @classmethod
-    def _check_order(
-        cls, points: list[tuple[float, float]], mode: str, minutes: int
-    ) -> dict[str, object]:
-        if len(points) < cls.MIN_STOPS_TO_REORDER:
-            return {"quicker_order": None, "order_checked": True}
-        try:
-            payload = cls._fetch_main(points, mode, "optimized_route")
-            optimized = cls._parse(payload)
-            waypoints = payload["waypoints"]
-            order = sorted(
-                range(len(points)), key=lambda i: waypoints[i]["waypoint_index"]
-            )
-            if order != list(range(len(points))) and cast("int", optimized["minutes"]) < minutes:
-                return {
-                    "quicker_order": {
-                        "order": order,
-                        "distance_m": optimized["distance_m"],
-                        "minutes": optimized["minutes"],
-                    },
-                    "order_checked": True,
-                }
-            return {"quicker_order": None, "order_checked": True}
-        except (requests.RequestException, LookupError, ValueError) as exc:
-            logger.warning(f"[ROUTE] order check failed for mode '{mode}': {exc}")
-            return {"quicker_order": None, "order_checked": False}
+    def _best_order(
+        cls, points: list[tuple[float, float]], mode: str
+    ) -> list[int]:
+        payload = cls._get_backup(
+            points,
+            mode,
+            "trip",
+            "source=first&destination=last&roundtrip=false&overview=false",
+        )
+        if payload["code"] != "Ok":
+            raise ValueError(payload.get("message", "routing response code is not Ok"))
+        waypoints = payload["waypoints"]
+        return sorted(range(len(points)), key=lambda i: waypoints[i]["waypoint_index"])
 
     @classmethod
     def _fetch_main(
         cls,
         points: list[tuple[float, float]],
         mode: str,
-        endpoint: Literal["route", "optimized_route"],
     ) -> _RouteResponse:
         response = requests.post(
-            f"{cls.MAIN_URL}/{endpoint}",
+            f"{cls.MAIN_URL}/route",
             json={
                 "locations": (
                     [
@@ -157,14 +158,17 @@ class RouteService:
         response.raise_for_status()
 
     @classmethod
-    def _fetch_backup(cls, points: list[tuple[float, float]], mode: str) -> _RouteResponse:
+    def _get_backup(
+        cls,
+        points: list[tuple[float, float]],
+        mode: str,
+        service: Literal["route", "trip"],
+        query: str,
+    ) -> _RouteResponse:
         coords = ";".join(f"{lon},{lat}" for lat, lon in points)
-        url = (
-            f"{cls.BACKUP_URL}/routed-{cls._BACKUP_PROFILE[mode]}"
-            f"/route/v1/driving/{coords}?overview=simplified&geometries=polyline"
-        )
         response = requests.get(
-            url,
+            f"{cls.BACKUP_URL}/routed-{cls._BACKUP_PROFILE[mode]}"
+            f"/{service}/v1/driving/{coords}?{query}",
             headers={"User-Agent": OPEN_DATA_USER_AGENT},
             timeout=cls.REQUEST_TIMEOUT_SECONDS,
         )
