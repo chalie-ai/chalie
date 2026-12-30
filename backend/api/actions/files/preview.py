@@ -14,6 +14,7 @@ from models.thread import Thread
 from services.attachment_store import AttachmentStore
 
 PREVIEW_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+FILE_NOT_FOUND = "File not found"
 
 
 class FilesPreview(Action):
@@ -32,14 +33,14 @@ class FilesPreview(Action):
         try:
             full_path, thread_id = AttachmentStore.locate(relpath)
         except ValueError as exc:
-            raise NotFoundError("File not found") from exc
+            raise NotFoundError(FILE_NOT_FOUND) from exc
         if thread_id is not None:
             owner = Thread.filter("id", thread_id).filter("user_id", cast(int, g.user_id)).first()
             if owner is None:
-                raise NotFoundError("File not found")
+                raise NotFoundError(FILE_NOT_FOUND)
 
         if not os.path.isfile(full_path):
-            raise NotFoundError("File not found")
+            raise NotFoundError(FILE_NOT_FOUND)
 
         mime = mimetypes.guess_type(full_path)[0] or "application/octet-stream"
         basename = os.path.basename(full_path)

@@ -440,11 +440,10 @@ onBeforeUnmount(() => {
 
     <OffScreenAsks v-if="turnId != null || !session.threadOpen" />
 
-    <p
+    <output
       v-if="isActiveDock && attachments.notice"
       class="input-dock__notice"
-      role="status"
-    >{{ attachments.notice }}</p>
+    >{{ attachments.notice }}</output>
 
     <ImageAttachStrip v-if="isActiveDock" :limit="attachLimit" />
 
