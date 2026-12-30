@@ -45,7 +45,7 @@ function decodePolyline(line: string): Array<[number, number]> {
     let result = 0;
     let byte = 0;
     do {
-      byte = line.charCodeAt(index++) - 63;
+      byte = (line.codePointAt(index++) ?? 63) - 63;
       result |= (byte & 0x1f) << shift;
       shift += 5;
     } while (byte >= 0x20);

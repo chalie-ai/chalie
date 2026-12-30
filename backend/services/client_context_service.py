@@ -21,7 +21,7 @@ class ClientContextService:
                 "accept-language": "en",
                 "addressdetails": 1,
             }
-            place = cast("dict[str, object]", NominatimService.get(
+            place = cast(dict[str, object], NominatimService.get(
                 "reverse",
                 params,
                 _NOMINATIM_TIMEOUT_S,
@@ -32,7 +32,7 @@ class ClientContextService:
                 if error != "Unable to geocode":
                     logging.warning(f"[CLIENT CONTEXT] Nominatim error: {error}")
                 return None
-            address = cast("dict[str, object]", place.get("address", {}))
+            address = cast(dict[str, object], place.get("address", {}))
             city = cast(str, address.get("city") or address.get("town") or
                     address.get("municipality") or address.get("county") or
                     address.get("state_district") or "")
@@ -52,8 +52,8 @@ class ClientContextService:
     def save(self, ctx: dict[str, object], user_id: int) -> None:
         cached = TelemetryService.read(user_id)
 
-        if location := cast("dict[str, object]", ctx.get("location")):
-            cached_location = cast("dict[str, object]", cached.location or {})
+        if location := cast(dict[str, object], ctx.get("location")):
+            cached_location = cast(dict[str, object], cached.location or {})
             lat_changed = abs(cast(float, location.get("lat", 0)) - cast(float, cached_location.get("lat", 0))) > 0.05
             lon_changed = abs(cast(float, location.get("lon", 0)) - cast(float, cached_location.get("lon", 0))) > 0.05
 
