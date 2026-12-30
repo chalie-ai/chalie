@@ -82,7 +82,12 @@ class RateLimitError(ProviderResponseError):
 
 
 class ProviderRetriesExhaustedError(ProviderResponseError):
-    pass
+    MESSAGE: ClassVar[str] = (
+        "The AI provider failed to respond after several attempts. Please try again in a moment."
+    )
+
+    def __init__(self) -> None:
+        super().__init__(self.MESSAGE)
 
 
 class VideoNotAccepted(ProviderError):

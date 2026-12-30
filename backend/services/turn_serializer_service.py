@@ -14,6 +14,7 @@ from abilities.browser import BrowserAbility
 from abilities.browser_agent import BrowserAgentAbility
 from abilities.subtask_agent import reply_from, speaker
 from abilities.vision import looked_at_video
+from exceptions import ProviderRetriesExhaustedError
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
 from services.attachment_store import AttachmentStore
@@ -138,6 +139,12 @@ def _end_state(latest: TurnExecution | None) -> dict[str, bool]:
         "crashed": bool(latest and latest.state == TurnExecution.CRASHED),
         "cancelled": bool(latest and latest.state == TurnExecution.CANCELLED),
     }
+
+
+def _crash_note(latest: TurnExecution | None) -> str | None:
+    if latest is None or latest.stop_reason != ProviderRetriesExhaustedError.MESSAGE:
+        return None
+    return latest.stop_reason
 
 
 def _delegates(calls: list[dict[str, object]]) -> dict[int, dict[str, object]]:
@@ -367,6 +374,7 @@ class TurnSerializerService:
                 ask.to_dict() for ask in AskUser.questions_on(Origin(type=config_type, thread_id=turn_id))
             ],
             **_end_state(latest),
+            "crash_note": _crash_note(latest),
         }
 
     def turn(self, turn_id: int, fields: Sequence[str], user_id: int) -> dict[str, object] | None:

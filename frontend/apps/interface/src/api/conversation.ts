@@ -100,6 +100,7 @@ export interface ThreadBlock {
   last_activity_at: string | null;
   working: boolean;
   crashed?: boolean;
+  crash_note?: string | null;
   cancelled?: boolean;
   archived?: boolean;
   unread?: boolean;

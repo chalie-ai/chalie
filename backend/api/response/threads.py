@@ -38,6 +38,7 @@ class ThreadBlock(Response):
     type: str | None
     channel: str | None = None
     crashed: bool = False
+    crash_note: str | None = None
     cancelled: bool = False
     archived: bool = False
     project_id: int | None = None

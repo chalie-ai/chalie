@@ -93,6 +93,8 @@ _PROVIDER_RETRY_WAITS_S: tuple[float, ...] = (
     1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0,
 )
 
+_PROVIDER_ERROR = "The provider returned an error: {cause}"
+
 _RETRY_STOP_POLL_S = 1.0
 
 _RUNAWAY_TEXT_LIMIT = 3
@@ -823,6 +825,12 @@ class MessageProcessor:
     def _carries_new_file(self) -> bool:
         return any(message.get("images") for message in self._conversation[self._answered_through:])
 
+    def _refused(self, failure: Exception) -> bool:
+        return isinstance(failure, VideoNotAccepted) or (
+            isinstance(failure, ProviderResponseError)
+            and failure.rejected(new_file=self._carries_new_file())
+        )
+
     def _fail_fresh_looks(self, cause: Exception) -> bool:
         videos_only = isinstance(cause, VideoNotAccepted)
         failed: list[str] = []
@@ -953,6 +961,7 @@ class MessageProcessor:
             self.push_websocket(TurnSignal.compacted(self, saved, after_id))
 
     def _send_fitting(self) -> "ProviderResponse":
+        handed_over = False
         while True:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
@@ -974,12 +983,14 @@ class MessageProcessor:
                 self._recover_context(limit)
                 self._context_occupied = None
                 continue
-            except (ProviderResponseError, VideoNotAccepted) as failure:
-                refused = isinstance(failure, VideoNotAccepted) or failure.rejected(
-                    new_file=self._carries_new_file(),
-                )
-                if not refused or not self._fail_fresh_looks(failure):
+            except ProviderRetriesExhaustedError as failure:
+                cause = cast("Exception", failure.__cause__)
+                if self._refused(cause) and self._fail_fresh_looks(cause):
+                    continue
+                if handed_over or self.config.skip_input_row:
                     raise
+                handed_over = True
+                self._append(_PROVIDER_ERROR.format(cause=cause))
                 continue
             self._context_limit_hits = 0
             self._media_calls.clear()
@@ -1047,25 +1058,23 @@ class MessageProcessor:
 
 
     def _send_with_retry(self, request: ProviderRequest) -> ProviderResponse:
-        last_exc: Exception | None = None
         attempts = 1 + len(_PROVIDER_RETRY_WAITS_S)
-        for attempt in range(1, attempts + 1):
+        attempt = 0
+        while True:
+            attempt += 1
             try:
                 return self.provider_service.send(request)
-            except (ContextLimit, ProviderTimeoutError, VideoNotAccepted):
+            except ContextLimit:
                 raise
             except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
-                if isinstance(exc, ProviderResponseError) and exc.rejected(new_file=self._carries_new_file()):
-                    raise
-                last_exc = exc
                 if self.provider_service.aborted.is_set() or self.turn_execution_service.should_stop():
                     raise _TurnCancelled() from exc
                 logger.warning(
                     "[MessageProcessor] provider attempt %s/%s failed: %s",
                     attempt, attempts, exc,
                 )
-                if attempt == attempts:
-                    break
+                if attempt == attempts or isinstance(exc, ProviderTimeoutError) or self._refused(exc):
+                    raise ProviderRetriesExhaustedError() from exc
                 wait = _PROVIDER_RETRY_WAITS_S[attempt - 1]
                 note = ""
                 if isinstance(exc, ProviderResponseError) and exc.retry_after_s is not None:
@@ -1076,11 +1085,6 @@ class MessageProcessor:
                 )
                 if self._hold_resend_pause(wait):
                     raise _TurnCancelled() from exc
-        provider = last_exc.provider if isinstance(last_exc, ProviderResponseError) else ""
-        raise ProviderRetriesExhaustedError(
-            "The AI provider failed to respond after several attempts. Please try again in a moment.",
-            provider=provider,
-        ) from last_exc
 
     def _hold_resend_pause(self, seconds: float) -> bool:
         deadline = time.monotonic() + seconds
