@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from typing import ClassVar
@@ -10,6 +9,7 @@ from services.llm_clients.thinking_map import ZHIPU_REASONING_EFFORTS
 
 class ZhipuClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'zhipu'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'zhipuai'
     LABEL: ClassVar[str] = 'Zhipu AI (GLM)'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'

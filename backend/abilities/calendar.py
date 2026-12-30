@@ -234,7 +234,7 @@ def _parse_dt(value: str, user_id: int) -> datetime | None:
             "TIMEZONE": get_timezone_name(user_id),
             "TO_TIMEZONE": "UTC",
             "RETURN_AS_TIMEZONE_AWARE": True,
-            "RELATIVE_BASE": local_now(),
+            "RELATIVE_BASE": local_now(user_id),
             "PREFER_DATES_FROM": "future",
         },
     )

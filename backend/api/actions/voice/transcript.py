@@ -14,6 +14,7 @@ from exceptions import NotFoundError
 from models.transcript import Transcript
 from models.voice_transcript import VoiceTranscript
 from services.file_mapper_service import FileMapperService
+from services.local_settings_service import LocalSettingsService
 from services.voice_transcript_service import VoiceTranscriptService
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,9 @@ class VoiceTranscriptAction(Action):
         transcript = Transcript.get(transcript_id)
         if transcript is None or transcript.role != "assistant" or not transcript.settled:
             raise NotFoundError("No speech for this message")
+
+        if not LocalSettingsService.enabled(LocalSettingsService.VOICE_SYNTHESIS):
+            return VoiceStateResponse(state="failed").single(), 409
 
         threading.Thread(
             target=VoiceTranscriptService.instance().synthesize_settled,

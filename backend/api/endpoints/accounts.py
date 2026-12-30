@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
+from flask import g
 from flask.typing import ResponseReturnValue
 
 from api.endpoint import DocumentedResponse, Endpoint
@@ -70,6 +71,7 @@ class Accounts(Endpoint):
     def _create(self, dto: AccountRequest) -> ResponseReturnValue:
         try:
             user, password = AccountService.create(
+                cast(int, g.user_id),
                 dto.username,
                 name=(dto.name.strip() or None) if dto.name is not None else None,
                 gender=(dto.gender.strip() or None) if dto.gender is not None else None,

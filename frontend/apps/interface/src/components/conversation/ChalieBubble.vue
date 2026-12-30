@@ -84,7 +84,8 @@ defineProps<{
 .chalie-markup pre {
   background: var(--surface-2);
   padding: var(--space-md);
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   margin: var(--read-gap, 0.75em) 0;
 }
 
@@ -170,11 +171,6 @@ defineProps<{
   color: var(--muted);
 }
 
-.chalie-markup th:first-child,
-.chalie-markup td:first-child {
-  white-space: nowrap;
-}
-
 .chalie-markup th.is-num,
 .chalie-markup td.is-num {
   text-align: right;
@@ -183,77 +179,5 @@ defineProps<{
 
 .chalie-markup tbody tr:nth-child(even) {
   background: var(--surface-2);
-}
-
-@media (max-width: 600px) {
-  .chalie-markup table,
-  .chalie-markup tbody,
-  .chalie-markup tr,
-  .chalie-markup th,
-  .chalie-markup td {
-    display: block;
-  }
-
-  .chalie-markup thead {
-    display: block;
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .chalie-markup tbody tr {
-    padding: var(--read-gap-sm, 10px) var(--read-cell-x, 16px);
-    border-radius: var(--radius-card);
-    background: var(--surface-2);
-  }
-
-  .chalie-markup tbody tr + tr {
-    margin-top: var(--read-gap-sm, 10px);
-  }
-
-  .chalie-markup tbody th,
-  .chalie-markup tbody td {
-    padding: 0;
-  }
-
-  .chalie-markup th:first-child,
-  .chalie-markup td:first-child {
-    white-space: normal;
-  }
-
-  .chalie-markup td:first-child {
-    font-size: var(--fs-body);
-    font-weight: 600;
-    color: var(--text);
-  }
-
-  .chalie-markup td:not(:first-child) {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-sm, 8px);
-    color: var(--muted);
-  }
-
-  .chalie-markup td:not(:first-child) > * {
-    min-width: 0;
-  }
-
-  .chalie-markup td:not(:first-child)::before {
-    content: attr(data-label);
-    font-size: var(--fs-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-  }
-
-  .chalie-markup td.is-num {
-    text-align: left;
-    color: var(--pink-text);
-  }
 }
 </style>

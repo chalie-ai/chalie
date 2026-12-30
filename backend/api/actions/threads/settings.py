@@ -62,7 +62,7 @@ class ThreadsSettings(Action):
             raise EndpointError("This account may not use that provider")
         if not Thread.set_settings(channel, turn_id, change.provider_id, change.thinking_level):
             raise NotFoundError("Thread not found")
-        return self._body(user_id, thread)
+        return self._body(user_id, Thread.owned(channel, turn_id, user_id))
 
     @staticmethod
     def _latest(channel: str, user_id: int) -> Thread | None:
@@ -73,6 +73,6 @@ class ThreadsSettings(Action):
         provider = ProviderCacheService.chat_provider(user_id, thread.provider_id if thread else None)
         return ThreadSettings(
             provider_id=cast("int | None", provider.get("id")),
-            thinking_level=thread.thinking_level if thread else "auto",
+            thinking_level=thread.thinking_level if thread else "medium",
             thread_id=thread.turn_id if thread else None,
         ).single()

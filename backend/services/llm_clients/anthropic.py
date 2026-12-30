@@ -26,6 +26,7 @@ from exceptions import (
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
@@ -184,6 +185,7 @@ class AnthropicClient(ProviderClient):
     CONTENT_FIELD_LABEL: ClassVar[str] = "content[].text"
 
     PLATFORM: ClassVar[str] = 'anthropic'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'anthropic'
     LABEL: ClassVar[str] = 'Anthropic'
     GROUP: ClassVar[str] = 'frontier'
     DESCRIPTION: ClassVar[str] = 'API key'
@@ -265,7 +267,7 @@ class AnthropicClient(ProviderClient):
                 self.model,
             )
             return {'thinking': dict(ANTHROPIC_NONE_THINKING)}
-        effort = ANTHROPIC_EFFORTS[level]
+        effort = effort_for(self.MODELS_DEV_PROVIDER, self.model, level) or ANTHROPIC_EFFORTS[level]
         logger.info(
             "[THINKING] native flag passed: provider=anthropic mode=%s model=%s effort=%s",
             level.value, self.model, effort,

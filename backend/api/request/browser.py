@@ -1,5 +1,3 @@
-"""Request DTOs for the browser's live tabs: the REST bodies and the stream socket's input messages."""
-
 from __future__ import annotations
 
 from typing import Annotated, Literal
@@ -14,7 +12,7 @@ _KEY_MAX = 64
 _HOST_MAX = 253
 
 _Coordinate = Annotated[float, Field(ge=-100_000, le=100_000, allow_inf_nan=False)]
-_Modifiers = Annotated[int, Field(ge=0, le=15)]   # Alt=1, Ctrl=2, Meta=4, Shift=8
+_Modifiers = Annotated[int, Field(ge=0, le=15)]
 
 
 class BrowserOpenTabRequest(Request):
@@ -52,6 +50,7 @@ class BrowserMouseInput(Request):
     button: Literal["left", "middle", "right", "none"]
     click_count: int = Field(..., alias="clickCount", ge=0, le=100)
     modifiers: _Modifiers
+    touch: bool = False
 
 
 class BrowserWheelInput(Request):
@@ -98,4 +97,3 @@ BrowserInput = Annotated[
     Field(discriminator="type"),
 ]
 browser_input: TypeAdapter[BrowserInput] = TypeAdapter(BrowserInput)
-"""Validates one stream-socket message (a JSON string) into its input DTO."""

@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 
 import { system } from '../api';
-import { AuthError, hasNativeFeature, webPlatformAdapter } from '@chalie/shared';
+import { AuthError, getDeviceTimezone, hasNativeFeature, reportDeviceTimezone, webPlatformAdapter } from '@chalie/shared';
 import { emit } from './useEventBus';
 
 const HEARTBEAT_INTERVAL = 10 * 60 * 1000;
@@ -153,7 +153,7 @@ async function _buildContextPayload(): Promise<Record<string, unknown>> {
   const resolvedLocale = new Intl.NumberFormat().resolvedOptions().locale;
 
   const ctx: Record<string, unknown> = {
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: getDeviceTimezone(),
     locale: resolvedLocale,
     language: navigator.language,
     currency: _detectCurrency(resolvedLocale),
@@ -225,6 +225,7 @@ async function _sendOnLoad(): Promise<void> {
 function start(): void {
   if (_interval !== null) return;
 
+  void reportDeviceTimezone();
   void _sendOnLoad();
 
   _interval = setInterval(() => { void _sendContext(); }, HEARTBEAT_INTERVAL);

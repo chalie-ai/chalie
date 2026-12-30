@@ -155,7 +155,8 @@ function pick(item: ConversationThread): void {
 
 .search-results {
   max-height: 48vh;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 8px;
 }
 

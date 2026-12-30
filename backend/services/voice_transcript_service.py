@@ -11,6 +11,7 @@ from models.transcript import Transcript
 from models.voice_signal import VoiceSignal
 from models.voice_transcript import VoiceTranscript
 from services.file_mapper_service import FileMapperService
+from services.local_settings_service import LocalSettingsService
 from services.spoken_text_service import SpokenTextService
 from services.websocket import Websocket
 
@@ -73,6 +74,8 @@ class VoiceTranscriptService:
 
     @classmethod
     def missing_model_files(cls) -> list[str]:
+        if not LocalSettingsService.enabled(LocalSettingsService.VOICE_SYNTHESIS):
+            return []
         expected = [cls.KOKORO_MODEL, cls.KOKORO_VOICES]
         return [p.name for p in expected if not p.is_file()]
 
@@ -92,6 +95,8 @@ class VoiceTranscriptService:
 
     @classmethod
     def ensure_loaded(cls) -> bool:
+        if not LocalSettingsService.enabled(LocalSettingsService.VOICE_SYNTHESIS):
+            return False
         if cls._models_loaded:
             return True
 
@@ -309,6 +314,8 @@ class VoiceTranscriptService:
         return samples, sr, audio_bytes
 
     def synthesize_settled(self, transcript_id: int) -> None:
+        if not LocalSettingsService.enabled(LocalSettingsService.VOICE_SYNTHESIS):
+            return
         cls = type(self)
         with cls._synthesize_in_flight_lock:
             if transcript_id in cls._synthesize_in_flight:

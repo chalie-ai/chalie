@@ -1,9 +1,3 @@
-"""Voice readiness action — nested resource under /api/voice/health.
-
-Covers:
-- GET /api/voice/health  → get (always 200; readiness is body-encoded)
-"""
-
 from __future__ import annotations
 
 import threading
@@ -13,6 +7,7 @@ from flask.typing import ResponseReturnValue
 from api.action import Action
 from api.endpoint import DocumentedResponse
 from api.response.voice import VoiceHealthResponse
+from services.local_settings_service import LocalSettingsService
 from services.speech_to_text_service import get_service as stt_service
 from services.voice_transcript_service import VoiceTranscriptService
 
@@ -20,14 +15,7 @@ _MODELS_MISSING_HINT = "Voice models are missing from this install. Reinstall Ch
 
 
 class VoiceHealthAction(Action):
-    """Readiness probe for the two on-device voice models (Kokoro TTS, Moonshine STT).
-
-    Always answers 200 — readiness lives in the body, never the status code, so
-    a client polling this never has to distinguish "not ready" from "call
-    failed". A probe that finds both models present but cold starts the load in
-    the background and reports ``loading``, so the first probe warms the service
-    instead of merely reporting it idle.
-    """
+    """Readiness probe for the on-device voice models."""
 
     response_dto = {"get": DocumentedResponse(VoiceHealthResponse)}
 
@@ -45,7 +33,7 @@ class VoiceHealthAction(Action):
             ).single()
 
         tts = VoiceTranscriptService.instance()
-        if tts.is_loaded and stt.is_loaded:
+        if (tts.is_loaded or not LocalSettingsService.enabled(LocalSettingsService.VOICE_SYNTHESIS)) and stt.is_loaded:
             return VoiceHealthResponse(status="ok").single()
         if tts.is_loading or stt.is_loading:
             return VoiceHealthResponse(status="loading").single()
@@ -64,6 +52,5 @@ class VoiceHealthAction(Action):
 
     @staticmethod
     def _warm() -> None:
-        """Load both models off the request thread so the probe stays non-blocking."""
         VoiceTranscriptService.instance().ensure_loaded()
         stt_service().ensure_loaded()

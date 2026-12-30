@@ -70,7 +70,7 @@ class Scheduler(Endpoint):
         return "", 204
 
     def _create(self, dto: SchedulerItemRequest) -> ResponseReturnValue:
-        start_at_utc = parse_local(dto.start_at) if dto.start_at else utc_now()
+        start_at_utc = parse_local(dto.start_at, cast(int, g.user_id)) if dto.start_at else utc_now()
         item = ScheduledItem.create(
             cast(int, g.user_id),
             message=dto.message,
@@ -97,7 +97,7 @@ class Scheduler(Endpoint):
         item = ScheduledItem.owned(item_id, cast(int, g.user_id))
         if item is None:
             raise NotFoundError(_ITEM_NOT_FOUND)
-        item.start_at = parse_local(dto.start_at).isoformat() if dto.start_at else item.start_at
+        item.start_at = parse_local(dto.start_at, cast(int, g.user_id)).isoformat() if dto.start_at else item.start_at
         item.message = dto.message
         item.cron_minute = dto.minute
         item.cron_hour = dto.hour

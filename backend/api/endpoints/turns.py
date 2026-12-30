@@ -37,7 +37,7 @@ class TurnsEndpoint(Endpoint):
         transcript_id = cast("int", id)
         if not Transcript.owned(transcript_id, cast(int, g.user_id)):
             raise NotFoundError("Not found")
-        turn = _serializer().turn(transcript_id, _fields())
+        turn = _serializer().turn(transcript_id, _fields(), cast(int, g.user_id))
         if turn is None:
             raise NotFoundError("Not found")
         return Turn.model_validate(turn).single()

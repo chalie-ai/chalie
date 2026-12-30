@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, cast
 
 from abilities._delegate import replies_late, reply_follow_up
@@ -19,6 +20,7 @@ from abilities.plan import PlanAbility, plans
 from abilities.read import ReadAbility
 from abilities.search_files import SearchFilesAbility
 from abilities.set_goal import SetGoalAbility
+from abilities.skill import SkillAbility
 from abilities.subtask_agent import SubtaskAgentAbility, speaker
 from abilities.web_agent import WebAgentAbility
 from configs.channels.user import UserConfig
@@ -33,8 +35,13 @@ from models.transcript import Transcript
 from models.transcript_file import TranscriptFile
 from models.transcript_thinking import TranscriptThinking
 from models.user_synthesis import UserSynthesisRow
+from services.attachment_store import AttachmentStore
+from services.file_kind import FileKind
+from services.file_size import human_size
 from services.markup import PROMPT_TAGS
 from services.personality.personality_service import personality_service
+from services.text_extractor import EXTRACTORS, detect_mime_type
+from services import skill_service
 from services.locale_service import read_locale_fields
 from services.time_formatter_service import TimeFormatterService
 from services.turn_compaction_service import TurnCompactionService
@@ -59,6 +66,8 @@ _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
 _CHANNEL_GOAL_CRITIC = Channel.GOAL_CRITIC
+_CHANNEL_SKILL_KEYWORDS = Channel.SKILL_KEYWORDS
+_CHANNEL_SKILL_DESCRIPTION = Channel.SKILL_DESCRIPTION
 _CHANNEL_PROJECT_SUMMARY = Channel.DELEGATE_PROJECT_SUMMARY
 
 _CONTENT_FIELD_PLACEHOLDER = "{{provider_content_field_name}}"
@@ -66,9 +75,22 @@ _MISSING_TS_PLACEHOLDER = "??? ????-??-?? ??:??"
 
 _STAMP_FORMAT = "%a %Y-%m-%d %H:%M"
 
+_ATTACHMENTS_HEADER = "The user attached these files:"
+
 _MEMORY_POINTER_HEADER = (
     "Memories whose keywords appear in this message "
     "(memory_read opens one, memory_search finds more):"
+)
+
+_SKILL_POINTER_HEADER = (
+    "## Related Skills\n"
+    "These skills match keywords the user used in their message. "
+    f"Use the {SkillAbility.NAME} tool to read them if they are aligned with the user's request."
+)
+
+_OFFER_SKILL = (
+    "\n\nWhen the user gives you a task with many steps or explains a workflow of how "
+    "you should do things, offer them to save it as a skill."
 )
 
 _PLAN_FIRST = (
@@ -163,6 +185,8 @@ class PromptService:
             base += _KEEPING_THE_CHAT_MOVING
         if self._can_call_bash():
             base += _SHELL_FILE_HINT
+        if self.mp.config.always_available and self.mp.config.CAN_ASK:
+            base += _OFFER_SKILL
         if self.mp.config.RENDERS_HTML:
             subagent = delegate_type(self.mp.config.channel) is not None
             base += _PLAIN_TEXT_REPLY if subagent else _RESPONSE_FORMAT
@@ -170,6 +194,8 @@ class PromptService:
             base += f"\n\n{locale}"
         if project_section := self._project_section():
             base += project_section
+        if prompt_close := self.mp.config.prompt_close:
+            base += f"\n\n{prompt_close}"
         return self._substitute_content_field(base)
 
     def _can_call_bash(self) -> bool:
@@ -224,6 +250,8 @@ class PromptService:
             _CHANNEL_COMPACTION,
             _CHANNEL_USER_SYNTHESIS,
             _CHANNEL_GOAL_CRITIC,
+            _CHANNEL_SKILL_KEYWORDS,
+            _CHANNEL_SKILL_DESCRIPTION,
             _CHANNEL_PROJECT_SUMMARY,
         ):
             return self.mp.raw_input
@@ -240,6 +268,16 @@ class PromptService:
         ]
         return f"\n\n{_MEMORY_POINTER_HEADER}\n" + "\n".join(lines)
 
+    def skill_pointers(self) -> str:
+        found = skill_service.matches(self.mp.raw_input)
+        if not found:
+            return ""
+        lines = [
+            f"- `{match.skill.name}`: `{summary}`" if (summary := match.skill.summary()) else f"- `{match.skill.name}`"
+            for match in found
+        ]
+        return f"\n\n{_SKILL_POINTER_HEADER}\n\n" + "\n".join(lines)
+
     def image(self) -> dict[str, str] | None:
         meta = self.mp.metadata or {}
         path = meta.get("image_path")
@@ -253,6 +291,7 @@ class PromptService:
         rows = self.mp.transcript_service.read()[drop_oldest:]
         if not rows:
             return ""
+        paths_by_id = self._attachment_paths([cast("int", row.id) for row in rows])
         lines: list[str] = []
         for row in rows:
             fields = row.to_dict()
@@ -260,8 +299,21 @@ class PromptService:
             content = cast("str", fields.get("content") or "").replace("\n", " ").strip()
             ts = self._format_ts(cast("str | None", fields.get("created_at")))
             role_label = speaker(row) or ("Assistant" if raw_role == "assistant" else raw_role)
-            lines.append(f"[{ts}] {role_label}: {content}")
+            block = self.attachment_block(paths_by_id.get(cast("int", row.id), []))
+            lines.append(f"[{ts}] {role_label}: {content}{block}")
         return "\n".join(lines)
+
+    def _attachment_paths(self, transcript_ids: list[int]) -> dict[int, list[str]]:
+        by_id: dict[int, list[str]] = {}
+        for tid, links in TranscriptFile.links_by_transcript(transcript_ids).items():
+            for link in links:
+                try:
+                    path = AttachmentStore.locate(link)[0]
+                except ValueError:
+                    logger.warning("[PromptService] attachment link does not resolve: %s", link)
+                    continue
+                by_id.setdefault(tid, []).append(path)
+        return by_id
 
     def act_trail(self) -> str:
         fold = TurnCompactionService.fold(self.mp)
@@ -326,7 +378,7 @@ class PromptService:
         try:
             return self.previous_messages()
         except Exception as exc:  # noqa: BLE001 — a history-render hiccup must not crash the turn
-            logger.debug("[PromptService] previous_messages failed: %s", exc)
+            logger.warning("[PromptService] previous_messages failed: %s", exc, exc_info=True)
             return ""
 
     def _trail(self) -> str:
@@ -390,6 +442,30 @@ class PromptService:
 
         return "\n".join(parts)
 
+    def attachment_block(self, paths: Iterable[str]) -> str:
+        lines: list[str] = []
+        for path in paths:
+            if not os.path.exists(path):
+                continue
+            try:
+                kind = FileKind.of(path).kind
+                if kind in ("image", "pdf"):
+                    continue
+                if kind == "text":
+                    shape = "text"
+                elif detect_mime_type(path) in EXTRACTORS:
+                    shape = "document"
+                else:
+                    shape = "binary"
+                size = human_size(os.path.getsize(path))
+            except OSError as exc:
+                logger.warning("[PromptService] attachment not readable: %s (%s)", path, exc)
+                continue
+            lines.append(f"- {path} ({shape}, {size})")
+        if not lines:
+            return ""
+        return f"\n\n{_ATTACHMENTS_HEADER}\n" + "\n".join(lines)
+
     def _substitute_content_field(self, body: str) -> str:
         if _CONTENT_FIELD_PLACEHOLDER not in body:
             return body
@@ -431,8 +507,7 @@ class PromptService:
         trigger_turn_id = self.mp._trigger_turn_id
         if trigger_channel is None or trigger_turn_id is None:
             return ""
-        rows = Transcript.by_turn(trigger_channel, trigger_turn_id)
-        opening = next((r for r in rows if r.get("role") != "assistant"), None)
+        opening = Transcript.opening_row(trigger_channel, trigger_turn_id)
         if opening is None:
             return ""
         lines = ["# User Message Prompt", "## Opening Message"]
@@ -459,7 +534,7 @@ class PromptService:
         if raw is None or not raw.strip():
             logger.warning("[PromptService] missing or blank timestamp")
             return _MISSING_TS_PLACEHOLDER
-        formatted = TimeFormatterService.local(raw, _STAMP_FORMAT)
+        formatted = TimeFormatterService.local(raw, self.mp.config.user_id, _STAMP_FORMAT)
         if formatted is None:
             logger.warning("[PromptService] unparseable timestamp=%r", raw)
             return _MISSING_TS_PLACEHOLDER

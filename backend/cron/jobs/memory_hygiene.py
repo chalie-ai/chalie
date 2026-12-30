@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, cast
 
 from cron.base import ScheduledJob, llm_provider_configured
 from models.user import User
+from services.local_settings_service import LocalSettingsService
 
 if TYPE_CHECKING:
     from services.memory_hygiene_service import MemoryHygieneService
@@ -31,6 +32,8 @@ class MemoryHygieneJob(ScheduledJob):
         return service
 
     def should_run(self) -> bool:
+        if not LocalSettingsService.enabled(LocalSettingsService.MEMORY_HYGIENE):
+            return False
         if not super().should_run():
             return False
         if not llm_provider_configured():

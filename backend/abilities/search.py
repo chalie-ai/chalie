@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from configs.enums.ability_category import AbilityCategory
@@ -12,6 +12,9 @@ from tools.search.fetcher import fetch_ddg_fallback, fetch_providers
 from contracts.params.param_bag import ParamBag
 from contracts.params.search_params_bag import SearchParamsBag
 from exceptions import RateLimitException
+
+if TYPE_CHECKING:
+    from controllers.message_processor import MessageProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -141,13 +144,14 @@ class SearchAbility(Ability[SearchParamsBag]):
         return cls._providers
 
     def _search_routed(self, query: str) -> "tuple[list[dict[str, object]], list[str], dict[str, object]]":
+        mp = cast("MessageProcessor", self.mp)
         try:
             from tools.search.router import route_query, _WEAK_SCORE
             ranked = route_query(query)
             if ranked:
                 providers = self._load_providers()
                 provider_dicts = [cast("dict[str, object]", providers[p["name"]]) for p in ranked if p["name"] in providers]
-                results = fetch_providers(provider_dicts, query, _PER_PROVIDER)
+                results = fetch_providers(provider_dicts, query, mp.config.user_id, _PER_PROVIDER)
                 used = [cast("str", p["name"]) for p in provider_dicts]
                 meta: dict[str, object] = {"routing_method": "auto"}
 

@@ -129,7 +129,7 @@ async function save(): Promise<void> {
   <div v-else class="brain-overview">
     <section v-if="app">
       <h4 class="section-head">Chalie server</h4>
-      <p>Connected to {{ origin }}.</p>
+      <p class="origin-line">Connected to {{ origin }}.</p>
       <button class="btn" @click="changeServer">
         <Icon name="server" :size="16" /> Change server
       </button>
@@ -227,6 +227,15 @@ async function save(): Promise<void> {
   margin: 12px 0 8px;
 }
 
+.network-toggle-row .switch {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.origin-line {
+  overflow-wrap: anywhere;
+}
+
 .network-cert-status {
   margin-bottom: 12px;
 }
@@ -241,6 +250,7 @@ async function save(): Promise<void> {
 
 .network-restart-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 20px 24px;

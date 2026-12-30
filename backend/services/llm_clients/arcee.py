@@ -8,6 +8,7 @@ from services.llm_clients.openai_compatible import OpenAICompatibleClient
 
 class ArceeClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'arcee'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'arcee'
     LABEL: ClassVar[str] = 'Arcee AI'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'

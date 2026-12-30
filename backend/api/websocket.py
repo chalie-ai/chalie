@@ -150,7 +150,7 @@ def _forward(viewer: Viewer, raw: str | bytes) -> None:
     if isinstance(message, BrowserSizeInput):
         viewer.resize(int(message.width), int(message.height), message.scale)
         return
-    viewer.input(*_cdp_input(message))
+    viewer.input(*_cdp_input(message), touch=isinstance(message, BrowserMouseInput) and message.touch)
 
 
 def _cdp_input(message: BrowserMouseInput | BrowserWheelInput | BrowserKeyInput | BrowserTextInput,

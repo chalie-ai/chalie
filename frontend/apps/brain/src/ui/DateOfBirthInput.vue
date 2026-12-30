@@ -23,6 +23,10 @@ const formats = { input: 'yyyy-MM-dd' };
 function onModelUpdate(value: string | null): void {
   emit('update:model-value', value ?? '');
 }
+
+function discardTextEdit(event: Event): void {
+  if (event.target instanceof HTMLInputElement) event.target.value = props.modelValue;
+}
 </script>
 
 <template>
@@ -36,10 +40,10 @@ function onModelUpdate(value: string | null): void {
     :max-date="maxDate"
     :time-config="{ enableTimePicker: false }"
     :flow="{ steps: ['year', 'month', 'calendar'] }"
-    :text-input="true"
     auto-apply
     teleport="body"
     :dark="themeStore.theme === 'dark'"
+    @input.capture.stop="discardTextEdit"
     @update:model-value="onModelUpdate"
   />
 </template>

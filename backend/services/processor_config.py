@@ -31,6 +31,8 @@ class ProcessorConfig(ABC):
     caches_prefix: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = False
     CAN_ASK: ClassVar[bool] = True
+    re_ask_limit: ClassVar[int] = 0
+    prompt_close: ClassVar[str] = ""
 
     user_id: int
     channel: str
@@ -51,6 +53,9 @@ class ProcessorConfig(ABC):
 
     @property
     def system_prompt(self) -> str:
+        return ""
+
+    def re_ask(self, text: str) -> str:
         return ""
 
     def type(self) -> "ConfigTypeEnum | None":

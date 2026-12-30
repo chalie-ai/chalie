@@ -87,5 +87,5 @@ class ClientContextService:
 
         TelemetryService.write(user_id, ctx)
 
-        logging.debug(f"[CLIENT CONTEXT] Saved context with timezone={ctx.get('timezone')}, "
+        logging.debug(f"[CLIENT CONTEXT] Saved context, "
                      f"device={cast(dict[str, object], ctx.get('device') or {}).get('class')}")

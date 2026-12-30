@@ -14,6 +14,7 @@ from configs.enums.param_key import Keys
 from contracts.params.browser_params_bag import BrowserOpenParams
 from exceptions import ConflictError, EndpointError, NotFoundError
 from tools.browser import session, tabs
+from tools.browser.tabs import TabLimitError
 
 logger = logging.getLogger(__name__)
 
@@ -26,13 +27,13 @@ class BrowserTabs(Action):
     _post_may_create: ClassVar[bool] = True
     response_dto = {
         "get": DocumentedResponse(BrowserTabsResponse),
-        "post": DocumentedResponse(BrowserTabCreatedResponse),
+        "post": DocumentedResponse(BrowserTabCreatedResponse, extras=((409, f"The browser already has {tabs.MAX_TABS} tabs open"),)),
         "delete": DocumentedResponse(extras=((409, "A browsing run's tab closes when its run ends"),)),
     }
 
     def get(self, id: int | str) -> ResponseReturnValue:
         self.require_create_sentinel(id)
-        return BrowserTabsResponse.model_validate({"tabs": tabs.listing()}).single()
+        return BrowserTabsResponse.model_validate({"tabs": tabs.listing(), "max_tabs": tabs.MAX_TABS}).single()
 
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
         self.require_create_sentinel(id)
@@ -42,7 +43,11 @@ class BrowserTabs(Action):
             if not isinstance(params, BrowserOpenParams):
                 raise EndpointError("url must not be blank")
             url = params.url
-        tab = BrowserTabResponse.model_validate(session.open_tab(url))
+        try:
+            opened = session.open_tab(url)
+        except TabLimitError as e:
+            raise ConflictError(str(e)) from e
+        tab = BrowserTabResponse.model_validate(opened)
         logger.info("[BROWSER] panel opened tab=%s url=%s", tab.id, url or tab.url)
         return BrowserTabCreatedResponse(tab=tab).single(), 201
 

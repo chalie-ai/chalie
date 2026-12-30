@@ -7,6 +7,7 @@ from services.llm_clients.openai_compatible import OpenAICompatibleClient
 
 class DeepInfraClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'deepinfra'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'deepinfra'
     LABEL: ClassVar[str] = 'DeepInfra'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'

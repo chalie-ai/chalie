@@ -12,6 +12,7 @@ _REGIONS: tuple[tuple[str, str], ...] = (
 
 class StepFunClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'stepfun'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'stepfun-ai'
     LABEL: ClassVar[str] = 'StepFun'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, cast
 
-from flask import request
+from flask import g, request
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
@@ -11,8 +11,8 @@ from api.endpoint import DocumentedResponse
 from exceptions import EndpointError
 from api.response.policies import BlockedEntryResponse
 from api.response.response import Response
+from services.locale_service import format_date
 from services.policy_manager import PolicyManager
-from services.time_utils import parse_utc
 
 
 class BlockedAction(Action):
@@ -42,7 +42,7 @@ class BlockedAction(Action):
                 action_id=entry["action_id"],
                 context=entry["context"],
                 reason=entry["reason"],
-                created_at=parse_utc(entry["created_at"]),
+                created_at=format_date(entry["created_at"], cast(int, g.user_id)) or "",
             )
             for entry in entries
         ]

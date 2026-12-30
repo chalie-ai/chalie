@@ -131,11 +131,21 @@ const emit = defineEmits<{ edit: [] }>();
 
 @media (max-width: 640px) {
   .pv-row {
-    grid-template-columns: 28px minmax(0, 1fr) minmax(0, max-content) 16px;
+    grid-template-columns: 28px minmax(0, 1fr) fit-content(55%) 16px;
     grid-template-areas:
       'avatar name pills chev'
       'avatar model status chev';
     row-gap: 2px;
+  }
+
+  .pv-row-pills {
+    min-width: 0;
+  }
+
+  .pv-row-status {
+    flex-wrap: wrap;
+    min-width: 0;
+    white-space: normal;
   }
 
   .pv-row-eye {

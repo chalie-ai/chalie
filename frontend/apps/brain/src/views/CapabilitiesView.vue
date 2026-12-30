@@ -320,6 +320,7 @@ async function disconnect(c: Capability): Promise<void> {
 <style scoped>
 .cap-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 </style>

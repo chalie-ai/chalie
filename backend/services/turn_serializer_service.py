@@ -5,7 +5,6 @@ import json
 import logging
 import mimetypes
 import os
-import sqlite3
 import urllib.parse
 from collections.abc import Sequence
 from typing import cast
@@ -16,7 +15,7 @@ from abilities.browser_agent import BrowserAgentAbility
 from abilities.subtask_agent import reply_from, speaker
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
-from services.database import Database
+from services.attachment_store import AttachmentStore
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
 from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
@@ -29,6 +28,7 @@ from models.plan_task import PlanTask
 from models.thread import Thread
 from models.tool_call import ToolCall
 from models.transcript import Transcript
+from models.transcript_file import TranscriptFile
 from models.transcript_thinking import TranscriptThinking
 from models.turn_execution import TurnExecution
 from models.voice_transcript import VoiceTranscript
@@ -51,33 +51,31 @@ def _fetch_tool_calls_for_transcripts(
 
 
 def attachment_of(relpath: str) -> dict[str, object] | None:
-    abs_path = os.path.join(str(FileMapperService.get_documents_path()), relpath)
-    if not os.path.exists(abs_path):
+    held = AttachmentStore.is_held(relpath)
+    try:
+        path = str(FileMapperService.get_data_path(relpath)) if held else AttachmentStore.locate(relpath)[0]
+    except ValueError:
+        logger.warning("[TurnSerializer] attachment link does not resolve: %s", relpath)
         return None
-    mime = mimetypes.guess_type(relpath)[0] or ""
+    if not os.path.exists(path):
+        return None
+    name = AttachmentStore.display_name(relpath)
+    mime = mimetypes.guess_type(name)[0] or ""
     return {
-        "filename": os.path.basename(relpath),
+        "filename": name,
         "mime_type": mime,
         "is_image": mime.startswith("image/"),
-        "url": f"/api/files/preview/{urllib.parse.quote(relpath)}",
+        "url": "" if held else f"/api/files/preview/{urllib.parse.quote(relpath)}",
     }
 
 
-def _fetch_attachments_for_transcripts(conn: sqlite3.Connection, transcript_ids: list[int]) -> dict[int, list[dict[str, object]]]:
-    if not transcript_ids:
-        return {}
-    placeholders = ",".join("?" * len(transcript_ids))
-    rows = conn.execute(
-        f"SELECT transcript_id, path FROM transcript_files "
-        f"WHERE transcript_id IN ({placeholders}) "
-        f"ORDER BY rowid",
-        tuple(transcript_ids),
-    ).fetchall()
+def _fetch_attachments_for_transcripts(transcript_ids: list[int]) -> dict[int, list[dict[str, object]]]:
     by_id: dict[int, list[dict[str, object]]] = {}
-    for tid, relpath in rows:
-        attachment = attachment_of(relpath)
-        if attachment is not None:
-            by_id.setdefault(cast("int", tid), []).append(attachment)
+    for tid, links in TranscriptFile.links_by_transcript(transcript_ids).items():
+        for relpath in links:
+            attachment = attachment_of(relpath)
+            if attachment is not None:
+                by_id.setdefault(tid, []).append(attachment)
     return by_id
 
 
@@ -88,12 +86,12 @@ def _group_calls_by_transcript(calls: list[dict[str, object]]) -> dict[int, list
     return by_transcript
 
 
-def _base_message(r: dict[str, object]) -> dict[str, object]:
+def _base_message(r: dict[str, object], user_id: int) -> dict[str, object]:
     return {
         "id": str(cast("int", r['id'])),
         "role": r['role'],
         "content": r['content'] or "",
-        "timestamp": format_date(cast("str", r['created_at']), CHAT_TIMESTAMP_FMT, for_ui=True) or "",
+        "timestamp": format_date(cast("str", r['created_at']), user_id, CHAT_TIMESTAMP_FMT) or "",
         "created_at": parse_utc(cast("str", r['created_at'])).isoformat(),
     }
 
@@ -180,10 +178,12 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
     return pages
 
 
-def _apply_assistant_fields(msg: dict[str, object], cycle_ids: list[int]) -> None:
+def _apply_assistant_fields(msg: dict[str, object], cycle_ids: list[int], user_id: int) -> None:
     content = str(msg["content"] or "")
     tags = _rich_tags(content)
-    segments = _parse_rich_media(content, ToolCall.rich_calls(cycle_ids, tags) if tags else {})
+    segments = _parse_rich_media(
+        content, ToolCall.rich_calls(cycle_ids, tags) if tags else {}, user_id,
+    )
     if not segments and content:
         segments = [{"type": "text", "content": content}]
     msg["segments"] = segments
@@ -213,11 +213,10 @@ def _plan_states(rows: list[dict[str, object]]) -> dict[int, list[dict[str, obje
     return by_id
 
 
-def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> list[dict[str, object]]:
+def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str], user_id: int) -> list[dict[str, object]]:
     messages: list[dict[str, object]] = []
-    conn = Database.conn()
     attachments_by_id = _fetch_attachments_for_transcripts(
-        conn, [cast("int", r['id']) for r in rows if r['role'] == 'user']
+        [cast("int", r['id']) for r in rows if r['role'] == 'user']
     )
 
     turn_calls = _fetch_tool_calls_for_transcripts(rows, fields)
@@ -229,7 +228,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> l
     plan_states = _plan_states(rows)
     cycle_ids: list[int] = []
     for r in rows:
-        msg = _base_message(r)
+        msg = _base_message(r, user_id)
         own = calls_by_transcript.get(cast("int", r['id']), [])
         chips = _tool_call_chips(own, delegates)
         if chips:
@@ -249,7 +248,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str]) -> l
                 msg["plan"] = plan
         else:
             cycle_ids = [*cycle_ids, cast("int", r['id'])]
-            _apply_assistant_fields(msg, cycle_ids)
+            _apply_assistant_fields(msg, cycle_ids, user_id)
             msg["settled"] = bool(r['settled'])
             msg["voice_state"] = voice_states.get(cast("int", r['id']))
         messages.append(msg)
@@ -327,14 +326,14 @@ class TurnSerializerService:
             **_end_state(latest),
         }
 
-    def turn(self, turn_id: int, fields: Sequence[str]) -> dict[str, object] | None:
+    def turn(self, turn_id: int, fields: Sequence[str], user_id: int) -> dict[str, object] | None:
         rows = Transcript.turn_rows(turn_id)
         if not rows:
             return None
         return {
             "turn_id": turn_id,
             "thread_id": cast("int", rows[0]["turn_id"]),
-            "messages": _rows_to_messages(_relabel_roles(rows), fields),
+            "messages": _rows_to_messages(_relabel_roles(rows), fields, user_id),
         }
 
     def bulk_gists(self, channel: str, turn_ids: list[int]) -> dict[int, str]:

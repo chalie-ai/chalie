@@ -6,6 +6,7 @@ import re
 from datetime import datetime
 from typing import cast
 
+from services.locale_service import to_local
 from services.time_utils import PARSE_SENTINEL, parse_utc
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ def tags(content: str) -> list[str]:
     return list(dict.fromkeys(f"{m.group(1)}_{m.group(2)}" for m in _TAG_RE.finditer(content)))
 
 
-def parse(content: str, calls: dict[str, tuple[int, str]]) -> list[dict[str, object]]:
+def parse(content: str, calls: dict[str, tuple[int, str]], user_id: int) -> list[dict[str, object]]:
     if not content:
         return []
 
@@ -35,7 +36,7 @@ def parse(content: str, calls: dict[str, tuple[int, str]]) -> list[dict[str, obj
 
     for match in _TAG_RE.finditer(content):
         _append_leading_prose(content, cursor, match.start(), segments)
-        _append_tag_segment(match, calls, segments)
+        _append_tag_segment(match, calls, segments, user_id)
         cursor = match.end()
 
     tail = content[cursor:].strip()
@@ -65,7 +66,7 @@ def _append_leading_prose(content: str, cursor: int, match_start: int, segments:
 
 
 def _append_tag_segment(
-    match: re.Match[str], calls: dict[str, tuple[int, str]], segments: list[dict[str, object]],
+    match: re.Match[str], calls: dict[str, tuple[int, str]], segments: list[dict[str, object]], user_id: int,
 ) -> None:
     tag = f"{match.group(1)}_{match.group(2)}"
     synthesis = match.group(3).strip()
@@ -78,7 +79,7 @@ def _append_tag_segment(
             "tag": tag,
             "synthesis": synthesis,
             "tool_call_id": call_id,
-            "created_at": _segment_anchor(created_at),
+            "created_at": _segment_anchor(created_at, user_id),
         })
     else:
         logger.warning("rich_media: orphan tag %s — no matching tool_call result found", tag)
@@ -86,11 +87,11 @@ def _append_tag_segment(
             segments.append({"type": "text", "content": synthesis})
 
 
-def _segment_anchor(raw: str | datetime | None) -> str | None:
+def _segment_anchor(raw: str | datetime | None, user_id: int) -> str | None:
     if not raw:
         return None
     parsed = parse_utc(raw)
-    return None if parsed == PARSE_SENTINEL else parsed.isoformat()
+    return None if parsed == PARSE_SENTINEL else to_local(parsed, user_id).isoformat()
 
 
 def _enrich_payload(tool_name: str, payload: object, user_id: int) -> object:

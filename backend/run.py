@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from boot_screen import BootScreen as _BootScreen
     from models.turn_execution import TurnExecution
     from services.embedding_service import EmbeddingService
-    from services.onnx_inference_service import OnnxInferenceService
     from consumer import WorkerManager as _WorkerManager
 
 
@@ -61,50 +60,16 @@ Logger.start()
 logger = logging.getLogger(__name__)
 
 
-
-
 def _start_model_preload() -> None:
     def _preload_models() -> None:
         try:
             logger.info("[System] Preloading embedding model (background)...")
             from services.embedding_service import get_embedding_service
-            svc: "EmbeddingService | OnnxInferenceService | None" = get_embedding_service()
+            svc: "EmbeddingService | None" = get_embedding_service()
             cast("EmbeddingService", svc).generate_embedding("warmup")
             logger.info("[System] Embedding model ready (inference warm)")
         except Exception as e:
             logger.exception(f"[System] Embedding model preload failed: {e}")
-
-        svc = None
-        try:
-            logger.info("[System] Registering ONNX classifier heads (background)...")
-            from services.onnx_inference_service import get_onnx_inference_service
-            svc = get_onnx_inference_service()
-            from services.onnx_inference_service import MODEL_REGISTRY as _CLASSIFIER_REGISTRY
-            _failures: list[tuple[str, str]] = []
-            for _task, _ in _CLASSIFIER_REGISTRY:
-                try:
-                    svc._get_head(_task)
-                except RuntimeError as _reg_err:
-                    logger.exception(
-                        f"[System] CLASSIFIER REGISTRATION FAILED — task={_task} "
-                        f"reason={_reg_err}"
-                    )
-                    _failures.append((_task, str(_reg_err)))
-            svc._failed_registrations = _failures
-            svc._ready = True
-            if _failures:
-                logger.error(
-                    f"[System] ONNX classifier DEGRADED — {len(_failures)} task(s) "
-                    f"failed registration: {[t for t, _ in _failures]} — health "
-                    f"endpoint will report not-ready until resolved"
-                )
-            else:
-                logger.info("[System] ONNX classifier heads registered")
-        except Exception as e:
-            if svc is not None:
-                svc._failed_registrations = [("preload", str(e))]
-                svc._ready = True
-            logger.exception("[System] ONNX preload failed")
 
         try:
             logger.info("[System] Preloading Moonshine STT model (background)...")
@@ -116,15 +81,17 @@ def _start_model_preload() -> None:
         except Exception as e:
             logger.exception(f"[System] Moonshine STT preload failed: {e}")
 
-        try:
-            logger.info("[System] Preloading Kokoro TTS model (background)...")
-            from services.voice_transcript_service import VoiceTranscriptService
-            if VoiceTranscriptService.instance().ensure_loaded():
-                logger.info("[System] Kokoro TTS ready")
-            else:
-                logger.error("[System] Kokoro TTS preload failed — loader returned False (see [VoiceTranscript] logs)")
-        except Exception as e:
-            logger.exception(f"[System] Kokoro TTS preload failed: {e}")
+        from services.local_settings_service import LocalSettingsService
+        if LocalSettingsService.enabled(LocalSettingsService.VOICE_SYNTHESIS):
+            try:
+                logger.info("[System] Preloading Kokoro TTS model (background)...")
+                from services.voice_transcript_service import VoiceTranscriptService
+                if VoiceTranscriptService.instance().ensure_loaded():
+                    logger.info("[System] Kokoro TTS ready")
+                else:
+                    logger.error("[System] Kokoro TTS preload failed — loader returned False (see [VoiceTranscript] logs)")
+            except Exception as e:
+                logger.exception(f"[System] Kokoro TTS preload failed: {e}")
     import threading as _threading
     _threading.stack_size(2 * 1024 * 1024)
     _threading.Thread(target=_preload_models, name="model-preload", daemon=True).start()
@@ -144,7 +111,6 @@ def _run_startup_migrations() -> None:
     from migrations.runner import run_all
     from services.file_mapper_service import FileMapperService
     run_all(str(FileMapperService.get_db_path()))
-
 
 
 def _run_transcript_rebuild() -> None:
@@ -228,6 +194,12 @@ def _init_services() -> None:
     from services.write_queue_service import get_write_queue as _get_write_queue
     _get_write_queue()
     logger.info("[Startup] WriteQueueService started")
+
+    from services.skill_service import seed_bundled
+    try:
+        seed_bundled()
+    except OSError:
+        logger.exception("[Startup] bundled skills could not be seeded")
 
 
 def _reply_to_swept_delegates(swept: list["TurnExecution"]) -> None:
@@ -341,6 +313,9 @@ def main() -> None:
 
     import runtime_config
     runtime_config.set({"port": port, "host": host})
+
+    from services.local_settings_service import LocalSettingsService
+    LocalSettingsService.load()
 
     from services.snapshot_service import SnapshotService
     SnapshotService.apply_pending()

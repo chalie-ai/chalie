@@ -13,6 +13,7 @@ from configs.enums.channels import Channel
 from configs.enums.config_type import ConfigTypeEnum
 from configs.enums.policy_channel import PolicyChannel
 from models.user import User
+from services.locale_service import local_now
 from services.processor_config import ProcessorConfig
 
 
@@ -67,7 +68,7 @@ class UserConfig(ProcessorConfig):
 
     @property
     def system_prompt(self) -> str:
-        introduction = User.introduction(self.user_id)
+        introduction = User.introduction(self.user_id, local_now(self.user_id).date())
         identity = "Your name is Chalie."
         if introduction:
             identity = f"{identity} {introduction}"

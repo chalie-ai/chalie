@@ -12,9 +12,11 @@ from contracts.constants.auth import MASTER_USER_ID
 from exceptions import ConflictError
 from models.data_graph import DataGraphRow
 from models.user import User
+from services.attachment_store import AttachmentStore
 from services.auth_token_service import AuthTokenService
 from services.database import Database
 from services.file_mapper_service import FileMapperService
+from services.locale_service import local_now
 from services.scheduler_service import delete_scheduled_item
 from services.thread_archive_service import ThreadArchiveService
 from services.thread_delete_service import ThreadDeleteService
@@ -64,10 +66,10 @@ class AccountService:
         return "-".join(groups)
 
     @staticmethod
-    def _validate_profile(gender: str | None, dob: str | None, avatar: str | None) -> None:
+    def _validate_profile(gender: str | None, dob: str | None, avatar: str | None, today: date) -> None:
         if gender is not None and gender not in ("male", "female"):
             raise ValueError(f"invalid gender '{gender}'")
-        if dob is not None and date.fromisoformat(dob) > date.today():
+        if dob is not None and date.fromisoformat(dob) > today:
             raise ValueError("dob cannot be in the future")
         if avatar is not None and not (
             AccountService._PRESET_AVATAR.fullmatch(avatar)
@@ -77,13 +79,14 @@ class AccountService:
 
     @staticmethod
     def create(
+        created_by: int,
         username: str,
         name: str | None = None,
         gender: str | None = None,
         dob: str | None = None,
         avatar: str | None = None,
     ) -> tuple[User, str]:
-        AccountService._validate_profile(gender, dob, avatar)
+        AccountService._validate_profile(gender, dob, avatar, local_now(created_by).date())
         username = username.strip()
         if not username:
             raise ValueError("username is required")
@@ -116,7 +119,7 @@ class AccountService:
         avatar: str,
         theme: str | None = None,
     ) -> None:
-        AccountService._validate_profile(gender, dob, avatar)
+        AccountService._validate_profile(gender, dob, avatar, local_now(user_id).date())
         if avatar is not None and AccountService._UPLOADED_AVATAR.fullmatch(avatar):
             if not FileMapperService.get_avatar_path(user_id, avatar).is_file():
                 raise ValueError("no uploaded picture")
@@ -202,6 +205,7 @@ class AccountService:
             raise ValueError("the master account cannot be deleted")
         user = User.get(user_id)
         guard = _working_guard(user.username if user is not None else str(user_id))
+        thread_row_ids: list[int] = []
         with Database.transaction() as conn:
             threads = [
                 (str(row[0]), int(row[1]))
@@ -210,7 +214,7 @@ class AccountService:
                 ).fetchall()
             ]
             for channel, turn_id in threads:
-                ThreadDeleteService.remove(channel, turn_id, user_id, guard)
+                thread_row_ids.extend(ThreadDeleteService.remove(channel, turn_id, user_id, guard))
             item_ids = [
                 int(row[0])
                 for row in conn.execute(
@@ -268,6 +272,7 @@ class AccountService:
                 "llm_call_log",
             ):
                 conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+        AttachmentStore.remove_thread_folders(thread_row_ids)
         from capabilities import drop_capabilities  # noqa: PLC0415
 
         AuthTokenService().end_user(user_id)

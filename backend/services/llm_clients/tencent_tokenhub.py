@@ -13,6 +13,7 @@ _REGIONS: tuple[tuple[str, str], ...] = (
 
 class TencentTokenHubClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'tencent_tokenhub'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'tencent-tokenhub'
     LABEL: ClassVar[str] = 'Tencent TokenHub'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'

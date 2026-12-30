@@ -2,11 +2,13 @@ import '@chalie/shared/styles/main.scss';
 import '@chalie/shared/styles/auth.css';
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import { getAccessToken } from '@chalie/shared';
+import { blockPinchZoom, getAccessToken } from '@chalie/shared';
 import LoginPage from './LoginPage.vue';
 import { getNextDest } from './nextDest';
 import { appAuthParams, handoffToApp } from './appHandoff';
 import { system } from '../api/system';
+
+blockPinchZoom();
 
 void (async () => {
   const params = appAuthParams();

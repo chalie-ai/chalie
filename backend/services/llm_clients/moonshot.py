@@ -16,6 +16,7 @@ _REGIONS: tuple[tuple[str, str], ...] = (
 
 class MoonshotClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'moonshot'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'moonshotai'
     LABEL: ClassVar[str] = 'Moonshot AI (Kimi)'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'

@@ -1,19 +1,9 @@
-"""Read-only readiness pre-flight for the ``/ready`` probe.
-
-Exercises each runtime dependency (SQLite, MemoryStore, the embedding ONNX
-session, and the classifier heads) and reports a verified per-component status.
-Pure inspection — it emits no log lines, so the 2-second ``/ready`` poll never
-floods the Cognition → Errors panel.
-"""
-
 from services.database import Database
 
 
 def run_preflight() -> dict[str, dict[str, object]]:
-    """Return ``{component: {status, ...}}`` for database, memory_store, embeddings, onnx."""
     components: dict[str, dict[str, object]] = {}
 
-    # SQLite
     try:
         conn = Database.conn()
         conn.execute('SELECT 1')
@@ -21,7 +11,6 @@ def run_preflight() -> dict[str, dict[str, object]]:
     except Exception as e:
         components['database'] = {'status': 'error', 'connected': False, 'message': str(e)}
 
-    # MemoryStore
     try:
         from services.memory_client import MemoryClientService
         MemoryClientService.create_connection().ping()
@@ -29,9 +18,6 @@ def run_preflight() -> dict[str, dict[str, object]]:
     except Exception as e:
         components['memory_store'] = {'status': 'error', 'message': str(e)}
 
-    # Embedding ONNX session — distinguishes "still warming up" from "runtime
-    # broken". onnxruntime failing to import at all is a terminal error; a
-    # present but not-yet-built session is still warming up.
     try:
         import onnxruntime  # noqa: F401
         from services import embedding_service
@@ -44,25 +30,5 @@ def run_preflight() -> dict[str, dict[str, object]]:
             'status': 'error',
             'message': 'The embedding runtime is unavailable. Reinstall Chalie to restore it.',
         }
-
-    # ONNX classifier heads — preloaded in a background thread on boot. Surfaces
-    # degraded (registration partially failed) loudly so a wrong/incomplete
-    # classifier can't run silently.
-    try:
-        from services.onnx_inference_service import get_onnx_inference_service
-        svc = get_onnx_inference_service()
-        if svc.ready:
-            components['onnx'] = {'status': 'ok'}
-        elif svc.degraded:
-            failed = svc.failed_registrations
-            components['onnx'] = {
-                'status': 'degraded',
-                'failed_tasks': [t for t, _ in failed],
-                'message': '; '.join(f'{t}: {err}' for t, err in failed),
-            }
-        else:
-            components['onnx'] = {'status': 'loading'}
-    except Exception as e:
-        components['onnx'] = {'status': 'error', 'message': str(e)}
 
     return components

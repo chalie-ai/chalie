@@ -35,6 +35,7 @@ from exceptions import (
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
 from services.llm_clients.thinking_map import (
@@ -255,7 +256,7 @@ class OpenAICompatibleClient(ProviderClient):
         return cast("Callable[..., _openai_mod.OpenAI]", OpenAI)(**kwargs)
 
     def _thinking_native(self, level: ThinkingLevel) -> Optional[str]:
-        effort = self.REASONING_EFFORTS.get(level)
+        effort = effort_for(self.MODELS_DEV_PROVIDER, self.model, level) or self.REASONING_EFFORTS.get(level)
         if effort:
             logger.info(
                 "[THINKING] native flag passed: provider=%s mode=%s native=%s model=%s",

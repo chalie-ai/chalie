@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Icon } from '@chalie/shared';
 import type { IconName } from '@chalie/shared';
 import type { PlanTask } from '../../api/conversation';
+import { keepMenuOnScreen } from '../../utils/keepMenuOnScreen';
 
 const props = defineProps<{ tasks: PlanTask[] }>();
 
@@ -43,6 +44,7 @@ function closeMenu(): void {
 async function openMenu(): Promise<void> {
   menuOpen.value = true;
   await nextTick();
+  keepMenuOnScreen(menuRef.value);
   menuRef.value?.focus();
 }
 
@@ -143,7 +145,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
   z-index: 200;
   margin-top: 6px;
   min-width: 200px;
-  max-width: min(320px, 80vw);
+  max-width: min(320px, calc(100vw - 2 * var(--space-md)));
   max-height: 60vh;
   overflow-y: auto;
   outline: none;
@@ -211,7 +213,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
 
   .plan-pill__menu {
     min-width: 0;
-    max-width: min(320px, calc(100vw - 2 * var(--space-md)));
   }
 }
 

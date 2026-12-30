@@ -13,13 +13,13 @@ class User(Model):
 
     __columns__: ClassVar[tuple[str, ...]] = (
         "id", "username", "password_hash", "active", "name", "gender",
-        "dob", "avatar", "personality", "theme", "created_at",
+        "dob", "avatar", "personality", "theme", "timezone", "created_at",
     )
 
     _AVATAR_PRESETS: ClassVar[tuple[str, ...]] = tuple(f"a{index}" for index in range(12))
 
     _UPDATABLE_COLUMNS: ClassVar[frozenset[str]] = frozenset(
-        ("username", "name", "gender", "dob", "avatar", "personality", "active", "theme")
+        ("username", "name", "gender", "dob", "avatar", "personality", "active", "theme", "timezone")
     )
 
     @classmethod
@@ -35,6 +35,7 @@ class User(Model):
     avatar: str
     personality: str | None
     theme: str
+    timezone: str | None
     created_at: str | None
 
     @property
@@ -99,12 +100,12 @@ class User(Model):
         return cursor.rowcount
 
     @classmethod
-    def introduction(cls, user_id: int) -> str | None:
+    def introduction(cls, user_id: int, today: date) -> str | None:
         user = cls.get(user_id)
         if user is None:
             return None
         name = (user.name or "").strip()
-        age = user._age()
+        age = user._age(today)
         pronoun = {"female": "she", "male": "he"}.get(user.gender or "")
         if name and age is not None:
             tail = f"and {pronoun} is {age} years old." if pronoun else f"and is {age} years old."
@@ -117,12 +118,11 @@ class User(Model):
             return f"The user is {age} years old."
         return None
 
-    def _age(self) -> int | None:
+    def _age(self, today: date) -> int | None:
         if not self.dob:
             return None
         try:
             born = date.fromisoformat(self.dob)
         except ValueError:
             return None
-        today = date.today()
         return today.year - born.year - ((today.month, today.day) < (born.month, born.day))

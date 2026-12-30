@@ -29,6 +29,8 @@ class Channel(str, Enum):
     USER_SYNTHESIS    = "user_synthesis"
     COMPACTION      = "compaction"
     GOAL_CRITIC     = "goal_critic"
+    SKILL_KEYWORDS    = "skill_keywords"
+    SKILL_DESCRIPTION = "skill_description"
     DELEGATE_PIM_AGENT     = "delegate:pim_agent"
     DELEGATE_THREAD_GIST = "delegate:thread_gist"
     DELEGATE_BROWSER_AGENT = "delegate:browser_agent"

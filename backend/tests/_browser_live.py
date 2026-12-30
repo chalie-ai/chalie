@@ -90,7 +90,6 @@ class _SiteHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         site = cast(Site, self.server)
         url = urlsplit(self.path)
-        extra: list[tuple[str, str]] = []
         page = _PAGES.get(url.path)
         if url.path == "/tick":
             with site.changed:
@@ -109,17 +108,9 @@ class _SiteHandler(BaseHTTPRequestHandler):
             with site.changed:
                 site.echoed.append(sent)
             page = f"<title>Echo: {html.escape(sent)}</title>"
-        elif url.path == "/login":
-            extra.append(("Set-Cookie", "sid=signed-in; Max-Age=3600; Path=/"))
-            page = "<title>Signed in</title>"
-        elif url.path == "/whoami":
-            cookie = self.headers.get("Cookie")
-            page = f"<title>{html.escape(cookie) if cookie else 'No cookie'}</title>"
         self.send_response(200 if page else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        for name, value in extra:
-            self.send_header(name, value)
         self.end_headers()
         self.wfile.write((page or "<title>Missing</title>").encode())
 
@@ -190,10 +181,6 @@ def app(db: sqlite3.Connection, browser_data: Path) -> Flask:
 @pytest.fixture
 def user(app: Flask) -> tuple[FlaskClient, str]:
     return signed_in(app)
-
-
-def launches() -> int:
-    return cast(int, pool.get_pool().status()["browser_launches"])
 
 
 @contextmanager

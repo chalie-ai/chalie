@@ -5,8 +5,9 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, cast
 
 from models.llm_call_log import LlmCallLog
+from services.background_turn import row_stamp
 from services.database import Database
-from services.locale_service import format_date, get_timezone
+from services.locale_service import get_timezone
 from services.time_utils import parse_utc, utc_now
 
 if TYPE_CHECKING:
@@ -58,15 +59,15 @@ class LlmLogService:
         if window == 'lifetime':
             return None, []
         if window == 'hour':
-            return format_date(local_now.astimezone(timezone.utc) - timedelta(hours=1), "%Y-%m-%d %H:%M:%S"), []
+            return row_stamp(local_now.astimezone(timezone.utc) - timedelta(hours=1)), []
         count = _WINDOW_PERIODS[window]
         if window == 'day':
             first = LlmLogService._hour_start(local_now) - timedelta(hours=count - 1)
             hours = [first + timedelta(hours=i) for i in range(count)]
-            return format_date(first, "%Y-%m-%d %H:%M:%S"), [LlmLogService._bucket(hour, True, local_now) for hour in hours]
+            return row_stamp(first), [LlmLogService._bucket(hour, True, local_now) for hour in hours]
         midnight = LlmLogService._local_midnight(local_now)
         days = [midnight - timedelta(days=i) for i in reversed(range(count))]
-        return format_date(days[0], "%Y-%m-%d %H:%M:%S"), [LlmLogService._bucket(day, False, local_now) for day in days]
+        return row_stamp(days[0]), [LlmLogService._bucket(day, False, local_now) for day in days]
 
     @staticmethod
     def _local_midnight(local_now: datetime) -> datetime:
@@ -127,7 +128,7 @@ class LlmLogService:
     @staticmethod
     def _tokens_today(user_id: int | None, all_accounts: bool, local_now: datetime) -> int:
         conditions = ["created_at >= ?"]
-        params: list[object] = [format_date(LlmLogService._local_midnight(local_now), "%Y-%m-%d %H:%M:%S")]
+        params: list[object] = [row_stamp(LlmLogService._local_midnight(local_now))]
         if user_id is not None and not all_accounts:
             conditions.append("user_id = ?")
             params.append(user_id)

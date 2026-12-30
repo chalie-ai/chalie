@@ -40,9 +40,9 @@ class _Provider:
 def test_a_turn_compaction_refused_for_length_drops_its_oldest_steps_and_folds(db: object) -> None:
     channel, turn_id = "delegate:code_agent:229", 1
     uid = cast("int", Transcript(channel=channel, role="user", content="refactor the importer", turn_id=turn_id,
-                                  settled=0, xml_migrated=1, deliberation_score=0.0).save().id)
+                                  settled=0, xml_migrated=1).save().id)
     step = cast("int", Transcript(channel=channel, role="assistant", content="reading", turn_id=turn_id,
-                                   settled=0, xml_migrated=1, deliberation_score=0.0).save().id)
+                                   settled=0, xml_migrated=1).save().id)
     now = utc_now().isoformat()
     calls = [
         cast("int", ToolCall(transcript_id=step, tool_name="read", params="{}", result=f"STEP-{i} " + "x" * 400,

@@ -193,6 +193,13 @@ const label = computed(() => {
   white-space: normal;
 }
 
+.activity--docked .activity__origin {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 @media (min-width: 641px) {
   .activity--docked .activity__controls {
     margin-inline-start: auto;

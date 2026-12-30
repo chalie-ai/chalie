@@ -30,10 +30,10 @@ class ThreadScope:
         return cls(request.args.get("type") or cls.DEFAULT, cast("int", g.user_id))
 
     @classmethod
-    def from_form(cls) -> ThreadScope:
-        if "channel" in request.values:
+    def from_send(cls, config_type: str) -> ThreadScope:
+        if "channel" in request.args:
             raise EndpointError("A send is addressed by type, not channel")
-        return cls(request.form.get("type") or cls.DEFAULT, cast("int", g.user_id))
+        return cls(config_type or cls.DEFAULT, cast("int", g.user_id))
 
     @classmethod
     def turn_target(cls) -> tuple[str, str | None]:

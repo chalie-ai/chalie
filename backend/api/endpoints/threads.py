@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import logging
-import uuid
-from collections.abc import Sequence
 from typing import ClassVar, cast
 
 from flask import g, request
@@ -10,6 +8,7 @@ from flask.typing import ResponseReturnValue
 
 from api.endpoint import DocumentedResponse, Endpoint
 from api.request import Request
+from api.request.thread_settings import ThreadSend
 from api.response.response import Response
 from api.response.threads import ThreadSummary, ThreadBlock, TurnExecution, TurnSendResult, TurnStopResult
 from api.thread_page import ThreadPage
@@ -17,6 +16,8 @@ from api.thread_scope import ThreadScope
 from exceptions import EndpointError, NotFoundError
 from models.thread import Thread
 from models.transcript import Transcript
+from services.attachment_store import AttachmentStore
+from services.thread_menu_service import ThreadMenuService
 from services.turn_execution_service import TurnExecutionService
 from services.turn_serializer_service import get_service as _serializer
 
@@ -30,6 +31,9 @@ class ThreadsEndpoint(Endpoint):
     max_limit: ClassVar[int] = 120
     _post_may_create: ClassVar[bool] = False
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get_all", "get", "post", "delete"})
+    request_dto: ClassVar[type[Request] | None] = ThreadSend
+    request_multipart: ClassVar[bool] = True
+    max_content_length: ClassVar[int | None] = 1024**3
 
     response_dto = {
         "get_all": DocumentedResponse(ThreadSummary, listing=True),
@@ -37,8 +41,8 @@ class ThreadsEndpoint(Endpoint):
         "post": DocumentedResponse(
             TurnSendResult,
             extras=(
-                (404, "Thread not found"),
-                (422, "Empty message and no files"),
+                (404, "Thread or project not found"),
+                (422, "Empty message and no files, or an invalid form"),
                 (500, "Failed to open turn execution"),
             ),
         ),
@@ -94,21 +98,34 @@ class ThreadsEndpoint(Endpoint):
     def post(self, id: int | str, data: Request | None) -> ResponseReturnValue:
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
 
-        scope = ThreadScope.from_form()
+        send = cast("ThreadSend", data)
+        scope = ThreadScope.from_send(send.type)
         if not self.is_create(id) and Thread.owned(
             scope.channel, cast("int", id), cast(int, g.user_id)
         ) is None:
             raise NotFoundError("Thread not found")
-        files = [f for f in request.files.getlist("files")[:self._MAX_FILES] if f.filename]
-        text = request.form.get("text", "").strip()
+        files = [f for f in send.files[:self._MAX_FILES] if f.filename]
+        text = send.text.strip()
+        if send.project_id is not None and not self.is_create(id):
+            raise EndpointError("project_id is only for a new thread")
+        ThreadMenuService.require_project(send.project_id, cast(int, g.user_id))
         if not text and not files:
             return Response.failure(self._MSG_REQUIRED), 422
         thread_id = max(cast("int", id), 0)
-        placed = MessageProcessor.place_uploads(self._stage_uploads(cast("list[object]", files)))
+        staged: list[str] = []
         if not text:
             text = self._FILE_PLACEHOLDER
 
-        mp = MessageProcessor.deliver(scope.config, text, role="user", thread_id=thread_id, files=placed)
+        try:
+            for upload in files:
+                staged.append(AttachmentStore.hold(upload))
+            mp = MessageProcessor.deliver(
+                scope.config, text, role="user", thread_id=thread_id, files=staged, project_id=send.project_id,
+                thinking_level=send.thinking_level,
+            )
+        except Exception:
+            AttachmentStore.drop_held(staged)
+            raise
         if mp is None:
             return TurnSendResult(queued=True, thread_id=thread_id).single()
         if mp.execution is None:
@@ -166,15 +183,3 @@ class ThreadsEndpoint(Endpoint):
                 )
             )
         return summaries
-
-    def _stage_uploads(self, files: Sequence[object]) -> list[str]:
-        from services.filename_utils import safe_filename  # noqa: PLC0415
-        from services.tmp_storage import new_tmp_path  # noqa: PLC0415
-
-        paths: list[str] = []
-        for f in files:
-            name = safe_filename(getattr(f, "filename")) or "attachment"
-            tmp_path = new_tmp_path(f"{uuid.uuid4().hex[:8]}_{name}")
-            getattr(f, "save")(tmp_path)
-            paths.append(tmp_path)
-        return paths

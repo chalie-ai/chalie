@@ -17,11 +17,11 @@ class ArtifactResponse(Response):
     modified_short: str
 
     @classmethod
-    def from_artifact(cls, artifact: Artifact) -> "ArtifactResponse":
-        local = to_local(artifact.modified)
+    def from_artifact(cls, artifact: Artifact, user_id: int) -> "ArtifactResponse":
+        local = to_local(artifact.modified, user_id)
         return cls(
             name=artifact.name,
             visibility=artifact.visibility,
-            modified=cast(str, format_date(artifact.modified, for_ui=True)),
+            modified=cast(str, format_date(artifact.modified, user_id)),
             modified_short=f"{local.day} {local.strftime('%b %y')}",
         )

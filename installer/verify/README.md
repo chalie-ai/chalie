@@ -19,7 +19,7 @@ claim being tested; "a user can use it" is.
 
 | Probe | Proof |
 |---|---|
-| readiness | `GET /ready` returns `200`, meaning database, memory store, embeddings and ONNX classifier heads each report `ok` |
+| readiness | `GET /ready` returns `200`, meaning database, memory store and embeddings each report `ok` |
 | webserver | `GET /` serves the built interface bundle |
 | chromium | Chalie's own browser session launches the headless shell, opens the live instance and reads its title |
 | voice | Kokoro synthesises speech and Moonshine transcribes that same audio back to text (running Silero VAD on the way) |

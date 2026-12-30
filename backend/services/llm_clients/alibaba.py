@@ -17,6 +17,7 @@ _REGIONS: tuple[tuple[str, str], ...] = (
 
 class AlibabaClient(OpenAICompatibleClient):
     PLATFORM: ClassVar[str] = 'alibaba'
+    MODELS_DEV_PROVIDER: ClassVar[str | None] = 'alibaba'
     LABEL: ClassVar[str] = 'Alibaba Model Studio (Qwen)'
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'

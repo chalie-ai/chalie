@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { webPlatformAdapter } from '@chalie/shared';
-import { formatClock, formatDuration } from '../../utils/time';
+import { formatClock, formatDuration, wallClockAt } from '../../utils/time';
 
 export interface TimerPayload {
   id: string | number;
   title: string;
   duration_seconds: number;
+  time_zone?: string;
 }
 
 const props = defineProps<{ payload: TimerPayload; synthesis?: string; createdAt?: string | null }>();
@@ -114,12 +115,16 @@ function setProgress(p: number): void {
   ringOffset.value = RING_PATH_LENGTH * (1 - clamped);
 }
 
+function endClock(): string {
+  return formatClock(wallClockAt(new Date(endsAtMs), props.payload.time_zone), { seconds: true });
+}
+
 function update(): void {
   const remainingMs = pausedRemainingMs ?? endsAtMs - Date.now();
   const remainingSeconds = Math.max(0, Math.ceil(remainingMs / 1_000));
   setProgress(Math.min(1, 1 - remainingSeconds / totalSeconds));
   if (remainingMs > 0) {
-    timeHtml.value = `<b>${formatDuration(remainingSeconds)}</b> remaining · ends ${formatClock(new Date(endsAtMs), { seconds: true })}`;
+    timeHtml.value = `<b>${formatDuration(remainingSeconds)}</b> remaining · ends ${endClock()}`;
   }
 }
 
