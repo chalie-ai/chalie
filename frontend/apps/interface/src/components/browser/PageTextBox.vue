@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import { textChange, type KeyInput, type TextFieldState } from '../../utils/browserInput';
+import { textChange, type TextFieldState } from '../../utils/browserInput';
 
 const props = defineProps<{
   field: TextFieldState;
@@ -8,10 +8,7 @@ const props = defineProps<{
   edit: (change: { start: number; end: number | null; text: string }) => number;
 }>();
 
-const emit = defineEmits<{
-  key: [e: KeyboardEvent, event: KeyInput['event']];
-  blur: [];
-}>();
+const emit = defineEmits<{ blur: [] }>();
 
 const first = props.field;
 const elRef = ref<HTMLTextAreaElement | HTMLInputElement | null>(null);
@@ -53,17 +50,10 @@ function onCompositionEnd(): void {
   adopt();
 }
 
-function onKey(e: KeyboardEvent, event: KeyInput['event']): void {
-  if (e.key === 'F6') return;
-  if (
-    event === 'keyUp' ||
-    e.key === 'Tab' ||
-    e.key === 'Escape' ||
-    (e.key === 'Enter' && (e.ctrlKey || e.metaKey))
-  ) {
-    emit('key', e, event);
-    return;
-  }
+function onKey(e: KeyboardEvent): void {
+  const forPage =
+    e.key === 'Tab' || e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey));
+  if (e.key === 'F6' || forPage) return;
   e.stopPropagation();
   if (e.isComposing || e.keyCode === 229) return;
   const el = elRef.value;
@@ -106,8 +96,7 @@ defineExpose({ focus });
     :autocapitalize="first.autocapitalize"
     :autocorrect="first.autocorrect"
     :spellcheck="first.autocorrect !== 'off'"
-    @keydown="onKey($event, 'keyDown')"
-    @keyup="onKey($event, 'keyUp')"
+    @keydown="onKey"
     @input="push"
     @compositionstart="onCompositionStart"
     @compositionend="onCompositionEnd"

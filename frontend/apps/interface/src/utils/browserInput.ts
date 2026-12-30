@@ -192,6 +192,12 @@ export function isPasteShortcut(e: KeyLike): boolean {
   return (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v';
 }
 
+export function keylessText(e: KeyLike): string | null {
+  if (e.ctrlKey || e.metaKey) return null;
+  if (e.key === 'Enter' && e.keyCode === 10) return ' ';
+  return [...e.key].length === 1 && (!e.code || e.code === 'Unidentified') ? e.key : null;
+}
+
 export function withScheme(typed: string): string {
   return /^([a-z][a-z\d+.-]*:\/\/|(about|data|file):)/i.test(typed) ? typed : `https://${typed}`;
 }
@@ -207,7 +213,11 @@ export function textChange(before: string, after: string): TextChange | null {
   const max = Math.min(before.length, after.length);
   let start = 0;
   while (start < max && before.charCodeAt(start) === after.charCodeAt(start)) start += 1;
-  if (start > 0 && before.charCodeAt(start - 1) >= 0xd800 && before.charCodeAt(start - 1) <= 0xdbff) {
+  if (
+    start > 0 &&
+    before.charCodeAt(start - 1) >= 0xd800 &&
+    before.charCodeAt(start - 1) <= 0xdbff
+  ) {
     start -= 1;
   }
   let end = 0;
@@ -218,7 +228,11 @@ export function textChange(before: string, after: string): TextChange | null {
   ) {
     end += 1;
   }
-  if (end > 0 && before.charCodeAt(before.length - end) >= 0xdc00 && before.charCodeAt(before.length - end) <= 0xdfff) {
+  if (
+    end > 0 &&
+    before.charCodeAt(before.length - end) >= 0xdc00 &&
+    before.charCodeAt(before.length - end) <= 0xdfff
+  ) {
     end -= 1;
   }
   return { start, end: before.length - end, text: after.slice(start, after.length - end) };

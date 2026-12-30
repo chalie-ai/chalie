@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { LoadingSkeleton } from '@chalie/shared';
 import { browser as browserApi } from '../../api';
 import { useBrowserStore } from '../../stores/browser';
@@ -9,6 +9,7 @@ import {
   heldButton,
   isPasteShortcut,
   keyMessage,
+  keylessText,
   letterbox,
   modifiersOf,
   nextPress,
@@ -37,6 +38,8 @@ const RETRY_MAX_MS = 30_000;
 const SIZE_SETTLE_MS = 150;
 const TAP_SLOP_PX = 8;
 const TEXT_MAX = 4096;
+const PASTE_BOX_WIDTH = 120;
+const PASTE_BOX_HEIGHT = 44;
 
 const browser = useBrowserStore();
 const rootRef = ref<HTMLDivElement | null>(null);
@@ -47,6 +50,7 @@ const textField = shallowRef<TextFieldState | null>(null);
 const place = ref({ left: '0px', top: '0px', width: '0px', height: '0px' });
 const live = ref(false);
 const ended = ref(false);
+const pasteBox = ref<{ left: number; top: number } | null>(null);
 
 let editSeq = 0;
 
@@ -64,14 +68,17 @@ let decoding = false;
 
 let lastPress: Press | null = null;
 let pressedPointer: number | null = null;
-let touch: {
+interface TouchTrack {
   pointerId: number;
   startX: number;
   startY: number;
   lastX: number;
   lastY: number;
   scrolling: boolean;
-} | null = null;
+}
+let touch: TouchTrack | null = null;
+let displaced: TouchTrack | null = null;
+let pasteSpot: { x: number; y: number } | null = null;
 let composing = false;
 const held = new Map<string, KeyInput>();
 
@@ -309,13 +316,53 @@ function placeBox(): void {
   };
 }
 
-function onKeyboard(open: boolean, field: Extract<StreamServerMessage, { type: 'keyboard' }>['field']): void {
+function fromPage(e: Event): boolean {
+  return e.target === canvasRef.value || e.target === keysRef.value;
+}
+
+const pasteBoxStyle = computed(() => {
+  const box = pasteBox.value;
+  if (!box) return undefined;
+  return {
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${PASTE_BOX_WIDTH}px`,
+    height: `${PASTE_BOX_HEIGHT}px`,
+    lineHeight: `${PASTE_BOX_HEIGHT}px`,
+  };
+});
+
+function onKeyboard(
+  open: boolean,
+  field: Extract<StreamServerMessage, { type: 'keyboard' }>['field'],
+): void {
   const keys = keysRef.value;
-  if (!keys) return;
+  const canvas = canvasRef.value;
+  if (!keys || !canvas) return;
+  const spot = pasteSpot;
+  pasteSpot = null;
   const typing = rootRef.value?.contains(document.activeElement) ?? false;
   let next: TextFieldState | null = null;
-  if (field && field.id !== undefined && (field.id === textField.value?.id || (typing && field.shown))) {
+  if (
+    field &&
+    field.id !== undefined &&
+    (field.id === textField.value?.id || (typing && field.shown))
+  ) {
     next = field;
+  }
+  if (!open || next) {
+    pasteBox.value = null;
+  } else if (typing && spot) {
+    pasteBox.value = {
+      left: Math.min(
+        Math.max(spot.x - PASTE_BOX_WIDTH / 2, 0),
+        Math.max(canvas.clientWidth - PASTE_BOX_WIDTH, 0),
+      ),
+      top: Math.min(
+        Math.max(spot.y - PASTE_BOX_HEIGHT / 2, 0),
+        Math.max(canvas.clientHeight - PASTE_BOX_HEIGHT, 0),
+      ),
+    };
   }
   if (typing && (!next || next.id !== textField.value?.id)) {
     keys.inputMode = open ? 'text' : 'none';
@@ -327,20 +374,23 @@ function onKeyboard(open: boolean, field: Extract<StreamServerMessage, { type: '
 }
 
 function onPointerDown(e: PointerEvent): void {
+  if (!fromPage(e)) return;
   if (e.pointerType === 'touch') {
-    if (e.isPrimary) {
-      touch = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        lastX: e.clientX,
-        lastY: e.clientY,
-        scrolling: false,
-      };
-      if (pagePoint(e)?.inside && !rootRef.value?.contains(document.activeElement)) focusPage();
-    }
+    if (!e.isPrimary && touch?.scrolling) return;
+    displaced = touch;
+    touch = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      scrolling: false,
+    };
+    if (pagePoint(e)?.inside && !rootRef.value?.contains(document.activeElement)) focusPage();
     return;
   }
+  touch = null;
+  displaced = null;
   const point = pagePoint(e);
   if (!point?.inside) return;
   focusPage();
@@ -352,6 +402,7 @@ function onPointerDown(e: PointerEvent): void {
 }
 
 function onPointerMove(e: PointerEvent): void {
+  if (!fromPage(e)) return;
   const point = pagePoint(e);
   if (!point) return;
   if (e.pointerType !== 'touch') {
@@ -359,13 +410,22 @@ function onPointerMove(e: PointerEvent): void {
     schedule();
     return;
   }
-  if (touch?.pointerId !== e.pointerId) return;
+  if (touch?.pointerId !== e.pointerId) {
+    if (
+      displaced?.pointerId !== e.pointerId ||
+      Math.hypot(e.clientX - displaced.startX, e.clientY - displaced.startY) < TAP_SLOP_PX
+    )
+      return;
+    touch = displaced;
+  }
   if (
     !touch.scrolling &&
     Math.hypot(e.clientX - touch.startX, e.clientY - touch.startY) < TAP_SLOP_PX
   )
     return;
   touch.scrolling = true;
+  displaced = null;
+  pasteBox.value = null;
   const canvas = canvasRef.value;
   const page = pageSize();
   if (!canvas || !page) return;
@@ -375,17 +435,29 @@ function onPointerMove(e: PointerEvent): void {
   touch.lastY = e.clientY;
 }
 
+function sendTap(e: MouseEvent): void {
+  const point = pagePoint(e);
+  if (!point?.inside) return;
+  if (e.target !== keysRef.value) {
+    const canvas = canvasRef.value;
+    if (canvas) {
+      const rect = canvas.getBoundingClientRect();
+      pasteSpot = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+  }
+  flushPending();
+  send(mouse('mouseMoved', point, 'none', 0, e));
+  send(mouse('mousePressed', point, 'left', 1, e));
+  send({ ...mouse('mouseReleased', point, 'left', 1, e), touch: true });
+}
+
 function onPointerUp(e: PointerEvent): void {
   if (e.pointerType === 'touch') {
     if (touch?.pointerId !== e.pointerId) return;
     const tapped = !touch.scrolling;
     touch = null;
-    const point = pagePoint(e);
-    if (!tapped || !point?.inside) return;
-    flushPending();
-    send(mouse('mouseMoved', point, 'none', 0, e));
-    send(mouse('mousePressed', point, 'left', 1, e));
-    send({ ...mouse('mouseReleased', point, 'left', 1, e), touch: true });
+    if (!tapped) return;
+    sendTap(e);
     return;
   }
   if (e.pointerId !== pressedPointer || !lastPress) return;
@@ -395,9 +467,18 @@ function onPointerUp(e: PointerEvent): void {
   if (point) send(mouse('mouseReleased', point, buttonName(lastPress.button), lastPress.count, e));
 }
 
+function onClick(e: MouseEvent): void {
+  if (!fromPage(e)) return;
+  if (!touch || touch.scrolling) return;
+  if (Math.hypot(e.clientX - touch.startX, e.clientY - touch.startY) >= TAP_SLOP_PX) return;
+  touch = null;
+  sendTap(e);
+}
+
 function onPointerCancel(e: PointerEvent): void {
-  if (e.pointerType === 'touch') touch = null;
-  else onPointerUp(e);
+  if (e.pointerType === 'touch') {
+    if (touch?.pointerId === e.pointerId) touch = null;
+  } else onPointerUp(e);
 }
 
 function onWheel(e: WheelEvent): void {
@@ -417,6 +498,12 @@ function onKey(e: KeyboardEvent, event: KeyInput['event']): void {
   if (e.key === 'F6') return;
   e.stopPropagation();
   if (e.isComposing || e.keyCode === 229) return;
+  const loose = event === 'keyDown' ? keylessText(e) : null;
+  if (loose !== null) {
+    e.preventDefault();
+    sendText(loose);
+    return;
+  }
   const id = e.code || e.key;
   if (event === 'keyUp') {
     if (!held.delete(id)) return;
@@ -524,33 +611,42 @@ defineExpose({ focusPage });
 </script>
 
 <template>
-  <div ref="rootRef" class="browser-view" role="application" aria-label="Live page">
+  <div
+    ref="rootRef"
+    class="browser-view"
+    role="application"
+    aria-label="Live page"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerCancel"
+    @click="onClick"
+    @keydown="onKey($event, 'keyDown')"
+    @keyup="onKey($event, 'keyUp')"
+  >
     <canvas
       ref="canvasRef"
       class="browser-view__canvas"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerCancel"
       @mousedown.prevent
       @contextmenu.prevent
     />
     <textarea
       ref="keysRef"
       class="browser-view__keys"
+      :class="{ 'browser-view__keys--paste': pasteBox }"
+      :style="pasteBoxStyle"
       aria-label="Type into the page"
       inputmode="none"
       autocomplete="off"
       autocorrect="off"
       autocapitalize="off"
       spellcheck="false"
-      @keydown="onKey($event, 'keyDown')"
-      @keyup="onKey($event, 'keyUp')"
       @blur="onBlur"
       @input="onInput"
       @compositionstart="onCompositionStart"
       @compositionend="onCompositionEnd"
       @paste="onPaste"
+      @wheel="onWheel"
     />
     <PageTextBox
       v-if="textField"
@@ -559,7 +655,6 @@ defineExpose({ focusPage });
       :field="textField"
       :place="place"
       :edit="sendEdit"
-      @key="onKey"
       @blur="releaseKeys"
     />
     <p v-if="ended" class="browser-view__note">This tab closed.</p>
@@ -600,6 +695,17 @@ defineExpose({ focusPage });
   font-size: 16px;
   caret-color: transparent;
   pointer-events: none;
+}
+
+.browser-view__keys--paste {
+  opacity: 1;
+  color: transparent;
+  background-color: transparent;
+  outline: none;
+  pointer-events: auto;
+  touch-action: none;
+  overflow: hidden;
+  text-align: center;
 }
 
 .browser-view__loading {
