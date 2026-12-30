@@ -18,7 +18,7 @@ def video_media_type(path: str) -> str | None:
     try:
         with open(path, "rb") as fh:
             head = fh.read(1024)
-    except OSError:
+    except (OSError, ValueError):
         return None
     if len(head) >= 12 and head[4:8] == b"ftyp":
         brand = head[8:12]

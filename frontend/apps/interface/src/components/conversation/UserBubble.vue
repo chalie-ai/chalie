@@ -96,18 +96,20 @@ function relativePath(url: string): string {
   }
 }
 
+const brokenThumbs = ref<Record<string, boolean>>({});
+const unplayableVideos = ref<Record<string, boolean>>({});
+
 function coveredByThumbnail(att: ConversationAttachment): boolean {
   if (!att.url.startsWith(PREVIEW_PREFIX)) return false;
   const relpath = relativePath(att.url);
-  return props.visionCalls.some((call) => call.image.endsWith(`/${relpath}`));
+  return props.visionCalls.some(
+    (call) => call.image.endsWith(`/${relpath}`) && !unplayableVideos.value[call.id],
+  );
 }
 
 const attachmentChips = computed<ConversationAttachment[]>(() =>
   (props.message.attachments ?? []).filter((att) => !coveredByThumbnail(att)),
 );
-
-const brokenThumbs = ref<Record<string, boolean>>({});
-const unplayableVideos = ref<Record<string, boolean>>({});
 
 function thumbFailed(call: VisionCall): boolean {
   return call.failed || (!call.video && brokenThumbs.value[call.id] === true);
