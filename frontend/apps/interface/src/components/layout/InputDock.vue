@@ -162,12 +162,13 @@ const canSend = computed(
     attachments.getFiles().length > 0,
 );
 
-const showStop = computed(() => props.turnRunning && !canSend.value);
+const showStop = computed(
+  () => props.turnRunning && !canSend.value && !(isActiveDock.value && recorderState.value !== 'idle'),
+);
 
 watch(showStop, (visible) => {
-  if (!visible && stopBtnRef.value?.matches(':focus-visible')) {
-    textareaRef.value?.focus();
-  }
+  const btn = visible ? sendBtnRef.value : stopBtnRef.value;
+  if (btn?.matches(':focus-visible')) textareaRef.value?.focus();
 });
 
 async function handleStop(e: MouseEvent): Promise<void> {
