@@ -26,16 +26,20 @@ class ThreadDeleteService:
     """Hard-removes a thread and everything that exists only for it."""
 
     @staticmethod
-    def remove(channel: str, turn_id: int, user_id: int, guard: Callable[[str, int], None]) -> None:
+    def remove(
+        channel: str, turn_id: int, user_id: int, guard: Callable[[str, int], None]
+    ) -> list[int]:
+        thread_row_ids: list[int] = []
         with Database.transaction():
             guard(channel, turn_id)
             lanes = ThreadDeleteService._lanes(channel, turn_id)
             for lane_channel, lane_turn in lanes:
-                ThreadDeleteService._purge(lane_channel, lane_turn)
+                thread_row_ids.extend(ThreadDeleteService._purge(lane_channel, lane_turn))
             Transcript.retire_turn_id(channel, turn_id)
             if channel == ScheduledItem.SCHEDULE_CHANNEL:
                 delete_scheduled_item(turn_id, user_id)
         logger.info("[THREAD DELETE] channel=%s turn=%d removed lanes=%d", channel, turn_id, len(lanes))
+        return thread_row_ids
 
     @staticmethod
     def _lanes(channel: str, turn_id: int) -> list[tuple[str, int | None]]:
@@ -56,7 +60,7 @@ class ThreadDeleteService:
         return lanes
 
     @staticmethod
-    def _purge(channel: str, turn_id: int | None) -> None:
+    def _purge(channel: str, turn_id: int | None) -> list[int]:
         rows = ThreadDeleteService._lane(Transcript.filter("channel", channel), "turn_id", turn_id)
         transcript_ids = cast("list[int]", rows.pluck("id"))
         ToolCall.filter_in("transcript_id", transcript_ids).delete()
@@ -68,7 +72,10 @@ class ThreadDeleteService:
         ThreadDeleteService._lane(Agent.filter("spawned_by_channel", channel), "spawned_in_turn", turn_id).delete()
         ThreadDeleteService._lane(MessageQueue.filter("channel", channel), "thread_id", turn_id).delete()
         ThreadDeleteService._lane(TurnExecution.filter("channel", channel), "turn_id", turn_id).delete()
-        ThreadDeleteService._lane(Thread.filter("channel", channel), "turn_id", turn_id).delete()
+        threads = ThreadDeleteService._lane(Thread.filter("channel", channel), "turn_id", turn_id)
+        thread_row_ids = cast("list[int]", threads.pluck("id"))
+        threads.delete()
+        return thread_row_ids
 
     @staticmethod
     def _lane(query: Query[T], column: str, turn_id: int | None) -> Query[T]:

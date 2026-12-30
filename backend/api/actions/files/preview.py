@@ -4,13 +4,14 @@ import mimetypes
 import os
 from typing import ClassVar, cast
 
-from flask import send_file
+from flask import g, send_file
 from flask.typing import ResponseReturnValue
 
 from api.action import Action
 from api.endpoint import DocumentedResponse
 from exceptions import NotFoundError
-from services.file_mapper_service import FileMapperService
+from models.thread import Thread
+from services.attachment_store import AttachmentStore
 
 PREVIEW_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 
@@ -28,10 +29,16 @@ class FilesPreview(Action):
             raise NotFoundError("Not found")
 
         relpath = cast(str, id)
-        documents_root = FileMapperService.get_documents_path()
-        full_path = os.path.realpath(os.path.join(documents_root, relpath))
+        try:
+            full_path, thread_id = AttachmentStore.locate(relpath)
+        except ValueError as exc:
+            raise NotFoundError("File not found") from exc
+        if thread_id is not None:
+            owner = Thread.filter("id", thread_id).filter("user_id", cast(int, g.user_id)).first()
+            if owner is None:
+                raise NotFoundError("File not found")
 
-        if not FileMapperService.validate_document_path(full_path) or not os.path.isfile(full_path):
+        if not os.path.isfile(full_path):
             raise NotFoundError("File not found")
 
         mime = mimetypes.guess_type(full_path)[0] or "application/octet-stream"
