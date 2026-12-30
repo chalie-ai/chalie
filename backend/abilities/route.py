@@ -128,8 +128,7 @@ class RouteAbility(Ability[RouteParamsBag]):
                 else:
                     place = PlaceService.locate(stop)
                     if place is None:
-                        if stop not in missing:
-                            missing.append(stop)
+                        missing.append(stop)
                         continue
                 resolved.append((stop, place))
         except requests.RequestException as exc:
@@ -140,6 +139,7 @@ class RouteAbility(Ability[RouteParamsBag]):
                 hint="try again shortly.",
             )
         if missing:
+            missing = list(dict.fromkeys(missing))
             names = ", ".join(f"'{name}'" for name in missing)
             return ToolResult.err(
                 f"No place found for {names}.",
