@@ -40,9 +40,12 @@ class AgentAbility(Ability[B], ABC):
         return mp
 
     def mine(self, agent: Agent) -> bool:
+        from abilities._registry import AbilityRegistry  # noqa: PLC0415
+
         mp = self.bound()
         return (
-            replies_late(mp.config.type())
+            AbilityRegistry.is_watchable_delegate(agent.type)
+            and replies_late(mp.config.type())
             and agent.spawned_by_channel == mp.channel
             and agent.spawned_in_turn == mp.turn_id
         )
