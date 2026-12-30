@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 _FIT_NOTE = (
     " The original at {path} is {width}×{height} pixels; you see it shrunk to "
-    "{shown_width}×{shown_height}. Use zoom to look closer at any area: its area is in "
+    "{shown_width}×{shown_height}. Use {zoom} to look closer at any area: its area is in "
     "the original's pixels, so multiply positions you see by {scale:.2f}."
 )
 _SIDEWAYS = frozenset({5, 6, 7, 8})
@@ -60,6 +60,7 @@ def sees_natively(mp: "MessageProcessor | None") -> bool:
 
 def _note(fitted: str, image_path: str, max_side: int) -> str:
     from PIL import Image  # noqa: PLC0415
+    from abilities.zoom import ZoomAbility  # noqa: PLC0415
 
     with Image.open(image_path) as original:
         width, height = original.size
@@ -76,6 +77,7 @@ def _note(fitted: str, image_path: str, max_side: int) -> str:
         shown_width=shown_width,
         shown_height=shown_height,
         scale=width / shown_width,
+        zoom=ZoomAbility.NAME,
     )
 
 
@@ -119,10 +121,12 @@ class VisionNative(Ability[VisionNativeParamsBag]):
     }
 
     def get_summary(self) -> str:
+        from abilities.zoom import ZoomAbility  # noqa: PLC0415
+
         return (
             "Use this tool to put an image in front of your own eyes: it fits the file "
             "and attaches it to your next step, where you look at it yourself. There is "
-            "nothing to ask — the picture is the answer, and `zoom` shows any area closer."
+            f"nothing to ask — the picture is the answer, and `{ZoomAbility.NAME}` shows any area closer."
         )
 
     def get_examples(self) -> list[str]:

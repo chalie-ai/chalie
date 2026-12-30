@@ -32,9 +32,11 @@ class MemorySearch(Ability[MemorySearchParamsBag]):
     PARAMS: ClassVar[type[ParamBag] | None] = MemorySearchParamsBag
 
     def get_summary(self) -> str:
+        from abilities.memory_read import MemoryRead  # noqa: PLC0415
+
         return (
             "Find memories by keyword. Returns one pointer per memory, "
-            "#id (date) line, with its keywords. Open one with memory_read."
+            f"#id (date) line, with its keywords. Open one with {MemoryRead.NAME}."
         )
 
     def get_examples(self) -> list[str]:
