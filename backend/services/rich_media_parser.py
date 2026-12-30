@@ -145,12 +145,8 @@ def _lookup_ability(tool_name: str) -> "Ability | None":
 
 
 def _takes_synthesis(tool_name: str) -> bool:
-    from abilities.image_preview import ImagePreviewAbility
-
     ability = _lookup_ability(tool_name)
-    return tool_name == ImagePreviewAbility.NAME or (
-        ability is not None and bool(ability.CARD_INSTRUCTION)
-    )
+    return ability is not None and ability.CARD_SHOWS_TEXT
 
 
 def enrich_payload(tool_name: str, payload: object, user_id: int) -> object:

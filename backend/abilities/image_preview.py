@@ -33,6 +33,7 @@ class ImagePreviewAbility(Ability[ImagePreviewParamsBag]):
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.url,)}
     NAME: ClassVar[str] = "image_preview"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.MEDIA
+    CARD_SHOWS_TEXT: ClassVar[bool] = True
 
     PARAMS: ClassVar[type[ParamBag] | None] = ImagePreviewParamsBag
 
