@@ -74,6 +74,7 @@ _LAUNCH_ARGS = (
     "--disable-popup-blocking",
     "--disable-prompt-on-repost",
     "--disable-renderer-backgrounding",
+    "--disable-site-isolation-trials",
     "--disable-updater-scheduler",
     "--force-color-profile=srgb",
     "--metrics-recording-only",
