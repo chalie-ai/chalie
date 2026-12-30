@@ -3,7 +3,6 @@ import * as maplibregl from 'maplibre-gl';
 import maplibreglWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { renderMarkup } from '../../composables/useMarkup';
 
 export interface RoutePayload {
   by: 'walk' | 'cycle' | 'drive';
@@ -22,7 +21,7 @@ export interface RoutePayload {
 
 type RouteStop = RoutePayload['stops'][number];
 
-const props = defineProps<{ payload: RoutePayload; synthesis?: string }>();
+const props = defineProps<{ payload: RoutePayload }>();
 
 const MODE_WORDS: Record<RoutePayload['by'], string> = {
   walk: 'walking',
@@ -86,8 +85,6 @@ const metaLabel = computed<string>(() => {
   const { distance_m: distanceM, minutes, by } = props.payload;
   return `${formatDistance(distanceM)} · ${formatMinutes(minutes)} ${MODE_WORDS[by]}`;
 });
-
-const captionHtml = computed<string>(() => (props.synthesis ? renderMarkup(props.synthesis) : ''));
 
 function stopTitle(stop: RouteStop): string {
   const parts = stop.name.split(',');
@@ -289,8 +286,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="rich-card route-card">
-    <div v-if="synthesis" class="route-card__caption" v-html="captionHtml" />
-
     <div v-show="!mapFailed" ref="mapEl" class="route-card__map" />
 
     <div class="route-card__summary">
@@ -363,17 +358,9 @@ onBeforeUnmount(() => {
   margin-bottom: var(--space-md);
 }
 
-.route-card__caption {
-  padding: 16px 22px 0;
-  font-size: var(--fs-body);
-  line-height: 1.55;
-  color: var(--text);
-}
-
 .route-card__map {
   width: 100%;
   aspect-ratio: 3 / 2;
-  margin-top: 12px;
 
   :deep(.route-card__pin) {
     @include route-pin;

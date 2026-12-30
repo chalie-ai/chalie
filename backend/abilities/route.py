@@ -28,11 +28,7 @@ class RouteAbility(Ability[RouteParamsBag]):
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("directions", "walking tour", "map")
     NAME: ClassVar[str] = "route"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.INFORMATION
-    CARD_INSTRUCTION: ClassVar[str] = (
-        "You MUST present this result by wrapping your synthesis in "
-        "<span id='{tag}'>your synthesis here</span>. The span renders as a card; "
-        "without it the user sees only plain text."
-    )
+    CARD_OBJECT: ClassVar[tuple[str, ...]] = ("id",)
 
     def get_summary(self) -> str:
         return "Make a route between places. When this tool is called, the route is automatically shown to the user."
@@ -110,8 +106,15 @@ class RouteAbility(Ability[RouteParamsBag]):
                 "The best order could not be worked out. The stops are in the order given."
             )
         payload["stops"] = stop_payloads
-        payload["line"] = route["line"]
-        return ToolResult.ok(payload, rich=payload)
+        return ToolResult.ok(
+            payload,
+            rich={"id": self._card_id(by, resolved), **payload, "line": route["line"]},
+        )
+
+    @staticmethod
+    def _card_id(by: str, resolved: list[tuple[str, dict[str, object]]]) -> str:
+        coords = [f"{place['lat']},{place['lon']}" for _, place in resolved]
+        return " ".join([by, coords[0], *sorted(coords[1:-1]), coords[-1]])
 
     def _resolve_stops(
         self, params: RouteParamsBag
