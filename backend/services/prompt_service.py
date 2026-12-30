@@ -177,8 +177,7 @@ class PromptService:
         if plans(self.mp.config):
             loads = FindToolsAbility.NAME in self.mp.config.always_available
             base += _PLAN_FIRST + (_LOAD_WITH_PLAN if loads else "") + _KEEP_PLAN_CURRENT
-        if self.mp.config.channel == Channel.USER and FindToolsAbility.NAME in self.mp.config.always_available:
-            base += _SET_GOAL
+        base += self._goal_section()
         if self.mp.config.memory_seed and MemoryWrite.NAME in self.mp.config.always_available:
             base += _SAVING_MEMORIES
         if replies_late(self.mp.config.type()):
@@ -197,6 +196,12 @@ class PromptService:
         if prompt_close := self.mp.config.prompt_close:
             base += f"\n\n{prompt_close}"
         return self._substitute_content_field(base)
+
+    def _goal_section(self) -> str:
+        config = self.mp.config
+        if config.channel == Channel.USER and FindToolsAbility.NAME in config.always_available:
+            return _SET_GOAL
+        return ""
 
     def _can_call_bash(self) -> bool:
         config = self.mp.config
