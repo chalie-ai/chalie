@@ -15,18 +15,6 @@ if TYPE_CHECKING:
 _SCALAR = (str, int, float, bool)
 
 
-def truncate(
-    text: str, limit: int, *, words: bool = False, suffix: str = ""
-) -> tuple[str, bool]:
-    if limit < 0:
-        raise ValueError("truncate limit must be >= 0")
-    units: "str | list[str]" = text.split() if words else text
-    if len(units) <= limit:
-        return (" ".join(units) if words else text), False
-    kept = " ".join(units[:limit]) if words else text[:limit]
-    return kept + suffix, True
-
-
 def payload_text(payload: "str | Mapping[str, object] | Sequence[object]") -> str:
     if isinstance(payload, str):
         return payload

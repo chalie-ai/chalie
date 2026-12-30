@@ -71,6 +71,10 @@ export function criticRunning(calls: readonly StepCall[] | null | undefined): bo
   return criticCalls(calls).some((c) => c.state === 'started');
 }
 
+export function hasReply(message: Pick<ConversationMessage, 'content' | 'segments'>): boolean {
+  return Boolean(message.content?.trim()) || Boolean(message.segments?.some((s) => s.type === 'rich'));
+}
+
 export function showsWork(work: StepWork): boolean {
   return Boolean(thought(work.thinking) || visibleCalls(work.tool_calls).length);
 }
