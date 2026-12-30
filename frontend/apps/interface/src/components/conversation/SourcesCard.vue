@@ -49,6 +49,7 @@ const hasMore = computed(() => props.pages.length > domains.value.length);
 .rich-card.sources-card {
   width: 100%;
   border-radius: var(--radius-card);
+  background: var(--surface-2);
 }
 
 .sources-card__title {
@@ -77,10 +78,15 @@ const hasMore = computed(() => props.pages.length > domains.value.length);
 }
 
 .sources-card__link:hover {
-  background: var(--surface-2);
+  background: var(--cell);
 }
 
 .sources-card__toggle {
   margin-top: var(--space-sm);
+  background: var(--cell);
+}
+
+.sources-card .sources-card__toggle:hover {
+  background: color-mix(in srgb, var(--cell), var(--text) 10%);
 }
 </style>
