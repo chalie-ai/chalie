@@ -116,6 +116,10 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(12px);
 }
 
+[data-theme="light"] .artifacts-gallery__scrim {
+  background: var(--backdrop);
+}
+
 .artifacts-gallery {
   position: fixed;
   inset: 0;
@@ -159,6 +163,16 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
   color: var(--muted);
   border-radius: var(--radius);
+}
+
+[data-theme="light"] .artifacts-gallery__field {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+[data-theme="light"] .artifacts-gallery__field:hover,
+[data-theme="light"] .artifacts-gallery__field:focus-within {
+  border-color: var(--control);
 }
 
 .artifacts-gallery__input {

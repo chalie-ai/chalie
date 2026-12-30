@@ -123,6 +123,10 @@ function pick(item: ConversationThread): void {
   overflow: hidden;
 }
 
+[data-theme="light"] .search-modal {
+  box-shadow: var(--shadow-menu);
+}
+
 .search-input-row {
   display: flex;
   align-items: center;

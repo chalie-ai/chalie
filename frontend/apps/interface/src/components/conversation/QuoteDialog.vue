@@ -67,7 +67,7 @@ onBeforeUnmount(() => opener?.focus());
   align-items: center;
   justify-content: center;
   padding: var(--space-lg);
-  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  background: var(--backdrop);
 }
 
 .quote-dialog__card {

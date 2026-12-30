@@ -91,7 +91,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: var(--space-lg);
-  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  background: var(--backdrop);
 }
 
 .delete-thread__card {
@@ -131,5 +131,17 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: var(--space-sm);
   margin-top: var(--space-xs);
+}
+
+[data-theme="light"] .delete-thread__actions .btn {
+  background: transparent;
+}
+
+[data-theme="light"] .delete-thread__actions .btn:hover:not(:disabled) {
+  background: var(--cell);
+}
+
+[data-theme="light"] .delete-thread__actions .btn-danger:hover:not(:disabled) {
+  background: var(--deny);
 }
 </style>

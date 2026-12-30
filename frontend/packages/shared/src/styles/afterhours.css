@@ -33,7 +33,10 @@
   --surface-2:    #241E2A;
   --text:         #F5F0F7;
   --muted:        #A79FAF;
-  --line:         #2E2634;  --cell:         #342C3B;  --control:      #746B7D;  --pink:         #FF4FA3;
+  --line:         #2E2634;
+  --cell:         #342C3B;
+  --control:      #746B7D;
+  --pink:         #FF4FA3;
   --pink-text:    #FF4FA3;
   --on-pink:      #0E0B10;
   --violet:       #7B5CFF;
@@ -41,12 +44,23 @@
   --menu-hover:   var(--cell);
   --shadow-menu:  none;
 
+  --brand:            #FF4FA3;
+  --on-brand:         #0E0B10;
+  --btn:              var(--surface-2);
+  --btn-hover:        var(--cell);
+  --field:            var(--surface-2);
+  --field-line:       var(--control);
+  --field-line-hover: var(--muted);
+  --edge:             none;
+  --backdrop:         rgb(14 11 16 / 0.6);
+
   --allow:        #5CF2B8;
   --ask:          #FFD23F;
   --deny:         #FF6B5E;
   --allow-text:   #5CF2B8;
   --ask-text:     #FFD23F;
   --deny-text:    #FF6B5E;
+  --ask-fill:     color-mix(in srgb, var(--ask) 22%, transparent);
   --glyph-stroke: transparent;
   --chevron:      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A79FAF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
@@ -54,25 +68,39 @@
 [data-theme="light"] {
   color-scheme: light;
 
-  --bg:           #F5F0F7;
+  --bg:           #FAFAFB;
   --surface:      #FFFFFF;
-  --surface-2:    #EBE4EF;
+  --surface-2:    rgb(20 16 24 / 0.05);
   --text:         #0E0B10;
-  --muted:        #5B5363;
-  --line:         #DDD4E2;
-  --cell:         #E3DAE8;
+  --muted:        #5C5862;
+  --line:         #E4E2E7;
+  --cell:         rgb(20 16 24 / 0.09);
   --control:      #857C8E;
+  --pink:         #C20A6C;
+  --on-pink:      #FFFFFF;
   --pink-text:    #C20A6C;
+
+  --sidebar:          #FAFAFB;
+  --btn:              var(--cell);
+  --btn-hover:        rgb(20 16 24 / 0.15);
+  --field:            var(--surface);
+  --field-line:       var(--line);
+  --field-line-hover: var(--control);
+  --edge:             0 0 0 1px rgb(14 11 16 / 0.08), 0 1px 3px rgb(14 11 16 / 0.08);
+  --backdrop:         rgb(14 11 16 / 0.45);
 
   --menu-bg:      var(--surface);
   --menu-hover:   var(--surface-2);
   --shadow-menu:  0 1px 2px rgb(14 11 16 / 0.06), 0 8px 24px rgb(14 11 16 / 0.12);
 
+  --allow:        #0B8A5E;
+  --deny:         #C5362A;
   --allow-text:   #09744F;
+  --ask-fill:     color-mix(in srgb, #E0A800 45%, transparent);
   --ask-text:     #7A5D00;
   --deny-text:    #B83226;
   --glyph-stroke: #0E0B10;
-  --chevron:      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235B5363' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --chevron:      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235C5862' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 :root {
@@ -85,7 +113,14 @@
   --space-md:     16px;
   --space-lg:     24px;
   --space-xl:     40px;
-  --control-h:    32px;  --radius:       6px;  --radius-card:  8px;  --icon:         16px;  --fs-mono:      0.75rem;  --fs-body:      0.9375rem;  --fs-title:     1.25rem;}
+  --control-h:    32px;
+  --radius:       6px;
+  --radius-card:  8px;
+  --icon:         16px;
+  --fs-mono:      0.75rem;
+  --fs-body:      0.9375rem;
+  --fs-title:     1.25rem;
+}
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -107,7 +142,7 @@ h1 { font-weight: 900; letter-spacing: -0.03em; }
 
 code, kbd, pre, samp { font-family: var(--font-mono); }
 a { color: var(--pink-text); text-underline-offset: 3px; }
-::selection { background: var(--pink); color: var(--on-pink); }
+::selection { background: var(--brand); color: var(--on-brand); }
 
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; }
@@ -116,8 +151,8 @@ button:disabled { cursor: not-allowed; }
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
 textarea,
 select {
-  background: var(--surface-2);
-  border: 1px solid var(--control);
+  background: var(--field);
+  border: 1px solid var(--field-line);
   border-radius: var(--radius);
   color: var(--text);
 }
@@ -127,11 +162,14 @@ select { min-height: var(--control-h); }
 select {
   appearance: none;
   padding: 0 36px 0 12px;
-  background: var(--surface-2) var(--chevron) no-repeat right 10px center;
+  background: var(--field) var(--chevron) no-repeat right 10px center;
 }
+input:focus,
+textarea:focus,
+select:focus { --field-line: var(--control); }
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]):hover,
 textarea:hover,
-select:hover { border-color: var(--muted); }
+select:hover { border-color: var(--field-line-hover); }
 ::placeholder { color: var(--muted); opacity: 1; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--pink); }
 
@@ -152,17 +190,17 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   padding: 0 var(--space-md);
   border: none;
   border-radius: var(--radius);
-  background: var(--surface-2);
+  background: var(--btn);
   color: var(--text);
   font: 600 var(--fs-body)/1 var(--font-ui);
   text-decoration: none;
 }
-.btn:hover:not(:disabled) { background: var(--cell); }
+.btn:hover:not(:disabled) { background: var(--btn-hover); }
 .btn:active:not(:disabled) { translate: 0 1px; }
 .btn:disabled { opacity: 0.45; }
-.btn-primary { background: var(--pink); color: var(--on-pink); }
-.btn-primary:hover:not(:disabled) { background: var(--pink); filter: brightness(1.1); }
-.btn-danger { background: var(--surface-2); color: var(--deny-text); }
+.btn-primary { background: var(--brand); color: var(--on-brand); }
+.btn-primary:hover:not(:disabled) { background: var(--brand); filter: brightness(1.1); }
+.btn-danger { background: var(--btn); color: var(--deny-text); }
 .btn-danger:hover:not(:disabled) { background: var(--deny); color: var(--on-pink); }
 
 ::file-selector-button {

@@ -1,34 +1,3 @@
-"""Instant holding page while the real backend boots.
-
-``run.py`` binds this stdlib-only HTTP server on the public port *before* the
-heavy imports (numpy, ONNX Runtime), database provisioning, and startup migrations
-that delay Flask's bind — seconds on fast hardware, minutes on slow machines
-or first-run installs. Docker publishes the container port immediately, so
-without a listener every early connection is refused or reset: browsers show
-a blank page and a console full of failed fetches.
-
-While active, every GET/POST/HEAD is answered ``503`` (other verbs get the
-stdlib's 501 — nothing legitimate sends them this early):
-
-- Requests with ``Accept: text/html`` (browser navigations) get a
-  self-refreshing holding page that polls ``/ready`` and reloads into the
-  real app the moment it answers.
-- Everything else (SPA fetches, health probes) gets
-  ``{"ready": false, "status": "starting"}`` — a clean "not yet" instead of a
-  dropped connection.
-
-HTTP only: TLS state lives in the database, which is not readable this early
-in boot. On an SSL-enabled install the pre-bind window behaves as before this
-existed (handshake failure) — no worse, and the common case is fixed.
-
-A boot that cannot proceed calls :meth:`BootScreen.fail`, which flips the same
-listener from "starting" to a terminal error page naming what is missing. The
-holding page's job is to say *wait*; the failure page's job is to say *stop, and
-here is why* — a boot blocker the operator can only see in container logs is the
-same silent failure this file exists to prevent. The failure page does not poll:
-nothing is coming, so a spinner would lie.
-"""
-
 import base64
 import html
 import json
@@ -39,32 +8,14 @@ from pathlib import Path
 
 _STATUS_BODY = json.dumps({"ready": False, "status": "starting"}).encode()
 
-# Set by BootScreen.fail() — read by every handler thread. Assignment of a str
-# is atomic under the GIL, and the transition is one-way (starting -> failed),
-# so no lock is needed.
 _FAILURE: str | None = None
-
-# Colors mirror the Afterhours tokens in
-# frontend/packages/shared/src/styles/afterhours.css, and the pulsing dot matches
-# the interface's own loading screen; this page is served before any frontend
-# bundle exists, so they are inlined. The Afterhours fonts are embedded from the
-# built interface bundle for the same reason — this listener answers every
-# request with the page itself and cannot serve font files.
 
 
 def _font_face_css() -> str:
-    """Return @font-face rules with base64 ``data:font/woff2`` URLs.
-
-    Read once from the built interface bundle at import. Vite hashes the asset
-    names, so each file is globbed and the first match taken; a missing file
-    contributes no rule, and the page falls back to the system fonts already in
-    each stack.
-    """
     assets = (
         Path(__file__).resolve().parents[1]
         / "frontend" / "apps" / "interface" / "dist" / "assets"
     )
-    # Family names and weight ranges mirror afterhours.css.
     rules = []
     for family, pattern, weight in (
         (
@@ -111,7 +62,7 @@ _PAGE = (
     + b"""
   :root{--bg:#0E0B10;--text:#F5F0F7;--muted:#A79FAF;--pink:#FF4FA3}
   @media (prefers-color-scheme:light){
-    :root{--bg:#F5F0F7;--text:#0E0B10;--muted:#5B5363}
+    :root{--bg:#FAFAFB;--text:#0E0B10;--muted:#5C5862}
   }
   html,body{height:100%;margin:0}
   body{display:flex;align-items:center;justify-content:center;
@@ -149,9 +100,6 @@ _PAGE = (
 )
 
 
-# Same tokens as _PAGE, no pulse and no poll — this state is terminal. The detail
-# sits in a status panel: surface ground, text in the deny colour.
-# %s is the escaped detail (what is missing).
 _FAIL_PAGE = (
     """<!doctype html>
 <html lang="en">
@@ -165,7 +113,7 @@ _FAIL_PAGE = (
     + """
   :root{--bg:#0E0B10;--surface:#1B1620;--text:#F5F0F7;--muted:#A79FAF;--deny-text:#FF6B5E}
   @media (prefers-color-scheme:light){
-    :root{--bg:#F5F0F7;--surface:#FFFFFF;--text:#0E0B10;--muted:#5B5363;--deny-text:#B83226}
+    :root{--bg:#FAFAFB;--surface:#FFFFFF;--text:#0E0B10;--muted:#5C5862;--deny-text:#B83226}
   }
   html,body{height:100%%;margin:0}
   body{display:flex;align-items:center;justify-content:center;
@@ -195,6 +143,8 @@ _FAIL_PAGE = (
 
 
 class _Handler(BaseHTTPRequestHandler):
+    """Answers every request with 503 until the real server takes the port."""
+
     def _answer(self, with_body: bool = True) -> None:
         wants_html = "text/html" in (self.headers.get("Accept") or "")
         if _FAILURE is not None:
@@ -212,7 +162,6 @@ class _Handler(BaseHTTPRequestHandler):
         )
         self.send_header("Content-Length", str(len(body)))
         if _FAILURE is None:
-            # Only promise a retry while one is actually coming.
             self.send_header("Retry-After", "2")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -220,16 +169,19 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_GET(self) -> None:
+        """Invoked by BaseHTTPRequestHandler for GET requests."""
         self._answer()
 
     def do_POST(self) -> None:
+        """Invoked by BaseHTTPRequestHandler for POST requests."""
         self._answer()
 
     def do_HEAD(self) -> None:
+        """Invoked by BaseHTTPRequestHandler for HEAD requests."""
         self._answer(with_body=False)
 
     def log_message(self, format: str, *args: object) -> None:
-        pass  # holding-page polls are noise
+        """Invoked by BaseHTTPRequestHandler after each response."""
 
 
 class BootScreen:
@@ -244,7 +196,6 @@ class BootScreen:
         try:
             self._server = ThreadingHTTPServer((self._host, self._port), _Handler)
         except OSError as exc:
-            # Port already taken — the real server's bind will surface it loudly.
             print(f"[BOOT] holding page skipped: {exc}", file=sys.stderr, flush=True)
             return
         threading.Thread(
@@ -252,24 +203,10 @@ class BootScreen:
         ).start()
 
     def fail(self, detail: str) -> None:
-        """Flip the holding page to a terminal failure page naming ``detail``.
-
-        One-way: there is no path back to "starting". The caller is expected to
-        stop booting straight after — the listener stays up purely so the
-        browser gets an answer instead of a refused connection, which is the
-        difference between an operator seeing the cause and seeing nothing.
-        """
-        global _FAILURE  # noqa: PLW0603 — module-level page state, one-way flip
+        global _FAILURE  # noqa: PLW0603
         _FAILURE = detail
 
     def serve_forever(self) -> None:
-        """Block on the holding/failure page until the process is killed.
-
-        Only used on the failure path, where there is no real server to hand the
-        port to: without this ``run.py`` would fall off the end of ``main`` and
-        the daemon thread would die with it, refusing the very connection the
-        failure page exists to answer.
-        """
         if self._server is None:
             return
         try:
@@ -278,11 +215,6 @@ class BootScreen:
             pass
 
     def stop(self) -> None:
-        """Release the port; the API worker calls this right before it binds.
-
-        Re-entered on every worker crash-restart (WorkerManager re-invokes the
-        Flask worker from scratch), so the ``None`` guard is load-bearing.
-        """
         if self._server is None:
             return
         self._server.shutdown()

@@ -373,6 +373,10 @@ const chips = computed<Array<{ icon: IconName; label: string }>>(() => {
   }
 }
 
+[data-theme="light"] .weather-card__hour--cur {
+  background: var(--surface);
+}
+
 .weather-card__hour-temp {
   font-family: var(--font-ui);
   font-size: var(--fs-mono);

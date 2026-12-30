@@ -533,9 +533,19 @@
   color: var(--allow-text);
 }
 
+[data-theme="light"] .diff-line--add {
+  background: color-mix(in srgb, var(--allow) 24%, transparent);
+  color: color-mix(in srgb, var(--allow-text) 75%, var(--text));
+}
+
 .diff-line--remove {
   background: color-mix(in srgb, var(--deny) 12%, transparent);
   color: var(--deny-text);
+}
+
+[data-theme="light"] .diff-line--remove {
+  background: color-mix(in srgb, var(--deny) 24%, transparent);
+  color: color-mix(in srgb, var(--deny-text) 75%, var(--text));
 }
 
 .diff-line--add .diff-line__mark,

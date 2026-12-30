@@ -177,12 +177,33 @@ onBeforeUnmount(() => {
     color: var(--text);
 
     &:hover {
-      background: var(--surface-2);
+      background: linear-gradient(var(--surface-2) 0 0) var(--surface);
     }
 
     &:active {
       translate: 0 1px;
     }
   }
+}
+
+[data-theme="light"] .image-preview {
+  padding-inline: 0;
+  background: transparent;
+}
+
+[data-theme="light"] .image-preview__thumb {
+  border-radius: var(--radius);
+}
+
+[data-theme="light"] .image-preview__thumb:not(.image-preview__thumb--doc) {
+  box-shadow: var(--edge);
+}
+
+[data-theme="light"] .image-preview__thumb--doc .image-preview__remove {
+  background: transparent;
+}
+
+[data-theme="light"] .image-preview__thumb--doc .image-preview__remove:hover {
+  background: var(--cell);
 }
 </style>
