@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from typing import ClassVar
+from urllib.parse import urlparse
 
-from services.llm_clients.openai_compatible import OpenAICompatibleClient
+from services.llm_clients.openai_compatible import OpenAICompatibleClient, VideoUpload
 
 _REGIONS: tuple[tuple[str, str], ...] = (
     ('API', 'https://api.stepfun.ai/v1'),
@@ -21,3 +22,9 @@ class StepFunClient(OpenAICompatibleClient):
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()
+
+    def _video_upload(self) -> VideoUpload | None:
+        host = str(self._config.get('host') or self.DEFAULT_BASE_URL)
+        if urlparse(host).path.startswith('/step_plan'):
+            return None
+        return VideoUpload('storage', 'stepfile')

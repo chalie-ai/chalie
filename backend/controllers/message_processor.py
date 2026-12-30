@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import base64
 import html
 import json
 import logging
@@ -71,6 +70,7 @@ from services.compaction_service import CompactionService
 from services.database import Database
 from services.dispatch_service import DispatchService
 from services.gist_service import GistService
+from services.llm_clients import media
 from services.message_queue_service import MessageQueueService
 from services.prompt_service import PromptService
 from services.provider_cache_service import ProviderCacheService
@@ -127,12 +127,12 @@ _DROPPED = {
 }
 
 
-def _kind(payload: dict[str, str]) -> str:
-    return "video" if str(payload.get("mime_type", "")).startswith("video/") else "image"
+def _kind(payload: dict[str, object]) -> str:
+    return "video" if media.is_video(payload) else "image"
 
 
 def _entry_kind(payload: object) -> str:
-    return _kind(cast("dict[str, str]", payload))
+    return _kind(cast("dict[str, object]", payload))
 
 
 def _mark_dropped(content: str, entries: list[tuple[str, str]], limit: int) -> str:
@@ -238,7 +238,7 @@ class MessageProcessor:
         self._re_asks: int = 0
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
-        self._pending_images: list[tuple[str, dict[str, str]]] = []
+        self._pending_images: list[tuple[str, dict[str, object]]] = []
         self._media_calls: dict[str, int] = {}
         self._answered_through = 0
         self._turn_image_limit: int | None = None
@@ -1132,7 +1132,7 @@ class MessageProcessor:
                 + self.skill_pointers
                 + self.attachment_block
             )
-            images: list[dict[str, str]] = []
+            images: list[dict[str, object]] = []
             labels: list[str] = []
             image = self.prompt_service.image()
             if image is not None:
@@ -1220,9 +1220,7 @@ class MessageProcessor:
         self._follow_ons.append((name, params))
 
     def attach_image(self, label: str, path: str, mime_type: str, call_id: int | None) -> None:
-        with open(path, "rb") as fh:
-            data = base64.b64encode(fh.read()).decode()
-        self._pending_images.append((label, {"data": data, "mime_type": mime_type}))
+        self._pending_images.append((label, media.from_path(path, mime_type)))
         if call_id is not None:
             self._media_calls[label] = call_id
 

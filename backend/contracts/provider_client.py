@@ -48,3 +48,6 @@ class ProviderClient(Protocol):
 
     def get_context_limit(self) -> int | None:
         ...
+
+    def delete_upload(self, file_id: str) -> None:
+        ...

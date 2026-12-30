@@ -9,7 +9,8 @@ from uuid import uuid4
 import httpx
 
 if TYPE_CHECKING:
-    from typing import Protocol, TypedDict
+    from collections.abc import Callable
+    from typing import IO, Protocol, TypedDict
 
     class _GenCfg(TypedDict, total=False):
         system_instruction: str
@@ -34,8 +35,23 @@ if TYPE_CHECKING:
         def generate_content(self, **kwargs: object) -> "_GenResponse": ...
         def get(self, *, model: str) -> "_ModelInfo": ...
 
+    class _FileStatus(Protocol):
+        message: "str | None"
+
+    class _GenaiFile(Protocol):
+        name: str
+        uri: str
+        state: object
+        error: "_FileStatus | None"
+
+    class _GenaiFiles(Protocol):
+        def upload(self, *, file: "IO[bytes]", config: dict[str, object]) -> "_GenaiFile": ...
+        def get(self, *, name: str) -> "_GenaiFile": ...
+        def delete(self, *, name: str) -> object: ...
+
     class _GenaiClient(Protocol):
         models: _GenaiModels
+        files: _GenaiFiles
 
     class _ModelInfo(Protocol):
         input_token_limit: "int | None"
@@ -69,6 +85,7 @@ from exceptions import (
     ProviderResponseError,
     RateLimitError,
 )
+from services.llm_clients import media
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
@@ -80,6 +97,7 @@ from services.llm_clients.thinking_map import (
     GEMINI_RETRYABLE_THINKING_LEVELS,
     GEMINI_THINKING_BUDGETS,
 )
+from services.llm_clients.uploads import CallUploads
 from services.provider_api import (
     ProviderApiRequest,
     ProviderApiResponse,
@@ -88,6 +106,9 @@ from services.provider_api import (
 )
 
 logger = logging.getLogger(__name__)
+
+_FILE_POLL_S = 5.0
+
 
 def _gemini_tool_response(msg: dict[str, object]) -> dict[str, object]:
     return {
@@ -110,16 +131,25 @@ def _gemini_assistant_parts(msg: dict[str, object]) -> dict[str, object]:
     return {"role": "model", "parts": parts}
 
 
-def _gemini_plain_parts(msg: dict[str, object], role: str) -> dict[str, object]:
+def _gemini_plain_parts(
+    msg: dict[str, object], role: str,
+    upload_video: "Callable[[dict[str, object]], dict[str, object]]",
+) -> dict[str, object]:
     parts: list[dict[str, object]] = [{"text": msg.get('content', '')}]
     for img in cast(list[dict[str, object]], msg.get('images') or []):
-        parts.append({
-            "inline_data": {"mime_type": img['mime_type'], "data": img['data']},
-        })
+        if media.is_video(img):
+            parts.append(upload_video(img))
+        else:
+            parts.append({
+                "inline_data": {"mime_type": img['mime_type'], "data": img['data']},
+            })
     return {"role": role, "parts": parts}
 
 
-def _gemini_convert_messages(messages: list[dict[str, object]]) -> list[dict[str, object]]:
+def _gemini_convert_messages(
+    messages: list[dict[str, object]],
+    upload_video: "Callable[[dict[str, object]], dict[str, object]]",
+) -> list[dict[str, object]]:
     result: list[dict[str, object]] = []
     for index, msg in enumerate(messages):
         role = "model" if msg['role'] == 'assistant' else cast(str, msg['role'])
@@ -134,7 +164,7 @@ def _gemini_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
         elif msg['role'] == 'assistant' and msg.get('tool_calls'):
             result.append(_gemini_assistant_parts(msg))
         else:
-            result.append(_gemini_plain_parts(msg, role))
+            result.append(_gemini_plain_parts(msg, role, upload_video))
     return result
 
 
@@ -285,9 +315,15 @@ class GeminiClient(ProviderClient):
         self.model: str = cast(str, config.get('model', 'gemini-2.5-flash'))
         self._format: str = cast(str, config.get('format', 'text'))
         self._abort = SocketAbort()
+        self._uploads = CallUploads(config)
 
     def abort(self) -> None:
         self._abort.abort()
+
+    def delete_upload(self, file_id: str) -> None:
+        genai = self._get_sdk()
+        with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
+            self._get_client(genai, http).files.delete(name=file_id)
 
     def _get_sdk(self) -> "_Genai":
         try:
@@ -442,6 +478,32 @@ class GeminiClient(ProviderClient):
 
         return False, None, None
 
+    def _upload_video(self, client: "_GenaiClient", img: dict[str, object], files: list["_GenaiFile"]) -> dict[str, object]:
+        mime = cast(str, img['mime_type'])
+        handle = cast("IO[bytes]", img['file'])
+        handle.seek(0)
+        try:
+            file = client.files.upload(file=handle, config={"mime_type": mime})
+        except Exception as exc:
+            self._classify_and_raise(exc, {})
+            raise
+        self._uploads.add(file.name)
+        files.append(file)
+        return {"file_data": {"file_uri": file.uri, "mime_type": mime}}
+
+    def _await_file(self, client: "_GenaiClient", file: "_GenaiFile") -> None:
+        while file.state == 'PROCESSING':
+            self._abort.wait(_FILE_POLL_S)
+            try:
+                file = client.files.get(name=file.name)
+            except Exception as exc:
+                self._classify_and_raise(exc, {})
+                raise
+        if file.state != 'ACTIVE':
+            error = file.error
+            message = error.message if error is not None and error.message else str(error or file.state)
+            raise ProviderResponseError(message, response_code=422, provider='gemini')
+
     def _generate_with_fallback(self, client: "_GenaiClient", genai: "_Genai", contents: object, gen_cfg: "_GenCfg") -> object:
         try:
             return client.models.generate_content(
@@ -453,54 +515,36 @@ class GeminiClient(ProviderClient):
             do_retry, retry_budget, retry_level = self._classify_and_raise(exc, gen_cfg)
             if not do_retry:
                 raise
-            if retry_budget is not None or retry_level is not None:
-                retry_cfg = dict(gen_cfg)
-                if retry_budget is not None:
-                    retry_cfg['thinking_config'] = genai.types.ThinkingConfig(
-                        thinking_budget=retry_budget, include_thoughts=True,
-                    )
-                    logger.info(
-                        "[THINKING] provider=gemini model=%s — retried with budget=%d",
-                        self.model, retry_budget,
-                    )
-                else:
-                    retry_cfg['thinking_config'] = genai.types.ThinkingConfig(
-                        thinking_level=retry_level, include_thoughts=True,
-                    )
-                    logger.info(
-                        "[THINKING] provider=gemini model=%s — retried with thinking_level=%s",
-                        self.model, retry_level,
-                    )
-                try:
-                    return client.models.generate_content(
-                        model=self.model,
-                        contents=contents,
-                        config=genai.types.GenerateContentConfig(**retry_cfg),
-                    )
-                except Exception as retry_exc:
-                    retry_str = str(retry_exc).lower()
-                    if 'thinking' not in retry_str and 'unsupported' not in retry_str:
-                        raise
-                    logger.info(
-                        "[THINKING] fallback thinking config rejected by provider=gemini model=%s — retried without",
-                        self.model,
-                    )
-            fallback = {k: v for k, v in gen_cfg.items() if k != 'thinking_config'}
-            return client.models.generate_content(
-                model=self.model,
-                contents=contents,
-                config=genai.types.GenerateContentConfig(**fallback),
+            fallback = gen_cfg.copy()
+            fallback.pop('thinking_config', None)
+            if retry_budget is not None:
+                fallback['thinking_config'] = genai.types.ThinkingConfig(
+                    thinking_budget=retry_budget, include_thoughts=True,
+                )
+            elif retry_level is not None:
+                fallback['thinking_config'] = genai.types.ThinkingConfig(
+                    thinking_level=retry_level, include_thoughts=True,
+                )
+            logger.info(
+                "[THINKING] provider=gemini model=%s — retried with budget=%s level=%s",
+                self.model, retry_budget, retry_level,
             )
+            return self._generate_with_fallback(client, genai, contents, fallback)
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         genai = self._get_sdk()
         start = time.time()
 
-        contents = _gemini_convert_messages(dto.messages)
-        gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
-
-        with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
-            response = self._generate_with_fallback(self._get_client(genai, http), genai, contents, gen_cfg)
+        with self._uploads, httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
+            client = self._get_client(genai, http)
+            files: list["_GenaiFile"] = []
+            contents = _gemini_convert_messages(
+                dto.messages, lambda img: self._upload_video(client, img, files),
+            )
+            for file in files:
+                self._await_file(client, file)
+            gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
+            response = self._generate_with_fallback(client, genai, contents, gen_cfg)
         latency_ms = int((time.time() - start) * 1000)
         text, tool_calls, finish_reason, thinking_block = self._parse_response(cast("_GenResponse", response))
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from services.llm_clients import media
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
 
 
@@ -17,5 +18,5 @@ class VercelClient(OpenAICompatibleClient):
         mime = str(img['mime_type'])
         return {
             "type": "file",
-            "file": {"filename": "video", "file_data": f"data:{mime};base64,{img['data']}"},
+            "file": {"filename": "video", "file_data": f"data:{mime};base64,{media.encoded(img)}"},
         }

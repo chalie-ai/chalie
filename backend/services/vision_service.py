@@ -1,6 +1,5 @@
-import base64
 import logging
-from typing import List, Optional, Dict, Tuple, cast
+from typing import List, Optional, Dict
 
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
@@ -26,22 +25,19 @@ def build_vision_config(provider: Dict[str, object]) -> Dict[str, object]:
     return config
 
 
-def send_images_with_config(config: Dict[str, object], images: List[Tuple[bytes, str]],
+def send_images_with_config(config: Dict[str, object], images: List[Dict[str, object]],
                             prompt: str) -> Optional[str]:
     from services.provider_api import ProviderApiRequest  # noqa: PLC0415
     from services.provider_service import ProviderService  # noqa: PLC0415
 
-    message = {
+    message: Dict[str, object] = {
         'role': 'user',
         'content': prompt,
-        'images': [
-            {'data': base64.b64encode(data).decode('ascii'), 'mime_type': mime_type}
-            for data, mime_type in images
-        ],
+        'images': images,
     }
     dto = ProviderApiRequest(
         system=_VISION_SYSTEM,
-        messages=[cast(dict[str, object], message)],
+        messages=[message],
         type=ProviderType.VISION,
         thinking_mode=ThinkingLevel.NONE,
         cache_prefix=False,

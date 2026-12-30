@@ -4,6 +4,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
+from services.llm_clients import media
 from services.log_utils import safe
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,7 @@ def probe_provider(provider: Dict[str, object]) -> bool:
         asset_path = FileMapperService.get_backend_path('vision', 'vision-test.png')
         with open(asset_path, 'rb') as fh:
             image_bytes = fh.read()
+        payload = media.from_bytes(image_bytes, 'image/png')
         config = vision_service.build_vision_config(provider)
         name = safe(provider.get('name'))
         replies: List[Optional[str]] = [None] * len(PROBE_QUESTIONS)
@@ -75,7 +77,7 @@ def probe_provider(provider: Dict[str, object]) -> bool:
             futures = {
                 pool.submit(
                     vision_service.send_images_with_config,
-                    config, [(image_bytes, 'image/png')], prompt,
+                    config, [payload], prompt,
                 ): index
                 for index, (prompt, _) in enumerate(PROBE_QUESTIONS)
             }
@@ -121,14 +123,14 @@ _IMAGE_COUNT_PROMPT = (
 )
 
 
-def _solid_colour_images() -> List[Tuple[bytes, str]]:
+def _solid_colour_images() -> List[Dict[str, object]]:
     from PIL import Image
 
-    images: List[Tuple[bytes, str]] = []
+    images: List[Dict[str, object]] = []
     for rgb in _PROBE_IMAGE_COLOURS:
         buffer = io.BytesIO()
         Image.new('RGB', (_PROBE_IMAGE_SIZE, _PROBE_IMAGE_SIZE), rgb).save(buffer, format='PNG')
-        images.append((buffer.getvalue(), 'image/png'))
+        images.append(media.from_bytes(buffer.getvalue(), 'image/png'))
     return images
 
 
@@ -194,11 +196,9 @@ def probe_video_limit(provider: Dict[str, object]) -> int:
         from services import vision_service
 
         asset_path = FileMapperService.get_backend_path('vision', 'video-test.mp4')
-        with open(asset_path, 'rb') as fh:
-            clip_bytes = fh.read()
         config = vision_service.build_vision_config(provider)
         name = safe(provider.get('name'))
-        clip: Tuple[bytes, str] = (clip_bytes, 'video/mp4')
+        clip = media.from_path(str(asset_path), 'video/mp4')
         try:
             reply = vision_service.send_images_with_config(
                 config, [clip], _VIDEO_COLOUR_PROMPT,

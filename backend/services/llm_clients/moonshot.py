@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from typing import ClassVar
+from urllib.parse import urlparse
 
 from configs.enums.thinking_level import ThinkingLevel
-from services.llm_clients.openai_compatible import OpenAICompatibleClient
+from services.llm_clients.openai_compatible import OpenAICompatibleClient, VideoUpload
 from services.llm_clients.thinking_map import MOONSHOT_REASONING_EFFORTS
 
 _REGIONS: tuple[tuple[str, str], ...] = (
@@ -25,3 +26,9 @@ class MoonshotClient(OpenAICompatibleClient):
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
     REASONING_EFFORTS: ClassVar[dict[ThinkingLevel, str]] = MOONSHOT_REASONING_EFFORTS
+
+    def _video_upload(self) -> VideoUpload | None:
+        host = str(self._config.get('host') or self.DEFAULT_BASE_URL)
+        if urlparse(host).path.startswith('/coding'):
+            return None
+        return VideoUpload('video', 'ms')

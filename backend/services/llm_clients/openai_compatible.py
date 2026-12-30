@@ -4,13 +4,14 @@ import hashlib
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Callable, ClassVar, Optional, Sequence, TypeAlias, cast
+from typing import TYPE_CHECKING, Callable, ClassVar, IO, NamedTuple, Optional, Sequence, TypeAlias, cast
 
 if TYPE_CHECKING:
     from typing import Protocol
 
     import openai as _openai_mod
     from openai.types.chat import ChatCompletion as _ChatCompletion
+    from openai.types.file_purpose import FilePurpose as _FilePurpose
 
     _Msg = dict[str, object]
 
@@ -35,6 +36,7 @@ from exceptions import (
     RateLimitError,
     VideoNotAccepted,
 )
+from services.llm_clients import media
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
@@ -44,6 +46,7 @@ from services.llm_clients.thinking_map import (
     OPENAI_NONE_FALLBACK_EFFORT,
     OPENAI_REASONING_EFFORTS,
 )
+from services.llm_clients.uploads import CallUploads
 from services.llm_log_service import LlmLogService
 from services.provider_api import (
     ProviderApiRequest,
@@ -61,6 +64,12 @@ _APP_TITLE = "Chalie"
 _UNAUTHENTICATED_PLACEHOLDER_KEY = "EMPTY"
 
 _COMPLETION_USAGE: TypeAlias = "_openai_mod.types.CompletionUsage"
+
+
+class VideoUpload(NamedTuple):
+    purpose: str
+    scheme: str
+
 
 def _as_dict(entry: object) -> dict[str, object]:
     if isinstance(entry, dict):
@@ -248,9 +257,14 @@ class OpenAICompatibleClient(ProviderClient):
         self.model: str = cast(str, config.get('model', ''))
         self.platform: str = cast(str, config.get('platform', self.PLATFORM))
         self._abort = SocketAbort()
+        self._uploads = CallUploads(config)
 
     def abort(self) -> None:
         self._abort.abort()
+
+    def delete_upload(self, file_id: str) -> None:
+        with self._get_client() as client:
+            client.files.delete(file_id)
 
     def _api_key(self) -> str:
         from services.llm_service import _resolve_api_key  # noqa: PLC0415
@@ -287,12 +301,34 @@ class OpenAICompatibleClient(ProviderClient):
             )
         return effort
 
+    def _video_upload(self) -> VideoUpload | None:
+        return None
+
     def _video_block(self, img: "_Msg") -> "_Msg":
         mime = cast(str, img['mime_type'])
-        return {
-            "type": "video_url",
-            "video_url": {"url": f"data:{mime};base64,{img['data']}"},
-        }
+        upload = self._video_upload()
+        if upload is None:
+            return {
+                "type": "video_url",
+                "video_url": {"url": f"data:{mime};base64,{media.encoded(img)}"},
+            }
+        return {"type": "video_url", "video_url": {"url": self._upload_video(img, mime, upload)}}
+
+    def _upload_video(self, img: "_Msg", mime: str, upload: VideoUpload) -> str:
+        import openai as openai_mod  # noqa: PLC0415
+
+        handle = cast(IO[bytes], img['file'])
+        handle.seek(0)
+        try:
+            with self._get_client() as client:
+                uploaded = client.files.create(
+                    file=(media.upload_name(img), handle, mime),
+                    purpose=cast("_FilePurpose", upload.purpose),
+                )
+        except openai_mod.APIError as exc:
+            raise self._map_provider_error(exc) from exc
+        self._uploads.add(uploaded.id)
+        return f"{upload.scheme}://{uploaded.id}"
 
     def _build_openai_tools(self, tools: "list[_Msg]") -> "list[_Msg]":
         return [
@@ -356,15 +392,25 @@ class OpenAICompatibleClient(ProviderClient):
     def _extra_create_kwargs(self, system: str) -> dict[str, object]:
         return {}
 
+    def _map_provider_error(self, exc: BaseException) -> ProviderResponseError:
+        import openai as openai_mod  # noqa: PLC0415
+
+        if isinstance(exc, openai_mod.RateLimitError):
+            return RateLimitError(
+                str(exc), provider=self._rate_limit_provider(), retry_after_s=retry_after_from_exc(exc),
+            )
+        return ProviderResponseError(
+            str(exc), response_code=getattr(exc, 'status_code', 0), provider=self.PLATFORM,
+            retry_after_s=retry_after_from_exc(exc),
+        )
+
     def _invoke_create(self, client: "_openai_mod.OpenAI", create_kwargs: dict[str, object]) -> object:
         import openai as openai_mod  # noqa: PLC0415
         create = self._create_callable(client)
         try:
             return create(**create_kwargs)
         except openai_mod.RateLimitError as exc:
-            raise RateLimitError(
-                str(exc), provider=self._rate_limit_provider(), retry_after_s=retry_after_from_exc(exc),
-            ) from exc
+            raise self._map_provider_error(exc) from exc
         except (openai_mod.BadRequestError, openai_mod.APIError) as exc:
             err_body = getattr(exc, 'body', None) or {}
             err_code = (err_body.get('error') or {}).get('code', '') if isinstance(err_body, dict) else ''
@@ -380,44 +426,23 @@ class OpenAICompatibleClient(ProviderClient):
                 ) from exc
             if self._thinking_rejected(exc, create_kwargs):
                 effort = self._effort_of(create_kwargs)
+                fallback = self._without_thinking_keys(create_kwargs)
                 if effort == 'none':
                     logger.info(
                         "[THINKING] native flag %r rejected by provider=%s model=%s — retried with minimal",
                         effort, self.PLATFORM, self.model,
                     )
-                    fallback1 = self._with_effort(
-                        self._without_thinking_keys(create_kwargs), OPENAI_NONE_FALLBACK_EFFORT,
-                    )
-                    try:
-                        return create(**fallback1)
-                    except Exception as retry_exc:
-                        if self._thinking_rejected(retry_exc, fallback1):
-                            logger.info(
-                                "[THINKING] native flag %r rejected by provider=%s model=%s — retried without",
-                                OPENAI_NONE_FALLBACK_EFFORT, self.PLATFORM, self.model,
-                            )
-                            fallback2 = self._without_thinking_keys(create_kwargs)
-                            return create(**fallback2)
-                        raise
+                    fallback = self._with_effort(fallback, OPENAI_NONE_FALLBACK_EFFORT)
                 else:
                     logger.warning(
                         "[THINKING] native flag %r rejected by provider=%s model=%s — "
                         "retried without, so this call ran at the vendor default",
                         effort, self.PLATFORM, self.model,
                     )
-                    fallback = self._without_thinking_keys(create_kwargs)
-                    return create(**fallback)
-            status = getattr(exc, 'status_code', 0)
-            raise ProviderResponseError(
-                str(exc), response_code=status, provider=self.PLATFORM,
-                retry_after_s=retry_after_from_exc(exc),
-            ) from exc
+                return self._invoke_create(client, fallback)
+            raise self._map_provider_error(exc) from exc
 
-    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        from services.llm_service import _strip_think_blocks  # noqa: PLC0415
-
-        start = time.time()
-
+    def _build_create_kwargs(self, dto: ProviderApiRequest) -> dict[str, object]:
         api_messages = [
             {key: value for key, value in message.items() if key not in self.DROPPED_MESSAGE_FIELDS}
             for message in _openai_convert_messages(dto.messages, self._video_block)
@@ -442,9 +467,17 @@ class OpenAICompatibleClient(ProviderClient):
         if extra_body:
             create_kwargs['extra_body'] = extra_body
         create_kwargs.update(self._extra_create_kwargs(dto.system))
+        return create_kwargs
 
-        with self._get_client() as client:
-            response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
+    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
+        from services.llm_service import _strip_think_blocks  # noqa: PLC0415
+
+        start = time.time()
+
+        with self._uploads:
+            create_kwargs = self._build_create_kwargs(dto)
+            with self._get_client() as client:
+                response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
         latency_ms = int((time.time() - start) * 1000)
 
         msg = response.choices[0].message
