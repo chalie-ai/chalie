@@ -4,12 +4,14 @@ import { ConfigType, LoadingSkeleton, useAsksStore } from '@chalie/shared';
 import type { InlineAsk } from '@chalie/shared';
 import type { ConversationMessage } from '../../api/conversation';
 import { liveTrailsFor } from '../../utils/liveActTrail';
+import { openedPages } from '../../utils/openedPages';
 import { didWork, hasReply, mergeWork, showsWork } from '../../utils/turnSteps';
 import { visionCallsByMessage } from '../../utils/visionCalls';
 import UserBubble from './UserBubble.vue';
 import ChalieBubble from './ChalieBubble.vue';
 import ActivityLine from './ActivityLine.vue';
 import BubbleFooter from './BubbleFooter.vue';
+import SourcesCard from './SourcesCard.vue';
 import type { CompactionNote } from '../../stores/compaction';
 import { useTurnsStore } from '../../stores/turns';
 
@@ -77,13 +79,19 @@ interface FooterRow {
   durationMs: number | null;
 }
 
+interface SourcesRow {
+  kind: 'sources';
+  key: string;
+  pages: string[];
+}
+
 interface NoteRow {
   kind: 'note';
   key: string;
   tokensSaved: number;
 }
 
-type DisplayRow = MsgRow | ActivityRow | FooterRow | NoteRow;
+type DisplayRow = MsgRow | ActivityRow | FooterRow | SourcesRow | NoteRow;
 
 function rowMessageId(row: DisplayRow): number | null {
   return (row.kind === 'msg' || row.kind === 'footer' || row.kind === 'activity') && row.message
@@ -128,10 +136,14 @@ const displayRows = computed<DisplayRow[]>(() => {
   let start = '';
   let worked = false;
   let run: { at: number; row: MsgRow | ActivityRow; steps: ConversationMessage[] } | undefined;
+  const pages = new Set<string>();
+
+  const closingRows = (footer: FooterRow): DisplayRow[] =>
+    pages.size ? [{ kind: 'sources', key: `sources-${footer.message.id}`, pages: [...pages] }, footer] : [footer];
 
   const flush = (open: boolean): void => {
     const closing = lastText ?? last;
-    if (!settled && !open && closing) body.splice(closing.at, 0, closing.footer);
+    if (!settled && !open && closing) body.splice(closing.at, 0, ...closingRows(closing.footer));
     rows.push(...body);
   };
 
@@ -152,9 +164,11 @@ const displayRows = computed<DisplayRow[]>(() => {
         settled = worked = false;
         last = lastText = undefined;
         start = message.created_at;
+        pages.clear();
       }
       continue;
     }
+    for (const url of openedPages(calls)) pages.add(url);
     const live = !activity.message && kept.length < calls.length;
     const work = live || didWork(message);
     const reply = hasReply(message);
@@ -179,7 +193,8 @@ const displayRows = computed<DisplayRow[]>(() => {
     last = { at: body.length, footer };
     if (reply) lastText = last;
     if (message.settled) {
-      body.push(footer);
+      body.push(...closingRows(footer));
+      pages.clear();
       run = undefined;
       settled = true;
       worked = false;
@@ -256,6 +271,8 @@ const showCrashNote = computed<boolean>(() =>
         :message="(ar.row as FooterRow).message"
         :duration-ms="(ar.row as FooterRow).durationMs"
       />
+
+      <SourcesCard v-else-if="ar.row.kind === 'sources'" :pages="(ar.row as SourcesRow).pages" />
 
       <UserBubble
         v-else-if="ar.role === 'user'"

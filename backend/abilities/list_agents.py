@@ -38,7 +38,7 @@ class ListAgentsAbility(AgentAbility[ListAgentsParams]):
             "are any of my background agents still working?",
             "show me the subagents in progress",
             "what agents have I spawned that haven't finished?",
-            "find the agent_id of the running web search",
+            "find the agent_id of the running browser task",
         ]
 
     def get_parameters(self) -> dict[str, object]:

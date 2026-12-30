@@ -6,26 +6,6 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-"""StopSubagentAbility — stop a subagent the chat spawned.
-
-A stop always ends the subagent cancelled, whatever its status. It is one
-``BEGIN IMMEDIATE`` transaction, the kind every
-:meth:`MessageProcessor.deliver` and :meth:`MessageProcessor.drain` also
-takes, so a message another thread of the chat sends the subagent, and a turn
-of its that a message opens, land wholly before or wholly after it: every
-message still queued for it is deleted, so none can open a turn of its, and
-its status is read and acted on in the same transaction. A working one has
-its turn stamped cancelled by :meth:`TurnExecutionService.stamp_cancelled`,
-the writes of the one cancel path, with :data:`STOP_REASON_PARENT_STOPPED`
-as when the caller's own stop reaches it: the chat asked for the stop, so no
-"was stopped" reply comes back to it. Once the stop commits,
-:meth:`TurnExecutionService.propagate_cancel` sends the frames and stops
-every subagent the stopped one spawned. One running with no turn open yet —
-its spawn before its execution opens — raises, and the whole stop rolls
-back. One that already ended is moved to cancelled
-(:meth:`AgentService.cancel`), and the panel is told once that commits.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
@@ -65,7 +45,7 @@ class StopSubagentAbility(AgentAbility[AgentIdParams]):
         return [
             "stop the subagent, I don't need it anymore",
             "cancel agent 4",
-            "kill the background web search",
+            "kill the background browser task",
             "stop the code agent before it changes anything else",
             "never mind, call off that subtask",
             "abort the browsing agent",
@@ -75,7 +55,6 @@ class StopSubagentAbility(AgentAbility[AgentIdParams]):
         return self._PARAMETERS
 
     def run(self, params: AgentIdParams) -> ToolResult:
-        # Lazy: the service reaches the channel configs, which load this module.
         from services.turn_execution_service import (  # noqa: PLC0415
             STOP_REASON_PARENT_STOPPED,
             TurnExecutionService,
@@ -96,8 +75,6 @@ class StopSubagentAbility(AgentAbility[AgentIdParams]):
                     current.channel, current.turn_id, STOP_REASON_PARENT_STOPPED,
                 )
                 if stamped is None:
-                    # Running with no open execution to stamp, as a spawn is
-                    # before its execution opens: the whole stop rolls back.
                     raise RuntimeError(f"{self.NAME}: subagent #{params.agent_id} is still running after its stop")
             else:
                 cancelled = AgentService.cancel(agent.agent_id)
