@@ -139,7 +139,7 @@ class ListAbility(Ability[ListParamsBag]):
             ),
         ):
             return ToolResult.err(
-                f"Unknown list params bag: {type(params).__name__}.",
+                f"Unknown {self.NAME} params bag: {type(params).__name__}.",
                 code="unknown-action",
                 valid=_VALID_ACTIONS,
             )

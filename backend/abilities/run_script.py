@@ -15,6 +15,7 @@ from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
+from abilities.write_file import WriteFileAbility
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -39,7 +40,6 @@ class RunScriptAbility(Ability[RunScriptParamsBag]):
 
     def get_summary(self) -> str:
         from abilities.code_agent import CodeAgentAbility  # noqa: PLC0415
-        from abilities.write_file import WriteFileAbility  # noqa: PLC0415
 
         return (
             "Run an existing TypeScript (.ts) file with Deno, with full "
@@ -73,7 +73,7 @@ class RunScriptAbility(Ability[RunScriptParamsBag]):
                 "type": "string",
                 "description": (
                     "Absolute path to the .ts file to run. The file must "
-                    "already exist — create it first with write_file."
+                    f"already exist — create it first with {WriteFileAbility.NAME}."
                 ),
             },
             Keys.args: {
@@ -114,7 +114,7 @@ class RunScriptAbility(Ability[RunScriptParamsBag]):
             return ToolResult.err(
                 f"{params.path} does not exist.",
                 code="not-found",
-                hint="use write_file to create the script first.",
+                hint=f"use {WriteFileAbility.NAME} to create the script first.",
             )
 
         if script_path.suffix != ".ts":

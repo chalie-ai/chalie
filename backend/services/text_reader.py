@@ -4,6 +4,7 @@ import os
 from typing import ClassVar
 from urllib.parse import urlparse
 
+from abilities.vision import VisionAbility
 from exceptions import (
     NoReadableContent,
     NoTextContent,
@@ -91,7 +92,7 @@ class TextReader:
         if is_pdf(resolved) or mime_type == "application/pdf":
             raise SourceIsImage(
                 f"That file is a PDF — {ReadAbility.NAME} cannot read PDFs; "
-                "the vision tool sees them as one tall image."
+                f"the {VisionAbility.NAME} tool sees them as one tall image."
             )
 
         content = extract_text(resolved, mime_type)

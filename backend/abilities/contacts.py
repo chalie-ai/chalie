@@ -91,7 +91,7 @@ class ContactsAbility(Ability[ContactsParamsBag]):
         if isinstance(params, ContactsGetParams):
             return self._get(params)
         return ToolResult.err(
-            f"Unknown contacts params bag: {type(params).__name__}.",
+            f"Unknown {self.NAME} params bag: {type(params).__name__}.",
             code="unknown-action",
             valid=("list", "get"),
         )

@@ -169,7 +169,7 @@ class McpManagerAbility(Ability[McpManagerParamsBag]):
         if isinstance(params, McpManagerDisableParams):
             return self._do_disable(params)
         return ToolResult.err(
-            f"Unknown mcp_manager params bag: {type(params).__name__}.",
+            f"Unknown {self.NAME} params bag: {type(params).__name__}.",
             code="unknown-action",
             valid=("list", "add", "enable", "disable"),
         )

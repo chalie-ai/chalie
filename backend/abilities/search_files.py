@@ -133,7 +133,7 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
         if isinstance(params, SearchFilesGrepParams):
             return self._search("grep", params.query, params.directory, params.page, params.context_lines)
         return ToolResult.err(
-            f"Unknown search_files params bag: {type(params).__name__}.",
+            f"Unknown {self.NAME} params bag: {type(params).__name__}.",
             code="unknown-action",
             valid=("glob", "grep"),
         )

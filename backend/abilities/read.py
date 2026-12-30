@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
+from abilities.vision import VisionAbility
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -35,7 +36,7 @@ class ReadAbility(Ability[ReadParamsBag]):
     def get_summary(self) -> str:
         return (
             "Read text from a local file — DOCX, PPTX, Markdown, or plain text. "
-            "PDFs have no text here: see them with the vision tool."
+            f"PDFs have no text here: see them with the {VisionAbility.NAME} tool."
         )
 
     def get_examples(self) -> list[str]:
@@ -115,8 +116,6 @@ class ReadAbility(Ability[ReadParamsBag]):
         except PermissionError as e:
             return ToolResult.err(str(e), code="no-read-permission", source=source)
         except SourceIsImage as e:
-            from abilities.vision import VisionAbility  # noqa: PLC0415
-
             return ToolResult.err(
                 str(e),
                 code="not-text",

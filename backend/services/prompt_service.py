@@ -12,6 +12,8 @@ from abilities.browser_agent import BrowserAgentAbility
 from abilities.code_agent import CodeAgentAbility
 from abilities.edit_file import EditFileAbility
 from abilities.find_tools import FindToolsAbility
+from abilities.memory_read import MemoryRead
+from abilities.memory_search import MemorySearch
 from abilities.memory_write import MemoryWrite
 from abilities.message_parent import chat_turn, first_turn
 from abilities.pim_agent import PimAgentAbility
@@ -70,7 +72,7 @@ _STAMP_FORMAT = "%a %Y-%m-%d %H:%M"
 
 _MEMORY_POINTER_HEADER = (
     "Memories whose keywords appear in this message "
-    "(memory_read opens one, memory_search finds more):"
+    f"({MemoryRead.NAME} opens one, {MemorySearch.NAME} finds more):"
 )
 
 _SKILL_POINTER_HEADER = (

@@ -171,7 +171,7 @@ class BrowserAbility(Ability[BrowserParamsBag]):
     def run(self, params: BrowserParamsBag) -> ToolResult:
         if not isinstance(params, _Leaf):
             return ToolResult.err(
-                f"Unknown browser params bag: {type(params).__name__}.",
+                f"Unknown {self.NAME} params bag: {type(params).__name__}.",
                 code="unknown-action",
                 valid=tuple(self.ACTION_REQUIRED),
             )
