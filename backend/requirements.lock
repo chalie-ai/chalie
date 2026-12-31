@@ -22,7 +22,6 @@ colorama==0.4.6 ; (platform_machine != 'AMD64' and platform_machine != 'ARM64' a
 courlan==1.4.0
 cryptography==50.0.2
 dateparser==1.5.0
-ddgs==9.16.1
 decorator==5.3.1
 distro==1.9.0
 dlinfo==2.0.0
@@ -92,7 +91,6 @@ pillow==13.0.0
 platformdirs==4.14.5
 pluggy==1.7.0
 pooch==1.9.0
-primp==2.0.1
 protobuf==7.36.2
 pyasn1==0.6.5
 pyasn1-modules==0.4.2
