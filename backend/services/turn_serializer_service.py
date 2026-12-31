@@ -196,24 +196,13 @@ def _critic_reply(call: dict[str, object], child: dict[str, object] | None) -> s
     return None if answer is None else answer.content.strip() or None
 
 
-def _card_segments(
-    calls: list[dict[str, object]], user_id: int, placed: set[int],
-) -> list[dict[str, object]]:
+def _card_segments(calls: list[dict[str, object]], user_id: int) -> list[dict[str, object]]:
     return [
         rich_segment(
             cast("str", c["tool_name"]), cast("int", c["id"]), cast("str", c["created_at"]), None, user_id,
         )
-        for c in latest_per_object(calls, placed)
+        for c in latest_per_object(calls)
     ]
-
-
-def _placed_call_ids(messages: list[dict[str, object]]) -> set[int]:
-    return {
-        cast("int", seg["tool_call_id"])
-        for msg in messages
-        for seg in cast("list[dict[str, object]]", msg.get("segments", []))
-        if seg["type"] == "rich"
-    }
 
 
 def _apply_assistant_fields(msg: dict[str, object], cycle_ids: list[int], user_id: int) -> None:
@@ -287,7 +276,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str], user
             msg["voice_state"] = voice_states.get(cast("int", r['id']))
         messages.append(msg)
 
-    _lead_with_cards(closing, card_calls, user_id, _placed_call_ids(messages))
+    _lead_with_cards(closing, card_calls, user_id)
     return messages
 
 
@@ -304,13 +293,11 @@ def _apply_activity(
         }
 
 
-def _lead_with_cards(
-    closing: dict[str, object] | None, card_calls: list[dict[str, object]], user_id: int, placed: set[int],
-) -> None:
+def _lead_with_cards(closing: dict[str, object] | None, card_calls: list[dict[str, object]], user_id: int) -> None:
     if closing is None:
         return
     segments = cast("list[dict[str, object]]", closing["segments"])
-    closing["segments"] = [*_card_segments(card_calls, user_id, placed), *segments]
+    closing["segments"] = [*_card_segments(card_calls, user_id), *segments]
 
 
 def _bulk_gists(channel: str, turn_ids: list[int]) -> dict[int, str]:

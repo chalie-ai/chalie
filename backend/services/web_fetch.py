@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from itertools import islice
 
 import requests
 
@@ -55,6 +56,14 @@ def fetch_page(
         response.raise_for_status()
         content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
         return response.text, content_type
+
+
+def fetch_first_bytes(url: str, size: int) -> bytes:
+    with requests.get(
+        url, stream=True, timeout=DEFAULT_TIMEOUT, headers=DOWNLOAD
+    ) as response:
+        response.raise_for_status()
+        return b"".join(islice(response.iter_content(chunk_size=1), size))
 
 
 def stream_to_file(

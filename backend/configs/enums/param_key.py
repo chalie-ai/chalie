@@ -54,7 +54,6 @@ class Keys(StrEnum):
     edits = "edits"
     end_line = "end_line"
     entity_id = "entity_id"
-    file_path = "file_path"
     frequency = "frequency"
     glob = "glob"
     goal = "goal"

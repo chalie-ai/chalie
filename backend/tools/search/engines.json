@@ -111,16 +111,6 @@
     "snippet": "image: {murl}"
   },
   {
-    "name": "duckduckgo_images",
-    "category": "images",
-    "request": "",
-    "reply": "ddgs_images",
-    "items": "",
-    "title": "{title}",
-    "url": "{url}",
-    "snippet": "image: {image}"
-  },
-  {
     "name": "openverse",
     "category": "images",
     "request": "https://api.openverse.org/v1/images/?q={query}&page_size=10&format=json",

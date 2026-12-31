@@ -99,12 +99,11 @@ def rich_segment(
     }
 
 
-def latest_per_object(calls: list[dict[str, object]], placed: set[int]) -> list[dict[str, object]]:
+def latest_per_object(calls: list[dict[str, object]]) -> list[dict[str, object]]:
     latest: dict[tuple[str, object], dict[str, object]] = {}
     for call in calls:
         latest[_object_key(call)] = call
-    placed_keys = {_object_key(call) for call in calls if cast("int", call["id"]) in placed}
-    return [call for call in latest.values() if _object_key(call) not in placed_keys]
+    return list(latest.values())
 
 
 def _object_key(call: dict[str, object]) -> tuple[str, object]:
@@ -146,7 +145,7 @@ def _lookup_ability(tool_name: str) -> "Ability | None":
 
 def _takes_synthesis(tool_name: str) -> bool:
     ability = _lookup_ability(tool_name)
-    return ability is not None and bool(ability.CARD_INSTRUCTION)
+    return ability is not None and ability.CARD_SHOWS_TEXT
 
 
 def enrich_payload(tool_name: str, payload: object, user_id: int) -> object:
