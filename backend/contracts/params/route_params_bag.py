@@ -48,7 +48,7 @@ class RouteParamsBag(ParamBag):
         if (
             not isinstance(stop_minutes, list)
             or (stop_minutes and len(stop_minutes) != len(stops))
-            or any(type(item) is not int for item in stop_minutes)
+            or any(type(item) is not int or item < 0 for item in stop_minutes)
         ):
             return ToolResult.err(
                 "'stop_minutes' must be a list of whole minutes.",
