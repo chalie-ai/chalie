@@ -72,13 +72,16 @@ export const useVoiceStore = defineStore('voice', () => {
   }
 
   async function toggleRecording(draft: Draft, deliver: (transcript: string) => void): Promise<void> {
-    if (recorderState.value === 'uploading') return _finishing;
-    if (recorderState.value === 'idle') {
-      _deliver = deliver;
-      recordingIn.value = draft;
-      return supportsNativeDictation() ? _startNative() : _startRecording();
+    if (recorderState.value !== 'idle') return finishRecording();
+    _deliver = deliver;
+    recordingIn.value = draft;
+    return supportsNativeDictation() ? _startNative() : _startRecording();
+  }
+
+  async function finishRecording(): Promise<void> {
+    if (recorderState.value === 'recording') {
+      _finishing = _nativeSession ? _stopNative() : _stopAndUpload();
     }
-    _finishing = _nativeSession ? _stopNative() : _stopAndUpload();
     return _finishing;
   }
 
@@ -318,6 +321,7 @@ export const useVoiceStore = defineStore('voice', () => {
     liveText,
     levels,
     toggleRecording,
+    finishRecording,
     destroyRecorder,
     MAX_RECORD_MS,
   };

@@ -122,7 +122,7 @@ export const useSessionStore = defineStore('session', {
           setTurnWorking(turnId, type, false);
         }
         for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-subtasks-running][data-thread-id][data-type]'))) {
-          this._offlineSubtaskTurns.add(`${el.getAttribute('data-type')}:${el.getAttribute('data-thread-id')}`);
+          this._offlineSubtaskTurns.add(threadKey(Number(el.dataset.threadId), el.dataset.type ?? ConfigType.USER));
         }
         clearDelegateFeeds();
         useVoiceTranscriptsStore().forgetPending();

@@ -145,7 +145,7 @@ watch(showStop, () => {
 
 async function send(): Promise<void> {
   const panel = session.newThreadPanel(props.type);
-  if (dictatingHere.value) await voiceStore.toggleRecording(draft, deliverTranscript);
+  if (dictatingHere.value) await voiceStore.finishRecording();
   if (!hasDraft.value) return;
   textareaRef.value?.focus();
 
@@ -370,9 +370,8 @@ onBeforeUnmount(() => {
     <p v-if="draft.notice" class="input-dock__notice" role="status">{{ draft.notice }}</p>
 
     <ImageAttachStrip
-      v-if="visible"
       :files="files"
-      :can-attach="canAttach"
+      :can-attach="visible && canAttach"
       @add="addFiles"
       @remove="removeFile"
     />

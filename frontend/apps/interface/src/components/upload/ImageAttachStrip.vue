@@ -31,6 +31,7 @@ function onDragLeave(ev: DragEvent): void {
 function onDrop(ev: DragEvent): void {
   ev.preventDefault();
   dragging.value = false;
+  if (!props.canAttach) return;
   const files = ev.dataTransfer?.files;
   if (files?.length) emit('add', files);
 }

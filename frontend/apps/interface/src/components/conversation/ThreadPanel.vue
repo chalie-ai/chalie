@@ -136,7 +136,7 @@ const fetchedParentTitle = ref('');
 
 const parentKey = computed(() => {
   const p = parent.value;
-  return p == null ? '' : `${p.type}:${p.thread_id}`;
+  return p == null ? '' : threadKey(p.thread_id, p.type);
 });
 
 const parentTitle = computed(() => {
