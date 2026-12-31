@@ -11,11 +11,13 @@ from contracts.params.param_bag import ParamBag
 
 @dataclass(frozen=True, slots=True)
 class RouteParamsBag(ParamBag):
-    """``stops`` — list of stop names; ``by`` — transport mode; ``keep_order`` — keep the given order."""
+    """``stops`` — list of stop names; ``by`` — transport mode; ``keep_order`` — keep the given order;
+    ``stop_minutes`` — minutes at each stop."""
 
     stops: list[str]
     by: TravelMode
     keep_order: bool
+    stop_minutes: list[int]
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
@@ -42,4 +44,15 @@ class RouteParamsBag(ParamBag):
         keep_order = cls.bool_default(params, Keys.keep_order, default=False)
         if isinstance(keep_order, ToolResult):
             return keep_order
-        return cls(stops=stops, by=mode, keep_order=keep_order)
+        stop_minutes = params.get(Keys.stop_minutes) or []
+        if (
+            not isinstance(stop_minutes, list)
+            or (stop_minutes and len(stop_minutes) != len(stops))
+            or any(type(item) is not int for item in stop_minutes)
+        ):
+            return ToolResult.err(
+                "'stop_minutes' must be a list of whole minutes.",
+                code="invalid-param",
+                hint="give one number per stop",
+            )
+        return cls(stops=stops, by=mode, keep_order=keep_order, stop_minutes=stop_minutes)

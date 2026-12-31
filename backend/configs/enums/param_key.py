@@ -118,6 +118,7 @@ class Keys(StrEnum):
     start_at = "start_at"
     start_line = "start_line"
     status = "status"
+    stop_minutes = "stop_minutes"
     stops = "stops"
     subject = "subject"
     summary = "summary"

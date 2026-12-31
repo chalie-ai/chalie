@@ -30,7 +30,10 @@ class RouteAbility(Ability[RouteParamsBag]):
     CARD_OBJECT: ClassVar[tuple[str, ...]] = ("id",)
 
     def get_summary(self) -> str:
-        return "Make a route between places. When this tool is called, the route is automatically shown to the user."
+        summary = "Make a route between places."
+        if self.mp is not None and self.mp.config.RENDERS_CARDS:
+            summary += " When this tool is called, the route is automatically shown to the user."
+        return summary
 
     def get_examples(self) -> list[str]:
         return [
@@ -52,6 +55,11 @@ class RouteAbility(Ability[RouteParamsBag]):
                 "type": "array",
                 "items": {"type": "string"},
                 "description": "Place names, such as 'National Gallery, London'. The first is the start and the last is the end. 'here' is the user's location.",
+            },
+            Keys.stop_minutes: {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": "Minutes to spend at each stop, in the same order. The result then gives total_minutes, travel included. If that is more than the user has, cut stops or minutes and call again.",
             },
             Keys.keep_order: {
                 "type": "boolean",
@@ -90,6 +98,8 @@ class RouteAbility(Ability[RouteParamsBag]):
             "distance_m": route.distance_m,
             "minutes": route.minutes,
         }
+        if params.stop_minutes:
+            payload["total_minutes"] = route.minutes + sum(params.stop_minutes)
         if not route.order_found:
             payload["note"] = (
                 "The best order could not be worked out. The stops are in the order given."
