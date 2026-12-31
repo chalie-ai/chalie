@@ -302,7 +302,7 @@ onMounted(async () => {
 
 .policy-seg-btn.active[data-val='ask'] {
   color: var(--ask-text);
-  background: color-mix(in srgb, var(--ask) 22%, transparent);
+  background: var(--ask-fill);
 }
 
 .policy-seg-btn.active[data-val='deny'] {

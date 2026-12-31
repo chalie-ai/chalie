@@ -149,7 +149,6 @@ const effortDisabled = computed(
   () => models.value == null || models.value.length === 0 || !canPick.value,
 );
 const effortStyle = computed(() => ({
-  '--effort-color': `color-mix(in srgb, var(--pink) ${shownIndex.value * 25}%, var(--project-blue))`,
   '--effort-fill': `${shownIndex.value * 25}%`,
 }));
 
