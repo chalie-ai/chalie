@@ -3,7 +3,8 @@ from typing import TypeAlias
 
 import requests
 
-OPEN_DATA_USER_AGENT = "Chalie/1.0 (+https://chalie.ai)"
+from services.llm_service import _APP_URL, _app_user_agent
+
 OPEN_DATA_TIMEOUT_SECONDS = 15
 
 _Json: TypeAlias = (
@@ -25,7 +26,7 @@ def request_open_data(
         url,
         params=params,
         json=json,
-        headers={"User-Agent": OPEN_DATA_USER_AGENT},
+        headers={"User-Agent": f"{_app_user_agent()} (+{_APP_URL})"},
         timeout=timeout,
     )
     if not (read_refusal and response.status_code == 400):

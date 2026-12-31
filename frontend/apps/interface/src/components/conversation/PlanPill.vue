@@ -44,7 +44,7 @@ async function toggleMenu(): Promise<void> {
 </script>
 
 <template>
-  <div ref="wrapRef" class="plan-pill">
+  <div ref="wrapRef" class="plan-pill" @keydown.esc="onMenuKeydown">
     <button
       ref="triggerRef"
       type="button"
@@ -66,7 +66,6 @@ async function toggleMenu(): Promise<void> {
       role="menu"
       aria-label="Plan"
       tabindex="-1"
-      @keydown.esc="onMenuKeydown"
     >
       <div
         v-for="t in tasks"

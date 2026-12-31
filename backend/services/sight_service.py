@@ -1,7 +1,6 @@
 from typing import ClassVar, NotRequired, TypedDict, cast
 
-import requests
-
+from exceptions import MapRequestRefused
 from models.found_places import FoundPlaces
 from models.location import Location
 from models.place import Place
@@ -58,7 +57,7 @@ class SightService:
             request_open_data("GET", cls.WIKIPEDIA_API_URL, params=params),
         )
         if "error" in payload:
-            raise requests.RequestException(payload["error"]["info"])
+            raise MapRequestRefused(payload["error"]["info"])
         query = payload.get("query")
         if query is None:
             return FoundPlaces(places=[])

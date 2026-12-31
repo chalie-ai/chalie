@@ -3,7 +3,7 @@ from typing import ClassVar, NotRequired, TypedDict, cast
 
 import requests
 
-from exceptions import MapRequestRefused
+from exceptions import UnknownPlaceKind
 from models.found_places import FoundPlaces
 from models.location import Location
 from models.place import Place
@@ -108,7 +108,7 @@ class PlaceService:
             ),
         )
         if "features" not in payload:
-            raise MapRequestRefused(f"Photon refused the kind '{kind}'")
+            raise UnknownPlaceKind(kind)
         features = payload["features"]
         details = cls._lookup_details(features)
         fallback_name = kind.replace("_", " ")

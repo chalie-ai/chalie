@@ -3,6 +3,7 @@ import logging
 import requests
 
 from abilities._result import ToolResult
+from exceptions import MapRequestRefused
 from models.location import Location
 from services.place_service import PlaceService
 
@@ -43,7 +44,9 @@ def resolve_places(
     return locations
 
 
-def service_unreachable(service: str, exc: requests.RequestException) -> ToolResult:
+def service_unreachable(
+    service: str, exc: requests.RequestException | MapRequestRefused
+) -> ToolResult:
     logger.warning(f"[PLACES] {service} service did not answer: {exc}")
     return ToolResult.err(
         f"The {service} service did not answer.",

@@ -9,7 +9,7 @@ from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.places_params_bag import PlacesParamsBag
-from exceptions import MapRequestRefused
+from exceptions import MapRequestRefused, UnknownPlaceKind
 from services.place_service import PlaceService
 from services.sight_service import SightService
 
@@ -73,9 +73,9 @@ class PlacesAbility(Ability[PlacesParamsBag]):
                 if params.kind == "sights"
                 else PlaceService.of_kind(params.kind, centre)
             )
-        except requests.RequestException as exc:
+        except (requests.RequestException, MapRequestRefused) as exc:
             return service_unreachable("places", exc)
-        except MapRequestRefused:
+        except UnknownPlaceKind:
             return ToolResult.err(
                 "'kind' must be 'sights' or a kind of place.",
                 code="invalid-kind",

@@ -23,10 +23,10 @@ type RouteStop = RoutePayload['stops'][number];
 
 const props = defineProps<{ payload: RoutePayload }>();
 
-const MODES: Record<RoutePayload['by'], { word: string; google: string }> = {
-  walk: { word: 'walking', google: 'walking' },
-  cycle: { word: 'cycling', google: 'bicycling' },
-  drive: { word: 'driving', google: 'driving' },
+const MODES: Record<RoutePayload['by'], { word: string; apple: string; google: string }> = {
+  walk: { word: 'walking', apple: 'walking', google: 'walking' },
+  cycle: { word: 'cycling', apple: 'cycling', google: 'bicycling' },
+  drive: { word: 'driving', apple: 'driving', google: 'driving' },
 };
 
 const MAX_WAYPOINTS = 9;
@@ -72,7 +72,7 @@ const mapLinks = computed<MapLink[]>(() => {
   appleParams.set('source', coordinates(stops[0]));
   for (const stop of waypoints) appleParams.append('waypoint', coordinates(stop));
   appleParams.set('destination', coordinates(stops[stops.length - 1]));
-  appleParams.set('mode', MODES[props.payload.by].word);
+  appleParams.set('mode', MODES[props.payload.by].apple);
   const links: MapLink[] = [
     { name: 'Apple Maps', url: `https://maps.apple.com/directions?${appleParams.toString()}` },
   ];
@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
       </li>
     </ol>
 
-    <div ref="wrapRef" class="route-card__open">
+    <div ref="wrapRef" class="route-card__open" @keydown="onMenuKeydown">
       <button
         ref="triggerRef"
         type="button"
@@ -250,7 +250,6 @@ onBeforeUnmount(() => {
         class="menu-panel route-card__menu"
         role="menu"
         aria-label="Open in"
-        @keydown="onMenuKeydown"
       >
         <a
           v-for="link in mapLinks"

@@ -42,34 +42,32 @@ class ClientContextService:
         return None
 
     @staticmethod
-    def _unnamed_position(cached: Telemetry, current: Telemetry) -> tuple[float, float] | None:
-        if (position := current.coordinates) is None:
-            return None
-        if cached.coordinates is None or cached.location_name is None or cached.location_name_stale:
-            return position
-        clat, clon = cached.coordinates
-        return position if abs(position[0] - clat) > 0.05 or abs(position[1] - clon) > 0.05 else None
+    def _near(a: tuple[float, float] | None, b: tuple[float, float] | None) -> bool:
+        return a is not None and b is not None and all(abs(x - y) <= 0.05 for x, y in zip(a, b))
 
     def save(self, ctx: dict[str, object], user_id: int) -> None:
         cached = TelemetryService.read(user_id)
         if not ctx.get("location") and cached.location:
             ctx["location"] = cached.location
-        if cached.location_name is not None:
-            ctx["location_name"] = cached.location_name
 
-        position = self._unnamed_position(cached, Telemetry(ctx))
-        if position is not None:
-            ctx["_location_name_stale"] = True
+        position = Telemetry(ctx).coordinates
+        keeps_name = self._near(position, cached.named_coordinates)
+        if keeps_name:
+            ctx["location_name"] = cached.location_name
+            ctx["_named_location"] = cached.as_dict()["_named_location"]
 
         TelemetryService.write(user_id, ctx)
         logging.debug(f"[CLIENT CONTEXT] Saved context, "
                      f"device={cast(dict[str, object], ctx.get('device') or {}).get('class')}")
 
-        if position is not None and (name := self._resolve_location_name(*position)) is not None:
-            latest = TelemetryService.read(user_id)
-            if latest.coordinates == position:
-                TelemetryService.write(user_id, {
-                    **latest.as_dict(),
-                    "location_name": name,
-                    "_location_name_stale": False,
-                })
+        if position is None or keeps_name:
+            return
+
+        name = self._resolve_location_name(*position)
+        latest = TelemetryService.read(user_id)
+        if name is not None and latest.coordinates == position:
+            TelemetryService.write(user_id, {
+                **latest.as_dict(),
+                "location_name": name,
+                "_named_location": latest.location,
+            })

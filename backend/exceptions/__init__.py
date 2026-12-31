@@ -31,6 +31,7 @@ from exceptions.exception import (
     ThreadArchived,
     ThreadQueued,
     UnifiCallFailed,
+    UnknownPlaceKind,
     UnroutedPromptChannel,
     VaultLockedError,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "ThreadArchived",
     "ThreadQueued",
     "UnifiCallFailed",
+    "UnknownPlaceKind",
     "UnroutedPromptChannel",
     "VaultLockedError",
 ]

@@ -18,6 +18,7 @@ export function useMenu() {
   }
 
   function onMenuKeydown(e: KeyboardEvent): void {
+    if (!menuOpen.value) return;
     if (e.key === 'Escape') {
       e.stopPropagation();
       closeMenu();
@@ -28,8 +29,8 @@ export function useMenu() {
     e.preventDefault();
     const items = Array.from(menuRef.value?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
     const at = items.indexOf(document.activeElement as HTMLElement);
-    const step = e.key === 'ArrowDown' ? 1 : -1;
-    items[(at + step + items.length) % items.length]?.focus();
+    const next = e.key === 'ArrowDown' ? (at + 1) % items.length : Math.max(at, 0) - 1;
+    items.at(next)?.focus();
   }
 
   function onDocumentClick(e: MouseEvent): void {

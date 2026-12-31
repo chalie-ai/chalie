@@ -164,7 +164,7 @@ async function createProject(): Promise<void> {
 </script>
 
 <template>
-  <div ref="wrapRef" class="thread-menu">
+  <div ref="wrapRef" class="thread-menu" @keydown="onMenuKeydown">
     <button
       ref="triggerRef"
       type="button"
@@ -185,7 +185,6 @@ async function createProject(): Promise<void> {
       role="menu"
       aria-label="Thread options"
       @click.stop
-      @keydown="onMenuKeydown"
     >
       <template v-if="view === 'main'">
         <button

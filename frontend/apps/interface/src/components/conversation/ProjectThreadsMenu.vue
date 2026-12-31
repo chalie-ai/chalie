@@ -90,7 +90,7 @@ function title(thread: ConversationThread): string {
 </script>
 
 <template>
-  <div ref="wrapRef" class="project-threads">
+  <div ref="wrapRef" class="project-threads" @keydown="onMenuKeydown">
     <button
       ref="triggerRef"
       type="button"
@@ -110,7 +110,6 @@ function title(thread: ConversationThread): string {
       class="menu-panel project-threads__menu"
       role="menu"
       :aria-label="`Threads in ${project.name}`"
-      @keydown="onMenuKeydown"
     >
       <p v-if="loaded && !threads.length" class="project-threads__empty">No threads here.</p>
       <button
