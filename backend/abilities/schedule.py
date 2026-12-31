@@ -3,6 +3,8 @@ from datetime import datetime
 from typing import ClassVar, cast
 
 from abilities._ability import Ability
+from abilities.pim_agent import PimAgentAbility
+from abilities.timer import TimerAbility
 from configs.enums.param_key import Keys
 from abilities._result import ToolResult
 from contracts.params.param_bag import ParamBag
@@ -31,8 +33,6 @@ _COLS: tuple[str, ...] = (
     "enabled", "channel", "created_by_session", "created_at",
 )
 
-_ACTIONS = ("create", "list", "search", "cancel", "update", "enable", "disable")
-
 
 class ScheduleAbility(Ability[ScheduleParamsBag]):
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
@@ -52,9 +52,6 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
     CARD_OBJECT: ClassVar[tuple[str, ...]] = ("record", "id")
 
     def get_summary(self) -> str:
-        from abilities.pim_agent import PimAgentAbility  # noqa: PLC0415
-        from abilities.timer import TimerAbility  # noqa: PLC0415
-
         return (
             "Create, list, cancel, or enable/disable recurring scheduled tasks — a "
             "crontab-driven prompt that wakes Chalie to act on a schedule (produce a "
@@ -93,9 +90,9 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
                     f"The scheduler action to perform. `{NAME}` runs a recurring "
                     "prompt that wakes Chalie to act — it does NOT notify the user. "
                     "To remind the user of an appointment or errand at a time, STOP "
-                    "— use the `pim_agent` tool (it creates a real calendar event) instead. "
+                    f"— use the `{PimAgentAbility.NAME}` tool (it creates a real calendar event) instead. "
                     "For a short ephemeral countdown (e.g. 'set a 5 minute timer', "
-                    "'start a 25 minute focus block'), STOP — call the `timer` tool "
+                    f"'start a 25 minute focus block'), STOP — call the `{TimerAbility.NAME}` tool "
                     f"instead of `{NAME}`."
                 ),
             },
@@ -206,7 +203,7 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
     def run(self, params: ScheduleParamsBag) -> ToolResult:
         mp = self.mp
         if mp is None:
-            raise RuntimeError("schedule.run() dispatched without a bound MessageProcessor")
+            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
         user_id = mp.config.user_id
 
         if isinstance(params, ScheduleCreateParams):
@@ -227,12 +224,7 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
         if isinstance(params, ScheduleDisableParams):
             return _set_enabled(params.item_id, params.message, user_id, enabled=False)
 
-        return ToolResult.err(
-            f"Unknown schedule params bag: {type(params).__name__}.",
-            code="unknown-action",
-            hint="choose one of the valid actions below.",
-            valid=_ACTIONS,
-        )
+        raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
 
 
 def _format_record(
@@ -381,7 +373,7 @@ def _resolve_pending_target(item_id: str, message_query: str, user_id: int) -> t
         return None, ToolResult.err(
             f"No scheduled task matching {message_query!r} found.",
             code="not-found",
-            hint="call schedule with action=list to see what exists.",
+            hint=f"call {ScheduleAbility.NAME} with action=list to see what exists.",
         )
     if len(matches) > 1:
         descriptions = ", ".join(f"'{cast(str, m['message'])[:40]}' (id:{m['id']})" for m in matches)
@@ -418,7 +410,7 @@ def _cancel(target_id: str, message_query: str, user_id: int) -> ToolResult:
             return ToolResult.err(
                 f"Item {item_id} not found.",
                 code="not-found",
-                hint="call schedule with action=list to see items.",
+                hint=f"call {ScheduleAbility.NAME} with action=list to see items.",
             )
 
         logger.info(f"{LOG_PREFIX} Cancelled {item_id}")
@@ -446,7 +438,7 @@ def _set_enabled(target_id: str, message_query: str, user_id: int, *, enabled: b
             return ToolResult.err(
                 f"Item {item_id} not found.",
                 code="not-found",
-                hint="call schedule with action=list to see items.",
+                hint=f"call {ScheduleAbility.NAME} with action=list to see items.",
             )
 
         logger.info(f"{LOG_PREFIX} {verb.capitalize()}d {item_id}")

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._capability import CapabilityAbility
 from abilities._result import ToolResult
+from abilities.text_to_speech import TextToSpeechAbility
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.capability_params_bag import CapabilityParamsBag
@@ -38,7 +39,7 @@ class TelegramAbility(CapabilityAbility):
             "Plain text; long messages are split into several. When you need the "
             "user's answer to carry on, set wait_for_reply: the call then waits "
             "until they reply, with no time limit, and returns their reply. "
-            "You can also send a voice note: make one with text_to_speech and pass "
+            f"You can also send a voice note: make one with {TextToSpeechAbility.NAME} and pass "
             "its path as audio. Use text where it reads better; a voice note keeps "
             "a back-and-forth flowing."
         )
@@ -76,7 +77,7 @@ class TelegramAbility(CapabilityAbility):
                 "type": "string",
                 "description": (
                     "The full path of an audio file to send as a voice note, such "
-                    "as the path text_to_speech returned. Sent after the text, "
+                    f"as the path {TextToSpeechAbility.NAME} returned. Sent after the text, "
                     "when both are given."
                 ),
             },
@@ -113,7 +114,7 @@ class TelegramAbility(CapabilityAbility):
         if cap is None or self._resolve_action(params) not in self.ACTION_HANDLERS:
             return super().run(params)
         if self.mp is None:
-            raise RuntimeError("the telegram ability needs a bound MessageProcessor to wait for a reply")
+            raise RuntimeError(f"the {self.NAME} ability needs a bound MessageProcessor to wait for a reply")
 
         result = cap.send(message or "", self.mp.turn_execution_service.should_stop, audio=audio or None)
         if "error" in result:
