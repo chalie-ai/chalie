@@ -240,11 +240,6 @@ body {
   align-items: center;
   gap: 8px;
   padding: 4px 2px;
-  border-radius: var(--radius-card);
-}
-
-[data-theme="light"] .input-dock__inner {
-  padding: 4px;
 }
 
 .input-dock__notice {
