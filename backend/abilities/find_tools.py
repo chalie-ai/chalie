@@ -4,6 +4,16 @@ from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
+from abilities.bash import BashAbility
+from abilities.chalie_docs import ChalieDocsAbility
+from abilities.delete import DeleteAbility
+from abilities.make_dir import MakeDirAbility
+from abilities.read import ReadAbility
+from abilities.search import SearchAbility
+from abilities.timer import TimerAbility
+from abilities.weather import WeatherAbility
+from abilities.web_fetch import WebFetchAbility
+from abilities.write_file import WriteFileAbility
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.find_tools_params_bag import FindToolsParamsBag
@@ -37,9 +47,9 @@ class FindToolsAbility(Ability):
     }
 
     _INTRO: ClassVar[str] = (
-        "Use this tool (`find_tools`) to load more tools into context so that you "
+        f"Use this tool (`{NAME}`) to load more tools into context so that you "
         "can perform more actions.\n"
-        "To use the `find_tools` simply supply the list of tool names VERBATIM "
+        f"To use the `{NAME}` simply supply the list of tool names VERBATIM "
         "from the list below in the `query` parameter."
     )
 
@@ -48,20 +58,17 @@ class FindToolsAbility(Ability):
 
     def get_examples(self) -> list[str]:
         from abilities.pim_agent import PimAgentAbility  # noqa: PLC0415
-        from abilities.read import ReadAbility  # noqa: PLC0415
-        from abilities.search import SearchAbility  # noqa: PLC0415
-        from abilities.web_fetch import WebFetchAbility  # noqa: PLC0415
 
         return [
-            'Check the weather — query ["weather"]',
+            f'Check the weather — query ["{WeatherAbility.NAME}"]',
             f'Search the web — query ["{SearchAbility.NAME}"]',
-            'Work with files — query ["write_file", "make_dir", "delete"]',
+            f'Work with files — query ["{WriteFileAbility.NAME}", "{MakeDirAbility.NAME}", "{DeleteAbility.NAME}"]',
             f'Read a file — query ["{ReadAbility.NAME}"]',
             f'Fetch a web page — query ["{WebFetchAbility.NAME}"]',
             f'Email or calendar — query ["{PimAgentAbility.NAME}"]',
-            'Set a timer — query ["timer"]',
-            'Run a shell command — query ["bash"]',
-            'How Chalie works — query ["chalie_docs"]',
+            f'Set a timer — query ["{TimerAbility.NAME}"]',
+            f'Run a shell command — query ["{BashAbility.NAME}"]',
+            f'How Chalie works — query ["{ChalieDocsAbility.NAME}"]',
         ]
 
     def get_search_tooltip(self) -> str:

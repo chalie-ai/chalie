@@ -122,28 +122,8 @@ class ListAbility(Ability[ListParamsBag]):
     def run(self, params: ListParamsBag) -> ToolResult:
         mp = self.mp
         if mp is None:
-            raise RuntimeError("list.run() dispatched without a bound MessageProcessor")
+            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
         user_id = mp.config.user_id
-
-        if not isinstance(
-            params,
-            (
-                ListAllParams,
-                ListCreateParams,
-                ListViewParams,
-                ListAddParams,
-                ListCheckParams,
-                ListRemoveParams,
-                ListClearParams,
-                ListRenameParams,
-                ListDeleteParams,
-            ),
-        ):
-            return ToolResult.err(
-                f"Unknown list params bag: {type(params).__name__}.",
-                code="unknown-action",
-                valid=_VALID_ACTIONS,
-            )
 
         from services.list_service import ListService
 
@@ -165,7 +145,9 @@ class ListAbility(Ability[ListParamsBag]):
             return self._handle_clear(service, user_id, params)
         if isinstance(params, ListRenameParams):
             return self._handle_rename(service, user_id, params)
-        return self._handle_delete(service, user_id, params)
+        if isinstance(params, ListDeleteParams):
+            return self._handle_delete(service, user_id, params)
+        raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
 
     @classmethod
     def enrich_rich_payload(cls, payload: dict[str, object], user_id: int) -> dict[str, object]:

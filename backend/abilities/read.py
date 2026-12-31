@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
+from abilities.vision import VisionAbility
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -14,6 +15,7 @@ from exceptions import (
     NotAFile,
     NotText,
     SourceIsImage,
+    SourceIsPdf,
     SystemPathBlocked,
 )
 from services.text_reader import TextReader
@@ -36,7 +38,7 @@ class ReadAbility(Ability[ReadParamsBag]):
     def get_summary(self) -> str:
         return (
             "Read text from a local file — DOCX, PPTX, Markdown, or plain text. "
-            "PDFs have no text here: see them with the vision tool."
+            f"PDFs have no text here: see them with the {VisionAbility.NAME} tool."
         )
 
     def get_examples(self) -> list[str]:
@@ -116,12 +118,11 @@ class ReadAbility(Ability[ReadParamsBag]):
         except PermissionError as e:
             return ToolResult.err(str(e), code="no-read-permission", source=source)
         except SourceIsImage as e:
-            from abilities.vision import VisionAbility  # noqa: PLC0415
-
-            return ToolResult.err(
-                str(e),
-                code="not-text",
-                hint=f"use the {VisionAbility.NAME} tool to see it",
+            return self._not_text_result(e, reason=f"{self.NAME} cannot see images.", source=source)
+        except SourceIsPdf as e:
+            return self._not_text_result(
+                e,
+                reason=f"{self.NAME} cannot read PDFs; the {VisionAbility.NAME} tool sees them as one tall image.",
                 source=source,
             )
         except NotText as e:
@@ -130,6 +131,14 @@ class ReadAbility(Ability[ReadParamsBag]):
             return ToolResult.err(str(e), code="no-text-content", source=source)
 
         return self._filter_text(text, params, source=source)
+
+    def _not_text_result(self, e: Exception, *, reason: str, source: str) -> ToolResult:
+        return ToolResult.err(
+            f"{e} — {reason}",
+            code="not-text",
+            hint=f"use the {VisionAbility.NAME} tool to see it",
+            source=source,
+        )
 
     def _filter_text(
         self,
