@@ -197,7 +197,7 @@ _VIDEO_COUNT_PROMPT = (
 )
 
 
-def probe_video_limit(provider: Dict[str, object]) -> int:
+def probe_video_limit(provider: Dict[str, object]) -> Optional[int]:
     try:
         from services.file_mapper_service import FileMapperService
         from services import vision_service
@@ -206,15 +206,7 @@ def probe_video_limit(provider: Dict[str, object]) -> int:
         config = vision_service.build_vision_config(provider)
         name = safe(provider.get('name'))
         clip = media.from_path(str(asset_path), 'video/mp4')
-        try:
-            reply = vision_service.send_images_with_config(
-                config, [clip], _VIDEO_COLOUR_PROMPT,
-            )
-        except Exception as exc:
-            logger.warning(
-                "[VisionProbe] name=%s video colour raised: %s", name, safe(str(exc)),
-            )
-            return 0
+        reply = vision_service.send_images_with_config(config, [clip], _VIDEO_COLOUR_PROMPT)
         quality = normalise_answer(reply or '') == 'red green blue'
         logger.info(
             "[VisionProbe] name=%s video colour answer=%r pass=%s",
@@ -227,5 +219,5 @@ def probe_video_limit(provider: Dict[str, object]) -> int:
                 return count
         return 1
     except Exception as exc:
-        logger.warning("[VisionProbe] video limit probe failed: %s", exc)
-        return 0
+        logger.warning("[VisionProbe] name=%s video limit probe failed: %s", safe(provider.get('name')), safe(str(exc)))
+        return None

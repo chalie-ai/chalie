@@ -969,7 +969,7 @@ class MessageProcessor:
 
 
     def _send_with_retry(self, request: ProviderRequest) -> ProviderResponse:
-        attempts = 1 + len(_PROVIDER_RETRY_WAITS_S)
+        attempts = 1 if self._unheard else 1 + len(_PROVIDER_RETRY_WAITS_S)
         attempt = 0
         while True:
             attempt += 1

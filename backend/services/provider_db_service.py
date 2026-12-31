@@ -9,6 +9,7 @@ from models.setting import Setting
 from services.database import Database
 from services.log_utils import safe
 from services.provider_api import DEFAULT_WINDOW_CAP, MAX_CONTEXT_WINDOW
+from services.vision_probe import probe_image_limit, probe_provider, probe_video_limit
 
 logger = logging.getLogger(__name__)
 
@@ -187,7 +188,6 @@ class ProviderDbService:
                 "codex_cli is chat-only" if platform == 'codex_cli' else "no api_key available",
             )
             return _NO_SIGHT
-        from services.vision_probe import probe_image_limit, probe_provider, probe_video_limit
         config: Dict[str, object] = {
             'platform': platform, 'model': model, 'api_key': api_key, 'host': host, 'name': name,
         }
@@ -290,6 +290,8 @@ class ProviderDbService:
                         updates["context_window"] = probed
             elif eff_platform == 'codex_cli':
                 updates.update(_NO_SIGHT)
+            elif current.get('video_limit') is None:
+                updates['video_limit'] = probe_video_limit({**current, **data})
 
         if "api_key" in data:
             if data["api_key"] is None:
