@@ -138,7 +138,6 @@ function pick(item: ConversationThread): void {
   color: var(--text);
   background: transparent;
   border: 0;
-  outline: 0;
   padding: 0;
 }
 

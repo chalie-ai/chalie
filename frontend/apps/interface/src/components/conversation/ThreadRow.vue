@@ -99,10 +99,6 @@ function onDragEnd(): void {
   background: var(--surface-2);
 }
 
-.thread-row:focus-visible {
-  outline: 1.5px solid var(--muted);
-}
-
 .thread-row--current {
   background: var(--surface-2);
 }

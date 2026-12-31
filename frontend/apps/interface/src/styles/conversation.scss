@@ -57,13 +57,8 @@
   color: var(--muted);
 }
 
-.user-message__label--toggle:hover,
-.user-message__label--toggle:focus-visible {
+.user-message__label--toggle:hover {
   color: var(--text);
-}
-
-.user-message__label--toggle:focus-visible {
-  outline: 1.5px solid var(--muted);
 }
 
 .user-message__chevron {
@@ -411,13 +406,8 @@
   overflow-wrap: anywhere;
 }
 
-.call:hover,
-.call:focus-visible {
+.call:hover {
   background: var(--surface-2);
-}
-
-.call:focus-visible {
-  outline: 1.5px solid var(--muted);
 }
 
 .call__icon,
@@ -565,8 +555,4 @@
 
 .delegate-pill:hover {
   background: color-mix(in srgb, var(--cell), var(--text) 10%);
-}
-
-.delegate-pill:focus-visible {
-  outline: 1.5px solid var(--muted);
 }

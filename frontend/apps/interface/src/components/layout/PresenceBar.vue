@@ -120,11 +120,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.presence-bar__home:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 3px;
-}
-
 .has-activity {
   color: var(--pink);
 }

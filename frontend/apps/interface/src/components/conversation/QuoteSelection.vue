@@ -273,9 +273,5 @@ onBeforeUnmount(() => {
 
 .quote-pop__input {
   width: 100%;
-
-  &:focus-visible {
-    outline: none;
-  }
 }
 </style>

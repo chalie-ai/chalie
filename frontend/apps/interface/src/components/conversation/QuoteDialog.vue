@@ -79,7 +79,6 @@ onBeforeUnmount(() => opener?.focus());
   padding: var(--space-md) var(--space-md) var(--space-lg);
   border-radius: 8px;
   background: var(--surface);
-  outline: none;
 }
 
 .quote-dialog__head {

@@ -133,7 +133,6 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-menu);
   overflow: hidden;
-  outline: none;
 }
 
 .artifacts-gallery__header {

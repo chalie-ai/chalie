@@ -148,7 +148,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
   max-width: min(320px, calc(100vw - 2 * var(--space-md)));
   max-height: 60vh;
   overflow-y: auto;
-  outline: none;
 }
 
 .plan-pill__step {

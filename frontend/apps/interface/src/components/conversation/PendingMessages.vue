@@ -146,8 +146,7 @@ async function save(): Promise<void> {
   color: var(--muted);
 }
 
-.pending-message__edit:hover,
-.pending-message__edit:focus-visible {
+.pending-message__edit:hover {
   background: var(--surface-2);
   color: var(--text);
 }
