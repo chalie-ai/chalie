@@ -52,6 +52,10 @@ class Transcript(Model):
 
     _TURN_START: ClassVar[str] = "(role = 'user' OR tool_call_id IS NOT NULL) AND joined = 0"
 
+    _VISIBLE: ClassVar[str] = "internal = 0 AND copied = 0 AND NOT (joined = 1 AND content = ?)"
+
+    _USER_MESSAGE: ClassVar[str] = "role = 'user' AND tool_call_id IS NULL"
+
     _PREVIEW_CHARS: ClassVar[int] = 200
 
     UNCATEGORISED: ClassVar[str] = "none"
@@ -122,31 +126,27 @@ class Transcript(Model):
             "SELECT transcript.* FROM transcript "
             "JOIN threads ON threads.channel = transcript.channel "
             "AND threads.turn_id = transcript.turn_id "
-            "WHERE threads.project_id = ? AND transcript.id > ? AND transcript.internal = 0 "
-            "AND transcript.copied = 0 AND NOT (transcript.joined = 1 AND transcript.content = ?) "
-            "AND ((transcript.role = 'user' AND transcript.tool_call_id IS NULL) "
-            "OR (transcript.role = 'assistant' AND transcript.settled = 1)) "
+            "WHERE threads.project_id = ? AND transcript.id > ? "
+            f"AND {cls._VISIBLE} "
+            f"AND ({cls._USER_MESSAGE} OR {cls._SETTLE_PREDICATE}) "
             "ORDER BY transcript.id",
             (project_id, above, PLAN_NUDGE),
         ).fetchall()
         return [cls.hydrate(row) for row in rows]
 
     @classmethod
-    def user_messages_since(cls, channel: str, turn_id: int, since: str) -> list[Transcript]:
+    def user_messages_since(cls, channel: str, turn_id: int, transcript_id: int | None) -> list[Transcript]:
         rows = cls._bound_connection().execute(
+            "WITH filtered AS ("
             "SELECT transcript.* FROM transcript "
-            "WHERE channel = ? AND turn_id = ? AND internal = 0 AND copied = 0 "
-            "AND NOT (joined = 1 AND content = ?) "
-            "AND role = 'user' AND tool_call_id IS NULL "
-            "ORDER BY transcript.id",
-            (channel, turn_id, PLAN_NUDGE),
+            f"WHERE channel = ? AND turn_id = ? AND {cls._VISIBLE} AND {cls._USER_MESSAGE}"
+            ") "
+            "SELECT filtered.* FROM filtered "
+            "WHERE filtered.id >= COALESCE((SELECT MAX(id) FROM filtered WHERE id < ?), 0) "
+            "ORDER BY filtered.id",
+            (channel, turn_id, PLAN_NUDGE, transcript_id),
         ).fetchall()
-        hydrated: list[Transcript] = [cls.hydrate(row) for row in rows]
-        start = 0
-        for index, transcript in enumerate(hydrated):
-            if transcript.created_at <= since:
-                start = index
-        return hydrated[start:]
+        return [cls.hydrate(row) for row in rows]
 
     @classmethod
     def ids_for_turn(cls, channel: str, turn_id: int) -> list[int]:

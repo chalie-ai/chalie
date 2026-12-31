@@ -128,7 +128,7 @@ class DispatchService:
         return result_text, shown, call_id, state, card
 
     def _repeat_error_steer(self, tool_name: str, result_text: str) -> str:
-        if not result_text.startswith(f"[{tool_name}(status=error"):
+        if not self.failed(tool_name, result_text):
             return ""
         seen = any(
             call.tool_name == tool_name and call.result == result_text
@@ -143,10 +143,10 @@ class DispatchService:
             channel=self.mp.config.policy_channel,
             permission=permission,
             callback=callback,
+            can_ask=self.mp.config.CAN_ASK,
             should_stop=self.mp.turn_execution_service.should_stop,
             origin=self.mp.origin,
             summary=summary or "",
-            can_ask=self.mp.config.CAN_ASK,
         )
 
 
@@ -310,6 +310,10 @@ class DispatchService:
             body_str = f"{body_str}\n{FOLLOW_UP_BLOCK.format(text=follow_up)}"
 
         return f"[{tool_name}({', '.join(head_parts)})]\n{body_str}\n[end:{tool_name}]"
+
+    @staticmethod
+    def failed(tool_name: str, rendered: str) -> bool:
+        return rendered.startswith(f"[{tool_name}(status=error")
 
     @staticmethod
     def read_browser_page(result: str) -> tuple[str, str]:

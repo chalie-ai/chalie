@@ -80,7 +80,7 @@ class PlanAbility(Ability[PlanParamsBag]):
                 Keys.task: {"type": "string", "description": "The specific work to perform."},
                 Keys.status: {
                     "type": "string",
-                    "enum": [status.value for status in PlanTaskStatus],
+                    "enum": list(PlanTaskStatus.values()),
                     "description": "The task's status; todo when left out.",
                 },
             },
@@ -96,7 +96,7 @@ class PlanAbility(Ability[PlanParamsBag]):
             Keys.task: {"type": "integer", "minimum": 1, "description": "update / advance: the task's number."},
             Keys.status: {
                 "type": "string",
-                "enum": [status.value for status in PlanTaskStatus],
+                "enum": list(PlanTaskStatus.values()),
                 "description": "update: the task's new status.",
             },
         },

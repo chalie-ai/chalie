@@ -20,7 +20,6 @@ from services.attachment_store import AttachmentStore
 from services.dispatch_service import DispatchService
 from services.file_mapper_service import FileMapperService
 from services.locale_service import CHAT_TIMESTAMP_FMT, format_date
-from services.markup import markdown_to_html, sanitize
 from services.rich_media_parser import latest_per_object, rich_segment
 from services.rich_media_parser import card as _rich_card
 from services.rich_media_parser import enrich_payload
@@ -186,23 +185,12 @@ def _critic_reply(call: ToolCall) -> str | None:
     if call.tool_name != GoalCriticAbility.NAME:
         return None
     call_id = cast("int", call.id)
-    delegate = Transcript.delegate_turns(
-        {call_id: (call.created_at, call.ended_at)},
-    ).get(call_id)
-    if delegate is None:
+    review = Transcript.delegate_turns({call_id: (call.created_at, call.ended_at)}).get(call_id)
+    if review is None:
         return None
-    answer_id = Transcript.last_answer_id(
-        cast("str", delegate["channel"]), cast("int", delegate["thread_id"]),
-    )
-    if answer_id is None:
-        return None
-    row = Transcript.get(answer_id)
-    if row is None:
-        return None
-    content = row.content.strip()
-    if not content:
-        return None
-    return sanitize(markdown_to_html(content))
+    answer_id = Transcript.last_answer_id(cast("str", review["channel"]), cast("int", review["thread_id"]))
+    answer = None if answer_id is None else Transcript.get(answer_id)
+    return None if answer is None else answer.content.strip() or None
 
 
 def _card_segments(

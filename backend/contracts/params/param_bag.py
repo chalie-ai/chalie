@@ -3,6 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 
 from abilities._result import ToolResult
+from configs.enums.plan_task_status import PlanTaskStatus
 
 
 class ParamBag(ABC):
@@ -36,6 +37,16 @@ class ParamBag(ABC):
     def require_int(params: dict[str, object], key: str, *, lo: int) -> int | ToolResult:
         value = ParamBag.opt_int(params, key, lo=lo)
         return ParamBag._missing(params, key) if value is None else value
+
+    @staticmethod
+    def require_status(params: dict[str, object], key: str) -> PlanTaskStatus | ToolResult:
+        raw = params.get(key)
+        status = PlanTaskStatus.parse(raw)
+        if status is None:
+            return ToolResult.err(
+                f"Unknown status: {raw!r}.", code="invalid-status", valid=PlanTaskStatus.values(),
+            )
+        return status
 
     @staticmethod
     def require_str_list(params: dict[str, object], key: str) -> list[str] | ToolResult:

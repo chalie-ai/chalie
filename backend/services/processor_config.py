@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, ClassVar
 if TYPE_CHECKING:
     from configs.enums.config_type import ConfigTypeEnum
     from configs.enums.policy_channel import PolicyChannel
-    from models.goal import Goal
 
 
 @dataclass(frozen=True)
@@ -51,7 +50,6 @@ class ProcessorConfig(ABC):
     prompt_channel: str | None = None
     external_turn_id: bool = False
     max_steps: int | None = None
-    goal_under_review: "Goal | None" = None
 
     @property
     def system_prompt(self) -> str:

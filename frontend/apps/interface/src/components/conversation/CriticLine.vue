@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import { renderMarkup } from '../../composables/useMarkup';
 import { detailOpen, lastDetail, readDetail, toggleDetail } from '../../utils/toolCallDetails';
-import { CRITIC_HEAD, type StepCall } from '../../utils/turnSteps';
+import { type StepCall, type StepHead } from '../../utils/turnSteps';
 import StepFold from './StepFold.vue';
 
 const props = defineProps<{ call: StepCall }>();
@@ -12,6 +11,8 @@ const detail = shallowRef(lastDetail(props.call.id) ?? null);
 const failed = ref(false);
 
 const expandable = computed(() => failed.value || Boolean(detail.value?.critic_reply));
+
+const head: StepHead = { name: '', icon: 'glasses', word: 'Critic review' };
 
 async function load(): Promise<void> {
   try {
@@ -28,7 +29,7 @@ watch(expanded, load, { immediate: true });
 
 <template>
   <StepFold
-    :head="CRITIC_HEAD"
+    :head="head"
     :expandable="expandable"
     :expanded="expanded"
     :failed="failed"
@@ -37,7 +38,7 @@ watch(expanded, load, { immediate: true });
     @toggle="toggleDetail(call.id)"
   >
     <template #body>
-      <div class="step__review chalie-markup" v-html="renderMarkup(detail?.critic_reply ?? '')" />
+      <pre class="step__trace">{{ detail?.critic_reply }}</pre>
     </template>
   </StepFold>
 </template>

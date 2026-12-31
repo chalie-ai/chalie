@@ -13,6 +13,7 @@ from contracts.params.param_bag import ParamBag
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
+    from services.processor_config import ProcessorConfig
 
 _ACT_SUMMARY_PROPERTY: dict[str, object] = {
     "type": "string",
@@ -58,6 +59,27 @@ class Ability(ABC, Generic[B]):
         self.mp = mp
         self.tool_call_id: "int | None" = None
 
+    def bound(self) -> "MessageProcessor":
+        mp = self.mp
+        if mp is None:
+            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
+        return mp
+
+    def open_child(self, config: "ProcessorConfig", raw_input: str, **metadata: object) -> "MessageProcessor":
+        from controllers.message_processor import MessageProcessor  # noqa: PLC0415
+
+        mp = self.bound()
+        return MessageProcessor.process(
+            config,
+            raw_input=raw_input,
+            metadata={
+                "origin": mp.origin,
+                "tool_call_id": self.tool_call_id,
+                "provider_id": mp.provider_id,
+                "thinking_level": mp.thinking_override or mp.thinking_level,
+                **metadata,
+            },
+        )
 
     @abstractmethod
     def get_summary(self) -> str:

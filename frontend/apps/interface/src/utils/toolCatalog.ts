@@ -32,6 +32,8 @@ const agent = (key: string, view: CallView): CallKind => ({
   running: { one: 'spawning 1 agent', many: 'spawning {n} agents' },
 });
 
+export const GOAL_CRITIC_TOOL = 'goal_critic';
+
 export const VISION_KEY = 'vision';
 
 export const VISION_IMAGE_FIELD = 'image';
@@ -39,7 +41,7 @@ export const VISION_IMAGE_FIELD = 'image';
 const KINDS: CallKind[] = [
   { ...times('plan', 'list-todo', 'updated the plan'), hidden: true },
   { ...times('set_goal', 'list-todo', 'set a goal'), hidden: true },
-  { ...times('goal_critic', 'glasses', 'critiqued the work'), hidden: true },
+  { ...times(GOAL_CRITIC_TOOL, 'glasses', 'critiqued the work'), hidden: true },
   { ...times('goal_status', 'list-todo', 'updated a goal'), hidden: true },
   { ...times('goals', 'list-todo', 'checked goals'), hidden: true },
   { ...kind('bash', 'square-terminal', 'ran 1 command', 'ran {n} commands'), view: 'command' },

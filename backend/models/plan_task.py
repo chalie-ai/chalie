@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar, Self
 
+from configs.enums.plan_task_status import PlanTaskStatus
 from models.model import Model
 
 
@@ -27,6 +28,10 @@ class PlanTask(Model):
     title: str
     task: str
     status: str
+
+    @property
+    def closed(self) -> bool:
+        return PlanTaskStatus(self.status).closed
 
     @classmethod
     def for_transcript(cls, transcript_id: int) -> list[Self]:

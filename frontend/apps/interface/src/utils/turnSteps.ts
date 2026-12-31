@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import type { IconName, TurnExecutionState } from '@chalie/shared';
 import type { ConversationMessage, ToolCallChip } from '../api/conversation';
 import { delegateState } from './liveActTrail';
-import { callKind, type CallKind } from './toolCatalog';
+import { callKind, GOAL_CRITIC_TOOL, type CallKind } from './toolCatalog';
 
 export type StepCall = Pick<ToolCallChip, 'id' | 'tool_name' | 'params' | 'summary' | 'state' | 'delegate'>;
 
@@ -55,20 +55,12 @@ export function visibleCalls(calls: readonly StepCall[] | null | undefined): Ste
   return (calls ?? []).filter((c) => !callKind(c).hidden);
 }
 
-export const CRITIC_LIVE_LABEL = 'The critic is checking the work';
-
-export const CRITIC_HEAD: StepHead = { name: '', icon: 'glasses', word: 'Critic review' };
-
-function criticCalls(calls: readonly StepCall[] | null | undefined): StepCall[] {
-  return (calls ?? []).filter((c) => c.tool_name === 'goal_critic');
+export function criticReviews(calls: readonly StepCall[] | null | undefined): StepCall[] {
+  return (calls ?? []).filter((c) => callKind(c).key === GOAL_CRITIC_TOOL && c.state === 'done');
 }
 
-export function finishedCritics(calls: readonly StepCall[] | null | undefined): StepCall[] {
-  return criticCalls(calls).filter((c) => c.state !== 'started');
-}
-
-export function criticRunning(calls: readonly StepCall[] | null | undefined): boolean {
-  return criticCalls(calls).some((c) => c.state === 'started');
+export function criticChecking(calls: readonly StepCall[] | null | undefined): boolean {
+  return (calls ?? []).some((c) => callKind(c).key === GOAL_CRITIC_TOOL && c.state === 'started');
 }
 
 export function hasReply(message: Pick<ConversationMessage, 'content' | 'segments'>): boolean {

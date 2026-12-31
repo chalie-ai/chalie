@@ -16,8 +16,6 @@ from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
 from contracts.params.param_bag import ParamBag
 
-_STATUSES = tuple(status.value for status in PlanTaskStatus)
-
 
 @dataclass(frozen=True, slots=True)
 class SetGoalParams(ParamBag):
@@ -46,11 +44,8 @@ class GoalStatusParams(ParamBag):
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
         if isinstance(goal_id := cls.require_int(params, Keys.goal_id, lo=1), ToolResult):
             return goal_id
-        status = PlanTaskStatus.parse(params.get(Keys.status))
-        if status is None:
-            return ToolResult.err(
-                f"Unknown status: {params.get(Keys.status)!r}.", code="invalid-status", valid=_STATUSES,
-            )
+        if isinstance(status := cls.require_status(params, Keys.status), ToolResult):
+            return status
         return cls(goal_id=goal_id, status=status)
 
 

@@ -12,7 +12,6 @@ from contracts.params.param_bag import ParamBag
 MAX_PLAN_TASKS = 10
 
 _ACTIONS = ("create", "add", "update", "advance", "read")
-_STATUSES = tuple(status.value for status in PlanTaskStatus)
 _TASKS_HINT = (
     "pass 'tasks' as a JSON array of objects, e.g. "
     '[{"title":"Find the flight","task":"Search the inbox for the booking email"}].'
@@ -53,7 +52,7 @@ def _tasks(params: dict[str, object]) -> list[PlanTaskDraft] | ToolResult:
         status = PlanTaskStatus.TODO if raw_status is None else PlanTaskStatus.parse(raw_status)
         if status is None:
             return ToolResult.err(
-                f"Task {i} has an unknown status: {raw_status!r}.", code="invalid-status", valid=_STATUSES,
+                f"Task {i} has an unknown status: {raw_status!r}.", code="invalid-status", valid=PlanTaskStatus.values(),
             )
         drafts.append(PlanTaskDraft(title=title.strip(), task=task.strip(), status=status))
     return drafts
@@ -141,12 +140,8 @@ class PlanUpdateParams(PlanParamsBag):
         raw_task = _task_number(params)
         if isinstance(raw_task, ToolResult):
             return raw_task
-        raw_status = params.get(Keys.status)
-        status = PlanTaskStatus.parse(raw_status)
-        if status is None:
-            return ToolResult.err(
-                f"Unknown status: {raw_status!r}.", code="invalid-status", valid=_STATUSES,
-            )
+        if isinstance(status := cls.require_status(params, Keys.status), ToolResult):
+            return status
         return cls(task=raw_task, status=status)
 
 

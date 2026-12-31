@@ -19,12 +19,15 @@ class PlanTaskStatus(str, Enum):
     DONE        = "done"
     CANCELLED   = "cancelled"
 
+    @property
+    def closed(self) -> bool:
+        return self in (PlanTaskStatus.DONE, PlanTaskStatus.CANCELLED)
+
+    @classmethod
+    def values(cls) -> tuple[str, ...]:
+        return tuple(status.value for status in cls)
+
     @classmethod
     def parse(cls, raw: object) -> PlanTaskStatus | None:
-        if not isinstance(raw, str):
-            return None
-        folded = "".join(ch for ch in raw.lower() if ch.isalnum())
-        for status in cls:
-            if "".join(ch for ch in status.value if ch.isalnum()) == folded:
-                return status
-        return None
+        folded = raw.strip().lower().replace("-", "_").replace(" ", "_") if isinstance(raw, str) else ""
+        return cls(folded) if folded in cls.values() else None

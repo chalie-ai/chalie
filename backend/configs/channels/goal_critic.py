@@ -10,7 +10,6 @@ from abilities.vision import VisionAbility
 from abilities.web_fetch import WebFetchAbility
 from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
-from models.goal import Goal
 from services.processor_config import ProcessorConfig
 
 _SYSTEM_PROMPT = f"""\
@@ -28,11 +27,9 @@ If the goal is met, mark it done with `{GoalStatusAbility.NAME}`. Otherwise repl
 class GoalCriticConfig(ProcessorConfig):
     """Processor config for the critic that reviews one goal of a thread."""
 
-    BROADCASTS_STATE = False
-    RENDERS_HTML = False
     CAN_ASK = False
 
-    def __init__(self, goal: Goal, user_id: int) -> None:
+    def __init__(self, user_id: int) -> None:
         super().__init__(
             user_id=user_id,
             channel=Channel.DELEGATE_GOAL_CRITIC.value,
@@ -52,8 +49,6 @@ class GoalCriticConfig(ProcessorConfig):
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=True,
-            max_steps=40,
-            goal_under_review=goal,
         )
 
     @property

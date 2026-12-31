@@ -8,9 +8,9 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, cast
+from typing import ClassVar
 
-from abilities._ability import Ability
+from abilities._goals import GoalAbility
 from abilities._result import ToolResult
 from abilities.goals import GoalsAbility
 from configs.enums.ability_category import AbilityCategory
@@ -18,11 +18,9 @@ from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
 from contracts.params.goal_params_bag import GoalStatusParams
 from contracts.params.param_bag import ParamBag
-from models.goal import NOT_A_CHAT_THREAD, Goal, chat_thread
-from services.database import Database
 
 
-class GoalStatusAbility(Ability[GoalStatusParams]):
+class GoalStatusAbility(GoalAbility[GoalStatusParams]):
     """Move one of the thread's goals to a new status."""
 
     NAME: ClassVar[str] = "goal_status"
@@ -41,7 +39,7 @@ class GoalStatusAbility(Ability[GoalStatusParams]):
             Keys.goal_id: {"type": "integer", "description": f"The goal's goal_id, from {GoalsAbility.NAME}."},
             Keys.status: {
                 "type": "string",
-                "enum": [status.value for status in PlanTaskStatus],
+                "enum": list(PlanTaskStatus.values()),
                 "description": "The goal's new status.",
             },
         },
@@ -68,19 +66,7 @@ class GoalStatusAbility(Ability[GoalStatusParams]):
         return self._PARAMETERS
 
     def run(self, params: GoalStatusParams) -> ToolResult:
-        mp = self.mp
-        if mp is None:
-            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-        review = mp.config.goal_under_review
-        if review is not None:
-            goal = Goal.in_thread(review.thread_id, params.goal_id) if params.goal_id == review.goal_id else None
-        else:
-            thread = chat_thread(mp.channel, mp.turn_id)
-            if thread is None:
-                return ToolResult.err(NOT_A_CHAT_THREAD, code="not-a-chat-thread")
-            goal = Goal.in_thread(cast("int", thread.id), params.goal_id)
-        if goal is None:
-            return ToolResult.err(f"No goal {params.goal_id} in this thread.", code="goal-not-found")
-        with Database.transaction():
-            goal.set_status(params.status)
-        return ToolResult.ok({"goal_id": goal.goal_id, "name": goal.name, "status": goal.status})
+        if isinstance(goal := self.goal(params.goal_id), ToolResult):
+            return goal
+        goal.set_status(params.status)
+        return ToolResult.ok({"goal_id": goal.id, "name": goal.name, "status": params.status.value})

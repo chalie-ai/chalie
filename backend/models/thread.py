@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import ClassVar, NamedTuple
 
+from configs.enums.channels import Channel
 from models.model import Model
 
 
@@ -68,6 +69,10 @@ class Thread(Model):
     @classmethod
     def of(cls, channel: str, turn_id: int) -> Thread | None:
         return cls.filter("channel", channel).filter("turn_id", turn_id).first()
+
+    @classmethod
+    def chat(cls, channel: str, turn_id: int) -> Thread | None:
+        return cls.of(channel, turn_id) if channel == Channel.USER else None
 
     @classmethod
     def owned(cls, channel: str, turn_id: int, user_id: int) -> Thread | None:

@@ -57,34 +57,21 @@ class DelegateAbility(Ability[B], ABC):
         pass
 
     def spawn(self, config: "ProcessorConfig", instructions: str) -> "MessageProcessor":
-        from controllers.message_processor import MessageProcessor  # noqa: PLC0415
-
-        mp = self.mp
-        if mp is None:
-            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-
-        child = MessageProcessor.process(
+        mp = self.bound()
+        child = self.open_child(
             config,
-            raw_input=instructions,
-            metadata={
-                "origin": mp.origin,
-                "tool_call_id": self.tool_call_id,
-                "agent": Agent(
-                    type=self.NAME, prompt=instructions,
-                    spawned_by_channel=mp.channel, spawned_in_turn=mp.turn_id,
-                    context_id=mp.uid,
-                ),
-                "provider_id": mp.provider_id,
-                "thinking_level": mp.thinking_override or mp.thinking_level,
-            },
+            instructions,
+            agent=Agent(
+                type=self.NAME, prompt=instructions,
+                spawned_by_channel=mp.channel, spawned_in_turn=mp.turn_id,
+                context_id=mp.uid,
+            ),
         )
         mp.tool_call_service.reemit(self.tool_call_id)
         return child
 
     def delegate(self, instructions: str, *, hint: str) -> ToolResult:
-        mp = self.mp
-        if mp is None:
-            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
+        mp = self.bound()
         config = self.child_config(mp.config)
         if config is None:
             raise RuntimeError(f"{self.NAME}.run() reached delegate() for a caller that may not start one")
