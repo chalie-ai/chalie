@@ -13,6 +13,7 @@ import ActivityLine from './ActivityLine.vue';
 import BubbleFooter from './BubbleFooter.vue';
 import SourcesCard from './SourcesCard.vue';
 import type { CompactionNote } from '../../stores/compaction';
+import { usePendingStore } from '../../stores/pending';
 import { useTurnsStore } from '../../stores/turns';
 
 const props = withDefaults(
@@ -42,6 +43,8 @@ const repliesLate = computed(() => channel.value == null && props.type === Confi
 
 const asks = useAsksStore();
 
+const pending = usePendingStore();
+
 const pendingAsk = computed<InlineAsk | null>(() =>
   channel.value == null
     ? (asks.inline.find(
@@ -52,8 +55,6 @@ const pendingAsk = computed<InlineAsk | null>(() =>
 
 const liveLine = computed(() => ({
   pills: props.live ? liveTrailsFor(channel.value ?? props.type, props.threadId).flatMap((t) => t.pills) : [],
-  undoable: channel.value == null,
-  stopControl: channel.value == null,
   ask: pendingAsk.value,
   repliesLate: repliesLate.value,
 }));
@@ -113,7 +114,7 @@ function savedThousands(tokens: number): string {
 
 const droppedOnCancel = computed<Set<string>>(() => {
   const ids = new Set<string>();
-  if (!props.live) return ids;
+  if (!props.live || pending.laneFor(props.type, props.threadId).length) return ids;
   const list = messages.value;
   for (let i = list.length - 1; i >= 0; i--) {
     const message = list[i];
