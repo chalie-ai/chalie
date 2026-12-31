@@ -168,11 +168,7 @@ class McpManagerAbility(Ability[McpManagerParamsBag]):
             return self._do_enable(params)
         if isinstance(params, McpManagerDisableParams):
             return self._do_disable(params)
-        return ToolResult.err(
-            f"Unknown mcp_manager params bag: {type(params).__name__}.",
-            code="unknown-action",
-            valid=("list", "add", "enable", "disable"),
-        )
+        raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
 
     def _do_list(self, params: McpManagerListParams) -> ToolResult:
         from services.mcp_client_service import McpClientService  # noqa: PLC0415
