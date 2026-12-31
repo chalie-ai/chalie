@@ -87,6 +87,7 @@ class TurnExecution(Model):
             latest is not None and latest.state == cls.CANCELLED
             and delegate_type(latest.channel) is None
             and MessageQueue.oldest(latest.channel, latest.turn_id) is None
+            and cls.open_turn(latest.channel, latest.turn_id) is None
         )
 
     @classmethod
