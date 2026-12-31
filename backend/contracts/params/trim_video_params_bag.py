@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Self
 
@@ -44,7 +45,7 @@ def _seconds_of(value: object) -> float | None:
     seconds = 0.0
     for unit in units:
         seconds = seconds * 60 + unit
-    return seconds if seconds >= 0 else None
+    return seconds if 0 <= seconds < math.inf else None
 
 
 @dataclass(frozen=True, slots=True)

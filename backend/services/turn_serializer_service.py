@@ -13,7 +13,6 @@ from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.browser_agent import BrowserAgentAbility
 from abilities.subtask_agent import reply_from, speaker
-from abilities.vision import looked_at_video
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
 from services.attachment_store import AttachmentStore
@@ -126,7 +125,7 @@ def _tool_call_chips(
             "state": c["state"],
             "ended_at": c["ended_at"],
             "delegate": delegates.get(cast("int", c["id"])),
-            "video": looked_at_video(c["tool_name"], c["params"]),
+            "video": bool(c["video"]),
         }
         for c in own_calls
         if c["tool_name"] not in COMPACTIONS
@@ -403,7 +402,7 @@ class TurnSerializerService:
             "state": call.state,
             "created_at": call.created_at,
             "ended_at": call.ended_at,
-            "video": looked_at_video(call.tool_name, params),
+            "video": bool(call.video),
         }
         delegate = _delegates([record]).get(call_id)
         record["delegate"] = delegate

@@ -39,13 +39,9 @@ def vision_params(
     return {Keys.image: image, Keys.instructions: instructions}
 
 
-def looked_at_video(tool_name: object, params: object) -> bool:
-    if tool_name != VisionAbility.NAME or not isinstance(params, dict):
-        return False
+def looked_at_video(tool_name: str, params: dict[str, object]) -> bool:
     image = params.get(Keys.image)
-    if not isinstance(image, str):
-        return False
-    return video_media_type(image) is not None
+    return tool_name == VisionAbility.NAME and isinstance(image, str) and video_media_type(image) is not None
 
 
 class VisionAbility(Ability[VisionParamsBag]):

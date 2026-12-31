@@ -32,7 +32,7 @@ from abilities.plan import PlanAbility, plans
 from abilities._result import ToolResult, download
 from abilities._vision_impl import vision_failed
 from abilities.read import ReadAbility
-from abilities.vision import VisionAbility
+from abilities.vision import VisionAbility, vision_params
 from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
@@ -1252,8 +1252,6 @@ class MessageProcessor:
         label = _SEEN_ON_UPLOAD.get(FileKind.of(saved_path).kind)
         if label is None:
             return
-
-        from abilities.vision import vision_params  # noqa: PLC0415
 
         self.dispatch_service.dispatch(
             VisionAbility.NAME,

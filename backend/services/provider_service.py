@@ -105,18 +105,11 @@ class ProviderService:
         return self._resolve(ProviderType.CHAT)
 
     def file_limit(self, kind: str) -> int:
-        from services.provider_db_service import FILE_LIMITS  # noqa: PLC0415
-
-        row = self._stored_row()
-        return FILE_LIMITS[kind](row) if row is not None else 0
-
-    def _stored_row(self) -> "dict[str, object] | None":
-        from services.provider_db_service import ProviderDbService  # noqa: PLC0415
+        from services.provider_db_service import FILE_LIMITS, ProviderDbService  # noqa: PLC0415
 
         provider_id = self._select(self.mp.config.provider_type).get("id")
-        if not isinstance(provider_id, int):
-            return None
-        return ProviderDbService().get_provider_by_id(provider_id)
+        row = ProviderDbService().get_provider_by_id(provider_id) if isinstance(provider_id, int) else None
+        return FILE_LIMITS[kind](row) if row is not None else 0
 
     def resolve_thinking_mode(self) -> str | None:
         return cast(

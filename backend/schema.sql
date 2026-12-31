@@ -300,6 +300,7 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     state         TEXT NOT NULL DEFAULT 'started'
                   CHECK (state IN ('started', 'done', 'error')),
     card          TEXT,
+    video         INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (transcript_id) REFERENCES transcript(id)
 );
 

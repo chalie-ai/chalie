@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, cast
 
 from abilities._registry import AbilityRegistry
 from abilities._result import swap_result
+from abilities.vision import looked_at_video
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_signal import TurnSignal
@@ -49,6 +50,7 @@ class ToolCallService:
                 created_at=utc_now().isoformat(),
                 ended_at=None,
                 state=ToolCall.STARTED,
+                video=int(looked_at_video(tool_name, params)),
             ).save()
         except Exception as exc:
             logger.warning(
@@ -124,6 +126,7 @@ class ToolCallService:
                 created_at=now,
                 ended_at=now,
                 state=state,
+                video=int(looked_at_video(tool_name, params)),
             ).save()
         except Exception as exc:
             logger.warning(
@@ -217,9 +220,6 @@ class ToolCallService:
         config_type = self.mp.config.type()
         call.type = config_type.value if config_type is not None else ""
         call.turn_id = self.mp.turn_id
-        from abilities.vision import looked_at_video  # noqa: PLC0415
-
-        call.video = looked_at_video(call.tool_name, json.loads(call.params))
         self.mp.push_websocket(call)
         if call.state != ToolCall.STARTED:
             self.mp.push_websocket(TurnSignal.updated(self.mp))

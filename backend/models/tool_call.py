@@ -21,6 +21,7 @@ class ToolCall(Model):
         "ended_at",
         "state",
         "card",
+        "video",
     )
 
     @classmethod
@@ -40,11 +41,11 @@ class ToolCall(Model):
     ended_at: str | None
     state: str
     card: str | None = None
+    video: int = 0
 
     type: str
     turn_id: int
     delegate: dict[str, object] | None = None
-    video: bool = False
 
     def to_json(self) -> str:
         return json.dumps(
@@ -57,7 +58,7 @@ class ToolCall(Model):
                 "ended_at": self.ended_at,
                 "state": self.state,
                 "delegate": self.delegate,
-                "video": self.video,
+                "video": bool(self.video),
             },
             default=self._json_default,
         )
@@ -102,7 +103,7 @@ class ToolCall(Model):
         marks = ", ".join("?" for _ in transcript_ids)
         cursor = cls._bound_connection().execute(
             "SELECT id, transcript_id, tool_name, COALESCE(summary, '') AS summary, state, created_at, ended_at, "
-            "card, "
+            "card, video, "
             f"json_patch('{{}}', json_object({picked})) AS params "
             f"FROM tool_calls WHERE transcript_id IN ({marks}) ORDER BY id",
             [*(arg for field in fields for arg in (field, f'$."{field}"')), *transcript_ids],
