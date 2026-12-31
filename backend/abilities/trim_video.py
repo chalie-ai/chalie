@@ -54,9 +54,7 @@ class TrimVideoAbility(Ability[TrimVideoParamsBag]):
     def get_search_tooltip(self) -> str:
         return "cut a clip out of a video & view it"
 
-    ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
-        "": (Keys.video, Keys.start, Keys.end),
-    }
+    ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.video,)}
 
     PARAMS: ClassVar[type[ParamBag] | None] = TrimVideoParamsBag
     NAME: ClassVar[str] = "trim_video"
