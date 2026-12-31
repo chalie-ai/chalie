@@ -434,6 +434,10 @@ onBeforeUnmount(() => {
   font-size: var(--fs-mono);
 }
 
+[data-theme="light"] .thread-menu__item--danger:hover .thread-menu__key {
+  color: inherit;
+}
+
 .thread-menu__divider {
   height: 1px;
   margin: var(--space-xs) 0;

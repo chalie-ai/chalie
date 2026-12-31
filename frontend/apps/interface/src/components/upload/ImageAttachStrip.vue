@@ -194,10 +194,6 @@ onBeforeUnmount(() => {
 
   &__thumb { border-radius: var(--radius); }
 
-  &__thumb--doc .image-preview__remove {
-    background: transparent;
-
-    &:hover { background: var(--cell); }
-  }
+  &__remove:hover { background: var(--line); }
 }
 </style>
