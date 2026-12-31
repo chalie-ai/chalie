@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { webPlatformAdapter } from '@chalie/shared';
 import type { QuoteBlock } from '../utils/quoteBlocks';
@@ -31,6 +31,11 @@ function tooLargeNotice(refused: string[]): string | null {
   return null;
 }
 
+async function loadThumbnail(entry: DraftFile): Promise<void> {
+  if (!isImage(entry.file)) return;
+  entry.dataUrl = await webPlatformAdapter.readFileAsDataURL(entry.file).catch(() => null);
+}
+
 export const useDraftsStore = defineStore('drafts', () => {
   const byBox = ref<Record<string, Draft>>({});
   const sending = ref(new Set<Draft>());
@@ -44,11 +49,6 @@ export const useDraftsStore = defineStore('drafts', () => {
     return byBox.value[box];
   }
 
-  async function loadThumbnail(entry: DraftFile): Promise<void> {
-    if (!isImage(entry.file)) return;
-    entry.dataUrl = await webPlatformAdapter.readFileAsDataURL(entry.file).catch(() => null);
-  }
-
   function addFiles(draft: Draft, files: FileList | File[], limit: number): void {
     const room = limit - draft.files.length;
     if (room <= 0) return;
@@ -59,9 +59,10 @@ export const useDraftsStore = defineStore('drafts', () => {
         refused.push(file.name);
         continue;
       }
-      draft.files.push({ file, dataUrl: null });
+      const entry = reactive<DraftFile>({ file, dataUrl: null });
+      draft.files.push(entry);
       total += file.size;
-      void loadThumbnail(draft.files[draft.files.length - 1]);
+      void loadThumbnail(entry);
     }
     draft.notice = tooLargeNotice(refused);
   }

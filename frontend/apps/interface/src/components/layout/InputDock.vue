@@ -367,7 +367,7 @@ onBeforeUnmount(() => {
 
     <OffScreenAsks v-if="visible" />
 
-    <p v-if="draft.notice" class="input-dock__notice" role="status">{{ draft.notice }}</p>
+    <output v-if="draft.notice" class="input-dock__notice">{{ draft.notice }}</output>
 
     <ImageAttachStrip
       :files="files"

@@ -37,10 +37,7 @@ function onSearchHotkey(e: KeyboardEvent): void {
 }
 
 function onBeforeUnload(e: BeforeUnloadEvent): void {
-  if (drafts.holdsFiles) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
+  if (drafts.holdsFiles) e.preventDefault();
 }
 
 let _authRedirected = false;

@@ -234,6 +234,7 @@ body {
 }
 
 .input-dock__notice {
+  display: block;
   max-width: var(--dock-width);
   margin: 0 auto;
   font-size: var(--fs-mono);
