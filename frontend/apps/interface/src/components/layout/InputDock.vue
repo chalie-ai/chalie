@@ -1,11 +1,5 @@
-<script lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-
-const activeDockKey = ref<string>('main');
-const drafts = new Map<string, string>();
-</script>
-
 <script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Icon } from '@chalie/shared';
 import { storeToRefs } from 'pinia';
 import {
@@ -16,11 +10,10 @@ import {
   webPlatformAdapter,
 } from '@chalie/shared';
 import type { QuestionAsk } from '@chalie/shared';
-import { readDomContext } from '../../utils/domContext';
-import { on } from '../../composables/useEventBus';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { useVoiceStore } from '../../stores/voice';
-import { MAX_ATTACHMENTS, useAttachmentsStore } from '../../stores/attachments';
+import { useDraftsStore } from '../../stores/drafts';
+import { threadKey } from '../../utils/turnDom';
 import { useContextSizeStore } from '../../stores/contextSize';
 import { useCompactionStore } from '../../stores/compaction';
 import { useSkillsStore } from '../../stores/skills';
@@ -32,8 +25,6 @@ import QuoteComposer from '../conversation/QuoteComposer.vue';
 import {
   QUOTE_BLOCK_EVENT,
   encodeQuoteBlocks,
-  parseQuoteBlocks,
-  type QuoteBlock,
   type QuoteBlockEventDetail,
 } from '../../utils/quoteBlocks';
 import OffScreenAsks from './OffScreenAsks.vue';
@@ -41,22 +32,21 @@ import ProgressRing from '../shared/ProgressRing.vue';
 import VoicePlayerDialog from '../voice/VoicePlayerDialog.vue';
 import DictationOverlay from '../voice/DictationOverlay.vue';
 
-const props = withDefaults(defineProps<{ dockId: string; turnId?: number | null; type?: string }>(), {
-  turnId: null,
-  type: ConfigType.USER,
-});
+const MAX_ATTACHMENTS = 10;
 
-const startsThread = props.turnId == null || props.turnId === NEW_THREAD_ID;
+const props = withDefaults(
+  defineProps<{ dockId: string; turnId?: number | null; type?: string; stoppable?: boolean }>(),
+  { turnId: null, type: ConfigType.USER },
+);
 
-const dockKey = props.turnId == null ? 'main' : `${props.type}:${props.turnId}`;
-const isActiveDock = computed(() => activeDockKey.value === dockKey);
-function markActive(): void {
-  activeDockKey.value = dockKey;
-}
+const dockKey = props.turnId == null ? 'main' : threadKey(props.turnId, props.type);
+const threadId = props.turnId ?? NEW_THREAD_ID;
+const startsThread = threadId === NEW_THREAD_ID;
 
 const session = useSessionStore();
+const drafts = useDraftsStore();
+const draft = drafts.open(dockKey);
 const voiceStore = useVoiceStore();
-const attachments = useAttachmentsStore();
 const contextSizes = useContextSizeStore();
 const compaction = useCompactionStore();
 const asks = useAsksStore();
@@ -69,7 +59,7 @@ const questions = computed<QuestionAsk[]>(() =>
 );
 const questionNow = useWaitClock(() => questions.value.length);
 
-const { available: voiceAvailable, recorderState, dictating } = storeToRefs(voiceStore);
+const { available: voiceAvailable, recorderState, dictating, recordingIn } = storeToRefs(voiceStore);
 const percentShown = ref(false);
 
 const EFFORT_STEPS = [
@@ -82,12 +72,10 @@ const EFFORT_STEPS = [
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const backdropRef = ref<HTMLElement | null>(null);
-const sendBtnRef = ref<HTMLButtonElement | null>(null);
-const text = ref('');
-const blocks = ref<QuoteBlock[]>([]);
+const actionRef = ref<HTMLButtonElement | null>(null);
 
 const skills = useSkillsStore();
-const skillTokens = computed(() => splitSkillTokens(text.value, skills.names));
+const skillTokens = computed(() => splitSkillTokens(draft.text, skills.names));
 
 function syncBackdrop(): void {
   const apply = (): void => {
@@ -97,16 +85,6 @@ function syncBackdrop(): void {
   };
   apply();
   void nextTick(apply);
-}
-
-loadMessage(drafts.get(dockKey) ?? '');
-const draft = computed(() => encodeQuoteBlocks(blocks.value, text.value));
-watch(draft, (v) => (v ? drafts.set(dockKey, v) : drafts.delete(dockKey)), { flush: 'sync' });
-
-function loadMessage(message: string): void {
-  const parsed = parseQuoteBlocks(message);
-  blocks.value = parsed.blocks;
-  text.value = parsed.text;
 }
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
@@ -123,9 +101,8 @@ const canPick = computed(() => props.turnId != null || hasThread.value);
 const models = ref<Provider[] | null>(null);
 const pickedProvider = computed(() => models.value?.find((m) => m.id === providerId.value) ?? models.value?.[0] ?? null);
 const triggerLabel = computed(() => pickedProvider.value?.name ?? '');
-const attachLimit = computed(() => pickedProvider.value?.attach_limit ?? MAX_ATTACHMENTS);
+const attachLimit = computed(() => Math.min(MAX_ATTACHMENTS, pickedProvider.value?.attach_limit ?? MAX_ATTACHMENTS));
 const canAttach = computed(() => attachLimit.value > 0);
-watch(attachLimit, (limit) => attachments.applyLimit(limit));
 const contextSize = computed(() => contextSizes.sizeFor(props.type, props.turnId));
 const percentUsed = computed(() => (contextSize.value == null ? null : Math.round(contextSize.value * 100)));
 const compacting = computed(() => compaction.isRunning(props.type, props.turnId));
@@ -152,38 +129,42 @@ const effortStyle = computed(() => ({
   '--effort-fill': `${shownIndex.value * 25}%`,
 }));
 
-const canSend = computed(
-  () =>
-    (dictating.value && isActiveDock.value) ||
-    text.value.trim().length > 0 ||
-    blocks.value.length > 0 ||
-    attachments.getFiles().length > 0,
+const visible = computed(() => props.turnId != null || !session.threadOpen);
+const files = computed(() => draft.files.slice(0, attachLimit.value));
+const hasDraft = computed(
+  () => draft.text.trim().length > 0 || draft.blocks.length > 0 || files.value.length > 0,
 );
 
-async function handleSend(): Promise<void> {
-  const { turnId, type } = readDomContext(footerRef.value);
-  const panel = session.newThreadPanel(type);
-  if (dictating.value && isActiveDock.value) await voiceStore.toggleRecording();
-  const trimmed = text.value.trim();
-  const files = attachments.getFiles();
-  const quoted = blocks.value;
+const recordingHere = computed(() => recorderState.value !== 'idle' && recordingIn.value === draft);
+const dictatingHere = computed(() => dictating.value && recordingHere.value);
+const showStop = computed(() => props.stoppable && !hasDraft.value && !recordingHere.value);
+watch(showStop, () => {
+  if (actionRef.value?.matches(':focus-visible')) textareaRef.value?.focus();
+});
 
-  if (!trimmed && quoted.length === 0 && files.length === 0) return;
+async function send(): Promise<void> {
+  const panel = session.newThreadPanel(props.type);
+  if (dictatingHere.value) await voiceStore.finishRecording();
+  if (!hasDraft.value) return;
+  textareaRef.value?.focus();
 
-  text.value = '';
-  blocks.value = [];
-  await nextTick();
-
-  await session.sendMessage(
-    encodeQuoteBlocks(quoted, trimmed), files, turnId ?? NEW_THREAD_ID, type, panel,
-    startsThread ? level.value : undefined,
+  const attached = files.value.map(({ file }) => file);
+  const sent = await drafts.send(draft, ({ text, blocks }) =>
+    session.sendMessage(
+      encodeQuoteBlocks(blocks, text.trim()), attached, threadId, props.type, panel,
+      startsThread ? level.value : undefined,
+    ),
   );
+  if (!sent) return;
   if (startsThread) level.value = 'medium';
   if (props.turnId == null) void loadSettings();
+}
 
-  attachments.clear();
-
-  textareaRef.value?.focus();
+async function onSendOrStop(e: MouseEvent): Promise<void> {
+  if (e.detail > 1) return;
+  if (!showStop.value) return send();
+  await session.requestStop(threadId, props.type);
+  if (hasDraft.value) focusAtEnd();
 }
 
 function onTextareaKeydown(e: KeyboardEvent): void {
@@ -191,7 +172,7 @@ function onTextareaKeydown(e: KeyboardEvent): void {
   const desktop = globalThis.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
   if (!desktop) return;
   e.preventDefault();
-  sendBtnRef.value?.click();
+  void send();
 }
 
 function openFilePicker(): void {
@@ -200,13 +181,13 @@ function openFilePicker(): void {
 
 function onFileInputChange(e: Event): void {
   const input = e.target as HTMLInputElement;
-  if (canAttach.value && input.files?.length) void attachments.addFiles(input.files, attachLimit.value);
+  if (input.files?.length) addFiles(input.files);
   input.value = '';
 }
 
 async function loadSettings(): Promise<void> {
   try {
-    const r = await system.threadSettings(props.type, props.turnId ?? -1);
+    const r = await system.threadSettings(props.type, threadId);
     latestLevel.value = asLevel(r.thinking_level);
     if (!startsThread) level.value = latestLevel.value;
     providerId.value = r.provider_id;
@@ -267,7 +248,7 @@ async function pickModel(model: Provider): Promise<void> {
   const previous = providerId.value;
   providerId.value = model.id;
   const saved = await system
-    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: startsThread ? latestLevel.value : level.value })
+    .saveThreadSettings(props.type, threadId, { provider_id: model.id, thinking_level: startsThread ? latestLevel.value : level.value })
     .catch((err: unknown) => {
       console.warn('[InputDock] model save failed', err);
       return null;
@@ -289,7 +270,7 @@ async function onEffortChange(e: Event): Promise<void> {
   const id = providerId.value ?? pickedProvider.value?.id;
   if (id == null) return;
   const saved = await system
-    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: id, thinking_level: step.level })
+    .saveThreadSettings(props.type, threadId, { provider_id: id, thinking_level: step.level })
     .catch((err: unknown) => {
       console.warn('[InputDock] effort save failed', err);
       return null;
@@ -302,37 +283,25 @@ function onDocumentClick(e: MouseEvent): void {
   if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
 }
 
-function onBeforeUnload(e: BeforeUnloadEvent): void {
-  if (attachments.getFiles().length > 0) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
-}
-
-function onTurnInterrupted(e: Event): void {
-  const detail = (e as CustomEvent<{ text: string; turnId: number | null }>).detail;
-  if (detail.turnId !== props.turnId) return;
-  loadMessage(detail.text ?? '');
-  nextTick(() => {
-    textareaRef.value?.focus();
-    const el = textareaRef.value;
-    if (el) {
-      el.selectionStart = el.selectionEnd = el.value.length;
-    }
-  });
-}
-
 function onQuoteBlock(e: Event): void {
   const detail = (e as CustomEvent<QuoteBlockEventDetail>).detail;
   if (detail.dockId !== props.dockId) return;
-  markActive();
-  blocks.value = [...blocks.value, detail.block];
+  draft.blocks.push(detail.block);
   focusAtEnd();
 }
 
 function removeBlock(index: number): void {
-  blocks.value = blocks.value.filter((_, i) => i !== index);
+  draft.blocks.splice(index, 1);
   textareaRef.value?.focus();
+}
+
+function removeFile(index: number): void {
+  draft.files.splice(index, 1);
+  draft.notice = null;
+}
+
+function addFiles(picked: FileList | File[]): void {
+  drafts.addFiles(draft, picked, attachLimit.value);
 }
 
 function focusAtEnd(): void {
@@ -345,34 +314,15 @@ function focusAtEnd(): void {
 
 let _dockResizeObserver: ResizeObserver | null = null;
 
-let _unsubVoiceTranscript: (() => void) | null = null;
-let _voiceSessionFocused = false;
-
-watch(recorderState, (state) => {
-  if (state === 'recording') _voiceSessionFocused = false;
-});
-
-function onVoiceTranscript({ text: transcript }: { text: string }): void {
-  if (!isActiveDock.value) return;
-  const typed = text.value.trimEnd();
-  text.value = typed ? `${typed} ${transcript}` : transcript;
-  nextTick(() => {
-    const el = textareaRef.value;
-    if (!el) return;
-    if (!_voiceSessionFocused) {
-      el.focus();
-      _voiceSessionFocused = true;
-    }
-    el.selectionStart = el.selectionEnd = el.value.length;
-  });
+function deliverTranscript(transcript: string): void {
+  const typed = draft.text.trimEnd();
+  draft.text = typed ? `${typed} ${transcript}` : transcript;
+  if (visible.value) focusAtEnd();
 }
 
 onMounted(() => {
-  document.addEventListener('session:turn-interrupted', onTurnInterrupted);
   document.addEventListener(QUOTE_BLOCK_EVENT, onQuoteBlock);
-  _unsubVoiceTranscript = on('chalie:voice-transcript', onVoiceTranscript);
   document.addEventListener('click', onDocumentClick);
-  globalThis.addEventListener('beforeunload', onBeforeUnload);
 
   if (props.turnId == null && footerRef.value) {
     _dockResizeObserver = new ResizeObserver((entries) => {
@@ -389,31 +339,24 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener('session:turn-interrupted', onTurnInterrupted);
   document.removeEventListener(QUOTE_BLOCK_EVENT, onQuoteBlock);
-  _unsubVoiceTranscript?.();
   document.removeEventListener('click', onDocumentClick);
-  globalThis.removeEventListener('beforeunload', onBeforeUnload);
   if (props.turnId == null) {
     _dockResizeObserver?.disconnect();
     _dockResizeObserver = null;
     document.documentElement.style.removeProperty('--dock-height');
   }
-  if (activeDockKey.value === dockKey) activeDockKey.value = 'main';
   if (props.turnId == null) voiceStore.destroyRecorder();
 });
 </script>
 
 <template>
   <footer
+    v-show="visible"
     :id="dockId"
     ref="footerRef"
     class="input-dock"
     :class="{ 'input-dock--inline': turnId != null }"
-    :data-thread-id="turnId"
-    :data-type="type"
-    @focusin="markActive"
-    @pointerdown="markActive"
   >
     <QuestionCard
       v-if="turnId != null"
@@ -421,17 +364,18 @@ onBeforeUnmount(() => {
       :now="questionNow"
     />
 
-    <OffScreenAsks v-if="turnId != null || !session.threadOpen" />
+    <OffScreenAsks v-if="visible" />
 
-    <p
-      v-if="isActiveDock && attachments.notice"
-      class="input-dock__notice"
-      role="status"
-    >{{ attachments.notice }}</p>
+    <output v-if="draft.notice" class="input-dock__notice">{{ draft.notice }}</output>
 
-    <ImageAttachStrip v-if="isActiveDock" :limit="attachLimit" />
+    <ImageAttachStrip
+      :files="files"
+      :can-attach="visible && canAttach"
+      @add="addFiles"
+      @remove="removeFile"
+    />
 
-    <QuoteComposer :blocks="blocks" @remove="removeBlock" />
+    <QuoteComposer :blocks="draft.blocks" @remove="removeBlock" />
 
     <VoicePlayerDialog :dock-scope="turnId" />
 
@@ -443,7 +387,7 @@ onBeforeUnmount(() => {
           class="btn-icon voice-rec-btn"
           aria-label="Record voice message"
           :data-state="recorderState"
-          @click="voiceStore.toggleRecording()"
+          @click="voiceStore.toggleRecording(draft, deliverTranscript)"
         >
           <Icon name="mic" class="voice-rec-btn__mic" :size="16" />
           <span class="voice-rec-btn__dot" aria-hidden="true"></span>
@@ -460,9 +404,9 @@ onBeforeUnmount(() => {
           <Icon name="plus" :size="16" />
         </button>
 
-        <DictationOverlay v-if="dictating && isActiveDock" />
+        <DictationOverlay v-if="dictatingHere" />
 
-        <div v-show="!(dictating && isActiveDock)" class="input-dock__field">
+        <div v-show="!dictatingHere" class="input-dock__field">
           <div ref="backdropRef" class="input-dock__backdrop" aria-hidden="true">
             <template v-for="(part, index) in skillTokens" :key="index">
               <mark v-if="part.skill" class="skill-token">{{ part.text }}</mark>
@@ -472,7 +416,7 @@ onBeforeUnmount(() => {
           <textarea
             id="chatInput"
             ref="textareaRef"
-            v-model="text"
+            v-model="draft.text"
             class="input-dock__textarea"
             :aria-label="startsThread ? 'Start a new thread' : 'Reply in thread'"
             placeholder="Message Chalie"
@@ -485,13 +429,15 @@ onBeforeUnmount(() => {
         </div>
 
         <button
-          ref="sendBtnRef"
+          ref="actionRef"
           class="btn-action btn-action--send"
-          aria-label="Send message"
-          :disabled="!canSend"
-          @click="handleSend()"
+          type="button"
+          :aria-label="showStop ? 'Stop and undo' : 'Send message'"
+          :title="showStop ? 'Stop & undo' : undefined"
+          :disabled="!showStop && !dictatingHere && !hasDraft"
+          @click="onSendOrStop"
         >
-          <Icon name="send" :size="16" />
+          <Icon :name="showStop ? 'circle-stop' : 'send'" :size="16" />
         </button>
       </div>
     </div>
