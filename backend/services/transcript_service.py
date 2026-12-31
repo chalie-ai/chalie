@@ -9,6 +9,7 @@ from models.turn_signal import TurnSignal
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
+    from models.query import Query
 
 _NO_CEILING = 9223372036854775807
 
@@ -68,16 +69,18 @@ class TranscriptService:
             .get()
         )
 
-    def exchange_assistant_rows(self) -> list[Transcript]:
+    def _exchange_assistant(self) -> Query[Transcript]:
         q = (
             Transcript.filter("channel", self.mp.channel)
             .filter("turn_id", self.mp.turn_id)
             .filter("role", "assistant")
-            .order_by("id ASC")
         )
         if self.mp.uid is not None:
             q = q.filter("id", self.mp.uid, ">")
-        return q.get()
+        return q
+
+    def exchange_assistant_rows(self) -> list[Transcript]:
+        return self._exchange_assistant().order_by("id ASC").get()
 
     def anchor_row(self) -> Transcript | None:
         if self.mp.uid is None:
@@ -112,7 +115,9 @@ class TranscriptService:
         return row_id
 
     def settle(self, row_id: int) -> None:
+        self._exchange_assistant().update(settled=0)
         Transcript.filter("id", row_id).update(settled=1)
+        self.mp.push_websocket(TurnSignal.updated(self.mp))
 
     @classmethod
     def append_settled(cls, channel: str, turn_id: int, user_id: int, content: str) -> int:

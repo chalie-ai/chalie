@@ -260,6 +260,7 @@ class DispatchService:
                     )
             except ImportError:
                 pass
+            logger.exception("[DispatchService] %s failed", ability.NAME)
             return ToolResult.err(f"Error: {exc}", code="unhandled-exception")
 
         if not isinstance(raw, ToolResult):

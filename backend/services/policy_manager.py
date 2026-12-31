@@ -55,9 +55,7 @@ INTERNAL = frozenset({
     "web_fetch",
 })
 
-WAITING_ON_USER = frozenset({
-    f"{BrowserAbility.NAME}.handoff", QuestionAbility.NAME,
-})
+WAITING_ON_USER = frozenset({f"{BrowserAbility.NAME}.handoff"})
 
 _BLOCK = "The {permission} action is not allowed. Do NOT retry."
 

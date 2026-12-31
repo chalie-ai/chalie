@@ -13,7 +13,6 @@ from typing import cast
 
 from abilities._ability import Ability, B
 from abilities._result import ToolResult
-from configs.enums.param_key import Keys
 from models.goal import Goal
 from models.thread import Thread
 
@@ -29,13 +28,9 @@ class GoalAbility(Ability[B], ABC):
         return thread
 
     def goal(self, goal_id: int) -> Goal | ToolResult:
-        under_review = self.bound().metadata.get(Keys.goal_id)
-        if under_review is not None:
-            goal = Goal.get(goal_id) if goal_id == under_review else None
-        elif isinstance(thread := self.thread(), ToolResult):
+        if isinstance(thread := self.thread(), ToolResult):
             return thread
-        else:
-            goal = Goal.in_thread(cast("int", thread.id), goal_id)
+        goal = Goal.in_thread(cast("int", thread.id), goal_id)
         if goal is None:
             return ToolResult.err(f"No goal {goal_id} in this thread.", code="goal-not-found")
         return goal

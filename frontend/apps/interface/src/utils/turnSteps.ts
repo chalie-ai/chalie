@@ -4,7 +4,7 @@ import type { ConversationMessage, ToolCallChip } from '../api/conversation';
 import { delegateState } from './liveActTrail';
 import { callKind, GOAL_CRITIC_TOOL, type CallKind } from './toolCatalog';
 
-export type StepCall = Pick<ToolCallChip, 'id' | 'tool_name' | 'params' | 'summary' | 'state' | 'delegate'>;
+export type StepCall = Pick<ToolCallChip, 'id' | 'tool_name' | 'params' | 'summary' | 'state' | 'delegate' | 'critic_reply'>;
 
 export interface StepWork {
   id?: string;

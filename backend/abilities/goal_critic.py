@@ -112,10 +112,7 @@ class GoalCriticAbility(GoalAbility[GoalCriticParams]):
         reply = child.result()
         if isinstance(goal := self.goal(params.goal_id), ToolResult):
             return goal
-        if goal.status == PlanTaskStatus.CANCELLED.value:
-            return ToolResult.err("The goal was cancelled.", code="goal-cancelled")
-        if goal.status == PlanTaskStatus.DONE.value:
-            goal.mark_reviewed()
+        if goal.reviewed:
             return ToolResult.ok(_PASSED.format(name=goal.name, goal_id=goal.id))
         if child.execution is None or child.execution.state != TurnExecution.COMPLETED:
             return ToolResult.err("The critic did not finish.", code="critic-unfinished")

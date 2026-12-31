@@ -27,6 +27,7 @@ export interface ToolCallChip {
   state: 'started' | 'done' | 'error';
   ended_at: string | null;
   delegate: DelegateRef | null;
+  critic_reply?: string | null;
 }
 
 export interface ToolCallPage {
@@ -37,7 +38,6 @@ export interface ToolCallPage {
 export interface ToolCallDetail extends ToolCallChip {
   params: Record<string, unknown>;
   result: string | null;
-  critic_reply?: string | null;
   created_at: string;
   pages: ToolCallPage[];
   card?: Record<string, unknown> | null;

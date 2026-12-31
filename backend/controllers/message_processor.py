@@ -233,6 +233,7 @@ class MessageProcessor:
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
         self._answer: _Answer | None = None
+        self._last_review: tuple[_Answer, int] | None = None
         self._context_limit_hits: int = 0
         self._context_occupied: int | None = None
         self._replaced_tool_results: set[str] = set()
@@ -911,41 +912,43 @@ class MessageProcessor:
         with self._atomic():
             self._check_stop()
             nudge = self._owes_nudge() and not self._blocks_waiting()
-            answer = self._keep_answer(response)
+            answer = self._keep_answer(response, settle=not nudge)
             if nudge:
                 self.transcript_service.append_input(PLAN_NUDGE, joined=True)
                 self._idle_since_nudge = True
         if nudge:
             self._consume_joined()
             return False
-        if self._review():
+        if self._review(answer):
             return False
         with self._atomic():
             self._check_stop()
             self._complete(answer)
         return True
 
-    def _keep_answer(self, response: "ProviderResponse") -> _Answer:
+    def _keep_answer(self, response: "ProviderResponse", *, settle: bool) -> _Answer:
         if self._answer is None or (response.text or "").strip():
             if not response.tool_calls:
                 self._store(response.text)
             self._answer = _Answer(response.text or "", self.current_transcript_id)
+        if settle and not self.config.skip_transcript:
+            self.transcript_service.settle(cast("int", self._answer.row))
         if not response.tool_calls:
             self._capture_thinking_trace(response)
         return self._answer
 
     def _complete(self, answer: _Answer) -> None:
         self.current_transcript_id = answer.row
-        if not self.config.skip_transcript:
-            self.transcript_service.settle(cast("int", answer.row))
         closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)
         if closed is None and self.execution is not None:
             raise RuntimeError("the turn's execution could not be closed")
 
-    def _review(self) -> bool:
+    def _review(self, answer: _Answer) -> bool:
+        work = (answer, self._model_steps)
         thread = ThreadRow.chat(self.channel, self.turn_id)
-        if thread is None or awaits_reply(self.channel, self.turn_id):
+        if work == self._last_review or thread is None or awaits_reply(self.channel, self.turn_id):
             return False
+        self._last_review = work
         reviewed = False
         for goal in Goal.unreviewed(cast("int", thread.id)):
             self._check_stop()

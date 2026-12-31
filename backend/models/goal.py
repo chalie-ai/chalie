@@ -55,22 +55,17 @@ class Goal(Model):
     def in_thread(cls, thread_id: int, goal_id: int) -> Self | None:
         return cls.filter("thread_id", thread_id).filter("id", goal_id).first()
 
-    def set_status(self, status: PlanTaskStatus) -> None:
+    def set_status(self, status: PlanTaskStatus, *, reviewed: bool = False) -> None:
         self._bound_connection().execute(
-            "UPDATE goals SET status = :status, reviewed = 0, updated_at = datetime('now'), "
+            "UPDATE goals SET status = :status, reviewed = :reviewed, updated_at = datetime('now'), "
             "started_at = CASE WHEN :started THEN coalesce(started_at, datetime('now')) ELSE started_at END, "
             "completed_at = CASE WHEN :closed THEN datetime('now') END "
-            "WHERE id = :id AND status != :status",
+            "WHERE id = :id AND (status != :status OR reviewed < :reviewed)",
             {
                 "status": status.value,
+                "reviewed": reviewed,
                 "started": status is PlanTaskStatus.IN_PROGRESS,
                 "closed": status.closed,
                 "id": self.id,
             },
-        )
-
-    def mark_reviewed(self) -> None:
-        self._bound_connection().execute(
-            "UPDATE goals SET reviewed = 1, updated_at = datetime('now') WHERE id = :id",
-            {"id": self.id},
         )

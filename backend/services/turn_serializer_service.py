@@ -126,6 +126,7 @@ def _tool_call_chips(
             "state": c["state"],
             "ended_at": c["ended_at"],
             "delegate": delegates.get(cast("int", c["id"])),
+            "critic_reply": _critic_reply(c),
         }
         for c in own_calls
         if c["tool_name"] not in COMPACTIONS
@@ -181,11 +182,12 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
     return pages
 
 
-def _critic_reply(call: ToolCall) -> str | None:
-    if call.tool_name != GoalCriticAbility.NAME:
+def _critic_reply(call: dict[str, object]) -> str | None:
+    if call["tool_name"] != GoalCriticAbility.NAME:
         return None
-    call_id = cast("int", call.id)
-    review = Transcript.delegate_turns({call_id: (call.created_at, call.ended_at)}).get(call_id)
+    call_id = cast("int", call["id"])
+    window = (cast("str", call["created_at"]), cast("str | None", call["ended_at"]))
+    review = Transcript.delegate_turns({call_id: window}).get(call_id)
     if review is None:
         return None
     answer_id = Transcript.last_answer_id(cast("str", review["channel"]), cast("int", review["thread_id"]))
@@ -414,7 +416,6 @@ class TurnSerializerService:
             record["card"] = enrich_payload(call.tool_name, cast("object", json.loads(call.card)), user_id)
         else:
             record["card"] = _rich_card(call.tool_name, call.result, user_id)
-        record["critic_reply"] = _critic_reply(call)
         return record
 
     def thinking(self, transcript_id: int) -> list[str] | None:

@@ -67,9 +67,10 @@ class Ability(ABC, Generic[B]):
 
     def open_child(self, config: "ProcessorConfig", raw_input: str, **metadata: object) -> "MessageProcessor":
         from controllers.message_processor import MessageProcessor  # noqa: PLC0415
+        from services.turn_execution_service import STOP_REASON_PARENT_STOPPED  # noqa: PLC0415
 
         mp = self.bound()
-        return MessageProcessor.process(
+        child = MessageProcessor.process(
             config,
             raw_input=raw_input,
             metadata={
@@ -80,6 +81,9 @@ class Ability(ABC, Generic[B]):
                 **metadata,
             },
         )
+        if mp.turn_execution_service.should_stop():
+            mp.turn_execution_service.cancel_turn(child.channel, child.turn_id, STOP_REASON_PARENT_STOPPED)
+        return child
 
     @abstractmethod
     def get_summary(self) -> str:

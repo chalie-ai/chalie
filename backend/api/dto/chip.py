@@ -15,8 +15,8 @@ class DelegateRef(DTO):
 
 
 class Chip(DTO):
-    """Per-row tool chip: the ability, its parsed ``params``, act-summary and
-    lifecycle state, plus the ``delegate`` thread its call spawned."""
+    """Per-row tool chip: the ability, its parsed ``params``, act-summary and lifecycle
+    state, the ``delegate`` thread its call spawned, and what the goal critic replied."""
 
     id: int
     tool_name: str
@@ -25,3 +25,4 @@ class Chip(DTO):
     state: str
     ended_at: str | None = None
     delegate: DelegateRef | None = None
+    critic_reply: str | None = None
