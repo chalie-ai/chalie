@@ -149,8 +149,8 @@ const label = computed(() => {
 }
 
 .activity__answer--allow {
-  background: var(--pink);
-  color: var(--on-pink);
+  background: var(--brand);
+  color: var(--on-brand);
 }
 
 .activity__answer--allow:hover:not(:disabled) {
