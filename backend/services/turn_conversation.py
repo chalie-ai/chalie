@@ -40,7 +40,7 @@ class TurnConversation:
     def attach(self, file: AttachedFile) -> None:
         self._waiting.append(file)
 
-    def messages(self) -> list[dict[str, object]]:
+    def compose(self) -> list[dict[str, object]]:
         if self._waiting:
             self._entries.append(({"role": "user", "content": ""}, self._waiting))
             self._waiting = []

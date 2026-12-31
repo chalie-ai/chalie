@@ -105,12 +105,10 @@ class ProviderService:
         return self._resolve(ProviderType.CHAT)
 
     def file_limit(self, kind: str) -> int:
-        from services.provider_db_service import effective_image_limit, effective_video_limit  # noqa: PLC0415
+        from services.provider_db_service import FILE_LIMITS  # noqa: PLC0415
 
         row = self._stored_row()
-        if row is None:
-            return 0
-        return effective_video_limit(row) if kind == "video" else effective_image_limit(row)
+        return FILE_LIMITS[kind](row) if row is not None else 0
 
     def _stored_row(self) -> "dict[str, object] | None":
         from services.provider_db_service import ProviderDbService  # noqa: PLC0415

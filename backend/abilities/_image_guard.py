@@ -16,7 +16,10 @@ from abilities._result import ToolResult
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
 
-_NOUN: dict[str, str] = {"image": "an image", "video": "a video"}
+_UNREADABLE: dict[str, tuple[str, str]] = {
+    "image": ("Not an image Chalie can read", "not-an-image"),
+    "video": ("Not a video Chalie can read", "not-a-video"),
+}
 
 
 def source_error(
@@ -29,10 +32,8 @@ def source_error(
             hint=f"Check the filepath and ensure the {kind} exists on disk",
         )
     if not readable:
-        return ToolResult.err(
-            f"Not {_NOUN[kind]} Chalie can read: {path}",
-            code=f"not-{_NOUN[kind].replace(' ', '-')}",
-        )
+        reason, code = _UNREADABLE[kind]
+        return ToolResult.err(f"{reason}: {path}", code=code)
     if mp is None:
         return ToolResult.err(
             f"{tool.capitalize()} needs an active conversation to hand its result to vision.",

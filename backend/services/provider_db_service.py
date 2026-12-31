@@ -40,6 +40,12 @@ def effective_video_limit(row: Dict[str, object]) -> int:
     return cast(int, row.get("video_limit") or 0)
 
 
+FILE_LIMITS: Dict[str, Callable[[Dict[str, object]], int]] = {
+    "image": effective_image_limit,
+    "video": effective_video_limit,
+}
+
+
 class ProviderRole(NamedTuple):
     """A job a provider can be pinned to; the main provider does it when none is."""
 
@@ -50,7 +56,7 @@ class ProviderRole(NamedTuple):
 
 PROVIDER_ROLES = {
     ProviderType.VISION: ProviderRole(
-        'vision_provider_id', 'image understanding', lambda row: bool(row.get('supports_vision')),
+        'vision_provider_id', 'image understanding', lambda row: effective_image_limit(row) > 0,
     ),
     ProviderType.VIDEO: ProviderRole(
         'video_provider_id', 'video understanding', lambda row: effective_video_limit(row) > 0,
@@ -60,6 +66,8 @@ PROVIDER_ROLES = {
     ),
 }
 
+
+_ROLE_SEEING = {"image": ProviderType.VISION, "video": ProviderType.VIDEO}
 
 _NO_SIGHT: Dict[str, object] = {'supports_vision': 0, 'image_limit': 0, 'video_limit': 0}
 
@@ -442,12 +450,7 @@ class ProviderDbService:
                 )
 
     def provider_seeing(self, kind: str) -> Optional[Dict[str, object]]:
-        if kind == "video":
-            return self.role_provider(ProviderType.VIDEO)
-        provider = self.role_provider(ProviderType.VISION)
-        if provider is None or effective_image_limit(provider) <= 0:
-            return None
-        return provider
+        return self.role_provider(_ROLE_SEEING[kind])
 
     def attach_limit(self, row: Dict[str, object]) -> int:
         limit = effective_image_limit(row)

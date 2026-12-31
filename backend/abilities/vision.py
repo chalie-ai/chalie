@@ -14,12 +14,11 @@ from abilities._ability import Ability
 from abilities._image_guard import source_error
 from abilities._result import ToolResult
 from abilities._vision_impl import (
+    NATIVE,
     UNTRUSTED,
-    VisionAgent,
-    VisionNative,
-    VisionNativeWatched,
-    sees_natively,
-    watches_video,
+    ask_vision_agent,
+    attach_to_next_step,
+    wording_for,
 )
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
@@ -35,7 +34,7 @@ if TYPE_CHECKING:
 def vision_params(
     mp: "MessageProcessor | None", image: str, instructions: str
 ) -> dict[str, object]:
-    if sees_natively(mp) and not watches_video(mp):
+    if wording_for(mp) is NATIVE:
         return {Keys.image: image}
     return {Keys.image: image, Keys.instructions: instructions}
 
@@ -50,7 +49,7 @@ def looked_at_video(tool_name: object, params: object) -> bool:
 
 
 class VisionAbility(Ability[VisionParamsBag]):
-    """Thin router over the two vision tools; the caller's own sight picks one."""
+    """Looks at an image or video: with the caller's own eyes, or through the vision agent."""
 
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = (
         "see image",
@@ -66,27 +65,22 @@ class VisionAbility(Ability[VisionParamsBag]):
     UNTRUSTED_CONTENT: ClassVar[dict[str, str]] = UNTRUSTED
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
 
-    _impl: VisionNative | VisionAgent
-
     def __init__(self, mp: "MessageProcessor | None" = None) -> None:
         super().__init__(mp)
-        if sees_natively(mp):
-            self._impl = VisionNativeWatched() if watches_video(mp) else VisionNative()
-        else:
-            self._impl = VisionAgent()
-        vars(self)["ACTION_REQUIRED"] = self._impl.ACTION_REQUIRED
+        self._wording = wording_for(mp)
+        vars(self)["ACTION_REQUIRED"] = self._wording.action_required
 
     def get_summary(self) -> str:
-        return self._impl.SUMMARY
+        return self._wording.summary
 
     def get_examples(self) -> list[str]:
-        return self._impl.EXAMPLES
+        return self._wording.examples
 
     def get_search_tooltip(self) -> str:
         return "read & see image or video contents"
 
     def get_parameters(self) -> dict[str, object]:
-        return self._impl.PARAMETERS
+        return self._wording.parameters
 
     def run(self, params: VisionParamsBag) -> ToolResult:
         source = Viewable.of(params.image)
@@ -94,6 +88,6 @@ class VisionAbility(Ability[VisionParamsBag]):
         if guarded is not None:
             return guarded
         source = cast("Viewable", source)
-        native = cast("MessageProcessor", self.mp).file_limit(source.kind) > 0
-        sight = VisionNative() if native else VisionAgent()
-        return sight.look(self, source, params.instructions)
+        if cast("MessageProcessor", self.mp).file_limit(source.kind) > 0:
+            return attach_to_next_step(self, source)
+        return ask_vision_agent(self, source, params.instructions)

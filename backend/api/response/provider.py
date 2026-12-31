@@ -37,7 +37,7 @@ class Provider(Response):
             host=cast("str | None", row.get("host")),
             dimensions=cast("int | None", row.get("dimensions")),
             timeout=cast("int | None", row.get("timeout")),
-            supports_vision=bool(row.get("supports_vision")),
+            supports_vision=effective_image_limit(row) > 0,
             image_limit=effective_image_limit(row),
             video_limit=effective_video_limit(row),
             attach_limit=ProviderDbService().attach_limit(row),

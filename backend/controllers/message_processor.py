@@ -215,7 +215,7 @@ class MessageProcessor:
         self._re_asks: int = 0
         self._system: str = ""
         self._conversation = TurnConversation(self.file_limit)
-        self._unheard: ProviderError | None = None
+        self._unheard: dict[str, object] | None = None
         self._file_limits: dict[str, int] = {}
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
@@ -816,19 +816,18 @@ class MessageProcessor:
     def _hear(self, failure: ProviderError) -> None:
         if self._unheard is not None or self.config.skip_input_row:
             raise failure
-        self._unheard = failure
+        self._unheard = {"role": "user", "content": _PROVIDER_ERROR.format(cause=failure)}
 
     def _compact(self, name: str, act_summary: str) -> str:
-        rendered = self.dispatch_service.dispatch(name, {"act_summary": act_summary})
-        if not rendered.startswith(f"[{name}(status=error"):
-            return rendered
+        folded = self.dispatch_service.outcome(name, {"act_summary": act_summary})
+        if folded.state != ToolCall.ERROR:
+            return folded.shown
         if self.turn_execution_service.should_stop():
             raise _TurnCancelled()
-        failure = self.dispatch_service.failure
-        if failure is not None and isinstance(failure.__cause__, ProviderError):
-            raise failure.__cause__
+        if folded.failure is not None and isinstance(folded.failure.__cause__, ProviderError):
+            raise folded.failure.__cause__
         raise CompactionFailed(
-            f"{name} failed on turn {self.turn_id} channel={self.channel}: {rendered.strip()}"
+            f"{name} failed on turn {self.turn_id} channel={self.channel}: {folded.shown.strip()}"
         )
 
     def _recover_context(self, limit: ContextLimit) -> bool:
@@ -891,7 +890,7 @@ class MessageProcessor:
             self._context_limit_hits = 0
             self._conversation.mark_sent()
             if self._unheard is not None:
-                self._append(_PROVIDER_ERROR.format(cause=self._unheard))
+                self._conversation.append(self._unheard)
                 self._unheard = None
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
@@ -1039,9 +1038,9 @@ class MessageProcessor:
                 default=self.turn_compacted_call_id,
             )
             self._replaced_tool_results.clear()
-        messages = self._conversation.messages()
+        messages = self._conversation.compose()
         if self._unheard is not None:
-            messages.append({"role": "user", "content": _PROVIDER_ERROR.format(cause=self._unheard)})
+            messages.append(self._unheard)
         return messages
 
     def _append_reply(self, response: "ProviderResponse", text: str) -> None:
@@ -1102,7 +1101,7 @@ class MessageProcessor:
     def queue_follow_on(self, name: str, params: dict[str, object]) -> None:
         self._follow_ons.append((name, params))
 
-    def attach_image(self, label: str, path: str, mime_type: str, call_id: int | None) -> None:
+    def attach_file(self, label: str, path: str, mime_type: str, call_id: int | None) -> None:
         self._conversation.attach(AttachedFile(media.from_path(path, mime_type), label, call_id))
 
     def file_limit(self, kind: str) -> int:

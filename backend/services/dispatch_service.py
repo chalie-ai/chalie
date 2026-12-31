@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, Callable, cast
+from typing import TYPE_CHECKING, Callable, NamedTuple, cast
 
 from abilities._ability import FOLLOW_UP_BLOCK, UNKNOWN_TOOL
 from abilities._mcp_ability import _MCPAbility
@@ -30,49 +30,56 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+class Dispatched(NamedTuple):
+    """How one tool call ended: the text that is stored, the text the model reads and its state."""
+
+    result: str
+    shown: str
+    state: str = ToolCall.ERROR
+    call_id: int | None = None
+    card: str | None = None
+    failure: Exception | None = None
+
+
 class DispatchService:
 
     def __init__(self, mp: "MessageProcessor") -> None:
         self.mp = mp
         self._ordinals: dict[str, int] = {}
         self._previous: tuple[str, str, str] | None = None
-        self.failure: Exception | None = None
 
 
     def dispatch(self, tool_name: str, params: dict[str, object]) -> str:
-        return self._dispatch(tool_name, params, by_model=False)
+        return self.outcome(tool_name, params).shown
 
     def dispatch_model_call(self, tool_name: str, params: dict[str, object]) -> str:
-        return self._dispatch(tool_name, params, by_model=True)
+        return self.outcome(tool_name, params, by_model=True).shown
 
-    def _dispatch(self, tool_name: str, params: dict[str, object], *, by_model: bool) -> str:
+    def outcome(self, tool_name: str, params: dict[str, object], *, by_model: bool = False) -> Dispatched:
         params, act_summary, ability = self._prepare(tool_name, params)
-        call_id: int | None = None
-        card: str | None = None
         if ability is None or (by_model and tool_name not in self.mp.active_tools):
-            result_text = shown = UNKNOWN_TOOL.format(tool_name=tool_name)
-            state, emit = ToolCall.ERROR, False
+            unknown = UNKNOWN_TOOL.format(tool_name=tool_name)
+            ran, emit = Dispatched(unknown, unknown), False
         else:
-            result_text, shown, call_id, state, card = self._dispatch_bound(tool_name, ability, params, act_summary)
-            emit = True
-        call = (tool_name, json.dumps(params, sort_keys=True, default=str), result_text)
+            ran, emit = self._dispatch_bound(tool_name, ability, params, act_summary), True
+        call = (tool_name, json.dumps(params, sort_keys=True, default=str), ran.result)
         repeated = by_model and call == self._previous
         self._previous = call
         if repeated:
-            result_text = shown = self._render(tool_name, ToolResult.err(_ALREADY_IN_CONTEXT, code="repeated-call"))
-            state = ToolCall.ERROR
+            refused = self._render(tool_name, ToolResult.err(_ALREADY_IN_CONTEXT, code="repeated-call"))
+            ran = ran._replace(result=refused, shown=refused, state=ToolCall.ERROR)
         else:
-            shown += self._repeat_error_steer(tool_name, result_text)
-        if call_id is not None:
+            ran = ran._replace(shown=ran.shown + self._repeat_error_steer(tool_name, ran.result))
+        if ran.call_id is not None:
             self.mp.tool_call_service.finish(
-                call_id=call_id, result=result_text, shown=shown, state=state, card=card,
+                call_id=ran.call_id, result=ran.result, shown=ran.shown, state=ran.state, card=ran.card,
             )
         else:
             self.mp.tool_call_service.record(
-                tool_name=tool_name, params=params, result=result_text, shown=shown,
-                summary=act_summary, state=state, emit=emit,
+                tool_name=tool_name, params=params, result=ran.result, shown=ran.shown,
+                summary=act_summary, state=ran.state, emit=emit,
             )
-        return shown
+        return ran
 
     def _prepare(
         self, tool_name: str, params: dict[str, object],
@@ -105,28 +112,25 @@ class DispatchService:
         ability: "Ability",
         params: dict[str, object],
         act_summary: "str | None",
-    ) -> tuple[str, str, int | None, str, str | None]:
+    ) -> Dispatched:
         if (pre := self._refuse_unknown(ability, params) or self._prevalidate(ability, params)) is not None:
             refused = self._render(tool_name, pre, None)
-            return refused, refused, None, ToolCall.ERROR, None
+            return Dispatched(refused, refused)
 
         classified = ability.classify_action(params)
         action = classified if classified is not None else params.get("action")
         permission = f"{tool_name}.{action}" if action else tool_name
 
-        ran: list[tuple[str, str, int | None, str, str | None]] = []
+        ran: list[Dispatched] = []
 
         def _run_gated() -> str:
             ran.append(self._execute(
                 ability, params, act_summary, action if isinstance(action, str) else None,
             ))
-            return ran[0][0]
+            return ran[0].result
 
         result_text = self._authorize(permission, _run_gated, act_summary)
-        if not ran:
-            return result_text, result_text, None, ToolCall.ERROR, None
-        _, shown, call_id, state, card = ran[0]
-        return result_text, shown, call_id, state, card
+        return ran[0] if ran else Dispatched(result_text, result_text)
 
     def _repeat_error_steer(self, tool_name: str, result_text: str) -> str:
         if not result_text.startswith(f"[{tool_name}(status=error"):
@@ -163,7 +167,7 @@ class DispatchService:
     def _execute(
         self, ability: "Ability", params: dict[str, object], act_summary: "str | None" = None,
         action: "str | None" = None,
-    ) -> tuple[str, str, "int | None", str, "str | None"]:
+    ) -> Dispatched:
         tool_name = ability.NAME
 
         call_id = self.mp.tool_call_service.start(
@@ -191,7 +195,7 @@ class DispatchService:
             if follow_up
             else bare
         )
-        return bare, shown, call_id, state, card
+        return Dispatched(bare, shown, state, call_id, card, tr.failure)
 
 
     def _refuse_unknown(self, ability: "Ability", params: dict[str, object]) -> "ToolResult | None":
@@ -239,7 +243,6 @@ class DispatchService:
 
     def _run(self, ability: "Ability", params: dict[str, object], call_id: "int | None") -> ToolResult:
         ability.tool_call_id = call_id
-        self.failure = None
 
         try:
             if ability.PARAMS is None:
@@ -250,7 +253,6 @@ class DispatchService:
                     return built
                 raw = ability.run(built)
         except Exception as exc:  # noqa: BLE001
-            self.failure = exc
             try:
                 if isinstance(exc, VaultLockedError):
                     return ToolResult.err(
@@ -262,7 +264,7 @@ class DispatchService:
                     )
             except ImportError:
                 pass
-            return ToolResult.err(f"Error: {exc}", code="unhandled-exception")
+            return ToolResult(status="error", body=f"Error: {exc}", code="unhandled-exception", failure=exc)
 
         if not isinstance(raw, ToolResult):
             offending = type(raw).__name__

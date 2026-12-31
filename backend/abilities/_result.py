@@ -55,6 +55,7 @@ class ToolResult:
     hint: str | None = None
     valid: tuple[str, ...] = ()
     rich: "dict[str, object] | None" = None
+    failure: Exception | None = None
 
     def __post_init__(self) -> None:
         if self.status not in ("success", "error"):
