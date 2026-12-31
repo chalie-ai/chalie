@@ -632,7 +632,6 @@ defineExpose({ focusPage });
   opacity: 1;
   color: transparent;
   background-color: transparent;
-  outline: none;
   pointer-events: auto;
   touch-action: none;
   overflow: hidden;

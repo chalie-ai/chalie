@@ -312,7 +312,6 @@ function onKeydown(e: KeyboardEvent): void {
   flex-direction: column;
   background: var(--surface);
   overflow: hidden;
-  outline: none;
 }
 
 @media (max-width: 640px) {

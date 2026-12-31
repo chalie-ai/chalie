@@ -370,7 +370,6 @@ function _unbindKeyboard(): void {
   margin: 0 auto var(--space-sm);
   padding: 0;
   border: 0;
-  outline: none;
   background: var(--surface);
   color: var(--text);
   min-width: 0;

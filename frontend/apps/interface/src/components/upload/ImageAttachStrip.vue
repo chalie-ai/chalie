@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
 
   &--drag {
-    outline: 2px dashed var(--pink-text);
+    outline: 2px dashed var(--pink);
     outline-offset: -2px;
   }
 
@@ -128,6 +128,7 @@ onBeforeUnmount(() => {
     overflow: hidden;
     background: var(--surface);
     flex-shrink: 0;
+    box-shadow: var(--edge);
 
     img {
       width: 100%;
@@ -143,6 +144,7 @@ onBeforeUnmount(() => {
       min-width: 64px;
       max-width: 120px;
       background: var(--surface-2);
+      box-shadow: none;
     }
   }
 
@@ -173,12 +175,25 @@ onBeforeUnmount(() => {
     color: var(--text);
 
     &:hover {
-      background: var(--surface-2);
+      background: var(--raised);
     }
 
     &:active {
       translate: 0 1px;
     }
+  }
+}
+
+[data-theme="light"] .image-preview {
+  padding-inline: 0;
+  background: transparent;
+
+  &__thumb { border-radius: var(--radius); }
+
+  &__thumb--doc .image-preview__remove {
+    background: transparent;
+
+    &:hover { background: var(--cell); }
   }
 }
 </style>
