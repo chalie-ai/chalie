@@ -7,8 +7,8 @@ from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
 from services.processor_config import ProcessorConfig
 
-_SYSTEM_PROMPT = """\
-These are records from Chalie's old memory. Rewrite what is still worth knowing as memories with memory_write, research findings included. Use each record's date. Reply with one line when the batch is done."""
+_SYSTEM_PROMPT = f"""\
+These are records from Chalie's old memory. Rewrite what is still worth knowing as memories with {MemoryWrite.NAME}, research findings included. Use each record's date. Reply with one line when the batch is done."""
 
 
 class MemoryConversionConfig(ProcessorConfig):

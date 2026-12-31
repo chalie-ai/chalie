@@ -7,17 +7,17 @@ metadata:
 
 # Recipe guide
 
-A recipe is answered with an artifact page, not a chat reply. The `artifact_agent` tool builds the page and sees only its brief, so gather everything first.
+A recipe is answered with an artifact page, not a chat reply. The `$ArtifactAgentAbility` tool builds the page and sees only its brief, so gather everything first.
 
 ## 1. Gather
 
-- **The recipe:** title, a one-line intro, servings, prep and cook time, ingredients with quantities, and numbered steps. Follow what the user asked for (servings, diet, equipment). If they name a specific recipe, look it up with `search` with category `web`.
-- **Photos:** use `search` with category `images` to find a photo of the finished dish, and of up to 3 steps where seeing the result helps ("dough after kneading"). Use the image addresses it returns.
-- **Video:** use `search` with category `videos` to find a YouTube video for "<dish> recipe" and take the first one and its title. Its video id is the `v=` value. If no YouTube result turns up, leave the video out.
+- **The recipe:** title, a one-line intro, servings, prep and cook time, ingredients with quantities, and numbered steps. Follow what the user asked for (servings, diet, equipment). If they name a specific recipe, look it up with `$SearchAbility` with category `web`.
+- **Photos:** use `$SearchAbility` with category `images` to find a photo of the finished dish, and of up to 3 steps where seeing the result helps ("dough after kneading"). Use the image addresses it returns.
+- **Video:** use `$SearchAbility` with category `videos` to find a YouTube video for "<dish> recipe" and take the first one and its title. Its video id is the `v=` value. If no YouTube result turns up, leave the video out.
 
 ## 2. Brief the artifact
 
-Call `artifact_agent` with the name `<dish>-recipe` and a prompt that:
+Call `$ArtifactAgentAbility` with the name `<dish>-recipe` and a prompt that:
 
 - starts with "Follow the `artifact` skill.";
 - writes out the whole recipe and every image and video URL;

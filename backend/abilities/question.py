@@ -117,5 +117,5 @@ class QuestionAbility(Ability[QuestionParamsBag]):
 
     def _bound_mp(self) -> MessageProcessor:
         if self.mp is None:
-            raise RuntimeError("the question ability requires a bound MessageProcessor")
+            raise RuntimeError(f"the {self.NAME} ability requires a bound MessageProcessor")
         return self.mp
