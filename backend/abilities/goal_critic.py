@@ -43,7 +43,7 @@ _WEB_TOOLS = (WebFetchAbility.NAME, BrowserAbility.NAME)
 
 _TRAIL = (
     "\n\nHere is a partial list of the files and websites the agent went through while working on "
-    "this goal in the latest turn. You can use it as the starting point for your review.\n"
+    "this goal in the latest turn. Use it as a starting point for your review.\n"
 )
 
 _PASSED = (
