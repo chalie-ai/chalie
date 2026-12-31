@@ -3,7 +3,6 @@ import { Icon } from '@chalie/shared';
 import { computed, inject, ref } from 'vue';
 import type { ConversationMessage } from '../../api/conversation';
 import { HAS_DOCK } from '../../utils/hasDock';
-import { readDomContext } from '../../utils/domContext';
 import { messagePlaintext } from '../../utils/speech';
 import { formatElapsed } from '../../utils/time';
 import { emit as busEmit } from '../../composables/useEventBus';
@@ -38,7 +37,8 @@ const speakLabel = computed(() => {
 
 const metaWrapRef = ref<HTMLDivElement | null>(null);
 function dockScopeOfRow(): number | null {
-  return readDomContext(metaWrapRef.value).dockScope;
+  const scope = metaWrapRef.value?.closest<HTMLElement>('[data-dock-scope]')?.dataset.dockScope;
+  return scope == null ? null : Number(scope);
 }
 
 async function onSpeak(): Promise<void> {
