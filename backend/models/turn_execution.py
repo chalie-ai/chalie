@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 from configs.enums.channels import delegate_type
+from models.message_queue import MessageQueue
 from models.model import Model
 from models.query import Query
 from models.transcript import Transcript
@@ -85,13 +86,14 @@ class TurnExecution(Model):
         return cls.filter("ended_at", None, "IS").get()
 
     @classmethod
-    def drops_orphans(cls, latest: "TurnExecution | None") -> bool:
-        return latest is not None and latest.state == cls.CANCELLED and delegate_type(latest.channel) is None
+    def drops_orphans(cls, channel: str, turn_id: int) -> bool:
+        if delegate_type(channel) is not None or MessageQueue.oldest(channel, turn_id) is not None:
+            return False
+        latest = cls.latest(channel, turn_id)
+        return latest is not None and latest.state == cls.CANCELLED
 
-    @classmethod
-    def cancelled_orphan_cutoff(cls, rows: Sequence[tuple[str, bool]], latest: "TurnExecution | None") -> int:
-        if not cls.drops_orphans(latest):
-            return len(rows)
+    @staticmethod
+    def cancelled_orphan_cutoff(rows: Sequence[tuple[str, bool]]) -> int:
         cutoff = len(rows)
         while cutoff > 0 and rows[cutoff - 1] == ("user", False):
             cutoff -= 1

@@ -5,7 +5,6 @@ import { extractText } from '../composables/useMarkup';
 import { conversation as convoApi } from '../api/conversation';
 import {
   dispatchDrift,
-  isOpenPanelTurn,
   refetchDelegate,
   refetchThread,
   registerSessionHooks,
@@ -14,19 +13,23 @@ import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
 import { turnSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
+import { parseQuoteBlocks } from '../utils/quoteBlocks';
 import {
   getTurnEl,
   isTurnWorking,
+  lastUserText,
   liveWorkingKeys,
   removeTurn,
   nextTicket,
   resolveScopeContainer,
   setTurnDone,
   setTurnWorking,
+  threadKey,
   upsertTurnToSurfaces,
 } from '../utils/turnDom';
 import type { ThinkingLevel } from '../api/system';
 import { usePendingStore } from './pending';
+import { useDraftsStore } from './drafts';
 import { useNotificationsStore } from './notifications';
 import { registerPanelView, useBrowserStore } from './browser';
 import { useVoiceTranscriptsStore } from './voiceTranscripts';
@@ -35,6 +38,10 @@ import { useAgentsStore } from './agents';
 
 let _initialized = false;
 let _connectedOnce = false;
+
+const _stopping = new Set<string>();
+
+type StopOutcome = 'cancelled' | 'ended';
 
 const FILE_PLACEHOLDER = '[File attached]';
 
@@ -108,7 +115,7 @@ export const useSessionStore = defineStore('session', {
         for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-working][data-thread-id]'))) {
           const turnId = Number(el.getAttribute('data-thread-id'));
           const type = el.getAttribute('data-type') ?? ConfigType.USER;
-          if (!Number.isNaN(turnId)) this._offlineWorking.add(`${type}:${turnId}`);
+          if (!Number.isNaN(turnId)) this._offlineWorking.add(threadKey(turnId, type));
         }
         for (const key of this._offlineWorking) {
           const idx = key.indexOf(':');
@@ -117,7 +124,7 @@ export const useSessionStore = defineStore('session', {
           setTurnWorking(turnId, type, false);
         }
         for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-subtasks-running][data-thread-id][data-type]'))) {
-          this._offlineSubtaskTurns.add(`${el.getAttribute('data-type')}:${el.getAttribute('data-thread-id')}`);
+          this._offlineSubtaskTurns.add(threadKey(Number(el.dataset.threadId), el.dataset.type ?? ConfigType.USER));
         }
         clearDelegateFeeds();
         useVoiceTranscriptsStore().forgetPending();
@@ -192,8 +199,7 @@ export const useSessionStore = defineStore('session', {
       type: string,
       panel: { projectId: number | null } | null,
       thinkingLevel?: ThinkingLevel,
-    ): Promise<void> {
-      if (!text && !files.length) return;
+    ): Promise<boolean> {
       const body = text || FILE_PLACEHOLDER;
       mountSendEcho(body, threadId, type, files);
       const onFailure = (): void => this._onSendFailure(threadId, type);
@@ -205,13 +211,17 @@ export const useSessionStore = defineStore('session', {
           await usePendingStore().refresh(type);
           clearSendEcho(threadId, type);
         }
-        return;
+        return result != null;
       }
       clearSendEcho(threadId, type);
-      if (!result) return;
+      if (!result) return false;
       this.listArchived = false;
-      if (result.queued) return;
-      if (panel && this.newThreadPanel(type)?.projectId === panel.projectId) this.openThreadPanel(result.thread_id, type);
+      if (result.queued) return true;
+      if (panel && this.newThreadPanel(type)?.projectId === panel.projectId) {
+        useDraftsStore().move(threadKey(NEW_THREAD_ID, type), threadKey(result.thread_id, type));
+        this.openThreadPanel(result.thread_id, type);
+      }
+      return true;
     },
 
     _onSendFailure(threadId: number, type: string): void {
@@ -232,65 +242,61 @@ export const useSessionStore = defineStore('session', {
     },
 
     async requestStop(
-      target: number | DelegateRef | null = null,
+      target: number | DelegateRef,
       type: string = ConfigType.USER,
-      dockScope: number | null = null,
-      restoreText: string = '',
     ): Promise<void> {
-      if (target != null && typeof target === 'object') {
+      if (typeof target === 'object') {
         if (!(await this._stop(target, type))) return;
         clearLiveTurn(target.channel, target.thread_id);
         await refetchDelegate(target.thread_id, target.channel, { force: true });
         return;
       }
 
-      const stopId = target != null && isTurnWorking(target, type) ? target : null;
+      const box = threadKey(target, type);
+      if (_stopping.has(box)) return;
+      _stopping.add(box);
+      try {
+        const drafts = useDraftsStore();
+        const draft = drafts.open(box);
+        const scope = resolveScopeContainer(target, type);
+        const copy = scope && getTurnEl(target, type, scope);
+        const dropped = copy?.querySelector('[data-dropped-on-cancel]') ? lastUserText(copy) : null;
 
-      const dock = dockScope != null ? resolveScopeContainer(dockScope, type) : null;
-      const copy = target != null && dock ? getTurnEl(target, type, dock) : null;
-      const handBack = copy == null || copy.querySelector('[data-dropped-on-cancel]') != null;
+        const outcome = await this._stop(target, type);
+        if (!outcome) return;
 
-      if (stopId != null && !(await this._stop(stopId, type))) return;
+        if (dropped != null && outcome === 'cancelled') {
+          const { blocks, text } = parseQuoteBlocks(dropped === FILE_PLACEHOLDER ? '' : dropped);
+          drafts.giveBack(draft, { text, blocks, files: [] });
+        }
+        clearSendEcho(target, type);
 
-      const text = restoreText === FILE_PLACEHOLDER ? '' : restoreText;
-
-      if (stopId != null) {
-        setTurnWorking(stopId, type, false);
-        clearLiveTurn(type, stopId);
-      }
-
-      if (handBack) {
-        document.dispatchEvent(
-          new CustomEvent('session:turn-interrupted', { detail: { text, turnId: dockScope } }),
-        );
-      }
-      if (dockScope != null) clearSendEcho(dockScope, type);
-
-      if (stopId != null) {
-        const removed = await reconcileCancelledTurn(stopId, type);
-        if (removed && isOpenPanelTurn(stopId, type)) this.closeThreadPanel();
+        await reconcileCancelledTurn(target, type);
+      } finally {
+        _stopping.delete(box);
       }
     },
 
-    async _stop(target: number | DelegateRef, type: string): Promise<boolean> {
+    async _stop(target: number | DelegateRef, type: string): Promise<StopOutcome | null> {
       try {
-        await convoApi.stop(target, type);
+        const ack = await convoApi.stop(target, type);
+        return ack.cancelled ? 'cancelled' : 'ended';
       } catch (err) {
         console.error('[Session] Stop failed:', err);
-        if (!(await this._stoppedAnyway(target, type))) return false;
+        return await this._stoppedAnyway(target, type);
       }
-      return true;
     },
 
-    async _stoppedAnyway(target: number | DelegateRef, type: string): Promise<boolean> {
+    async _stoppedAnyway(target: number | DelegateRef, type: string): Promise<StopOutcome | null> {
       try {
         const block = typeof target === 'number'
           ? await convoApi.thread(target, type)
           : await convoApi.delegateThread(target.thread_id, target.channel);
-        return !block.working;
+        if (block.working) return null;
+        return block.cancelled ? 'cancelled' : 'ended';
       } catch (err) {
         console.error('[Session] Stop re-read failed:', err);
-        return false;
+        return null;
       }
     },
 
@@ -395,9 +401,6 @@ export const useSessionStore = defineStore('session', {
         return false;
       }
       removeTurn(turnId, type);
-      if (turnId === this.panelThreadId && type === this.panelType) {
-        this.closeThreadPanel();
-      }
       void this.refreshArchivedCount();
       return true;
     },

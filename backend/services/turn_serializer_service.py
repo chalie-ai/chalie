@@ -132,10 +132,11 @@ def _tool_call_chips(
     ]
 
 
-def _end_state(latest: TurnExecution | None) -> dict[str, bool]:
+def _run_state(latest: TurnExecution | None) -> dict[str, bool]:
     return {
-        "crashed": bool(latest and latest.state == TurnExecution.CRASHED),
-        "cancelled": bool(latest and latest.state == TurnExecution.CANCELLED),
+        "working": latest is not None and latest.ended_at is None,
+        "crashed": latest is not None and latest.state == TurnExecution.CRASHED,
+        "cancelled": latest is not None and latest.state == TurnExecution.CANCELLED,
     }
 
 
@@ -153,8 +154,7 @@ def _delegates(calls: list[dict[str, object]]) -> dict[int, dict[str, object]]:
     })
     for entry in delegates.values():
         channel, thread_id = cast("str", entry["channel"]), cast("int", entry["thread_id"])
-        entry["working"] = TurnExecution.open_turn(channel, thread_id) is not None
-        entry.update(_end_state(TurnExecution.latest(channel, thread_id)))
+        entry.update(_run_state(TurnExecution.latest(channel, thread_id)))
     return delegates
 
 
@@ -302,13 +302,13 @@ def _relabel_roles(rows: list[dict[str, object]]) -> list[dict[str, object]]:
     return rows
 
 
-def _drop_trailing_cancelled_orphans(
-    turns: list[int], latest: TurnExecution | None,
-) -> list[int]:
+def _drop_trailing_cancelled_orphans(channel: str, turn_id: int, turns: list[int]) -> list[int]:
+    if not turns or not TurnExecution.drops_orphans(channel, turn_id):
+        return turns
     kept = list(turns)
-    while kept and TurnExecution.drops_orphans(latest):
+    while kept:
         rows = _relabel_roles(Transcript.turn_rows(kept[-1]))
-        if TurnExecution.cancelled_orphan_cutoff([(cast("str", r["role"]), bool(r["joined"])) for r in rows], latest):
+        if TurnExecution.cancelled_orphan_cutoff([(cast("str", r["role"]), bool(r["joined"])) for r in rows]):
             break
         kept.pop()
     return kept
@@ -330,9 +330,9 @@ class TurnSerializerService:
         *,
         user_id: int,
     ) -> dict[str, object]:
-        latest = TurnExecution.latest(channel, turn_id)
         turns, has_more = Transcript.turn_starts(channel, turn_id, limit, before)
-        kept = turns if before is not None else _drop_trailing_cancelled_orphans(turns, latest)
+        kept = turns if before is not None else _drop_trailing_cancelled_orphans(channel, turn_id, turns)
+        latest = TurnExecution.latest(channel, turn_id)
         dropped = turns[len(kept)] if len(kept) < len(turns) else None
         span = None if turns and not kept else Transcript.thread_span(channel, turn_id, dropped)
 
@@ -344,7 +344,6 @@ class TurnSerializerService:
             "preview": span[0][:_PREVIEW_CHARS] if span else "",
             "last_activity_at": span[2] if span else None,
             "last_row_id": span[3] if span else 0,
-            "working": TurnExecution.open_turn(channel, turn_id) is not None,
             "duration_ms": _duration_ms(span) if span else 0,
             "turns": kept,
             "has_more": has_more,
@@ -358,7 +357,7 @@ class TurnSerializerService:
             "questions": [] if config_type is None else [
                 ask.to_dict() for ask in AskUser.questions_on(Origin(type=config_type, thread_id=turn_id))
             ],
-            **_end_state(latest),
+            **_run_state(latest),
             "crash_note": _crash_note(latest),
         }
 

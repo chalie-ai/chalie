@@ -1,17 +1,14 @@
 import { createVNode, render } from 'vue';
 import type { ConversationAttachment, ConversationMessage } from '../api/conversation';
 import UserBubble from '../components/conversation/UserBubble.vue';
-import { onTurnLanded, resolveScopeContainer } from './turnDom';
+import { onTurnLanded, resolveScopeContainer, threadKey } from './turnDom';
+import { isImage } from '../stores/drafts';
 
 interface MountedEcho {
   host: HTMLElement;
 }
 
 const _echoes = new Map<string, MountedEcho>();
-
-function scopeKey(threadId: number, type: string): string {
-  return `${type}:${threadId}`;
-}
 
 export const ECHO_ROW_STYLE = [
   'width: 100%',
@@ -30,7 +27,7 @@ function echoAttachments(files: File[]): ConversationAttachment[] {
   return files.map((file) => ({
     filename: file.name,
     mime_type: file.type,
-    is_image: file.type.startsWith('image/'),
+    is_image: isImage(file),
     url: '',
   }));
 }
@@ -45,7 +42,7 @@ export function mountSendEcho(
   const container = resolveScopeContainer(threadId, type);
   if (!container) return;
 
-  const key = scopeKey(threadId, type);
+  const key = threadKey(threadId, type);
   clearSendEcho(threadId, type);
 
   const host = document.createElement('div');
@@ -67,7 +64,7 @@ export function mountSendEcho(
 }
 
 export function clearSendEcho(threadId: number, type: string): void {
-  const key = scopeKey(threadId, type);
+  const key = threadKey(threadId, type);
   const echo = _echoes.get(key);
   if (!echo) return;
   render(null, echo.host);

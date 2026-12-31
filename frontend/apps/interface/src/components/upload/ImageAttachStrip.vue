@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useAttachmentsStore } from '../../stores/attachments';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { isImage, type DraftFile } from '../../stores/drafts';
 
-const props = defineProps<{ limit: number }>();
-
-const attachments = useAttachmentsStore();
-
-const hasPreviews = computed(() => attachments.previews.length > 0);
+const props = defineProps<{ files: DraftFile[]; canAttach: boolean }>();
+const emit = defineEmits<{ add: [files: FileList | File[]]; remove: [index: number] }>();
 
 function truncate(name: string): string {
   return name.length > 20 ? name.slice(0, 18) + '…' : name;
@@ -34,14 +31,13 @@ function onDragLeave(ev: DragEvent): void {
 function onDrop(ev: DragEvent): void {
   ev.preventDefault();
   dragging.value = false;
-  if (!props.limit) return;
+  if (!props.canAttach) return;
   const files = ev.dataTransfer?.files;
-  if (!files?.length) return;
-  void attachments.addFiles(files, props.limit);
+  if (files?.length) emit('add', files);
 }
 
 function onPaste(ev: ClipboardEvent): void {
-  if (!props.limit) return;
+  if (!props.canAttach) return;
   const items = ev.clipboardData?.items;
   if (!items) return;
   for (let i = 0; i < items.length; i++) {
@@ -50,7 +46,7 @@ function onPaste(ev: ClipboardEvent): void {
       const file = item.getAsFile();
       if (!file) continue;
       ev.preventDefault();
-      void attachments.addFiles([file], props.limit);
+      emit('add', [file]);
       return;
     }
   }
@@ -75,31 +71,31 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    v-show="hasPreviews"
+    v-show="files.length > 0"
     id="imagePreview"
     class="image-preview"
     :class="{ 'image-preview--drag': dragging }"
   >
     <div
-      v-for="(preview, index) in attachments.previews"
+      v-for="(entry, index) in files"
       :key="index"
       class="image-preview__thumb"
-      :class="{ 'image-preview__thumb--doc': !preview.isImage }"
+      :class="{ 'image-preview__thumb--doc': !isImage(entry.file) }"
     >
-      <template v-if="preview.isImage">
-        <img v-if="preview.dataUrl" :src="preview.dataUrl" :alt="preview.filename" />
+      <template v-if="isImage(entry.file)">
+        <img v-if="entry.dataUrl" :src="entry.dataUrl" :alt="entry.file.name" />
       </template>
 
       <template v-else>
         <Icon name="file-text" :size="16" />
-        <span class="image-preview__doc-name">{{ truncate(preview.filename) }}</span>
+        <span class="image-preview__doc-name">{{ truncate(entry.file.name) }}</span>
       </template>
 
       <button
         class="image-preview__remove"
         type="button"
         aria-label="Remove attachment"
-        @click="attachments.remove(index)"
+        @click="emit('remove', index)"
       >
         <Icon name="x" :size="16" />
       </button>
