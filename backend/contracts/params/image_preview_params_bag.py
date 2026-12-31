@@ -10,13 +10,13 @@ from contracts.params.param_bag import ParamBag
 
 @dataclass(frozen=True, slots=True)
 class ImagePreviewParamsBag(ParamBag):
-    """``file_path`` — a local path or an http(s) URL to an image, required."""
+    """``url`` — a local path or an http(s) URL to an image, required."""
 
-    file_path: str
+    url: str
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        file_path = cls.require_str(params, Keys.file_path)
-        if isinstance(file_path, ToolResult):
-            return file_path
-        return cls(file_path=file_path)
+        url = cls.require_str(params, Keys.url)
+        if isinstance(url, ToolResult):
+            return url
+        return cls(url=url)
