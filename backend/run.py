@@ -198,7 +198,7 @@ def _init_services() -> None:
     from services.skill_service import seed_bundled
     try:
         seed_bundled()
-    except OSError:
+    except Exception:
         logger.exception("[Startup] bundled skills could not be seeded")
 
 

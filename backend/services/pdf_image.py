@@ -101,7 +101,6 @@ class PdfImage:
                     f"Pages {first}–{last}: {width}×{height} px each, page {first} starting at y={self.tops[start]}.",
                 )
             start = end
-        parts.append("Use zoom with an area in these pixels to read any page or region.")
         return " ".join(parts)
 
     def _render(self, document: pdfium.PdfDocument, index: int, scale: float) -> Image.Image:

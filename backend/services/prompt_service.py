@@ -10,6 +10,8 @@ from abilities._delegate import replies_late, reply_follow_up
 from abilities.bash import BashAbility
 from abilities.edit_file import EditFileAbility
 from abilities.find_tools import FindToolsAbility
+from abilities.memory_read import MemoryRead
+from abilities.memory_search import MemorySearch
 from abilities.memory_write import MemoryWrite
 from abilities.message_parent import chat_turn, first_turn
 from abilities.plan import PlanAbility, plans
@@ -74,7 +76,7 @@ _ATTACHMENTS_HEADER = "The user attached these files:"
 
 _MEMORY_POINTER_HEADER = (
     "Memories whose keywords appear in this message "
-    "(memory_read opens one, memory_search finds more):"
+    f"({MemoryRead.NAME} opens one, {MemorySearch.NAME} finds more):"
 )
 
 _SKILL_POINTER_HEADER = (
