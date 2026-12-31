@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import type { DelegateRef, WsPushEvent } from '@chalie/shared';
 import { AuthError, ConfigType, getWebSocket, useAsksStore } from '@chalie/shared';
 import { extractText } from '../composables/useMarkup';
-import { conversation as convoApi, type TurnStopResult } from '../api/conversation';
+import { conversation as convoApi } from '../api/conversation';
 import {
   dispatchDrift,
   refetchDelegate,
@@ -40,6 +40,8 @@ let _initialized = false;
 let _connectedOnce = false;
 
 const _stopping = new Set<string>();
+
+type StopOutcome = 'cancelled' | 'ended';
 
 const FILE_PLACEHOLDER = '[File attached]';
 
@@ -260,10 +262,10 @@ export const useSessionStore = defineStore('session', {
         const copy = scope && getTurnEl(target, type, scope);
         const dropped = copy?.querySelector('[data-dropped-on-cancel]') ? lastUserText(copy) : null;
 
-        const result = await this._stop(target, type);
-        if (!result) return;
+        const outcome = await this._stop(target, type);
+        if (!outcome) return;
 
-        if (dropped != null && result.cancelled) {
+        if (dropped != null && outcome === 'cancelled') {
           const { blocks, text } = parseQuoteBlocks(dropped === FILE_PLACEHOLDER ? '' : dropped);
           drafts.giveBack(draft, { text, blocks, files: [] });
         }
@@ -275,21 +277,23 @@ export const useSessionStore = defineStore('session', {
       }
     },
 
-    async _stop(target: number | DelegateRef, type: string): Promise<TurnStopResult | null> {
+    async _stop(target: number | DelegateRef, type: string): Promise<StopOutcome | null> {
       try {
-        return await convoApi.stop(target, type);
+        const ack = await convoApi.stop(target, type);
+        return ack.cancelled ? 'cancelled' : 'ended';
       } catch (err) {
         console.error('[Session] Stop failed:', err);
         return await this._stoppedAnyway(target, type);
       }
     },
 
-    async _stoppedAnyway(target: number | DelegateRef, type: string): Promise<TurnStopResult | null> {
+    async _stoppedAnyway(target: number | DelegateRef, type: string): Promise<StopOutcome | null> {
       try {
         const block = typeof target === 'number'
           ? await convoApi.thread(target, type)
           : await convoApi.delegateThread(target.thread_id, target.channel);
-        return block.working ? null : { cancelled: block.cancelled || null, reason: null };
+        if (block.working) return null;
+        return block.cancelled ? 'cancelled' : 'ended';
       } catch (err) {
         console.error('[Session] Stop re-read failed:', err);
         return null;

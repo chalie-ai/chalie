@@ -54,9 +54,11 @@ class TranscriptService:
                 if floor is not None:
                     rows.extend(r for r in turn_rows if cast("int", r.id) <= floor)
                 elif tid != in_flight:
-                    rows.extend(turn_rows[:TurnExecution.cancelled_orphan_cutoff(
-                        [(r.role, bool(r.joined)) for r in turn_rows], TurnExecution.latest(channel, tid),
-                    )])
+                    if TurnExecution.drops_orphans(channel, tid):
+                        turn_rows = turn_rows[:TurnExecution.cancelled_orphan_cutoff(
+                            [(r.role, bool(r.joined)) for r in turn_rows],
+                        )]
+                    rows.extend(turn_rows)
         rows = [r for r in rows if r.role != "assistant" or r.content.strip()]
         return rows
 
