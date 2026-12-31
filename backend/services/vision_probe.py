@@ -177,7 +177,7 @@ def probe_image_limit(provider: Dict[str, object]) -> Optional[int]:
                 return count
         return 0
     except Exception as exc:
-        logger.warning("[VisionProbe] image limit probe failed: %s", exc)
+        logger.warning("[VisionProbe] name=%s image limit probe failed: %s", safe(provider.get('name')), safe(str(exc)))
         return None
 
 
