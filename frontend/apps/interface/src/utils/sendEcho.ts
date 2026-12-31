@@ -2,6 +2,7 @@ import { createVNode, render } from 'vue';
 import type { ConversationAttachment, ConversationMessage } from '../api/conversation';
 import UserBubble from '../components/conversation/UserBubble.vue';
 import { onTurnLanded, resolveScopeContainer, threadKey } from './turnDom';
+import { isImage } from '../stores/drafts';
 
 interface MountedEcho {
   host: HTMLElement;
@@ -26,7 +27,7 @@ function echoAttachments(files: File[]): ConversationAttachment[] {
   return files.map((file) => ({
     filename: file.name,
     mime_type: file.type,
-    is_image: file.type.startsWith('image/'),
+    is_image: isImage(file),
     url: '',
   }));
 }

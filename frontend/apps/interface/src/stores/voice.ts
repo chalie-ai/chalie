@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import type { WakeLockHandle } from '@chalie/shared';
 import { hasNativeFeature, webPlatformAdapter as adapter } from '@chalie/shared';
 import { voice } from '../api/voice';
+import type { Draft } from './drafts';
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_MS = 60_000;
@@ -32,6 +33,7 @@ export const useVoiceStore = defineStore('voice', () => {
   let _finishing: Promise<void> = Promise.resolve();
   let _deliver: ((transcript: string) => void) | null = null;
   const dictating = ref(false);
+  const recordingIn = shallowRef<Draft | null>(null);
   const liveText = ref('');
   const levels = ref<number[]>(Array.from({ length: WAVEFORM_BARS }, () => 0));
 
@@ -69,10 +71,11 @@ export const useVoiceStore = defineStore('voice', () => {
     }
   }
 
-  async function toggleRecording(deliver: (transcript: string) => void): Promise<void> {
+  async function toggleRecording(draft: Draft, deliver: (transcript: string) => void): Promise<void> {
     if (recorderState.value === 'uploading') return _finishing;
-    _deliver = deliver;
     if (recorderState.value === 'idle') {
+      _deliver = deliver;
+      recordingIn.value = draft;
       return supportsNativeDictation() ? _startNative() : _startRecording();
     }
     _finishing = _nativeSession ? _stopNative() : _stopAndUpload();
@@ -311,6 +314,7 @@ export const useVoiceStore = defineStore('voice', () => {
     checkAvailability,
     recorderState,
     dictating,
+    recordingIn,
     liveText,
     levels,
     toggleRecording,

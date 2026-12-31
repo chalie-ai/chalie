@@ -35,7 +35,7 @@ import DictationOverlay from '../voice/DictationOverlay.vue';
 const MAX_ATTACHMENTS = 10;
 
 const props = withDefaults(
-  defineProps<{ dockId: string; turnId?: number | null; type?: string; turnRunning?: boolean }>(),
+  defineProps<{ dockId: string; turnId?: number | null; type?: string; stoppable?: boolean }>(),
   { turnId: null, type: ConfigType.USER },
 );
 
@@ -59,7 +59,7 @@ const questions = computed<QuestionAsk[]>(() =>
 );
 const questionNow = useWaitClock(() => questions.value.length);
 
-const { available: voiceAvailable, recorderState, dictating } = storeToRefs(voiceStore);
+const { available: voiceAvailable, recorderState, dictating, recordingIn } = storeToRefs(voiceStore);
 const percentShown = ref(false);
 
 const EFFORT_STEPS = [
@@ -131,31 +131,32 @@ const effortStyle = computed(() => ({
 }));
 
 const visible = computed(() => props.turnId != null || !session.threadOpen);
+const files = computed(() => draft.files.slice(0, attachLimit.value));
 const hasDraft = computed(
-  () => draft.text.trim().length > 0 || draft.blocks.length > 0 || draft.files.length > 0,
+  () => draft.text.trim().length > 0 || draft.blocks.length > 0 || files.value.length > 0,
 );
 
-const showStop = computed(() => props.turnRunning && !hasDraft.value && recorderState.value === 'idle');
+const recordingHere = computed(() => recorderState.value !== 'idle' && recordingIn.value === draft);
+const dictatingHere = computed(() => dictating.value && recordingHere.value);
+const showStop = computed(() => props.stoppable && !hasDraft.value && !recordingHere.value);
 watch(showStop, () => {
   if (actionRef.value?.matches(':focus-visible')) textareaRef.value?.focus();
 });
 
 async function send(): Promise<void> {
   const panel = session.newThreadPanel(props.type);
-  if (dictating.value) await voiceStore.toggleRecording(deliverTranscript);
+  if (dictatingHere.value) await voiceStore.toggleRecording(draft, deliverTranscript);
   if (!hasDraft.value) return;
   textareaRef.value?.focus();
 
-  const sent = await drafts.send(dockKey, ({ text, blocks, files }) =>
+  const attached = files.value.map(({ file }) => file);
+  const sent = await drafts.send(draft, ({ text, blocks }) =>
     session.sendMessage(
-      encodeQuoteBlocks(blocks, text.trim()), files.map(({ file }) => file), threadId, props.type, panel,
+      encodeQuoteBlocks(blocks, text.trim()), attached, threadId, props.type, panel,
       startsThread ? level.value : undefined,
     ),
   );
-  if (!sent) {
-    drafts.limitFiles(dockKey, attachLimit.value);
-    return;
-  }
+  if (!sent) return;
   if (startsThread) level.value = 'medium';
   if (props.turnId == null) void loadSettings();
 }
@@ -187,7 +188,7 @@ function onFileInputChange(e: Event): void {
 
 async function loadSettings(): Promise<void> {
   try {
-    const r = await system.threadSettings(props.type, props.turnId ?? -1);
+    const r = await system.threadSettings(props.type, threadId);
     latestLevel.value = asLevel(r.thinking_level);
     if (!startsThread) level.value = latestLevel.value;
     providerId.value = r.provider_id;
@@ -248,14 +249,12 @@ async function pickModel(model: Provider): Promise<void> {
   const previous = providerId.value;
   providerId.value = model.id;
   const saved = await system
-    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: model.id, thinking_level: startsThread ? latestLevel.value : level.value })
+    .saveThreadSettings(props.type, threadId, { provider_id: model.id, thinking_level: startsThread ? latestLevel.value : level.value })
     .catch((err: unknown) => {
       console.warn('[InputDock] model save failed', err);
       return null;
     });
-  if (providerId.value !== model.id) return;
-  if (saved) drafts.limitFiles(dockKey, attachLimit.value);
-  else providerId.value = previous;
+  if (!saved && providerId.value === model.id) providerId.value = previous;
 }
 
 function onEffortInput(e: Event): void {
@@ -272,7 +271,7 @@ async function onEffortChange(e: Event): Promise<void> {
   const id = providerId.value ?? pickedProvider.value?.id;
   if (id == null) return;
   const saved = await system
-    .saveThreadSettings(props.type, props.turnId ?? -1, { provider_id: id, thinking_level: step.level })
+    .saveThreadSettings(props.type, threadId, { provider_id: id, thinking_level: step.level })
     .catch((err: unknown) => {
       console.warn('[InputDock] effort save failed', err);
       return null;
@@ -297,12 +296,13 @@ function removeBlock(index: number): void {
   textareaRef.value?.focus();
 }
 
-function addFiles(files: FileList | File[]): void {
-  drafts.addFiles(dockKey, files, attachLimit.value);
+function removeFile(index: number): void {
+  draft.files.splice(index, 1);
+  draft.notice = null;
 }
 
-function removeFile(index: number): void {
-  drafts.removeFile(dockKey, index);
+function addFiles(picked: FileList | File[]): void {
+  drafts.addFiles(draft, picked, attachLimit.value);
 }
 
 function focusAtEnd(): void {
@@ -371,7 +371,7 @@ onBeforeUnmount(() => {
 
     <ImageAttachStrip
       v-if="visible"
-      :files="draft.files"
+      :files="files"
       :can-attach="canAttach"
       @add="addFiles"
       @remove="removeFile"
@@ -389,7 +389,7 @@ onBeforeUnmount(() => {
           class="btn-icon voice-rec-btn"
           aria-label="Record voice message"
           :data-state="recorderState"
-          @click="voiceStore.toggleRecording(deliverTranscript)"
+          @click="voiceStore.toggleRecording(draft, deliverTranscript)"
         >
           <Icon name="mic" class="voice-rec-btn__mic" :size="16" />
           <span class="voice-rec-btn__dot" aria-hidden="true"></span>
@@ -406,9 +406,9 @@ onBeforeUnmount(() => {
           <Icon name="plus" :size="16" />
         </button>
 
-        <DictationOverlay v-if="dictating" />
+        <DictationOverlay v-if="dictatingHere" />
 
-        <div v-show="!dictating" class="input-dock__field">
+        <div v-show="!dictatingHere" class="input-dock__field">
           <div ref="backdropRef" class="input-dock__backdrop" aria-hidden="true">
             <template v-for="(part, index) in skillTokens" :key="index">
               <mark v-if="part.skill" class="skill-token">{{ part.text }}</mark>
@@ -436,7 +436,7 @@ onBeforeUnmount(() => {
           type="button"
           :aria-label="showStop ? 'Stop and undo' : 'Send message'"
           :title="showStop ? 'Stop & undo' : undefined"
-          :disabled="!showStop && !dictating && !hasDraft"
+          :disabled="!showStop && !dictatingHere && !hasDraft"
           @click="onSendOrStop"
         >
           <Icon :name="showStop ? 'circle-stop' : 'send'" :size="16" />

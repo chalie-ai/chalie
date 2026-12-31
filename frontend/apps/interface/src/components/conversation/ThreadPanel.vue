@@ -22,6 +22,7 @@ import {
   prependOlderTurns,
   upsertDelegateTurn,
   upsertTurnToSurfaces,
+  threadKey,
 } from '../../utils/turnDom';
 import { delegateName, subagentKind } from '../../utils/delegateChannel';
 import { quotePreview } from '../../utils/quoteBlocks';
@@ -627,11 +628,11 @@ onBeforeUnmount(() => {
 
     <InputDock
       v-if="!delegateMode && session.panelThreadId != null && !archived"
-      :key="`${session.panelType}:${session.panelThreadId}`"
+      :key="threadKey(session.panelThreadId, session.panelType)"
       dock-id="thread_view_dock"
       :turn-id="session.panelThreadId"
       :type="session.panelType"
-      :turn-running="stoppable"
+      :stoppable="stoppable"
     />
     <p v-else-if="archived" class="thread-panel__archived">Archived. Restore it to reply.</p>
     <p v-if="delegateMode && subagentModel" class="thread-panel__model">{{ subagentModel }}</p>

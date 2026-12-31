@@ -254,6 +254,8 @@ export const useSessionStore = defineStore('session', {
       if (_stopping.has(box)) return;
       _stopping.add(box);
       try {
+        const drafts = useDraftsStore();
+        const draft = drafts.open(box);
         const scope = resolveScopeContainer(target, type);
         const copy = scope && getTurnEl(target, type, scope);
         const dropped = copy?.querySelector('[data-dropped-on-cancel]') ? lastUserText(copy) : null;
@@ -263,7 +265,7 @@ export const useSessionStore = defineStore('session', {
 
         if (dropped != null && result.cancelled) {
           const { blocks, text } = parseQuoteBlocks(dropped === FILE_PLACEHOLDER ? '' : dropped);
-          useDraftsStore().giveBack(box, { text, blocks, files: [] });
+          drafts.giveBack(draft, { text, blocks, files: [] });
         }
         clearSendEcho(target, type);
 
@@ -278,19 +280,19 @@ export const useSessionStore = defineStore('session', {
         return await convoApi.stop(target, type);
       } catch (err) {
         console.error('[Session] Stop failed:', err);
-        return (await this._stoppedAnyway(target, type)) ? { cancelled: true, reason: null } : null;
+        return await this._stoppedAnyway(target, type);
       }
     },
 
-    async _stoppedAnyway(target: number | DelegateRef, type: string): Promise<boolean> {
+    async _stoppedAnyway(target: number | DelegateRef, type: string): Promise<TurnStopResult | null> {
       try {
         const block = typeof target === 'number'
           ? await convoApi.thread(target, type)
           : await convoApi.delegateThread(target.thread_id, target.channel);
-        return !block.working;
+        return block.working ? null : { cancelled: block.cancelled || null, reason: null };
       } catch (err) {
         console.error('[Session] Stop re-read failed:', err);
-        return false;
+        return null;
       }
     },
 
