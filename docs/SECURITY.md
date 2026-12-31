@@ -41,7 +41,7 @@ The steer is per action, not per tool, because the actions of one tool do not re
 
 The steer rides with the payload rather than sitting in the system prompt, so a long result cannot push it out of the model's attention. An action absent from the map gets nothing, and so do errors and background placeholders — there is no fetched content to warn about, and a warning on every result is a warning the model learns to skip past on the one that matters.
 
-This is model steering, not a sandbox. It raises the bar; it is not a guarantee. The enforcement layer underneath it is unchanged: the permission gate still decides which tools may run on which channel, and an action a tool is not permitted to take stays impossible whatever the content asks for.
+This is model steering, not a sandbox. It raises the bar; it is not a guarantee. The enforcement layer underneath it is unchanged: the permission gate still decides which tools may run on which channel, and an action a tool is not permitted to take stays impossible whatever the content asks for. The one exception is an instance whose [local settings](CONTRIBUTING.md#local-settings) file sets `permissions` to `false`, meant only for throwaway test instances: there every permission check answers allowed, for outside agents too, so anything that reaches the MCP port can run commands on the host.
 
 ---
 

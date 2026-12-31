@@ -34,6 +34,7 @@ from models.policy import Policy
 from models.policy_blocked_log import PolicyBlockedLog
 from models.user import User
 from services.ask_user import AskReply, AskUser, Origin, PermissionAsk
+from services.local_settings_service import LocalSettingsService
 from services.time_utils import utc_now
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,8 @@ class PolicyManager:
         if not can_ask and permission in WAITING_ON_USER:
             return error.format(permission=permission)
         if permission.split(".", 1)[0] in INTERNAL:
+            return callback()
+        if not LocalSettingsService.enabled(LocalSettingsService.PERMISSIONS):
             return callback()
         setting = Policy.get_or_create_default(user_id, channel.value, permission)
         if setting in ("internal", "allow"):
