@@ -37,11 +37,9 @@ class TranscriptService:
                 .get()
             )
         else:
-            channel = self.mp.channel
-            in_flight = self.mp.turn_id
             by_turn: dict[int, list[Transcript]] = {}
             for row in (
-                Transcript.filter("channel", channel)
+                Transcript.filter("channel", self.mp.channel)
                 .filter("id", watermark, ">")
                 .filter("turn_id", None, "IS NOT")
                 .filter("role", "memory", "!=")
@@ -50,17 +48,19 @@ class TranscriptService:
             ):
                 by_turn.setdefault(cast("int", row.to_dict()["turn_id"]), []).append(row)
             for tid, turn_rows in by_turn.items():
-                floor = Transcript.settle0(channel, tid)
-                if floor is not None:
-                    rows.extend(r for r in turn_rows if cast("int", r.id) <= floor)
-                elif tid != in_flight:
-                    if TurnExecution.drops_orphans(channel, tid):
-                        turn_rows = turn_rows[:TurnExecution.cancelled_orphan_cutoff(
-                            [(r.role, bool(r.joined)) for r in turn_rows],
-                        )]
-                    rows.extend(turn_rows)
+                rows.extend(self._settled_history(tid, turn_rows))
         rows = [r for r in rows if r.role != "assistant" or r.content.strip()]
         return rows
+
+    def _settled_history(self, turn_id: int, rows: list[Transcript]) -> list[Transcript]:
+        floor = Transcript.settle0(self.mp.channel, turn_id)
+        if floor is not None:
+            return [r for r in rows if cast("int", r.id) <= floor]
+        if turn_id == self.mp.turn_id:
+            return []
+        if not TurnExecution.drops_orphans(self.mp.channel, turn_id):
+            return rows
+        return rows[:TurnExecution.cancelled_orphan_cutoff([(r.role, bool(r.joined)) for r in rows])]
 
     def turn_rows(self) -> list[Transcript]:
         return (
