@@ -326,7 +326,7 @@ onBeforeUnmount((): void => {
 
 .timer-card__ring-fill {
   fill: none;
-  stroke: var(--pink-text);
+  stroke: var(--pink);
   stroke-width: 3;
 }
 

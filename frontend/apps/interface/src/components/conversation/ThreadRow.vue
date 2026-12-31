@@ -99,10 +99,6 @@ function onDragEnd(): void {
   background: var(--surface-2);
 }
 
-.thread-row:focus-visible {
-  outline: 1.5px solid var(--muted);
-}
-
 .thread-row--current {
   background: var(--surface-2);
 }
@@ -192,7 +188,7 @@ function onDragEnd(): void {
   translate: 0 -50%;
   z-index: 1;
   padding: 2px 6px;
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--fs-mono);

@@ -95,7 +95,7 @@ async function save(): Promise<void> {
     <div v-if="editing === waiting.key" class="pending-message-editor">
       <textarea
         ref="editorRef"
-        class="pending-message-editor__text"
+        class="pending-message-editor__text field-ring"
         aria-label="Rewrite the waiting message"
         :value="draft"
         @input="draft = ($event.target as HTMLTextAreaElement).value"
@@ -146,8 +146,7 @@ async function save(): Promise<void> {
   color: var(--muted);
 }
 
-.pending-message__edit:hover,
-.pending-message__edit:focus-visible {
+.pending-message__edit:hover {
   background: var(--surface-2);
   color: var(--text);
 }
@@ -164,7 +163,7 @@ async function save(): Promise<void> {
   padding: var(--space-sm) var(--space-md);
   border: 0;
   border-radius: var(--radius-card);
-  background: var(--surface-2);
+  background: var(--field);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--fs-body);
