@@ -15,6 +15,7 @@ from exceptions import (
     NotAFile,
     NotText,
     SourceIsImage,
+    SourceIsPdf,
     SystemPathBlocked,
 )
 from services.text_reader import TextReader
@@ -117,10 +118,11 @@ class ReadAbility(Ability[ReadParamsBag]):
         except PermissionError as e:
             return ToolResult.err(str(e), code="no-read-permission", source=source)
         except SourceIsImage as e:
-            return ToolResult.err(
-                str(e),
-                code="not-text",
-                hint=f"use the {VisionAbility.NAME} tool to see it",
+            return self._not_text_result(e, reason=f"{self.NAME} cannot see images.", source=source)
+        except SourceIsPdf as e:
+            return self._not_text_result(
+                e,
+                reason=f"{self.NAME} cannot read PDFs; the {VisionAbility.NAME} tool sees them as one tall image.",
                 source=source,
             )
         except NotText as e:
@@ -129,6 +131,14 @@ class ReadAbility(Ability[ReadParamsBag]):
             return ToolResult.err(str(e), code="no-text-content", source=source)
 
         return self._filter_text(text, params, source=source)
+
+    def _not_text_result(self, e: Exception, *, reason: str, source: str) -> ToolResult:
+        return ToolResult.err(
+            f"{e} — {reason}",
+            code="not-text",
+            hint=f"use the {VisionAbility.NAME} tool to see it",
+            source=source,
+        )
 
     def _filter_text(
         self,

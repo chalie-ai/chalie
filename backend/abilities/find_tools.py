@@ -8,8 +8,11 @@ from abilities.bash import BashAbility
 from abilities.chalie_docs import ChalieDocsAbility
 from abilities.delete import DeleteAbility
 from abilities.make_dir import MakeDirAbility
+from abilities.read import ReadAbility
+from abilities.search import SearchAbility
 from abilities.timer import TimerAbility
 from abilities.weather import WeatherAbility
+from abilities.web_fetch import WebFetchAbility
 from abilities.write_file import WriteFileAbility
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
@@ -55,9 +58,6 @@ class FindToolsAbility(Ability):
 
     def get_examples(self) -> list[str]:
         from abilities.pim_agent import PimAgentAbility  # noqa: PLC0415
-        from abilities.read import ReadAbility  # noqa: PLC0415
-        from abilities.search import SearchAbility  # noqa: PLC0415
-        from abilities.web_fetch import WebFetchAbility  # noqa: PLC0415
 
         return [
             f'Check the weather — query ["{WeatherAbility.NAME}"]',

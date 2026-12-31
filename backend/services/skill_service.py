@@ -170,6 +170,9 @@ def seed_bundled() -> list[str]:
     root = skills_dir()
     root.mkdir(parents=True, exist_ok=True)
     seeded: list[str] = []
+    abilities = {
+        type(ability).__name__: ability.NAME for ability in AbilityRegistry.all()
+    }
     for source in folders(bundled_dir()):
         target = root / source.name
         if target.exists():
@@ -179,11 +182,8 @@ def seed_bundled() -> list[str]:
         shutil.copytree(source, staging, ignore=shutil.ignore_patterns(*SKIPPED_DIRS))
         skill_file = staging / SKILL_FILE
         template = Template(skill_file.read_text(encoding="utf-8"))
-        abilities = {
-            type(ability).__name__: ability.NAME for ability in AbilityRegistry.all()
-        }
         skill_file.write_text(
-            template.safe_substitute(skills_folder=str(root.resolve()), **abilities),
+            template.substitute(skills_folder=str(root.resolve()), **abilities),
             encoding="utf-8",
         )
         staging.rename(target)

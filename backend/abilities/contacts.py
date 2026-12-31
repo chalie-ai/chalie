@@ -91,11 +91,7 @@ class ContactsAbility(Ability[ContactsParamsBag]):
             return self._list(params)
         if isinstance(params, ContactsGetParams):
             return self._get(params)
-        return ToolResult.err(
-            f"Unknown {self.NAME} params bag: {type(params).__name__}.",
-            code="unknown-action",
-            valid=("list", "get"),
-        )
+        raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
 
     def _list(self, params: ContactsListParams) -> ToolResult:
         from capabilities.contact_resolver import _parse_contact_row, resolve

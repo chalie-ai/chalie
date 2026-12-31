@@ -33,8 +33,6 @@ _COLS: tuple[str, ...] = (
     "enabled", "channel", "created_by_session", "created_at",
 )
 
-_ACTIONS = ("create", "list", "search", "cancel", "update", "enable", "disable")
-
 
 class ScheduleAbility(Ability[ScheduleParamsBag]):
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
@@ -205,7 +203,7 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
     def run(self, params: ScheduleParamsBag) -> ToolResult:
         mp = self.mp
         if mp is None:
-            raise RuntimeError("schedule.run() dispatched without a bound MessageProcessor")
+            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
         user_id = mp.config.user_id
 
         if isinstance(params, ScheduleCreateParams):
@@ -226,12 +224,7 @@ class ScheduleAbility(Ability[ScheduleParamsBag]):
         if isinstance(params, ScheduleDisableParams):
             return _set_enabled(params.item_id, params.message, user_id, enabled=False)
 
-        return ToolResult.err(
-            f"Unknown {self.NAME} params bag: {type(params).__name__}.",
-            code="unknown-action",
-            hint="choose one of the valid actions below.",
-            valid=_ACTIONS,
-        )
+        raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
 
 
 def _format_record(

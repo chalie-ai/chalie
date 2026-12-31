@@ -100,9 +100,14 @@ def _fit(pdf: "PdfImage | None", image_path: str) -> str:
 
 
 def _fit_note(pdf: "PdfImage | None", fitted: str, image_path: str) -> str:
-    from services.image_fit import MAX_SIDE  # noqa: PLC0415
+    if pdf is None:
+        from services.image_fit import MAX_SIDE  # noqa: PLC0415
 
-    return f" {pdf.describe()}" if pdf is not None else _note(fitted, image_path, MAX_SIDE)
+        return _note(fitted, image_path, MAX_SIDE)
+
+    from abilities.zoom import ZoomAbility  # noqa: PLC0415
+
+    return f" {pdf.describe()} Use {ZoomAbility.NAME} with an area in these pixels to read any page or region."
 
 
 class VisionNative(Ability[VisionNativeParamsBag]):
@@ -162,7 +167,7 @@ class VisionNative(Ability[VisionNativeParamsBag]):
             mime = "application/pdf"
 
         fitted = _fit(pdf, image_path)
-        label = f"vision call {self.tool_call_id}: {image_path}"
+        label = f"{self.NAME} call {self.tool_call_id}: {image_path}"
         mp = cast("MessageProcessor", self.mp)
         mp.attach_image(label, fitted, image_media_type(fitted) or mime)
         return ToolResult.ok(

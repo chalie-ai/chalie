@@ -4,12 +4,12 @@ import os
 from typing import ClassVar
 from urllib.parse import urlparse
 
-from abilities.vision import VisionAbility
 from exceptions import (
     NoReadableContent,
     NoTextContent,
     NotAFile,
     SourceIsImage,
+    SourceIsPdf,
     SystemPathBlocked,
 )
 from services.web_fetch import BROWSER, fetch_page
@@ -80,20 +80,16 @@ class TextReader:
         if not os.access(resolved, os.R_OK):
             raise PermissionError("That file exists but cannot be read (no permission).")
 
-        from abilities.read import ReadAbility  # noqa: PLC0415
         from services.file_kind import FileKind  # noqa: PLC0415
         from services.text_extractor import extract_text  # noqa: PLC0415
 
         kind = FileKind.of(resolved)
 
         if kind.kind == "image":
-            raise SourceIsImage(f"That file is an image, not a text file — {ReadAbility.NAME} cannot see images.")
+            raise SourceIsImage("That file is an image, not a text file")
 
         if kind.kind == "pdf":
-            raise SourceIsImage(
-                f"That file is a PDF — {ReadAbility.NAME} cannot read PDFs; "
-                f"the {VisionAbility.NAME} tool sees them as one tall image."
-            )
+            raise SourceIsPdf("That file is a PDF")
 
         content = extract_text(resolved)
 

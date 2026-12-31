@@ -114,7 +114,7 @@ class TelegramAbility(CapabilityAbility):
         if cap is None or self._resolve_action(params) not in self.ACTION_HANDLERS:
             return super().run(params)
         if self.mp is None:
-            raise RuntimeError("the telegram ability needs a bound MessageProcessor to wait for a reply")
+            raise RuntimeError(f"the {self.NAME} ability needs a bound MessageProcessor to wait for a reply")
 
         result = cap.send(message or "", self.mp.turn_execution_service.should_stop, audio=audio or None)
         if "error" in result:
