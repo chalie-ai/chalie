@@ -178,6 +178,11 @@ const running = computed(() => {
   return delegateState({ ...target, working: blockWorking.value }) === 'working';
 });
 
+const stoppable = computed(() => {
+  const turnId = lastTurnId.value;
+  return blockWorking.value && (turnId == null || turnId in turns.byId || turnId in turns.failed);
+});
+
 const plan = computed<PlanTask[]>(() =>
   blockWorking.value && lastTurnId.value != null
     ? livePlan(turns.byId[lastTurnId.value]?.messages ?? [])
@@ -626,7 +631,7 @@ onBeforeUnmount(() => {
       dock-id="thread_view_dock"
       :turn-id="session.panelThreadId"
       :type="session.panelType"
-      :turn-running="blockWorking"
+      :turn-running="stoppable"
     />
     <p v-else-if="archived" class="thread-panel__archived">Archived. Restore it to reply.</p>
     <p v-if="delegateMode && subagentModel" class="thread-panel__model">{{ subagentModel }}</p>

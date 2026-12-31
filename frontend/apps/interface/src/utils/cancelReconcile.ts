@@ -1,15 +1,11 @@
 import { conversation as convoApi } from '../api/conversation';
 import { clearLiveTurn } from './liveActTrail';
-import { nextTicket, removeTurn, setTurnWorking, upsertTurnToSurfaces } from './turnDom';
+import { nextTicket, removeTurn, setTurnWorking, threadKey, upsertTurnToSurfaces } from './turnDom';
 
 const _inFlight = new Map<string, Promise<void>>();
 
-function key(turnId: number, type: string): string {
-  return `${type}:${turnId}`;
-}
-
 export function reconcileCancelledTurn(turnId: number, type: string): Promise<void> {
-  const k = key(turnId, type);
+  const k = threadKey(turnId, type);
   const existing = _inFlight.get(k);
   if (existing) return existing;
 

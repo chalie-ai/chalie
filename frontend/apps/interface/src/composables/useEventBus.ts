@@ -1,6 +1,5 @@
 export interface ChalieEventMap {
   'chalie:speak-message': { transcriptId: number; dockScope: number | null };
-  'chalie:voice-transcript': { text: string };
   'chalie:attention': Record<string, unknown>;
 }
 

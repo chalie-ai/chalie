@@ -17,10 +17,6 @@ export interface Draft {
   notice: string | null;
 }
 
-export function threadBox(threadId: number, type: string): string {
-  return `${type}:${threadId}`;
-}
-
 export function isImage(file: File): boolean {
   return file.type.startsWith('image/');
 }
@@ -37,21 +33,15 @@ function tooLargeNotice(refused: string[]): string | null {
 
 export const useDraftsStore = defineStore('drafts', () => {
   const byBox = ref<Record<string, Draft>>({});
+  const sending = ref(new Set<Draft>());
 
   const holdsFiles = computed(() =>
-    Object.values(byBox.value).some((draft) => draft.files.length > 0),
+    [...Object.values(byBox.value), ...sending.value].some((draft) => draft.files.length > 0),
   );
 
   function open(box: string): Draft {
     byBox.value[box] ??= emptyDraft();
     return byBox.value[box];
-  }
-
-  function take(box: string): Draft {
-    const draft = open(box);
-    const taken = { ...draft };
-    Object.assign(draft, emptyDraft());
-    return taken;
   }
 
   async function loadThumbnail(entry: DraftFile): Promise<void> {
@@ -85,6 +75,22 @@ export const useDraftsStore = defineStore('drafts', () => {
     draft.files = [...returned.files, ...draft.files];
   }
 
+  async function send(box: string, deliver: (draft: Draft) => Promise<boolean>): Promise<boolean> {
+    const draft = open(box);
+    const leaving = { ...draft };
+    Object.assign(draft, emptyDraft());
+    sending.value.add(leaving);
+    const sent = await deliver(leaving);
+    sending.value.delete(leaving);
+    if (!sent) giveBack(box, leaving);
+    return sent;
+  }
+
+  function move(from: string, to: string): void {
+    byBox.value[to] = open(from);
+    drop(from);
+  }
+
   function removeFile(box: string, index: number): void {
     const draft = open(box);
     draft.files.splice(index, 1);
@@ -99,5 +105,5 @@ export const useDraftsStore = defineStore('drafts', () => {
     delete byBox.value[box];
   }
 
-  return { byBox, holdsFiles, open, take, addFiles, giveBack, removeFile, limitFiles, drop };
+  return { byBox, holdsFiles, open, send, move, addFiles, giveBack, removeFile, limitFiles, drop };
 });

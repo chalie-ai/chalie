@@ -3,7 +3,7 @@ import type { App, AppContext, Component } from 'vue';
 import ThreadView from '../components/conversation/ThreadView.vue';
 import type { ThreadBlock, DelegateThreadBlock } from '../api/conversation';
 import { closeOpenPanel, isOpenPanelTurn } from './driftDispatcher';
-import { threadBox, useDraftsStore } from '../stores/drafts';
+import { useDraftsStore } from '../stores/drafts';
 
 let appContext: AppContext | null = null;
 
@@ -45,7 +45,7 @@ function getAllTurnEls(turnId: number, type: string): HTMLElement[] {
 
 const _liveWorking = new Set<string>();
 
-function workingKey(turnId: number, type: string): string {
+export function threadKey(turnId: number, type: string): string {
   return `${type}:${turnId}`;
 }
 
@@ -62,7 +62,7 @@ export function hasDoneScheduled(): boolean {
 
 export function isTurnWorking(turnId: number, type: string): boolean {
   return (
-    _liveWorking.has(workingKey(turnId, type)) ||
+    _liveWorking.has(threadKey(turnId, type)) ||
     getAllTurnEls(turnId, type).some((el) => el.hasAttribute('data-working'))
   );
 }
@@ -80,7 +80,7 @@ const _liveDone = new Set<string>();
 
 export function isTurnDone(turnId: number, type: string): boolean {
   return (
-    _liveDone.has(workingKey(turnId, type)) ||
+    _liveDone.has(threadKey(turnId, type)) ||
     getAllTurnEls(turnId, type).some((el) => el.hasAttribute('data-done'))
   );
 }
@@ -205,7 +205,7 @@ function placeHost(
 function stampWorking(host: HTMLElement, block: ThreadBlock, type: string): void {
   const el = getTurnEl(block.thread_id, type, host);
   if (!el) return;
-  const key = workingKey(block.thread_id, type);
+  const key = threadKey(block.thread_id, type);
   const working = block.working || _liveWorking.has(key);
   if (working) {
     el.setAttribute('data-working', 'true');
@@ -231,7 +231,7 @@ export function upsertTurnToSurfaces(
   type: string,
   options: UpsertOptions = {},
 ): void {
-  if (!admitTicket(workingKey(block.thread_id, type), options.ticket)) return;
+  if (!admitTicket(threadKey(block.thread_id, type), options.ticket)) return;
 
   let applied = false;
   for (const surface of _surfaces.values()) {
@@ -260,7 +260,7 @@ export function hasDelegateSurface(channel: string, turnId: number): boolean {
 
 export function upsertDelegateTurn(block: DelegateThreadBlock, options: UpsertOptions = {}): void {
   const { channel } = block;
-  if (!admitTicket(workingKey(block.thread_id, channel), options.ticket)) return;
+  if (!admitTicket(threadKey(block.thread_id, channel), options.ticket)) return;
   for (const surface of _surfaces.values()) {
     if (surface.channel !== channel) continue;
     if (surface.accepts && !surface.accepts(block.thread_id)) continue;
@@ -382,15 +382,15 @@ function readTurnId(el: Element): number | null {
 }
 
 export function removeTurn(turnId: number, type: string, ticket?: number): void {
-  if (!admitTicket(workingKey(turnId, type), ticket)) return;
+  if (!admitTicket(threadKey(turnId, type), ticket)) return;
   for (const el of getAllTurnEls(turnId, type)) {
     unmountHost(el.parentElement);
   }
-  useDraftsStore().drop(threadBox(turnId, type));
+  useDraftsStore().drop(threadKey(turnId, type));
   closeOpenPanel(turnId, type);
   notifyUpserted({ turnId, type });
-  _liveDone.delete(workingKey(turnId, type));
-  if (_liveWorking.delete(workingKey(turnId, type))) {
+  _liveDone.delete(threadKey(turnId, type));
+  if (_liveWorking.delete(threadKey(turnId, type))) {
     document.dispatchEvent(
       new CustomEvent('turn-state-changed', {
         detail: { turnId, type, working: false },
@@ -400,7 +400,7 @@ export function removeTurn(turnId: number, type: string, ticket?: number): void 
 }
 
 export function setTurnWorking(turnId: number, type: string, working: boolean): void {
-  const key = workingKey(turnId, type);
+  const key = threadKey(turnId, type);
   if (working) {
     _liveWorking.add(key);
   } else {
@@ -422,7 +422,7 @@ export function setTurnWorking(turnId: number, type: string, working: boolean): 
 }
 
 export function setTurnDone(turnId: number, type: string, done: boolean): void {
-  const key = workingKey(turnId, type);
+  const key = threadKey(turnId, type);
   if (done) {
     _liveDone.add(key);
   } else {

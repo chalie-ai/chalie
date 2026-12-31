@@ -10,10 +10,10 @@ import {
   webPlatformAdapter,
 } from '@chalie/shared';
 import type { QuestionAsk } from '@chalie/shared';
-import { on } from '../../composables/useEventBus';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { useVoiceStore } from '../../stores/voice';
-import { threadBox, useDraftsStore } from '../../stores/drafts';
+import { useDraftsStore } from '../../stores/drafts';
+import { threadKey } from '../../utils/turnDom';
 import { useContextSizeStore } from '../../stores/contextSize';
 import { useCompactionStore } from '../../stores/compaction';
 import { useSkillsStore } from '../../stores/skills';
@@ -39,7 +39,7 @@ const props = withDefaults(
   { turnId: null, type: ConfigType.USER },
 );
 
-const dockKey = props.turnId == null ? 'main' : threadBox(props.turnId, props.type);
+const dockKey = props.turnId == null ? 'main' : threadKey(props.turnId, props.type);
 const threadId = props.turnId ?? NEW_THREAD_ID;
 const startsThread = threadId === NEW_THREAD_ID;
 
@@ -142,17 +142,18 @@ watch(showStop, () => {
 
 async function send(): Promise<void> {
   const panel = session.newThreadPanel(props.type);
-  if (dictating.value) await voiceStore.toggleRecording();
+  if (dictating.value) await voiceStore.toggleRecording(deliverTranscript);
   if (!hasDraft.value) return;
-  const { text, blocks, files } = drafts.take(dockKey);
   textareaRef.value?.focus();
 
-  const sent = await session.sendMessage(
-    encodeQuoteBlocks(blocks, text.trim()), files.map(({ file }) => file), threadId, props.type, panel,
-    startsThread ? level.value : undefined,
+  const sent = await drafts.send(dockKey, ({ text, blocks, files }) =>
+    session.sendMessage(
+      encodeQuoteBlocks(blocks, text.trim()), files.map(({ file }) => file), threadId, props.type, panel,
+      startsThread ? level.value : undefined,
+    ),
   );
   if (!sent) {
-    drafts.giveBack(dockKey, { text, blocks, files });
+    drafts.limitFiles(dockKey, attachLimit.value);
     return;
   }
   if (startsThread) level.value = 'medium';
@@ -314,31 +315,14 @@ function focusAtEnd(): void {
 
 let _dockResizeObserver: ResizeObserver | null = null;
 
-let _unsubVoiceTranscript: (() => void) | null = null;
-let _voiceSessionFocused = false;
-
-watch(recorderState, (state) => {
-  if (state === 'recording') _voiceSessionFocused = false;
-});
-
-function onVoiceTranscript({ text: transcript }: { text: string }): void {
-  if (!visible.value) return;
+function deliverTranscript(transcript: string): void {
   const typed = draft.text.trimEnd();
   draft.text = typed ? `${typed} ${transcript}` : transcript;
-  nextTick(() => {
-    const el = textareaRef.value;
-    if (!el) return;
-    if (!_voiceSessionFocused) {
-      el.focus();
-      _voiceSessionFocused = true;
-    }
-    el.selectionStart = el.selectionEnd = el.value.length;
-  });
+  if (visible.value) focusAtEnd();
 }
 
 onMounted(() => {
   document.addEventListener(QUOTE_BLOCK_EVENT, onQuoteBlock);
-  _unsubVoiceTranscript = on('chalie:voice-transcript', onVoiceTranscript);
   document.addEventListener('click', onDocumentClick);
 
   if (props.turnId == null && footerRef.value) {
@@ -357,7 +341,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener(QUOTE_BLOCK_EVENT, onQuoteBlock);
-  _unsubVoiceTranscript?.();
   document.removeEventListener('click', onDocumentClick);
   if (props.turnId == null) {
     _dockResizeObserver?.disconnect();
@@ -406,7 +389,7 @@ onBeforeUnmount(() => {
           class="btn-icon voice-rec-btn"
           aria-label="Record voice message"
           :data-state="recorderState"
-          @click="voiceStore.toggleRecording()"
+          @click="voiceStore.toggleRecording(deliverTranscript)"
         >
           <Icon name="mic" class="voice-rec-btn__mic" :size="16" />
           <span class="voice-rec-btn__dot" aria-hidden="true"></span>
