@@ -12,8 +12,9 @@ class LocalSettingsService:
 
     VOICE_SYNTHESIS: ClassVar[str] = "voice_synthesis"
     MEMORY_HYGIENE: ClassVar[str] = "memory_hygiene"
+    PERMISSIONS: ClassVar[str] = "permissions"
 
-    _KNOWN_KEYS: ClassVar[frozenset[str]] = frozenset({VOICE_SYNTHESIS, MEMORY_HYGIENE})
+    _KNOWN_KEYS: ClassVar[frozenset[str]] = frozenset({VOICE_SYNTHESIS, MEMORY_HYGIENE, PERMISSIONS})
     _SWITCHES: ClassVar[dict[str, bool]] = {}
 
     @classmethod
