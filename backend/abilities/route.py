@@ -1,22 +1,22 @@
-import logging
 import re
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import requests
 
 from abilities._ability import Ability
+from abilities._places import resolve_places, service_unreachable
 from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
+from configs.enums.travel_mode import TravelMode
 from contracts.params.param_bag import ParamBag
 from contracts.params.route_params_bag import RouteParamsBag
-from services.place_service import PlaceService
+from models.location import Location
+from models.route_leg import RouteLeg
 from services.route_service import RouteService
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-
-logger = logging.getLogger(__name__)
 
 _COORDINATE_STOP = re.compile(r"\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*")
 
@@ -70,135 +70,64 @@ class RouteAbility(Ability[RouteParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: RouteParamsBag) -> ToolResult:
-        if len(params.stops) < 2:
-            return ToolResult.err(
-                "A route needs at least 2 stops.",
-                code="too-few-stops",
-                hint="use 'here' for the user's location",
-            )
-        by = params.by.lower()
-        if by not in RouteService.MODES:
-            return ToolResult.err(
-                "'by' must be walk, cycle or drive.",
-                code="invalid-by",
-                valid=RouteService.MODES,
-            )
-        resolved = self._resolve_stops(params)
+        mp = cast("MessageProcessor", self.mp)
+        resolved = resolve_places(
+            params.stops, mp.config.user_id, "start from a named place"
+        )
         if isinstance(resolved, ToolResult):
             return resolved
-        route = self._get_route(resolved, by, params.keep_order)
-        if isinstance(route, ToolResult):
-            return route
-        legs = cast("list[dict[str, object]]", route["legs"])
-        order = cast("list[int]", route["order"])
-        resolved = [resolved[i] for i in order]
-        stop_payloads: list[dict[str, object]] = []
-        for i, (text, place) in enumerate(resolved):
-            leg = legs[i - 1] if i > 0 else None
-            stop_payloads.append(self._stop_payload(text, place, leg))
-        payload: dict[str, object] = {
-            "by": by,
-            "distance_m": route["distance_m"],
-            "minutes": route["minutes"],
-        }
-        if not route["order_found"]:
-            payload["note"] = (
-                "The best order could not be worked out. The stops are in the order given."
-            )
-        payload["stops"] = stop_payloads
-        return ToolResult.ok(
-            payload,
-            rich={"id": self._card_id(by, resolved), **payload, "line": route["line"]},
-        )
-
-    @staticmethod
-    def _card_id(by: str, resolved: list[tuple[str, dict[str, object]]]) -> str:
-        coords = [f"{place['lat']},{place['lon']}" for _, place in resolved]
-        return " ".join([by, coords[0], *sorted(coords[1:-1]), coords[-1]])
-
-    def _resolve_stops(
-        self, params: RouteParamsBag
-    ) -> list[tuple[str, dict[str, object]]] | ToolResult:
-        mp = cast("MessageProcessor", self.mp)
-        user_id = mp.config.user_id
-        resolved: list[tuple[str, dict[str, object]]] = []
-        missing: list[str] = []
         try:
-            for stop in params.stops:
-                if stop.strip().lower() == "here":
-                    place = PlaceService.here(user_id)
-                    if place is None:
-                        return ToolResult.err(
-                            "The user's location is not available.",
-                            code="missing-location",
-                            hint="start from a named place",
-                        )
-                else:
-                    place = PlaceService.locate(stop)
-                    if place is None:
-                        missing.append(stop)
-                        continue
-                resolved.append((stop, place))
+            route = RouteService.route(resolved, params.by, params.keep_order)
         except requests.RequestException as exc:
-            logger.warning(f"[ROUTE] place lookup failed: {exc}")
-            return ToolResult.err(
-                "The places service did not answer.",
-                code="provider-unreachable",
-                hint="try again shortly.",
-            )
-        if missing:
-            missing = list(dict.fromkeys(missing))
-            names = ", ".join(f"'{name}'" for name in missing)
-            return ToolResult.err(
-                f"No place found for {names}.",
-                code="not-found",
-                hint=PlaceService.not_found_hint(missing),
-            )
-        return resolved
-
-    def _get_route(
-        self,
-        resolved: list[tuple[str, dict[str, object]]],
-        by: str,
-        keep_order: bool,
-    ) -> dict[str, object] | ToolResult:
-        points = [
-            (cast("float", place["lat"]), cast("float", place["lon"]))
-            for _, place in resolved
-        ]
-        try:
-            return RouteService.route(points, by, keep_order)
-        except requests.RequestException as exc:
-            logger.warning(f"[ROUTE] routing failed: {exc}")
-            return ToolResult.err(
-                "The route service did not answer.",
-                code="provider-unreachable",
-                hint="try again shortly.",
-            )
+            return service_unreachable("route", exc)
         except ValueError as exc:
             return ToolResult.err(
                 str(exc),
                 code="no-route",
                 hint="check the stops or change 'by'",
             )
+        stop_payloads: list[dict[str, object]] = [
+            self._stop_payload(params.stops[index], resolved[index], leg)
+            for index, leg in zip(route.order, [None, *route.legs])
+        ]
+        payload: dict[str, object] = {
+            "by": params.by.value,
+            "distance_m": route.distance_m,
+            "minutes": route.minutes,
+        }
+        if not route.order_found:
+            payload["note"] = (
+                "The best order could not be worked out. The stops are in the order given."
+            )
+        payload["stops"] = stop_payloads
+        return ToolResult.ok(
+            payload,
+            rich={
+                "id": self._card_id(params.by, [resolved[index] for index in route.order]),
+                **payload,
+                "line": route.line,
+            },
+        )
 
+    @staticmethod
+    def _card_id(by: TravelMode, stops: list[Location]) -> str:
+        coords = [f"{stop.lat},{stop.lon}" for stop in stops]
+        return " ".join([by.value, coords[0], *sorted(coords[1:-1]), coords[-1]])
+
+    @staticmethod
     def _stop_payload(
-        self, text: str, place: dict[str, object], leg: dict[str, object] | None
+        text: str, location: Location, leg: RouteLeg | None
     ) -> dict[str, object]:
         exact = text.strip().lower() == "here" or _COORDINATE_STOP.fullmatch(text)
-        entry: dict[str, object] = {
-            "name": cast("str", place["name"]) if exact else text
-        }
-        if not exact:
-            looked_up = cast("str", place["name"])
-            if looked_up.lower() != text.split(",")[0].lower():
-                entry["found"] = looked_up
-            city = place.get("city")
-            if isinstance(city, str) and city:
-                entry["city"] = city
-        entry["lat"] = place["lat"]
-        entry["lon"] = place["lon"]
+        shown = location.name if exact else text
+        entry: dict[str, object] = {"name": shown}
+        if location.name.lower() not in (shown.lower(), shown.split(",")[0].lower()):
+            entry["found"] = location.name
+        if location.city:
+            entry["city"] = location.city
+        entry["lat"] = location.lat
+        entry["lon"] = location.lon
         if leg is not None:
-            entry["distance_m"] = leg["distance_m"]
-            entry["minutes"] = leg["minutes"]
+            entry["distance_m"] = leg.distance_m
+            entry["minutes"] = leg.minutes
         return entry

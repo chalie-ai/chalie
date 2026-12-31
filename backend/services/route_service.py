@@ -1,9 +1,13 @@
 import logging
-from typing import ClassVar, Literal, NotRequired, TypedDict, cast
+from typing import ClassVar, NotRequired, TypedDict, cast
 
 import requests
 
-from services.open_data import OPEN_DATA_USER_AGENT
+from configs.enums.travel_mode import TravelMode
+from models.location import Location
+from models.route import Route
+from models.route_leg import RouteLeg
+from services.open_data import request_open_data
 
 logger = logging.getLogger(__name__)
 
@@ -25,8 +29,8 @@ class _Waypoint(TypedDict):
 class _RouteResponse(TypedDict):
     code: str
     message: NotRequired[str]
-    routes: NotRequired[list[_Route]]
-    waypoints: NotRequired[list[_Waypoint]]
+    routes: list[_Route]
+    waypoints: list[_Waypoint]
 
 
 class RouteService:
@@ -37,174 +41,147 @@ class RouteService:
     MIN_STOPS_TO_REORDER: ClassVar[int] = 4
     MAIN_MAX_STOPS: ClassVar[int] = 10
     WALK_SPEED_KMH: ClassVar[float] = 4.0
-    REQUEST_TIMEOUT_SECONDS: ClassVar[int] = 15
     WALK_SNAP_RADIUS_METERS: ClassVar[int] = 25
-    _COSTING: ClassVar[dict[str, str]] = {
-        "walk": "pedestrian",
-        "cycle": "bicycle",
-        "drive": "auto",
+    _COSTING: ClassVar[dict[TravelMode, str]] = {
+        TravelMode.WALK: "pedestrian",
+        TravelMode.CYCLE: "bicycle",
+        TravelMode.DRIVE: "auto",
     }
-    MODES: ClassVar[tuple[str, ...]] = tuple(_COSTING)
-    _BACKUP_PROFILE: ClassVar[dict[str, str]] = {
-        "walk": "foot",
-        "cycle": "bike",
-        "drive": "car",
+    _COSTING_OPTIONS: ClassVar[dict[TravelMode, dict[str, dict[str, float]]]] = {
+        TravelMode.WALK: {
+            "pedestrian": {
+                "walking_speed": WALK_SPEED_KMH,
+                "destination_only_penalty": 0,
+                "ignore_oneways": True,
+            }
+        }
+    }
+    _STOP_FIELDS: ClassVar[dict[TravelMode, dict[str, float]]] = {
+        TravelMode.WALK: {"radius": WALK_SNAP_RADIUS_METERS, "rank_candidates": False},
+    }
+    _BACKUP_PROFILE: ClassVar[dict[TravelMode, str]] = {
+        TravelMode.WALK: "foot",
+        TravelMode.CYCLE: "bike",
+        TravelMode.DRIVE: "car",
     }
 
     @classmethod
-    def route(
-        cls, points: list[tuple[float, float]], mode: str, keep_order: bool
-    ) -> dict[str, object]:
-        order = list(range(len(points)))
+    def route(cls, stops: list[Location], mode: TravelMode, keep_order: bool) -> Route:
+        order = list(range(len(stops)))
         order_found = True
-        if not keep_order and len(points) >= cls.MIN_STOPS_TO_REORDER:
+        if not keep_order and len(stops) >= cls.MIN_STOPS_TO_REORDER:
             try:
-                order = cls._best_order(points, mode)
+                order = cls._best_order(stops, mode)
             except (requests.RequestException, LookupError, ValueError) as exc:
-                logger.warning(f"[ROUTE] best order failed for mode '{mode}': {exc}")
+                logger.warning(
+                    f"[ROUTE] best order failed for mode '{mode.value}': {exc}"
+                )
                 order_found = False
-        ordered = [points[i] for i in order]
-        result: dict[str, object]
-        if len(ordered) > cls.MAIN_MAX_STOPS:
-            result = cls._backup_result(ordered, mode)
-        else:
+        ordered = [stops[i] for i in order]
+        return cls._build(cls._answer(ordered, mode), order, order_found)
+
+    @classmethod
+    def _answer(cls, stops: list[Location], mode: TravelMode) -> _Route:
+        if len(stops) <= cls.MAIN_MAX_STOPS:
             try:
-                result = cls._parse(cls._fetch_main(ordered, mode))
+                return cls._main(stops, mode)
             except requests.RequestException as exc:
-                logger.warning(f"[ROUTE] Valhalla failed for mode '{mode}': {exc}")
-                result = cls._backup_result(ordered, mode)
-        return result | {"order": order, "order_found": order_found}
+                logger.warning(
+                    f"[ROUTE] Valhalla failed for mode '{mode.value}': {exc}"
+                )
+        return cls._backup(stops, mode)
 
     @classmethod
-    def _backup_result(
-        cls, points: list[tuple[float, float]], mode: str
-    ) -> dict[str, object]:
-        return cls._parse(
-            cls._get_backup(
-                points, mode, "route", "overview=simplified&geometries=polyline"
-            ),
-            walk_speed=mode == "walk",
+    def _main(cls, stops: list[Location], mode: TravelMode) -> _Route:
+        payload = cls._read(
+            request_open_data(
+                "POST",
+                f"{cls.MAIN_URL}/route",
+                json={
+                    "locations": [
+                        {"lat": stop.lat, "lon": stop.lon}
+                        | cls._STOP_FIELDS.get(mode, {})
+                        for stop in stops
+                    ],
+                    "costing": cls._COSTING[mode],
+                    "format": "osrm",
+                    "shape_format": "polyline5",
+                    "directions_type": "none",
+                    "generalize": 0,
+                    "costing_options": cls._COSTING_OPTIONS.get(mode, {}),
+                },
+            )
         )
+        return payload["routes"][0]
 
     @classmethod
-    def _best_order(
-        cls, points: list[tuple[float, float]], mode: str
-    ) -> list[int]:
-        payload = cls._get_backup(
-            points,
+    def _backup(cls, stops: list[Location], mode: TravelMode) -> _Route:
+        route = cls._backup_get(
+            stops, mode, "route", "overview=simplified&geometries=polyline"
+        )["routes"][0]
+        if mode is TravelMode.WALK:
+            for leg in route["legs"]:
+                leg["duration"] = leg["distance"] / 1000.0 * 3600.0 / cls.WALK_SPEED_KMH
+        return route
+
+    @classmethod
+    def _best_order(cls, stops: list[Location], mode: TravelMode) -> list[int]:
+        waypoints = cls._backup_get(
+            stops,
             mode,
             "trip",
             "source=first&destination=last&roundtrip=false&overview=false",
-        )
-        if payload["code"] != "Ok":
-            raise ValueError(payload.get("message", "routing response code is not Ok"))
-        waypoints = payload["waypoints"]
-        return sorted(range(len(points)), key=lambda i: waypoints[i]["waypoint_index"])
+        )["waypoints"]
+        return sorted(range(len(stops)), key=lambda i: waypoints[i]["waypoint_index"])
 
     @classmethod
-    def _fetch_main(
-        cls,
-        points: list[tuple[float, float]],
-        mode: str,
+    def _backup_get(
+        cls, stops: list[Location], mode: TravelMode, service: str, query: str
     ) -> _RouteResponse:
-        response = requests.post(
-            f"{cls.MAIN_URL}/route",
-            json={
-                "locations": (
-                    [
-                        {
-                            "lat": lat,
-                            "lon": lon,
-                            "radius": cls.WALK_SNAP_RADIUS_METERS,
-                            "rank_candidates": False,
-                        }
-                        for lat, lon in points
-                    ]
-                    if mode == "walk"
-                    else [{"lat": lat, "lon": lon} for lat, lon in points]
-                ),
-                "costing": cls._COSTING[mode],
-                "format": "osrm",
-                "shape_format": "polyline5",
-                "directions_type": "none",
-                "generalize": 0,
-                "costing_options": (
-                    {
-                        "pedestrian": {
-                            "walking_speed": cls.WALK_SPEED_KMH,
-                            "destination_only_penalty": 0,
-                            "ignore_oneways": True,
-                        }
-                    }
-                    if mode == "walk"
-                    else {}
-                ),
-            },
-            headers={"User-Agent": OPEN_DATA_USER_AGENT},
-            timeout=cls.REQUEST_TIMEOUT_SECONDS,
+        return cls._read(
+            request_open_data(
+                "GET",
+                f"{cls.BACKUP_URL}/routed-{cls._BACKUP_PROFILE[mode]}/{service}"
+                f"/v1/driving/{cls._coords(stops)}?{query}",
+            )
         )
-        cls._raise_for_error(response)
-        return cast("_RouteResponse", response.json())
 
     @staticmethod
-    def _raise_for_error(response: requests.Response) -> None:
-        if response.status_code == 400:
-            try:
-                body = cast("dict[str, object]", response.json())
-            except ValueError:
-                body = {}
-            if "message" in body:
-                raise ValueError(body["message"])
-        response.raise_for_status()
-
-    @classmethod
-    def _get_backup(
-        cls,
-        points: list[tuple[float, float]],
-        mode: str,
-        service: Literal["route", "trip"],
-        query: str,
-    ) -> _RouteResponse:
-        coords = ";".join(f"{lon},{lat}" for lat, lon in points)
-        response = requests.get(
-            f"{cls.BACKUP_URL}/routed-{cls._BACKUP_PROFILE[mode]}"
-            f"/{service}/v1/driving/{coords}?{query}",
-            headers={"User-Agent": OPEN_DATA_USER_AGENT},
-            timeout=cls.REQUEST_TIMEOUT_SECONDS,
-        )
-        cls._raise_for_error(response)
-        return cast("_RouteResponse", response.json())
-
-    @classmethod
-    def _parse(cls, payload: _RouteResponse, walk_speed: bool = False) -> dict[str, object]:
-        if payload["code"] != "Ok":
+    def _read(response: requests.Response) -> _RouteResponse:
+        if response.status_code != 400:
+            response.raise_for_status()
+        payload = cast("_RouteResponse", response.json())
+        if payload.get("code") != "Ok":
             raise ValueError(payload.get("message", "routing response code is not Ok"))
-        route: _Route = payload["routes"][0]
-        legs: list[dict[str, object]] = []
-        total_distance_m = 0.0
-        total_seconds = 0.0
-        for leg in route["legs"]:
-            leg_distance_m = float(leg["distance"])
-            leg_seconds = float(leg["duration"])
-            if walk_speed:
-                leg_seconds = leg_distance_m / 1000.0 * 3600.0 / cls.WALK_SPEED_KMH
-            leg_minutes = round(leg_seconds / 60.0)
-            if leg_distance_m > 0 and leg_minutes < 1:
-                leg_minutes = 1
-            legs.append(
-                {
-                    "distance_m": round(leg_distance_m),
-                    "minutes": leg_minutes,
-                }
-            )
-            total_distance_m += leg_distance_m
-            total_seconds += leg_seconds
-        total_minutes = round(total_seconds / 60.0)
-        if total_distance_m > 0 and total_minutes < 1:
-            total_minutes = 1
-        return {
-            "distance_m": round(total_distance_m),
-            "minutes": total_minutes,
-            "line": route["geometry"],
-            "legs": legs,
-        }
+        return payload
+
+    @staticmethod
+    def _coords(stops: list[Location]) -> str:
+        return ";".join(f"{stop.lon},{stop.lat}" for stop in stops)
+
+    @classmethod
+    def _build(cls, route: _Route, order: list[int], order_found: bool) -> Route:
+        legs = [
+            cls._leg(float(leg["distance"]), float(leg["duration"]))
+            for leg in route["legs"]
+        ]
+        totals = cls._leg(
+            sum(float(leg["distance"]) for leg in route["legs"]),
+            sum(float(leg["duration"]) for leg in route["legs"]),
+        )
+        return Route(
+            distance_m=totals.distance_m,
+            minutes=totals.minutes,
+            line=route["geometry"],
+            legs=legs,
+            order=order,
+            order_found=order_found,
+        )
+
+    @staticmethod
+    def _leg(distance_m: float, seconds: float) -> RouteLeg:
+        minutes = round(seconds / 60.0)
+        return RouteLeg(
+            distance_m=round(distance_m),
+            minutes=minutes if distance_m <= 0 or minutes >= 1 else 1,
+        )

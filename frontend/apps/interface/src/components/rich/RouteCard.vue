@@ -2,7 +2,8 @@
 import * as maplibregl from 'maplibre-gl';
 import maplibreglWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useMenu } from '../../composables/useMenu';
 
 export interface RoutePayload {
   by: 'walk' | 'cycle' | 'drive';
@@ -11,7 +12,6 @@ export interface RoutePayload {
   line: string;
   stops: {
     name: string;
-    found?: string;
     lat: number;
     lon: number;
     distance_m?: number;
@@ -87,15 +87,11 @@ const metaLabel = computed<string>(() => {
 });
 
 function stopTitle(stop: RouteStop): string {
-  const parts = stop.name.split(',');
-  const first = parts[0]?.trim() ?? '';
-  const second = parts[1]?.trim() ?? '';
-  return second && /^\d[0-9A-Za-z/-]*$/.test(first) ? `${first} ${second}` : first;
+  return (stop.name.split(',')[0] ?? '').trim();
 }
 
-function legLabel(stop: RouteStop, index: number): string {
-  if (index === 0) return 'start';
-  if (stop.minutes == null) return '';
+function legLabel(stop: RouteStop): string {
+  if (stop.minutes == null) return 'start';
   return formatMinutes(stop.minutes);
 }
 
@@ -129,43 +125,11 @@ const mapLinks = computed<MapLink[]>(() => {
   return links;
 });
 
-const wrapRef = ref<HTMLElement | null>(null);
-const triggerRef = ref<HTMLButtonElement | null>(null);
-const menuRef = ref<HTMLElement | null>(null);
-const menuOpen = ref(false);
-
-function closeMenu(): void {
-  menuOpen.value = false;
-}
+const { wrapRef, triggerRef, menuRef, menuOpen, closeMenu, focusFirstItem, onMenuKeydown } = useMenu();
 
 async function toggleMenu(): Promise<void> {
   menuOpen.value = !menuOpen.value;
   await focusFirstItem();
-}
-
-async function focusFirstItem(): Promise<void> {
-  await nextTick();
-  menuRef.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-}
-
-function onMenuKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    e.stopPropagation();
-    closeMenu();
-    triggerRef.value?.focus();
-    return;
-  }
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  e.preventDefault();
-  const items = Array.from(menuRef.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  const step = e.key === 'ArrowDown' ? 1 : -1;
-  items[(at + step + items.length) % items.length]?.focus();
-}
-
-function onDocumentClick(e: MouseEvent): void {
-  const wrap = wrapRef.value;
-  if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
 }
 
 const mapEl = ref<HTMLDivElement | null>(null);
@@ -251,7 +215,6 @@ function drawRouteLine(): void {
 maplibregl.setWorkerUrl(maplibreglWorkerUrl);
 
 onMounted(() => {
-  document.addEventListener('click', onDocumentClick);
   const el = mapEl.value;
   if (!el) return;
   try {
@@ -277,7 +240,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocumentClick);
   creditObserver?.disconnect();
   map?.remove();
   map = null;
@@ -297,7 +259,7 @@ onBeforeUnmount(() => {
       <li v-for="(stop, index) in payload.stops" :key="index" class="route-card__stop">
         <span class="route-card__pin">{{ index + 1 }}</span>
         <span class="route-card__name">{{ stopTitle(stop) }}</span>
-        <span class="route-card__leg">{{ legLabel(stop, index) }}</span>
+        <span class="route-card__leg">{{ legLabel(stop) }}</span>
       </li>
     </ol>
 

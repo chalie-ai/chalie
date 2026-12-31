@@ -133,10 +133,7 @@ class WeatherAbility(Ability[WeatherParamsBag]):
 
 def _extract_location(user_id: int) -> tuple[float | None, float | None, str | None]:
     telemetry = TelemetryService.read(user_id)
-    coordinates = telemetry.coordinates
-    if coordinates is None:
-        return (None, None, telemetry.location_name)
-    lat, lon = coordinates
+    lat, lon = telemetry.coordinates or (None, None)
     return (lat, lon, telemetry.location_name)
 
 

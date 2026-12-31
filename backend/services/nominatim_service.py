@@ -3,9 +3,7 @@ import time
 from collections.abc import Mapping
 from typing import Literal
 
-import requests
-
-from services.open_data import OPEN_DATA_USER_AGENT
+from services.open_data import OPEN_DATA_TIMEOUT_SECONDS, request_open_data
 
 _NOMINATIM_BASE_URL = "https://nominatim.openstreetmap.org/"
 _MIN_INTERVAL_SECONDS = 1.0
@@ -22,7 +20,7 @@ class NominatimService:
         cls,
         path: Literal["search", "lookup", "reverse"],
         params: Mapping[str, str | int | float],
-        timeout: float,
+        timeout: float = OPEN_DATA_TIMEOUT_SECONDS,
     ) -> object:
         with cls._lock:
             now = time.monotonic()
@@ -31,10 +29,10 @@ class NominatimService:
         wait = start - now
         if wait > 0:
             time.sleep(wait)
-        response = requests.get(
+        response = request_open_data(
+            "GET",
             f"{_NOMINATIM_BASE_URL}{path}",
             params=params,
-            headers={"User-Agent": OPEN_DATA_USER_AGENT},
             timeout=timeout,
         )
         response.raise_for_status()

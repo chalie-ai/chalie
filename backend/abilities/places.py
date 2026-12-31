@@ -1,20 +1,19 @@
-import logging
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import requests
 
 from abilities._ability import Ability
+from abilities._places import resolve_places, service_unreachable
 from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.places_params_bag import PlacesParamsBag
 from services.place_service import PlaceService
+from services.sight_service import SightService
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-
-logger = logging.getLogger(__name__)
 
 
 class PlacesAbility(Ability[PlacesParamsBag]):
@@ -60,61 +59,33 @@ class PlacesAbility(Ability[PlacesParamsBag]):
         return self._PARAMETERS
 
     def run(self, params: PlacesParamsBag) -> ToolResult:
-        kind = params.kind.lower().replace(" ", "_")
+        mp = cast("MessageProcessor", self.mp)
+        resolved = resolve_places(
+            [params.near], mp.config.user_id, "pass near, e.g. near=London"
+        )
+        if isinstance(resolved, ToolResult):
+            return resolved
+        centre = resolved[0]
         try:
-            centre = self._centre(params)
-            if isinstance(centre, ToolResult):
-                return centre
-            lat = cast("float", centre["lat"])
-            lon = cast("float", centre["lon"])
-            if kind == "sights":
-                places = PlaceService.sights(lat, lon)
+            if params.kind == "sights":
+                places = SightService.near(centre)
                 details_loaded = True
             else:
-                places, details_loaded = PlaceService.of_kind(kind, lat, lon)
+                places, details_loaded = PlaceService.of_kind(params.kind, centre)
         except requests.RequestException as exc:
-            logger.warning(f"[PLACES] places lookup failed: {exc}")
-            return ToolResult.err(
-                "The places service did not answer.",
-                code="provider-unreachable",
-                hint="try again shortly.",
-            )
+            return service_unreachable("places", exc)
         except ValueError:
-            return self._invalid_kind()
+            return ToolResult.err(
+                "'kind' must be 'sights' or a kind of place.",
+                code="invalid-kind",
+                hint="e.g. 'pharmacy'",
+            )
         if not places:
             return ToolResult.no_results(hint="try another kind or another place")
         payload: dict[str, object] = {
-            "near": cast("str", centre["name"]),
+            "near": centre.name,
             "places": places,
         }
         if not details_loaded:
             payload["note"] = "Hours, phones and websites did not load."
         return ToolResult.ok(payload)
-
-    def _invalid_kind(self) -> ToolResult:
-        return ToolResult.err(
-            "'kind' must be 'sights' or a kind of place.",
-            code="invalid-kind",
-            hint="e.g. 'pharmacy'",
-        )
-
-    def _centre(self, params: PlacesParamsBag) -> ToolResult | dict[str, object]:
-        mp = cast("MessageProcessor", self.mp)
-        near = "" if params.near.lower() == "here" else params.near
-        if near:
-            centre = PlaceService.locate(near)
-        else:
-            centre = PlaceService.here(mp.config.user_id)
-        if centre is not None:
-            return centre
-        if near:
-            return ToolResult.err(
-                f"No place found for '{near}'.",
-                code="not-found",
-                hint=PlaceService.not_found_hint([near]),
-            )
-        return ToolResult.err(
-            "The user's location is not available.",
-            code="missing-location",
-            hint="pass near, e.g. near=London",
-        )

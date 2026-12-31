@@ -5,6 +5,7 @@ from typing import Self
 
 from abilities._result import ToolResult
 from configs.enums.param_key import Keys
+from configs.enums.travel_mode import TravelMode
 from contracts.params.param_bag import ParamBag
 
 
@@ -13,7 +14,7 @@ class RouteParamsBag(ParamBag):
     """``stops`` — list of stop names; ``by`` — transport mode; ``keep_order`` — keep the given order."""
 
     stops: list[str]
-    by: str
+    by: TravelMode
     keep_order: bool
 
     @classmethod
@@ -21,10 +22,24 @@ class RouteParamsBag(ParamBag):
         stops = cls.require_str_list(params, Keys.stops)
         if isinstance(stops, ToolResult):
             return stops
+        if len(stops) < 2:
+            return ToolResult.err(
+                "A route needs at least 2 stops.",
+                code="too-few-stops",
+                hint="use 'here' for the user's location",
+            )
         by = cls.str_default(params, Keys.by, default="walk")
         if isinstance(by, ToolResult):
             return by
+        try:
+            mode = TravelMode(by.strip().lower())
+        except ValueError:
+            return ToolResult.err(
+                "'by' must be walk, cycle or drive.",
+                code="invalid-by",
+                valid=tuple(member.value for member in TravelMode),
+            )
         keep_order = cls.bool_default(params, Keys.keep_order, default=False)
         if isinstance(keep_order, ToolResult):
             return keep_order
-        return cls(stops=stops, by=by.strip(), keep_order=keep_order)
+        return cls(stops=stops, by=mode, keep_order=keep_order)

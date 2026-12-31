@@ -10,7 +10,7 @@ from contracts.params.param_bag import ParamBag
 
 @dataclass(frozen=True, slots=True)
 class PlacesParamsBag(ParamBag):
-    """``kind`` — required place category; ``near`` — optional area hint, defaults to ''."""
+    """``kind`` — required place category, lower-case with '_' for spaces; ``near`` — area name, 'here' when missing or blank."""
 
     kind: str
     near: str
@@ -20,7 +20,8 @@ class PlacesParamsBag(ParamBag):
         kind = cls.require_str(params, Keys.kind)
         if isinstance(kind, ToolResult):
             return kind
-        near = cls.str_default(params, Keys.near, default="")
+        near = cls.str_default(params, Keys.near, default="here")
         if isinstance(near, ToolResult):
             return near
-        return cls(kind=kind, near=near.strip())
+        near = near.strip()
+        return cls(kind=kind.lower().replace(" ", "_"), near=near or "here")
