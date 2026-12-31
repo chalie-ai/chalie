@@ -37,6 +37,7 @@ from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
 from configs.enums.param_key import Keys
+from configs.enums.plan_task_status import PlanTaskStatus
 from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
 from exceptions import (
@@ -234,6 +235,7 @@ class MessageProcessor:
         self._idle_since_nudge: bool = False
         self._answer: _Answer | None = None
         self._last_review: tuple[_Answer, int] | None = None
+        self._failed_reviews: set[int] = set()
         self._context_limit_hits: int = 0
         self._context_occupied: int | None = None
         self._replaced_tool_results: set[str] = set()
@@ -952,11 +954,16 @@ class MessageProcessor:
         reviewed = False
         for goal in Goal.unreviewed(cast("int", thread.id)):
             self._check_stop()
-            params: dict[str, object] = {Keys.goal_id: goal.id}
+            goal_id = cast("int", goal.id)
+            if goal_id in self._failed_reviews:
+                goal.set_status(PlanTaskStatus.IN_PROGRESS)
+                continue
+            params: dict[str, object] = {Keys.goal_id: goal_id}
             rendered = self.dispatch_service.dispatch(GoalCriticAbility.NAME, params)
-            if not DispatchService.failed(GoalCriticAbility.NAME, rendered):
-                self._append_call(GoalCriticAbility.NAME, params, rendered)
-                reviewed = True
+            if DispatchService.failed(GoalCriticAbility.NAME, rendered):
+                self._failed_reviews.add(goal_id)
+            self._append_call(GoalCriticAbility.NAME, params, rendered)
+            reviewed = True
         return reviewed
 
     def _consume_joined(self) -> None:

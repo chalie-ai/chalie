@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from '@chalie/shared';
 import { computed } from 'vue';
 import { detailOpen, toggleDetail } from '../../utils/toolCallDetails';
 import { type StepCall, type StepHead } from '../../utils/turnSteps';
@@ -21,6 +22,17 @@ const head: StepHead = { name: '', icon: 'glasses', word: 'Critic review' };
     fail-note=""
     @toggle="toggleDetail(call.id)"
   >
+    <template #head>
+      <Icon
+        v-if="call.state === 'error'"
+        name="x"
+        class="step__failed"
+        :size="16"
+        role="img"
+        aria-hidden="false"
+        aria-label="failed"
+      />
+    </template>
     <template #body>
       <pre class="step__trace">{{ call.critic_reply }}</pre>
     </template>

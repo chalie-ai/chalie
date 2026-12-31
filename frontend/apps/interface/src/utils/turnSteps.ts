@@ -56,7 +56,7 @@ export function visibleCalls(calls: readonly StepCall[] | null | undefined): Ste
 }
 
 export function criticReviews(calls: readonly StepCall[] | null | undefined): StepCall[] {
-  return (calls ?? []).filter((c) => callKind(c).key === GOAL_CRITIC_TOOL && c.state === 'done');
+  return (calls ?? []).filter((c) => callKind(c).key === GOAL_CRITIC_TOOL && c.state !== 'started');
 }
 
 export function criticChecking(calls: readonly StepCall[] | null | undefined): boolean {

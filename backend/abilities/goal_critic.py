@@ -58,6 +58,11 @@ _FAILED = (
     f"If you need an answer from the user first, ask with the `{QuestionAbility.NAME}` tool."
 )
 
+_UNFINISHED = (
+    "The critic could not finish its review of the goal labelled `{name}` with id `{goal_id}`, "
+    "so the goal stays open. It will be reviewed again when your next turn ends. Let the user know."
+)
+
 
 class GoalCriticAbility(GoalAbility[GoalCriticParams]):
     """Reviews one goal of the thread in a new session; only the MessageProcessor dispatches it."""
@@ -115,7 +120,8 @@ class GoalCriticAbility(GoalAbility[GoalCriticParams]):
         if goal.reviewed:
             return ToolResult.ok(_PASSED.format(name=goal.name, goal_id=goal.id))
         if child.execution is None or child.execution.state != TurnExecution.COMPLETED:
-            return ToolResult.err("The critic did not finish.", code="critic-unfinished")
+            goal.set_status(PlanTaskStatus.IN_PROGRESS)
+            return ToolResult.err(_UNFINISHED.format(name=goal.name, goal_id=goal.id), code="critic-unfinished")
         return ToolResult.ok(_FAILED.format(name=goal.name, goal_id=goal.id, reply=reply))
 
     def _trail(self) -> str:
