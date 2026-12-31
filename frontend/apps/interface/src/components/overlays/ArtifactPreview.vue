@@ -196,7 +196,6 @@ onBeforeUnmount(() => {
   flex-direction: column;
   background: var(--surface);
   overflow: hidden;
-  outline: none;
 }
 
 .artifact-preview__bar {

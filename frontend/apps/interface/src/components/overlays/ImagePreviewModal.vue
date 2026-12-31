@@ -203,12 +203,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
   justify-content: center;
   width: var(--control-h);
   height: var(--control-h);
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--text);
   cursor: pointer;
 
   &:hover {
-    background: var(--cell);
+    background: var(--raised-hover);
   }
 
   &:active {
@@ -226,12 +226,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
   justify-content: center;
   width: var(--control-h);
   height: var(--control-h);
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--text);
   cursor: pointer;
 
   &:hover {
-    background: var(--cell);
+    background: var(--raised-hover);
   }
 
   &:active {
