@@ -2,7 +2,8 @@ import { createVNode, render } from 'vue';
 import type { App, AppContext, Component } from 'vue';
 import ThreadView from '../components/conversation/ThreadView.vue';
 import type { ThreadBlock, DelegateThreadBlock } from '../api/conversation';
-import { isOpenPanelTurn } from './driftDispatcher';
+import { closeOpenPanel, isOpenPanelTurn } from './driftDispatcher';
+import { threadBox, useDraftsStore } from '../stores/drafts';
 
 let appContext: AppContext | null = null;
 
@@ -385,6 +386,8 @@ export function removeTurn(turnId: number, type: string, ticket?: number): void 
   for (const el of getAllTurnEls(turnId, type)) {
     unmountHost(el.parentElement);
   }
+  useDraftsStore().drop(threadBox(turnId, type));
+  closeOpenPanel(turnId, type);
   notifyUpserted({ turnId, type });
   _liveDone.delete(workingKey(turnId, type));
   if (_liveWorking.delete(workingKey(turnId, type))) {

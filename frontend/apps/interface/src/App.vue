@@ -88,7 +88,7 @@ onBeforeUnmount(() => {
   ></div>
 
   <ConversationFeed v-show="sidebar.visible" :class="{ 'weave-dimmed': baseDimmed }" />
-  <InputDock v-show="!session.threadOpen" dock-id="main_spine_dock" :class="{ 'weave-dimmed': baseDimmed }" />
+  <InputDock dock-id="main_spine_dock" :class="{ 'weave-dimmed': baseDimmed }" />
 
   <ThreadPanel :class="{ 'weave-dimmed': baseDimmed }" />
 

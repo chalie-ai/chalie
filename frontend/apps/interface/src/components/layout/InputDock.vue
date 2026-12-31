@@ -13,7 +13,7 @@ import type { QuestionAsk } from '@chalie/shared';
 import { on } from '../../composables/useEventBus';
 import { NEW_THREAD_ID, useSessionStore } from '../../stores/session';
 import { useVoiceStore } from '../../stores/voice';
-import { useDraftsStore } from '../../stores/drafts';
+import { threadBox, useDraftsStore } from '../../stores/drafts';
 import { useContextSizeStore } from '../../stores/contextSize';
 import { useCompactionStore } from '../../stores/compaction';
 import { useSkillsStore } from '../../stores/skills';
@@ -25,7 +25,6 @@ import QuoteComposer from '../conversation/QuoteComposer.vue';
 import {
   QUOTE_BLOCK_EVENT,
   encodeQuoteBlocks,
-  parseQuoteBlocks,
   type QuoteBlockEventDetail,
 } from '../../utils/quoteBlocks';
 import OffScreenAsks from './OffScreenAsks.vue';
@@ -40,7 +39,7 @@ const props = withDefaults(
   { turnId: null, type: ConfigType.USER },
 );
 
-const dockKey = props.turnId == null ? 'main' : `${props.type}:${props.turnId}`;
+const dockKey = props.turnId == null ? 'main' : threadBox(props.turnId, props.type);
 const threadId = props.turnId ?? NEW_THREAD_ID;
 const startsThread = threadId === NEW_THREAD_ID;
 
@@ -104,7 +103,6 @@ const pickedProvider = computed(() => models.value?.find((m) => m.id === provide
 const triggerLabel = computed(() => pickedProvider.value?.name ?? '');
 const attachLimit = computed(() => Math.min(MAX_ATTACHMENTS, pickedProvider.value?.attach_limit ?? MAX_ATTACHMENTS));
 const canAttach = computed(() => attachLimit.value > 0);
-watch(attachLimit, (limit) => draft.files.splice(limit));
 const contextSize = computed(() => contextSizes.sizeFor(props.type, props.turnId));
 const percentUsed = computed(() => (contextSize.value == null ? null : Math.round(contextSize.value * 100)));
 const compacting = computed(() => compaction.isRunning(props.type, props.turnId));
@@ -149,18 +147,23 @@ async function send(): Promise<void> {
   const { text, blocks, files } = drafts.take(dockKey);
   textareaRef.value?.focus();
 
-  await session.sendMessage(
+  const sent = await session.sendMessage(
     encodeQuoteBlocks(blocks, text.trim()), files.map(({ file }) => file), threadId, props.type, panel,
     startsThread ? level.value : undefined,
   );
+  if (!sent) {
+    drafts.giveBack(dockKey, { text, blocks, files });
+    return;
+  }
   if (startsThread) level.value = 'medium';
   if (props.turnId == null) void loadSettings();
 }
 
-function onSendOrStop(e: MouseEvent): void {
+async function onSendOrStop(e: MouseEvent): Promise<void> {
   if (e.detail > 1) return;
-  if (showStop.value) void session.requestStop(threadId, props.type);
-  else void send();
+  if (!showStop.value) return send();
+  await session.requestStop(threadId, props.type);
+  if (hasDraft.value) focusAtEnd();
 }
 
 function onTextareaKeydown(e: KeyboardEvent): void {
@@ -249,7 +252,9 @@ async function pickModel(model: Provider): Promise<void> {
       console.warn('[InputDock] model save failed', err);
       return null;
     });
-  if (!saved && providerId.value === model.id) providerId.value = previous;
+  if (providerId.value !== model.id) return;
+  if (saved) drafts.limitFiles(dockKey, attachLimit.value);
+  else providerId.value = previous;
 }
 
 function onEffortInput(e: Event): void {
@@ -279,13 +284,6 @@ function onDocumentClick(e: MouseEvent): void {
   if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
 }
 
-function onTurnInterrupted(e: Event): void {
-  const detail = (e as CustomEvent<{ text: string; turnId: number }>).detail;
-  if (detail.turnId !== props.turnId) return;
-  Object.assign(draft, parseQuoteBlocks(detail.text));
-  focusAtEnd();
-}
-
 function onQuoteBlock(e: Event): void {
   const detail = (e as CustomEvent<QuoteBlockEventDetail>).detail;
   if (detail.dockId !== props.dockId) return;
@@ -303,8 +301,7 @@ function addFiles(files: FileList | File[]): void {
 }
 
 function removeFile(index: number): void {
-  draft.files.splice(index, 1);
-  draft.notice = null;
+  drafts.removeFile(dockKey, index);
 }
 
 function focusAtEnd(): void {
@@ -340,7 +337,6 @@ function onVoiceTranscript({ text: transcript }: { text: string }): void {
 }
 
 onMounted(() => {
-  document.addEventListener('session:turn-interrupted', onTurnInterrupted);
   document.addEventListener(QUOTE_BLOCK_EVENT, onQuoteBlock);
   _unsubVoiceTranscript = on('chalie:voice-transcript', onVoiceTranscript);
   document.addEventListener('click', onDocumentClick);
@@ -354,12 +350,12 @@ onMounted(() => {
     _dockResizeObserver.observe(footerRef.value);
   }
 
-  void loadSettings().then(loadModels);
+  void loadSettings();
+  void loadModels();
   void skills.load();
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener('session:turn-interrupted', onTurnInterrupted);
   document.removeEventListener(QUOTE_BLOCK_EVENT, onQuoteBlock);
   _unsubVoiceTranscript?.();
   document.removeEventListener('click', onDocumentClick);
@@ -374,6 +370,7 @@ onBeforeUnmount(() => {
 
 <template>
   <footer
+    v-show="visible"
     :id="dockId"
     ref="footerRef"
     class="input-dock"

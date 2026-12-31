@@ -1,17 +1,13 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import type { DraftFile } from '../../stores/drafts';
+import { isImage, type DraftFile } from '../../stores/drafts';
 
 const props = defineProps<{ files: DraftFile[]; canAttach: boolean }>();
 const emit = defineEmits<{ add: [files: FileList | File[]]; remove: [index: number] }>();
 
 function truncate(name: string): string {
   return name.length > 20 ? name.slice(0, 18) + '…' : name;
-}
-
-function isImage(entry: DraftFile): boolean {
-  return entry.file.type.startsWith('image/');
 }
 
 const dragging = ref(false);
@@ -83,9 +79,9 @@ onBeforeUnmount(() => {
       v-for="(entry, index) in files"
       :key="index"
       class="image-preview__thumb"
-      :class="{ 'image-preview__thumb--doc': !isImage(entry) }"
+      :class="{ 'image-preview__thumb--doc': !isImage(entry.file) }"
     >
-      <template v-if="isImage(entry)">
+      <template v-if="isImage(entry.file)">
         <img v-if="entry.dataUrl" :src="entry.dataUrl" :alt="entry.file.name" />
       </template>
 

@@ -30,6 +30,7 @@ export const useVoiceStore = defineStore('voice', () => {
   let _maxRecordTimer: ReturnType<typeof setTimeout> | null = null;
   let _wakeLock: WakeLockHandle | null = null;
   let _nativeSession = false;
+  let _finishing: Promise<void> = Promise.resolve();
   const dictating = ref(false);
   const liveText = ref('');
   const levels = ref<number[]>(Array.from({ length: WAVEFORM_BARS }, () => 0));
@@ -70,14 +71,9 @@ export const useVoiceStore = defineStore('voice', () => {
 
   async function toggleRecording(): Promise<void> {
     if (recorderState.value === 'recording') {
-      if (_nativeSession) {
-        await _stopNative();
-      } else {
-        await _stopAndUpload();
-      }
-      return;
+      _finishing = _nativeSession ? _stopNative() : _stopAndUpload();
     }
-    if (recorderState.value !== 'idle') return;
+    if (recorderState.value !== 'idle') return _finishing;
     if (supportsNativeDictation()) {
       await _startNative();
       return;

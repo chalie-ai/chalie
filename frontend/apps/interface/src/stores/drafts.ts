@@ -17,6 +17,14 @@ export interface Draft {
   notice: string | null;
 }
 
+export function threadBox(threadId: number, type: string): string {
+  return `${type}:${threadId}`;
+}
+
+export function isImage(file: File): boolean {
+  return file.type.startsWith('image/');
+}
+
 function emptyDraft(): Draft {
   return { text: '', blocks: [], files: [], notice: null };
 }
@@ -47,7 +55,7 @@ export const useDraftsStore = defineStore('drafts', () => {
   }
 
   async function loadThumbnail(entry: DraftFile): Promise<void> {
-    if (!entry.file.type.startsWith('image/')) return;
+    if (!isImage(entry.file)) return;
     entry.dataUrl = await webPlatformAdapter.readFileAsDataURL(entry.file).catch(() => null);
   }
 
@@ -69,5 +77,27 @@ export const useDraftsStore = defineStore('drafts', () => {
     draft.notice = tooLargeNotice(refused);
   }
 
-  return { byBox, holdsFiles, open, take, addFiles };
+  function giveBack(box: string, returned: Omit<Draft, 'notice'>): void {
+    const draft = byBox.value[box];
+    if (!draft) return;
+    draft.text = [returned.text, draft.text].filter(Boolean).join('\n');
+    draft.blocks = [...returned.blocks, ...draft.blocks];
+    draft.files = [...returned.files, ...draft.files];
+  }
+
+  function removeFile(box: string, index: number): void {
+    const draft = open(box);
+    draft.files.splice(index, 1);
+    draft.notice = null;
+  }
+
+  function limitFiles(box: string, limit: number): void {
+    open(box).files.splice(limit);
+  }
+
+  function drop(box: string): void {
+    delete byBox.value[box];
+  }
+
+  return { byBox, holdsFiles, open, take, addFiles, giveBack, removeFile, limitFiles, drop };
 });

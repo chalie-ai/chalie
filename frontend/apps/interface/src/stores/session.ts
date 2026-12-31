@@ -5,7 +5,6 @@ import { extractText } from '../composables/useMarkup';
 import { conversation as convoApi } from '../api/conversation';
 import {
   dispatchDrift,
-  isOpenPanelTurn,
   refetchDelegate,
   refetchThread,
   registerSessionHooks,
@@ -14,6 +13,7 @@ import { reconcileCancelledTurn } from '../utils/cancelReconcile';
 import { clearDelegateFeeds, clearLiveTurn } from '../utils/liveActTrail';
 import { turnSpeechText } from '../utils/speech';
 import { clearSendEcho, mountSendEcho } from '../utils/sendEcho';
+import { parseQuoteBlocks } from '../utils/quoteBlocks';
 import {
   getTurnEl,
   isTurnWorking,
@@ -28,6 +28,7 @@ import {
 } from '../utils/turnDom';
 import type { ThinkingLevel } from '../api/system';
 import { usePendingStore } from './pending';
+import { threadBox, useDraftsStore } from './drafts';
 import { useNotificationsStore } from './notifications';
 import { registerPanelView, useBrowserStore } from './browser';
 import { useVoiceTranscriptsStore } from './voiceTranscripts';
@@ -36,6 +37,8 @@ import { useAgentsStore } from './agents';
 
 let _initialized = false;
 let _connectedOnce = false;
+
+const _stopping = new Set<string>();
 
 const FILE_PLACEHOLDER = '[File attached]';
 
@@ -193,8 +196,7 @@ export const useSessionStore = defineStore('session', {
       type: string,
       panel: { projectId: number | null } | null,
       thinkingLevel?: ThinkingLevel,
-    ): Promise<void> {
-      if (!text && !files.length) return;
+    ): Promise<boolean> {
       const body = text || FILE_PLACEHOLDER;
       mountSendEcho(body, threadId, type, files);
       const onFailure = (): void => this._onSendFailure(threadId, type);
@@ -206,13 +208,14 @@ export const useSessionStore = defineStore('session', {
           await usePendingStore().refresh(type);
           clearSendEcho(threadId, type);
         }
-        return;
+        return result != null;
       }
       clearSendEcho(threadId, type);
-      if (!result) return;
+      if (!result) return false;
       this.listArchived = false;
-      if (result.queued) return;
+      if (result.queued) return true;
       if (panel && this.newThreadPanel(type)?.projectId === panel.projectId) this.openThreadPanel(result.thread_id, type);
+      return true;
     },
 
     _onSendFailure(threadId: number, type: string): void {
@@ -243,22 +246,26 @@ export const useSessionStore = defineStore('session', {
         return;
       }
 
-      const scope = resolveScopeContainer(target, type);
-      const copy = scope && getTurnEl(target, type, scope);
-      const dropped = copy?.querySelector('[data-dropped-on-cancel]') ? lastUserText(copy) : null;
+      const box = threadBox(target, type);
+      if (_stopping.has(box)) return;
+      _stopping.add(box);
+      try {
+        const scope = resolveScopeContainer(target, type);
+        const copy = scope && getTurnEl(target, type, scope);
+        const dropped = copy?.querySelector('[data-dropped-on-cancel]') ? lastUserText(copy) : null;
 
-      if (!(await this._stop(target, type))) return;
+        if (!(await this._stop(target, type))) return;
 
-      if (dropped != null) {
-        const text = dropped === FILE_PLACEHOLDER ? '' : dropped;
-        document.dispatchEvent(
-          new CustomEvent('session:turn-interrupted', { detail: { text, turnId: target } }),
-        );
+        if (dropped != null) {
+          const { blocks, text } = parseQuoteBlocks(dropped === FILE_PLACEHOLDER ? '' : dropped);
+          useDraftsStore().giveBack(box, { text, blocks, files: [] });
+        }
+        clearSendEcho(target, type);
+
+        await reconcileCancelledTurn(target, type);
+      } finally {
+        _stopping.delete(box);
       }
-      clearSendEcho(target, type);
-
-      const removed = await reconcileCancelledTurn(target, type);
-      if (removed && isOpenPanelTurn(target, type)) this.closeThreadPanel();
     },
 
     async _stop(target: number | DelegateRef, type: string): Promise<boolean> {
@@ -384,9 +391,6 @@ export const useSessionStore = defineStore('session', {
         return false;
       }
       removeTurn(turnId, type);
-      if (turnId === this.panelThreadId && type === this.panelType) {
-        this.closeThreadPanel();
-      }
       void this.refreshArchivedCount();
       return true;
     },
