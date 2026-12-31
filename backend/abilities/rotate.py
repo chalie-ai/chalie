@@ -12,7 +12,7 @@ import logging
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
-from abilities._image_guard import image_source_error, saved_then_viewed
+from abilities._media_guard import image_source_error, saved_then_viewed
 from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys

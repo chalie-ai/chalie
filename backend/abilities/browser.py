@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, ClassVar, TypedDict, cast
 from urllib.parse import urlparse
 
 from abilities._ability import Ability
-from abilities._image_guard import vision_error
+from abilities._media_guard import vision_error
 from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys

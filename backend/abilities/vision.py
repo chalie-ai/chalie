@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
-from abilities._image_guard import source_error
+from abilities._media_guard import source_error
 from abilities._result import ToolResult
 from abilities._vision_impl import (
     NATIVE,

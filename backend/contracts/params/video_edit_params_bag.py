@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Self
 
@@ -62,20 +61,13 @@ class VideoEditParamsBag(ParamBag):
             instructions=instructions,
         )
 
-    @staticmethod
-    def _speed(params: dict[str, object]) -> float | None | ToolResult:
+    @classmethod
+    def _speed(cls, params: dict[str, object]) -> float | None | ToolResult:
         value = params.get(Keys.speed)
         if value is None:
             return None
-        speed: float | None = None
-        if isinstance(value, str):
-            try:
-                speed = float(value.strip())
-            except ValueError:
-                speed = None
-        elif isinstance(value, (int, float)) and not isinstance(value, bool):
-            speed = float(value)
-        if speed is None or not math.isfinite(speed) or speed <= 0:
+        speed = cls.finite(value)
+        if speed is None or speed <= 0:
             return ToolResult.err(
                 "'speed' must be a number greater than 0.",
                 code="invalid-param",

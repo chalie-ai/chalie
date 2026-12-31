@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Self
 
@@ -17,35 +16,17 @@ from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 
 
-def _units_from_str(value: str) -> list[float] | None:
-    parts = value.strip().split(":")
-    if not 1 <= len(parts) <= 3:
-        return None
-    units: list[float] = []
-    for part in parts:
-        try:
-            unit = float(part)
-        except ValueError:
-            return None
-        if unit < 0:
-            return None
-        units.append(unit)
-    return units
-
-
 def _seconds_of(value: object) -> float | None:
-    if isinstance(value, str):
-        units = _units_from_str(value)
-        if units is None:
-            return None
-    elif isinstance(value, bool) or not isinstance(value, (int, float)):
+    parts = value.split(":") if isinstance(value, str) else [value]
+    if len(parts) > 3:
         return None
-    else:
-        units = [float(value)]
     seconds = 0.0
-    for unit in units:
+    for part in parts:
+        unit = ParamBag.finite(part)
+        if unit is None or unit < 0:
+            return None
         seconds = seconds * 60 + unit
-    return seconds if 0 <= seconds < math.inf else None
+    return seconds
 
 
 @dataclass(frozen=True, slots=True)

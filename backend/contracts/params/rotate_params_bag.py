@@ -34,16 +34,11 @@ class RotateParamsBag(ParamBag):
         value = params.get(Keys.degrees)
         if value is None:
             return cls._missing(params, Keys.degrees)
-        number: object = value
-        if isinstance(number, str):
-            try:
-                number = float(number.strip())
-            except ValueError:
-                number = None
-        if isinstance(number, bool) or not isinstance(number, (int, float)):
+        degrees = cls.finite(value)
+        if degrees is None:
             return ToolResult.err(
                 f"'degrees' must be a number of degrees, got {value!r}.",
                 code="invalid-param",
                 hint="pass 'degrees' as a positive number to turn the image clockwise.",
             )
-        return float(number)
+        return degrees
