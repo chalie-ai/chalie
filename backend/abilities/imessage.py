@@ -1,20 +1,10 @@
-"""ImessageAbility — text the user on iMessage through the Messages app.
-
-Delegates to ``ImessageCapability`` via :class:`CapabilityAbility`. The one
-action, ``send``, goes to the one handle the user set up: a text, a voice note
-made from an audio file, or both. There is no recipient parameter, so this
-tool cannot message anyone else.
-
-iMessage works only on a Mac: elsewhere the tool is left out of what Chalie
-is told about, so a call to it is refused as an unknown tool.
-"""
-
 from __future__ import annotations
 
 from typing import ClassVar
 
 from abilities._capability import CapabilityAbility
 from abilities._result import ToolResult
+from abilities.text_to_speech import TextToSpeechAbility
 from capabilities.imessage_capability.availability import AVAILABLE
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
@@ -23,6 +13,8 @@ from contracts.params.param_bag import ParamBag
 
 
 class ImessageAbility(CapabilityAbility):
+    """Texts the user, and only the user, on iMessage through the Messages app on a Mac."""
+
     NAME: ClassVar[str] = "imessage"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.PRODUCTIVITY
     DISCOVERABLE: ClassVar[bool] = AVAILABLE
@@ -35,13 +27,9 @@ class ImessageAbility(CapabilityAbility):
         "Ask the user to set up iMessage under Capabilities in the Brain dashboard."
     )
 
-    # "" covers the omitted action, which DEFAULT_ACTION turns into send.
-    # Neither field is required on its own; run() asks for one of the two.
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (), "send": ()}
 
     def classify_action(self, params: dict[str, object]) -> str:
-        """Every call that passes the pre-gate sends, so the permission is
-        always ``<name>.send``, with or without an ``action`` param."""
         return self.DEFAULT_ACTION
 
     def get_summary(self) -> str:
@@ -49,7 +37,7 @@ class ImessageAbility(CapabilityAbility):
             "Text the user on iMessage, through the Messages app on this Mac. It only "
             "ever reaches the user, never anyone else. Success means the message was "
             "handed to Messages, not that it arrived. Plain text. You can also send "
-            "a voice note: make one with text_to_speech and pass its path as audio. "
+            f"a voice note: make one with {TextToSpeechAbility.NAME} and pass its path as audio. "
             "Use text where it reads better; a voice note keeps a back-and-forth flowing."
         )
 
@@ -86,7 +74,7 @@ class ImessageAbility(CapabilityAbility):
                 "type": "string",
                 "description": (
                     "The full path of an audio file to send as a voice note, such "
-                    "as the path text_to_speech returned. Sent after the text, "
+                    f"as the path {TextToSpeechAbility.NAME} returned. Sent after the text, "
                     "when both are given."
                 ),
             },
