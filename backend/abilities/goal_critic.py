@@ -9,17 +9,42 @@
 from __future__ import annotations
 
 from typing import ClassVar
+from urllib.parse import urlsplit
 
+from abilities._delegate import call_params
 from abilities._goals import GoalAbility
 from abilities._result import ToolResult
+from abilities.browser import BrowserAbility
+from abilities.delete import DeleteAbility
+from abilities.edit_file import EditFileAbility
+from abilities.move import MoveAbility
 from abilities.question import QuestionAbility
+from abilities.read import ReadAbility
+from abilities.web_fetch import WebFetchAbility
+from abilities.write_file import WriteFileAbility
 from configs.channels.goal_critic import GoalCriticConfig
 from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
 from contracts.params.goal_params_bag import GoalCriticParams
 from contracts.params.param_bag import ParamBag
+from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_execution import TurnExecution
+
+_FILE_KEYS = {
+    ReadAbility.NAME: Keys.source,
+    WriteFileAbility.NAME: Keys.path,
+    EditFileAbility.NAME: Keys.path,
+    MoveAbility.NAME: Keys.new_path,
+    DeleteAbility.NAME: Keys.path,
+}
+
+_WEB_TOOLS = (WebFetchAbility.NAME, BrowserAbility.NAME)
+
+_TRAIL = (
+    "\n\nHere is a partial list of the files and websites the agent went through while working on "
+    "this goal in the latest turn. You can use it as the starting point for your review.\n"
+)
 
 _PASSED = (
     "The goal labelled `{name}` with id `{goal_id}` passed critic review and is now done. "
@@ -80,6 +105,7 @@ class GoalCriticAbility(GoalAbility[GoalCriticParams]):
                 f"Description: {goal.description}\n\n"
                 f"The user's messages:\n{messages}\n\n"
                 f"The agent's latest reply:\n{mp.answer_text}"
+                f"{self._trail()}"
             ),
             goal_id=goal.id,
         )
@@ -94,3 +120,15 @@ class GoalCriticAbility(GoalAbility[GoalCriticParams]):
         if child.execution is None or child.execution.state != TurnExecution.COMPLETED:
             return ToolResult.err("The critic did not finish.", code="critic-unfinished")
         return ToolResult.ok(_FAILED.format(name=goal.name, goal_id=goal.id, reply=reply))
+
+    def _trail(self) -> str:
+        done = [
+            (call.tool_name, call_params(call))
+            for call in self.bound().tool_call_service.by_exchange()
+            if call.state == ToolCall.DONE
+        ]
+        files = dict.fromkeys(str(params[_FILE_KEYS[name]]) for name, params in done if name in _FILE_KEYS)
+        hosts = (urlsplit(str(params.get(Keys.url, ""))).hostname for name, params in done if name in _WEB_TOOLS)
+        websites = dict.fromkeys(host for host in hosts if host)
+        lines = [f"{label}: {', '.join(seen)}" for label, seen in (("Files", files), ("Websites", websites)) if seen]
+        return _TRAIL + "\n".join(lines) if lines else ""
