@@ -1,6 +1,8 @@
 import math
 from dataclasses import dataclass
 
+from models.place import Place
+
 COORDINATE_DECIMALS = 5
 EARTH_RADIUS_M = 6371000.0
 
@@ -25,3 +27,11 @@ class Location:
             + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
         )
         return round(2 * EARTH_RADIUS_M * math.asin(math.sqrt(a)))
+
+    def as_place(self, centre: "Location") -> Place:
+        return {
+            "name": self.name,
+            "lat": self.lat,
+            "lon": self.lon,
+            "distance_m": centre.distance_m(self),
+        }

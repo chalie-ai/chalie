@@ -15,16 +15,9 @@ class ClientContextService:
 
     def _resolve_location_name(self, lat: float, lon: float) -> str | None:
         try:
-            params: dict[str, str | float] = {
-                "lat": lat,
-                "lon": lon,
-                "format": "json",
-                "accept-language": "en",
-                "addressdetails": 1,
-            }
             place = cast(dict[str, object], NominatimService.get(
                 "reverse",
-                params,
+                {"lat": lat, "lon": lon},
                 _NOMINATIM_TIMEOUT_S,
             ))
             if not place:
@@ -33,11 +26,9 @@ class ClientContextService:
                 if error != "Unable to geocode":
                     logging.warning(f"[CLIENT CONTEXT] Nominatim error: {error}")
                 return None
-            address = cast(dict[str, object], place.get("address", {}))
-            city = cast(str, address.get("city") or address.get("town") or
-                    address.get("municipality") or address.get("county") or
-                    address.get("state_district") or "")
-            country = cast(str, address.get("country", ""))
+            address = cast(dict[str, str], place.get("address", {}))
+            city = NominatimService.city(address)
+            country = address.get("country")
             if city and country:
                 return f"{city}, {country}"
             if country:

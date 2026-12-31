@@ -14,20 +14,12 @@ from services.telemetry_service import TelemetryService
 logger = logging.getLogger(__name__)
 
 
-class _NominatimAddress(TypedDict):
-    city: NotRequired[str]
-    town: NotRequired[str]
-    village: NotRequired[str]
-    municipality: NotRequired[str]
-    house_number: NotRequired[str]
-
-
 class _NominatimSearchHit(TypedDict):
     name: str
     display_name: str
     lat: str
     lon: str
-    address: _NominatimAddress
+    address: dict[str, str]
 
 
 class _NominatimLookupItem(TypedDict):
@@ -78,26 +70,16 @@ class PlaceService:
                     {
                         "q": key,
                         "limit": cls.SEARCH_LIMIT,
-                        "format": "jsonv2",
-                        "accept-language": "en",
-                        "addressdetails": 1,
                     },
                 ),
             )
             if items:
                 item = items[0]
-                address = item["address"]
-                city = (
-                    address.get("city")
-                    or address.get("town")
-                    or address.get("village")
-                    or address.get("municipality")
-                )
                 cls._located[key] = Location(
                     name=item["name"] or cls._fallback_name(item),
                     lat=float(item["lat"]),
                     lon=float(item["lon"]),
-                    city=city,
+                    city=NominatimService.city(item["address"]),
                 )
         return cls._located.get(key)
 
@@ -187,8 +169,6 @@ class PlaceService:
                 {
                     "osm_ids": ",".join(osm_ids),
                     "extratags": 1,
-                    "format": "jsonv2",
-                    "accept-language": "en",
                 },
             ))
         except requests.RequestException as exc:
@@ -213,8 +193,8 @@ class PlaceService:
         details: dict[str, dict[str, str]],
     ) -> Place:
         properties = feature["properties"]
-        place_lon, place_lat = feature["geometry"]["coordinates"]
-        place: Place = {"name": properties.get("name") or fallback_name}
+        lon, lat = feature["geometry"]["coordinates"]
+        place = Location(properties.get("name") or fallback_name, lat, lon).as_place(centre)
         street = properties.get("street")
         housenumber = properties.get("housenumber")
         city = properties.get("city")
@@ -222,10 +202,6 @@ class PlaceService:
         address = ", ".join(part for part in (street_part, city) if part)
         if address:
             place["address"] = address
-        spot = Location(place["name"], place_lat, place_lon)
-        place["lat"] = spot.lat
-        place["lon"] = spot.lon
-        place["distance_m"] = centre.distance_m(spot)
         osm_key = PlaceService._osm_key(properties["osm_type"], properties["osm_id"])
         extras = details.get(osm_key)
         if extras:

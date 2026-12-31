@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from models.location import Location
 from models.route_leg import RouteLeg
 
 
@@ -9,5 +10,5 @@ class Route:
     minutes: int
     line: dict[str, object]
     legs: list[RouteLeg]
-    order: list[int]
+    stops: list[Location]
     order_found: bool

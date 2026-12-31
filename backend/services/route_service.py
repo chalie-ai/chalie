@@ -64,18 +64,16 @@ class RouteService:
 
     @classmethod
     def route(cls, stops: list[Location], mode: TravelMode, keep_order: bool) -> Route:
-        order = list(range(len(stops)))
         order_found = True
         if not keep_order and len(stops) >= cls.MIN_STOPS_TO_REORDER:
             try:
-                order = cls._best_order(stops, mode)
+                stops = cls._best_order(stops, mode)
             except (requests.RequestException, MapRequestRefused) as exc:
                 logger.warning(
                     f"[ROUTE] best order failed for mode '{mode.value}': {exc}"
                 )
                 order_found = False
-        ordered = [stops[i] for i in order]
-        return cls._build(cls._answer(ordered, mode), order, order_found)
+        return cls._build(cls._answer(stops, mode), stops, order_found)
 
     @classmethod
     def _answer(cls, stops: list[Location], mode: TravelMode) -> _Route:
@@ -121,14 +119,19 @@ class RouteService:
         return route
 
     @classmethod
-    def _best_order(cls, stops: list[Location], mode: TravelMode) -> list[int]:
+    def _best_order(cls, stops: list[Location], mode: TravelMode) -> list[Location]:
         waypoints = cls._backup_get(
             stops,
             mode,
             "trip",
             "source=first&destination=last&roundtrip=false&overview=false",
         )["waypoints"]
-        return sorted(range(len(stops)), key=lambda i: waypoints[i]["waypoint_index"])
+        return [
+            stop
+            for _, stop in sorted(
+                zip(waypoints, stops), key=lambda pair: pair[0]["waypoint_index"]
+            )
+        ]
 
     @classmethod
     def _backup_get(
@@ -155,7 +158,7 @@ class RouteService:
         return ";".join(f"{stop.lon},{stop.lat}" for stop in stops)
 
     @classmethod
-    def _build(cls, route: _Route, order: list[int], order_found: bool) -> Route:
+    def _build(cls, route: _Route, stops: list[Location], order_found: bool) -> Route:
         legs = [
             cls._leg(float(leg["distance"]), float(leg["duration"]))
             for leg in route["legs"]
@@ -169,7 +172,7 @@ class RouteService:
             minutes=totals.minutes,
             line=route["geometry"],
             legs=legs,
-            order=order,
+            stops=stops,
             order_found=order_found,
         )
 

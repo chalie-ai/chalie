@@ -70,14 +70,11 @@ class SightService:
     @staticmethod
     def _place_from_page(page: _WikipediaPage, centre: Location) -> Place:
         place: Place = {"name": page["title"]}
-        description = page.get("description")
-        if description:
-            place["about"] = description
         coordinates = page.get("coordinates")
         if coordinates:
             point = coordinates[0]
-            spot = Location(place["name"], point["lat"], point["lon"])
-            place["lat"] = spot.lat
-            place["lon"] = spot.lon
-            place["distance_m"] = centre.distance_m(spot)
+            place = Location(page["title"], point["lat"], point["lon"]).as_place(centre)
+        description = page.get("description")
+        if description:
+            place["about"] = description
         return place

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick } from 'vue';
 import { Icon } from '@chalie/shared';
 import type { IconName } from '@chalie/shared';
 import type { PlanTask } from '../../api/conversation';
 import { keepMenuOnScreen } from '../../utils/keepMenuOnScreen';
+import { useMenu } from '../../composables/useMenu';
 
 const props = defineProps<{ tasks: PlanTask[] }>();
 
@@ -21,10 +22,7 @@ const MARK: Record<PlanTask['status'], IconName> = {
   cancelled: 'circle-slash',
 };
 
-const wrapRef = ref<HTMLElement | null>(null);
-const triggerRef = ref<HTMLButtonElement | null>(null);
-const menuRef = ref<HTMLElement | null>(null);
-const menuOpen = ref(false);
+const { wrapRef, triggerRef, menuRef, menuOpen, onMenuKeydown } = useMenu();
 
 const percent = computed<number>(() => {
   const total = props.tasks.length;
@@ -37,43 +35,16 @@ const tone = computed<string>(
   () => `color-mix(in srgb, var(--project-green) ${percent.value}%, var(--project-blue))`,
 );
 
-function closeMenu(): void {
-  menuOpen.value = false;
-}
-
-async function openMenu(): Promise<void> {
-  menuOpen.value = true;
+async function toggleMenu(): Promise<void> {
+  menuOpen.value = !menuOpen.value;
   await nextTick();
   keepMenuOnScreen(menuRef.value);
   menuRef.value?.focus();
 }
-
-function toggleMenu(): void {
-  if (menuOpen.value) {
-    closeMenu();
-    return;
-  }
-  void openMenu();
-}
-
-function onKeydown(e: KeyboardEvent): void {
-  if (e.key !== 'Escape' || !menuOpen.value) return;
-  e.stopPropagation();
-  closeMenu();
-  triggerRef.value?.focus();
-}
-
-function onDocumentClick(e: MouseEvent): void {
-  const wrap = wrapRef.value;
-  if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
-}
-
-onMounted(() => document.addEventListener('click', onDocumentClick));
-onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
 </script>
 
 <template>
-  <div ref="wrapRef" class="plan-pill" @keydown="onKeydown">
+  <div ref="wrapRef" class="plan-pill">
     <button
       ref="triggerRef"
       type="button"
@@ -95,6 +66,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
       role="menu"
       aria-label="Plan"
       tabindex="-1"
+      @keydown.esc="onMenuKeydown"
     >
       <div
         v-for="t in tasks"

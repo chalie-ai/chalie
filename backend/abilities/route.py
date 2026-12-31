@@ -85,10 +85,6 @@ class RouteAbility(Ability[RouteParamsBag]):
                 code="no-route",
                 hint="check the stops or change 'by'",
             )
-        stop_payloads: list[dict[str, object]] = [
-            self._stop_payload(resolved[index], leg)
-            for index, leg in zip(route.order, [None, *route.legs])
-        ]
         payload: dict[str, object] = {
             "by": params.by.value,
             "distance_m": route.distance_m,
@@ -98,11 +94,14 @@ class RouteAbility(Ability[RouteParamsBag]):
             payload["note"] = (
                 "The best order could not be worked out. The stops are in the order given."
             )
-        payload["stops"] = stop_payloads
+        payload["stops"] = [
+            self._stop_payload(stop, leg)
+            for stop, leg in zip(route.stops, [None, *route.legs])
+        ]
         return ToolResult.ok(
             payload,
             rich={
-                "id": self._card_id(params.by, [resolved[index] for index in route.order]),
+                "id": self._card_id(params.by, route.stops),
                 **payload,
                 "line": route.line,
             },
