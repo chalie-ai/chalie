@@ -204,7 +204,7 @@ async function save(): Promise<void> {
       </h4>
       <div class="form-group">
         <select
-          class="role-select"
+          class="role-select field-ring"
           aria-label="Archive idle threads"
           :value="idleDays === null ? '' : String(idleDays)"
           @change="setIdleWindow(($event.target as HTMLSelectElement).value)"

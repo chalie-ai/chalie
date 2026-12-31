@@ -69,7 +69,7 @@ function pick(item: ConversationThread): void {
     >
       <div class="search-modal" @click.stop>
         <div class="search-input-row">
-          <Icon name="search" :size="16" style="color: var(--pink-text)" />
+          <Icon name="search" :size="16" style="color: var(--pink)" />
           <input
             ref="inputEl"
             class="search-input"
@@ -121,6 +121,7 @@ function pick(item: ConversationThread): void {
   max-width: 92vw;
   background: var(--surface);
   overflow: hidden;
+  box-shadow: var(--shadow-menu);
 }
 
 .search-input-row {
@@ -137,7 +138,6 @@ function pick(item: ConversationThread): void {
   color: var(--text);
   background: transparent;
   border: 0;
-  outline: 0;
   padding: 0;
 }
 

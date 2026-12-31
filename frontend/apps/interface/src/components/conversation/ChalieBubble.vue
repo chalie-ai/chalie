@@ -69,7 +69,7 @@ const reviews = computed(() => criticReviews(props.message?.tool_calls));
 }
 
 .chalie-markup a {
-  color: var(--pink-text);
+  color: var(--pink);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

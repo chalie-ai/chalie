@@ -110,6 +110,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border-radius: 8px;
   background: var(--surface-2);
+  box-shadow: var(--edge);
 
   &:hover {
     background: var(--cell);
@@ -125,6 +126,7 @@ onBeforeUnmount(() => {
   border: 0;
   overflow: hidden;
   background: var(--cell);
+  box-shadow: var(--edge);
   cursor: pointer;
 }
 
