@@ -419,7 +419,8 @@ class Transcript(Model):
     _CANCELLED_ORPHAN_HAVING: ClassVar[str] = (
         "NOT (MAX(CASE WHEN role != 'user' OR joined = 1 THEN 1 ELSE 0 END) = 0 "
         "AND MAX(COALESCE((channel, turn_id) IN (SELECT te.channel, te.turn_id "
-        "FROM turn_executions te WHERE te.state = 'cancelled' AND te.id IN "
+        "FROM turn_executions te WHERE te.state = 'cancelled' "
+        "AND (te.channel, te.turn_id) NOT IN (SELECT channel, thread_id FROM message_queue) AND te.id IN "
         "(SELECT MAX(id) FROM turn_executions GROUP BY channel, turn_id)), 0)) = 1)"
     )
 

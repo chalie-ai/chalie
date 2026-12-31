@@ -1,10 +1,10 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import type { WakeLockHandle } from '@chalie/shared';
 import { hasNativeFeature, webPlatformAdapter as adapter } from '@chalie/shared';
 import { voice } from '../api/voice';
-import { emit } from '../composables/useEventBus';
+import type { Draft } from './drafts';
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_MS = 60_000;
@@ -30,7 +30,10 @@ export const useVoiceStore = defineStore('voice', () => {
   let _maxRecordTimer: ReturnType<typeof setTimeout> | null = null;
   let _wakeLock: WakeLockHandle | null = null;
   let _nativeSession = false;
+  let _finishing: Promise<void> = Promise.resolve();
+  let _deliver: ((transcript: string) => void) | null = null;
   const dictating = ref(false);
+  const recordingIn = shallowRef<Draft | null>(null);
   const liveText = ref('');
   const levels = ref<number[]>(Array.from({ length: WAVEFORM_BARS }, () => 0));
 
@@ -68,21 +71,18 @@ export const useVoiceStore = defineStore('voice', () => {
     }
   }
 
-  async function toggleRecording(): Promise<void> {
+  async function toggleRecording(draft: Draft, deliver: (transcript: string) => void): Promise<void> {
+    if (recorderState.value !== 'idle') return finishRecording();
+    _deliver = deliver;
+    recordingIn.value = draft;
+    return supportsNativeDictation() ? _startNative() : _startRecording();
+  }
+
+  async function finishRecording(): Promise<void> {
     if (recorderState.value === 'recording') {
-      if (_nativeSession) {
-        await _stopNative();
-      } else {
-        await _stopAndUpload();
-      }
-      return;
+      _finishing = _nativeSession ? _stopNative() : _stopAndUpload();
     }
-    if (recorderState.value !== 'idle') return;
-    if (supportsNativeDictation()) {
-      await _startNative();
-      return;
-    }
-    await _startRecording();
+    return _finishing;
   }
 
   async function _startRecording(): Promise<void> {
@@ -150,7 +150,7 @@ export const useVoiceStore = defineStore('voice', () => {
       const wav = await _convertToWav(chunks, mimeType);
       const text = await _transcribe(wav);
       if (text) {
-        emit('chalie:voice-transcript', { text });
+        _deliver?.(text);
       }
     } catch (err: unknown) {
       console.error('[VoiceRecorder] STT error:', err);
@@ -215,7 +215,7 @@ export const useVoiceStore = defineStore('voice', () => {
       liveText.value = '';
       recorderState.value = 'idle';
     }
-    if (text.trim()) emit('chalie:voice-transcript', { text: text.trim() });
+    if (text.trim()) _deliver?.(text.trim());
   }
 
   async function _convertToWav(chunks: Blob[], mimeType: string): Promise<File> {
@@ -317,9 +317,11 @@ export const useVoiceStore = defineStore('voice', () => {
     checkAvailability,
     recorderState,
     dictating,
+    recordingIn,
     liveText,
     levels,
     toggleRecording,
+    finishRecording,
     destroyRecorder,
     MAX_RECORD_MS,
   };
