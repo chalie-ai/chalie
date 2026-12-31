@@ -126,6 +126,6 @@ onBeforeUnmount(() => {
 }
 
 .has-activity {
-  color: var(--pink-text);
+  color: var(--pink);
 }
 </style>

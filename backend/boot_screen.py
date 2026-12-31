@@ -62,7 +62,7 @@ _PAGE = (
     + b"""
   :root{--bg:#0E0B10;--text:#F5F0F7;--muted:#A79FAF;--pink:#FF4FA3}
   @media (prefers-color-scheme:light){
-    :root{--bg:#FAFAFB;--text:#0E0B10;--muted:#5C5862}
+    :root{--bg:#FAFAFB;--text:#0E0B10;--muted:#5C5862;--pink:#C20A6C}
   }
   html,body{height:100%;margin:0}
   body{display:flex;align-items:center;justify-content:center;

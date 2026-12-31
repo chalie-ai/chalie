@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
 }
 
 .thread-menu__colour[aria-checked="true"] {
-  outline: 2px solid var(--pink-text);
+  outline: 2px solid var(--pink);
   outline-offset: 2px;
 }
 

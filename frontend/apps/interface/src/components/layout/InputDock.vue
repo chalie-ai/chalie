@@ -436,7 +436,7 @@ onBeforeUnmount(() => {
     <VoicePlayerDialog :dock-scope="turnId" />
 
     <div class="input-dock__outer">
-      <div class="input-dock__inner">
+      <div class="input-dock__inner field-ring">
         <button
           v-if="voiceAvailable"
           id="voiceRecBtn"

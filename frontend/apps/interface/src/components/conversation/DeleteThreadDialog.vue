@@ -133,15 +133,8 @@ onBeforeUnmount(() => {
   margin-top: var(--space-xs);
 }
 
-[data-theme="light"] .delete-thread__actions .btn {
-  background: transparent;
-}
-
-[data-theme="light"] .delete-thread__actions .btn:hover:not(:disabled) {
-  background: var(--cell);
-}
-
-[data-theme="light"] .delete-thread__actions .btn-danger:hover:not(:disabled) {
-  background: var(--deny);
+[data-theme="light"] .delete-thread__actions {
+  --btn: transparent;
+  --btn-hover: var(--cell);
 }
 </style>

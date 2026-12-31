@@ -364,12 +364,12 @@ const chips = computed<Array<{ icon: IconName; label: string }>>(() => {
 
     .weather-card__hour-temp,
     .weather-card__hour-icon {
-      color: var(--pink-text);
+      color: var(--pink);
     }
   }
 
   &--peak .weather-card__hour-temp {
-    color: var(--pink-text);
+    color: var(--pink);
   }
 }
 

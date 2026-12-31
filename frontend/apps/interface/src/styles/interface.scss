@@ -144,9 +144,6 @@ body {
   overscroll-behavior: contain;
   border-right: 1px solid var(--line);
   padding: var(--space-lg) var(--space-md) var(--space-xl);
-}
-
-[data-theme="light"] .conversation-spine.thread-list--docked {
   background: var(--sidebar);
 }
 
@@ -243,18 +240,11 @@ body {
   align-items: center;
   gap: 8px;
   padding: 4px 2px;
+  border-radius: var(--radius-card);
 }
 
 [data-theme="light"] .input-dock__inner {
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-}
-
-[data-theme="light"] .input-dock__inner:hover,
-[data-theme="light"] .input-dock__inner:focus-within {
-  border-color: var(--control);
+  padding: 4px;
 }
 
 .input-dock__notice {
@@ -606,7 +596,7 @@ body {
   justify-content: space-between;
 }
 
-.model-select__item.active { color: var(--pink-text); }
+.model-select__item.active { color: var(--pink); }
 
 .model-select__name {
   min-width: 0;

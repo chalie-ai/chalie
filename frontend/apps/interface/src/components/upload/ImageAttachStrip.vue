@@ -118,7 +118,7 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
 
   &--drag {
-    outline: 2px dashed var(--pink-text);
+    outline: 2px dashed var(--pink);
     outline-offset: -2px;
   }
 
@@ -132,6 +132,7 @@ onBeforeUnmount(() => {
     overflow: hidden;
     background: var(--surface);
     flex-shrink: 0;
+    box-shadow: var(--edge);
 
     img {
       width: 100%;
@@ -147,6 +148,7 @@ onBeforeUnmount(() => {
       min-width: 64px;
       max-width: 120px;
       background: var(--surface-2);
+      box-shadow: none;
     }
   }
 
@@ -177,7 +179,7 @@ onBeforeUnmount(() => {
     color: var(--text);
 
     &:hover {
-      background: linear-gradient(var(--surface-2) 0 0) var(--surface);
+      background: var(--raised);
     }
 
     &:active {
@@ -189,21 +191,13 @@ onBeforeUnmount(() => {
 [data-theme="light"] .image-preview {
   padding-inline: 0;
   background: transparent;
-}
 
-[data-theme="light"] .image-preview__thumb {
-  border-radius: var(--radius);
-}
+  &__thumb { border-radius: var(--radius); }
 
-[data-theme="light"] .image-preview__thumb:not(.image-preview__thumb--doc) {
-  box-shadow: var(--edge);
-}
+  &__thumb--doc .image-preview__remove {
+    background: transparent;
 
-[data-theme="light"] .image-preview__thumb--doc .image-preview__remove {
-  background: transparent;
-}
-
-[data-theme="light"] .image-preview__thumb--doc .image-preview__remove:hover {
-  background: var(--cell);
+    &:hover { background: var(--cell); }
+  }
 }
 </style>

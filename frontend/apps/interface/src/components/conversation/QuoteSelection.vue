@@ -227,6 +227,7 @@ onBeforeUnmount(() => {
   padding: var(--space-xs);
   border-radius: 8px;
   background: var(--surface);
+  box-shadow: var(--shadow-menu);
 }
 
 .quote-bar__btn {
@@ -252,12 +253,7 @@ onBeforeUnmount(() => {
   gap: var(--space-md);
   width: min(360px, calc(100vw - 16px));
   padding: var(--space-md);
-  background: var(--surface-2);
-}
-
-[data-theme='light'] .quote-pop {
-  background: var(--surface);
-  box-shadow: var(--shadow-menu);
+  background: var(--menu-bg);
 }
 
 .quote-pop__quote {

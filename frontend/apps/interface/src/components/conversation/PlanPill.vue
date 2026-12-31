@@ -179,7 +179,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
 }
 
 .plan-pill__step--in_progress .plan-pill__mark {
-  color: var(--pink-text);
+  color: var(--pink);
 }
 
 .plan-pill__step--done .plan-pill__mark {
