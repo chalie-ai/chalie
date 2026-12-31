@@ -132,11 +132,7 @@ class SearchFilesAbility(Ability[SearchFilesParamsBag]):
             return self._search("glob", params.query, params.directory, params.page, 0)
         if isinstance(params, SearchFilesGrepParams):
             return self._search("grep", params.query, params.directory, params.page, params.context_lines)
-        return ToolResult.err(
-            f"Unknown search_files params bag: {type(params).__name__}.",
-            code="unknown-action",
-            valid=("glob", "grep"),
-        )
+        raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
 
     def _search(self, action: str, query: str, directory: str, page: int, context_lines: int) -> ToolResult:
         root = self._resolve_directory(directory)

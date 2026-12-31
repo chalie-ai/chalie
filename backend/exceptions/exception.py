@@ -186,6 +186,11 @@ class SourceIsImage(ChalieException):
     The ``read`` ability maps this to ``code=not-text``."""
 
 
+class SourceIsPdf(ChalieException):
+    """The source is a PDF; ``read`` is a text reader.
+    The ``read`` ability maps this to ``code=not-text``."""
+
+
 class NoTextContent(ChalieException):
     """A file was read but yielded no text.
     The ``read`` ability maps this to ``code=no-text-content``."""

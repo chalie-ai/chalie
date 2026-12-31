@@ -12,6 +12,7 @@ import os
 from typing import TYPE_CHECKING
 
 from abilities._result import ToolResult
+from abilities.vision import VisionAbility
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
@@ -34,7 +35,7 @@ def image_source_error(
             return ToolResult.err(f"Not an image Chalie can read: {path}", code="not-an-image")
     if mp is None:
         return ToolResult.err(
-            f"{tool.capitalize()} needs an active conversation to hand its result to vision.",
+            f"{tool.capitalize()} needs an active conversation to hand its result to {VisionAbility.NAME}.",
             code="no-processor",
             hint=f"call {tool} from inside a turn, not standalone",
         )
@@ -42,7 +43,6 @@ def image_source_error(
 
 
 def vision_error(rendered: str) -> str | None:
-    from abilities.vision import VisionAbility  # noqa: PLC0415
     from services.dispatch_service import DispatchService  # noqa: PLC0415
 
     return rendered.strip() if DispatchService.failed(VisionAbility.NAME, rendered) else None

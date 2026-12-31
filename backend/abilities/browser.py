@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from abilities._ability import Ability
 from abilities._image_guard import vision_error
 from abilities._result import ToolResult
+from abilities.vision import VisionAbility, vision_params
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.browser_params_bag import (
@@ -31,10 +32,6 @@ if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
 
 logger = logging.getLogger(__name__)
-
-_Leaf = (BrowserOpenParams | BrowserReadParams | BrowserFindParams | BrowserClickParams | BrowserFillParams
-         | BrowserSelectParams | BrowserScrollParams | BrowserBackParams | BrowserScreenshotParams
-         | BrowserStyleParams | BrowserHandoffParams)
 
 
 class BrowserAbility(Ability[BrowserParamsBag]):
@@ -169,19 +166,13 @@ class BrowserAbility(Ability[BrowserParamsBag]):
     PARAMS: ClassVar[type[ParamBag] | None] = BrowserParamsBag
 
     def run(self, params: BrowserParamsBag) -> ToolResult:
-        if not isinstance(params, _Leaf):
-            return ToolResult.err(
-                f"Unknown browser params bag: {type(params).__name__}.",
-                code="unknown-action",
-                valid=tuple(self.ACTION_REQUIRED),
-            )
         result = self._act(params)
         tab = run_tab(self._session_key()) if self.mp is not None else None
         logger.info("[BROWSER] verb %s tab=%s url=%s outcome=%s", params.ACTION,
                     tab.id if tab else "-", tab.url if tab else "-", result.code or "ok")
         return result
 
-    def _act(self, params: _Leaf) -> ToolResult:
+    def _act(self, params: BrowserParamsBag) -> ToolResult:
         if isinstance(params, BrowserOpenParams):
             return self._do_open(params)
         if isinstance(params, BrowserReadParams):
@@ -202,7 +193,9 @@ class BrowserAbility(Ability[BrowserParamsBag]):
             return self._screenshot()
         if isinstance(params, BrowserHandoffParams):
             return self._do_handoff(params)
-        return self._do_style(params)
+        if isinstance(params, BrowserStyleParams):
+            return self._do_style(params)
+        raise TypeError(f"{self.NAME}.run() got an unrouted bag: {type(params).__name__}")
 
     def _do_open(self, params: BrowserOpenParams) -> ToolResult:
         envelope = self._run_verb("open", {"url": params.url})
@@ -302,7 +295,6 @@ class BrowserAbility(Ability[BrowserParamsBag]):
         if grabbed.get("error"):
             return self._reply(grabbed)
 
-        from abilities.vision import VisionAbility, vision_params  # noqa: PLC0415
         from services.file_parser_service import FileParserService  # noqa: PLC0415
         from services.tmp_storage import new_tmp_path  # noqa: PLC0415
 
@@ -359,7 +351,7 @@ class BrowserAbility(Ability[BrowserParamsBag]):
 
     def _bound_mp(self) -> "MessageProcessor":
         if self.mp is None:
-            raise RuntimeError("the browser ability requires a bound MessageProcessor")
+            raise RuntimeError(f"the {self.NAME} ability requires a bound MessageProcessor")
         return self.mp
 
     @staticmethod
