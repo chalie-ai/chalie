@@ -144,6 +144,7 @@ body {
   overscroll-behavior: contain;
   border-right: 1px solid var(--line);
   padding: var(--space-lg) var(--space-md) var(--space-xl);
+  background: var(--sidebar);
 }
 
 .conversation-spine.thread-list--overlay {
@@ -159,6 +160,10 @@ body {
   background: var(--surface);
   box-shadow: 18px 0 40px rgb(0 0 0 / 0.28);
   animation: thread-sidebar-in 180ms ease-out;
+}
+
+[data-theme="light"] .conversation-spine.thread-list--overlay {
+  box-shadow: var(--shadow-menu);
 }
 
 @keyframes thread-sidebar-in {
@@ -179,6 +184,10 @@ body {
   z-index: 199;
   background: rgb(0 0 0 / 0.35);
   cursor: pointer;
+}
+
+[data-theme="light"] .thread-sidebar__scrim {
+  background: var(--backdrop);
 }
 
 .thread-list--docked .thread-row,
@@ -262,7 +271,6 @@ body {
   flex: 1;
   background: transparent;
   border: none;
-  outline: none;
   color: var(--text);
   resize: none;
   field-sizing: content;
@@ -431,8 +439,8 @@ body {
 
 .btn-action--send {
   border-radius: var(--radius);
-  background: var(--pink);
-  color: var(--on-pink);
+  background: var(--brand);
+  color: var(--on-brand);
 }
 
 .btn-action--send:hover:not(:disabled) {
@@ -582,7 +590,7 @@ body {
   justify-content: space-between;
 }
 
-.model-select__item.active { color: var(--pink-text); }
+.model-select__item.active { color: var(--pink); }
 
 .model-select__name {
   min-width: 0;
@@ -599,6 +607,13 @@ body {
   font-family: var(--font-ui);
   font-size: var(--fs-mono);
   color: var(--muted);
+  --effort-color: color-mix(in srgb, var(--pink) var(--effort-fill), var(--project-blue));
+  --effort-track: var(--muted);
+}
+
+[data-theme="light"] .effort {
+  --effort-color: color-mix(in srgb-linear, var(--pink) var(--effort-fill), var(--project-blue));
+  --effort-track: var(--cell);
 }
 
 .effort__value {
@@ -644,7 +659,7 @@ body {
   background: linear-gradient(
     to right,
     var(--effort-color) var(--effort-fill),
-    var(--muted) var(--effort-fill)
+    var(--effort-track) var(--effort-fill)
   );
 }
 
@@ -662,7 +677,7 @@ body {
 .effort__range::-moz-range-track {
   height: 4px;
   border-radius: 2px;
-  background: var(--muted);
+  background: var(--effort-track);
 }
 
 .effort__range::-moz-range-progress {
