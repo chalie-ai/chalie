@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import requests
@@ -114,12 +115,5 @@ class RouteAbility(Ability[RouteParamsBag]):
 
     @staticmethod
     def _stop_payload(location: Location, leg: RouteLeg | None) -> dict[str, object]:
-        entry: dict[str, object] = {"name": location.name}
-        if location.city:
-            entry["city"] = location.city
-        entry["lat"] = location.lat
-        entry["lon"] = location.lon
-        if leg is not None:
-            entry["distance_m"] = leg.distance_m
-            entry["minutes"] = leg.minutes
-        return entry
+        stop = asdict(location) | (asdict(leg) if leg else {})
+        return {key: value for key, value in stop.items() if value is not None}
