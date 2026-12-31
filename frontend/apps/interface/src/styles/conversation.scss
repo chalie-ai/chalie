@@ -209,6 +209,7 @@
   top: 50%;
   left: 50%;
   translate: -50% -50%;
+  box-sizing: content-box;
   padding: var(--space-xs);
   background: var(--surface);
   border-radius: var(--radius);
