@@ -25,8 +25,6 @@ from tools.search.search_result import SearchResult
 _ENGINES_FILE = Path(__file__).with_name("engines.json")
 
 _DEFAULT_COUNTRY = "US"
-_LIBRARY_EMPTY = "No results found."
-_NOTHING_BACK = "it returned nothing: no image matched, or the image service refused the request"
 
 _COUNTRY_CODES: dict[str, str] = {
     "united states": "US", "united kingdom": "GB", "malta": "MT",
@@ -73,8 +71,6 @@ def country_code(location_name: str) -> str:
 def search(name: str, query: str, country: str = _DEFAULT_COUNTRY) -> list[SearchResult]:
     engine = load_engines()[name]
     _wait_turn(engine)
-    if engine.reply == "ddgs_images":
-        return _read_library(engine, query)
     address = engine.request.replace("{query}", quote_plus(query)).replace("{country}", quote(country))
     try:
         text, content_type = fetch_page(address, profile=DOWNLOAD if engine.identify else BROWSER, verify=True)
@@ -143,19 +139,6 @@ def _wait_turn(engine: Engine) -> None:
 
 def _failure(engine: Engine, reason: str) -> SearchEngineError:
     return SearchEngineError(f"Engine {engine.name} failed: {reason}.")
-
-
-def _read_library(engine: Engine, query: str) -> list[SearchResult]:
-    from ddgs import DDGS  # noqa: PLC0415
-    from ddgs.exceptions import DDGSException  # noqa: PLC0415
-
-    try:
-        records: list[object] = list(DDGS().images(query, max_results=10))
-    except DDGSException as exc:
-        if str(exc) == _LIBRARY_EMPTY:
-            raise _failure(engine, _NOTHING_BACK) from exc
-        raise _failure(engine, f"the library call broke with {type(exc).__name__}: {exc}") from exc
-    return _results(engine, "", records)
 
 
 def _read_json(engine: Engine, address: str, text: str, content_type: str) -> list[SearchResult]:
