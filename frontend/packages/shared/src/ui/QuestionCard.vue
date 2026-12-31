@@ -275,10 +275,6 @@ function onKeydown(e: KeyboardEvent): void {
   background: var(--cell);
 }
 
-.qcard__answer:focus-visible {
-  outline-offset: -2px;
-}
-
 .qcard__badge {
   display: inline-flex;
   flex-shrink: 0;

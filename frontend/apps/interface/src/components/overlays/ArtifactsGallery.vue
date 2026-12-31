@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
     >
       <header class="artifacts-gallery__header">
         <h2 class="artifacts-gallery__title">Artifacts</h2>
-        <div class="artifacts-gallery__field">
+        <div class="artifacts-gallery__field field-ring">
           <Icon name="search" :size="16" />
           <input
             v-model="query"
@@ -116,6 +116,10 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(12px);
 }
 
+[data-theme="light"] .artifacts-gallery__scrim {
+  background: var(--backdrop);
+}
+
 .artifacts-gallery {
   position: fixed;
   inset: 0;
@@ -129,7 +133,6 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-menu);
   overflow: hidden;
-  outline: none;
 }
 
 .artifacts-gallery__header {
@@ -156,7 +159,7 @@ onBeforeUnmount(() => {
   width: 240px;
   height: var(--control-h);
   padding: 0 var(--space-sm);
-  background: var(--surface-2);
+  background: var(--field);
   color: var(--muted);
   border-radius: var(--radius);
 }

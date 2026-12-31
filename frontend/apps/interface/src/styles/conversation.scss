@@ -57,13 +57,8 @@
   color: var(--muted);
 }
 
-.user-message__label--toggle:hover,
-.user-message__label--toggle:focus-visible {
+.user-message__label--toggle:hover {
   color: var(--text);
-}
-
-.user-message__label--toggle:focus-visible {
-  outline: 1.5px solid var(--muted);
 }
 
 .user-message__chevron {
@@ -411,13 +406,8 @@
   overflow-wrap: anywhere;
 }
 
-.call:hover,
-.call:focus-visible {
+.call:hover {
   background: var(--surface-2);
-}
-
-.call:focus-visible {
-  outline: 1.5px solid var(--muted);
 }
 
 .call__icon,
@@ -505,6 +495,16 @@
   white-space: pre-wrap;
 }
 
+.call-detail__diff {
+  --diff-tint: 12%;
+  --diff-ink: 100%;
+}
+
+[data-theme="light"] .call-detail__diff {
+  --diff-tint: 24%;
+  --diff-ink: 75%;
+}
+
 .call-detail__fields,
 .call-detail__pages {
   display: flex;
@@ -529,13 +529,13 @@
 }
 
 .diff-line--add {
-  background: color-mix(in srgb, var(--allow) 12%, transparent);
-  color: var(--allow-text);
+  background: color-mix(in srgb, var(--allow) var(--diff-tint), transparent);
+  color: color-mix(in srgb, var(--allow-text) var(--diff-ink), var(--text));
 }
 
 .diff-line--remove {
-  background: color-mix(in srgb, var(--deny) 12%, transparent);
-  color: var(--deny-text);
+  background: color-mix(in srgb, var(--deny) var(--diff-tint), transparent);
+  color: color-mix(in srgb, var(--deny-text) var(--diff-ink), var(--text));
 }
 
 .diff-line--add .diff-line__mark,
@@ -555,8 +555,4 @@
 
 .delegate-pill:hover {
   background: color-mix(in srgb, var(--cell), var(--text) 10%);
-}
-
-.delegate-pill:focus-visible {
-  outline: 1.5px solid var(--muted);
 }

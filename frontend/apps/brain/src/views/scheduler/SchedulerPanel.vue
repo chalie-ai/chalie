@@ -254,9 +254,6 @@ async function deleteSchedule(): Promise<void> {
   color: var(--text);
   font-weight: 500;
 }
-.schedule-open:focus-visible {
-  outline-offset: -2px;
-}
 .schedule-toggle {
   padding: 0 12px;
   flex-shrink: 0;

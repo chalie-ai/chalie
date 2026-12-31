@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
 }
 
 .thread-group--drop {
-  outline: 2px dashed var(--pink-text);
+  outline: 2px dashed var(--pink);
   outline-offset: var(--space-xs);
   border-radius: var(--radius-card);
 }

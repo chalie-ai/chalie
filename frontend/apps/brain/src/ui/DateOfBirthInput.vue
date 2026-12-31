@@ -63,7 +63,8 @@ function discardTextEdit(event: Event): void {
   --dp-border-color: var(--line);
   --dp-menu-border-color: var(--line);
   --dp-border-color-hover: var(--muted);
-  --dp-border-color-focus: var(--pink);
+  --dp-border-color-focus: var(--line);
+  --field-line-hover: var(--muted);
   --dp-disabled-color: var(--surface-2);
   --dp-disabled-color-text: var(--muted);
   --dp-icon-color: var(--muted);
