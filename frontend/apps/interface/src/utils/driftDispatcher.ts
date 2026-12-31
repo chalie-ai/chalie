@@ -65,6 +65,10 @@ export function isOpenPanelTurn(turnId: number, type: string): boolean {
   return _hooks.getPanelThreadId() === turnId && _hooks.getPanelType() === type;
 }
 
+export function closeOpenPanel(turnId: number, type: string): void {
+  if (isOpenPanelTurn(turnId, type)) hooks().closePanel?.();
+}
+
 const TURN_EXECUTION_STATES: ReadonlySet<string> = new Set([
   'working', 'completed', 'cancelled', 'crashed',
 ]);
@@ -153,7 +157,6 @@ function _dispatchTurnSignal(data: WsPushEvent): boolean {
       const type = resolveFrameType(turnId, (data as { type?: string | null }).type);
       if (type == null) return true;
       removeTurn(turnId, type);
-      if (isOpenPanelTurn(turnId, type)) hooks().closePanel?.();
       hooks().refreshArchivedCount?.();
       return true;
     }
@@ -232,7 +235,7 @@ function _dispatchTurnExecution(data: WsPushEvent): boolean {
   }
 
   if (exec.state === 'cancelled') {
-    _dispatchCancelled(exec.thread_id, type);
+    void reconcileCancelledTurn(exec.thread_id, type);
     return true;
   }
 
@@ -297,12 +300,6 @@ export async function refetchThread(
     );
   }
   upsertTurnToSurfaces(block, block.type, { ...options, ticket });
-}
-
-function _dispatchCancelled(turnId: number, type: string): void {
-  void reconcileCancelledTurn(turnId, type).then((removed) => {
-    if (removed && isOpenPanelTurn(turnId, type)) hooks().closePanel?.();
-  });
 }
 
 function _dispatchSimpleEvent(data: WsPushEvent): boolean {

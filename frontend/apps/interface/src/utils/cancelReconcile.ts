@@ -1,15 +1,11 @@
 import { conversation as convoApi } from '../api/conversation';
 import { clearLiveTurn } from './liveActTrail';
-import { nextTicket, removeTurn, setTurnWorking, upsertTurnToSurfaces } from './turnDom';
+import { nextTicket, removeTurn, setTurnWorking, threadKey, upsertTurnToSurfaces } from './turnDom';
 
-const _inFlight = new Map<string, Promise<boolean>>();
+const _inFlight = new Map<string, Promise<void>>();
 
-function key(turnId: number, type: string): string {
-  return `${type}:${turnId}`;
-}
-
-export function reconcileCancelledTurn(turnId: number, type: string): Promise<boolean> {
-  const k = key(turnId, type);
+export function reconcileCancelledTurn(turnId: number, type: string): Promise<void> {
+  const k = threadKey(turnId, type);
   const existing = _inFlight.get(k);
   if (existing) return existing;
 
@@ -23,7 +19,7 @@ export function reconcileCancelledTurn(turnId: number, type: string): Promise<bo
   return promise;
 }
 
-async function _reconcile(turnId: number, type: string): Promise<boolean> {
+async function _reconcile(turnId: number, type: string): Promise<void> {
   const ticket = nextTicket();
   try {
     const block = await convoApi.thread(turnId, type);
@@ -35,11 +31,10 @@ async function _reconcile(turnId: number, type: string): Promise<boolean> {
     }
     if (block.turns.length) {
       upsertTurnToSurfaces(block, block.type, { force: true, ticket });
-      return false;
+      return;
     }
     removeTurn(turnId, block.type, ticket);
-    return true;
-  } catch {
-    return false;
+  } catch (err) {
+    console.warn('[cancelReconcile] re-read failed:', turnId, type, err);
   }
 }

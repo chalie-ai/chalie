@@ -22,6 +22,7 @@ import {
   prependOlderTurns,
   upsertDelegateTurn,
   upsertTurnToSurfaces,
+  threadKey,
 } from '../../utils/turnDom';
 import { delegateName, subagentKind } from '../../utils/delegateChannel';
 import { quotePreview } from '../../utils/quoteBlocks';
@@ -135,7 +136,7 @@ const fetchedParentTitle = ref('');
 
 const parentKey = computed(() => {
   const p = parent.value;
-  return p == null ? '' : `${p.type}:${p.thread_id}`;
+  return p == null ? '' : threadKey(p.thread_id, p.type);
 });
 
 const parentTitle = computed(() => {
@@ -176,6 +177,11 @@ const running = computed(() => {
   const target = session.panelDelegate;
   if (target == null) return false;
   return delegateState({ ...target, working: blockWorking.value }) === 'working';
+});
+
+const stoppable = computed(() => {
+  const turnId = lastTurnId.value;
+  return blockWorking.value && (turnId == null || turnId in turns.byId || turnId in turns.failed);
 });
 
 const plan = computed<PlanTask[]>(() =>
@@ -622,10 +628,11 @@ onBeforeUnmount(() => {
 
     <InputDock
       v-if="!delegateMode && session.panelThreadId != null && !archived"
-      :key="`${session.panelType}:${session.panelThreadId}`"
+      :key="threadKey(session.panelThreadId, session.panelType)"
       dock-id="thread_view_dock"
       :turn-id="session.panelThreadId"
       :type="session.panelType"
+      :stoppable="stoppable"
     />
     <p v-else-if="archived" class="thread-panel__archived">Archived. Restore it to reply.</p>
     <p v-if="delegateMode && subagentModel" class="thread-panel__model">{{ subagentModel }}</p>

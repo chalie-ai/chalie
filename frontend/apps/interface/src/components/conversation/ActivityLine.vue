@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { readDomContext } from '../../utils/domContext';
-import { lastUserText } from '../../utils/turnDom';
 import type { LiveToolPill } from '../../utils/liveActTrail';
 import type { StepCall, StepWork } from '../../utils/turnSteps';
-import { useSessionStore } from '../../stores/session';
 import {
   AskCodeEntry,
   actionLabel,
@@ -19,17 +16,13 @@ const props = withDefaults(
   defineProps<{
     pills?: LiveToolPill[];
     work?: StepWork | null;
-    undoable?: boolean;
-    stopControl?: boolean;
     ask?: InlineAsk | null;
     repliesLate?: boolean;
   }>(),
-  { pills: () => [], work: null, undoable: true, stopControl: true, ask: null, repliesLate: false },
+  { pills: () => [], work: null, ask: null, repliesLate: false },
 );
 
-const session = useSessionStore();
 const asks = useAsksStore();
-const rootRef = ref<HTMLElement | null>(null);
 
 const askLabel = computed(() => {
   if (props.ask == null || props.ask.kind === 'question') return null;
@@ -71,15 +64,6 @@ onUnmounted(() => {
   clearInterval(timer);
   if (props.ask) asks.unmarkShown(props.ask.ask_id);
 });
-
-async function onStop(): Promise<void> {
-  const { turnId, type, channel, dockScope } = readDomContext(rootRef.value);
-  if (turnId == null) return;
-  const turnHost = rootRef.value?.closest<HTMLElement>('[data-thread-id]') ?? null;
-  const restoreText = turnHost ? lastUserText(turnHost) : '';
-  const target = channel != null ? { channel, thread_id: turnId } : turnId;
-  await session.requestStop(target, type, dockScope, restoreText);
-}
 </script>
 
 <template>
@@ -90,9 +74,9 @@ async function onStop(): Promise<void> {
     :replies-late="repliesLate"
     live
   >
-    <span ref="rootRef" class="activity__controls">
-      <span v-if="ask" class="activity__wait">· waiting for you · {{ waitedSeconds(ask.asked_at, now) }}s</span>
-      <template v-if="ask?.kind === 'permission'">
+    <span v-if="ask" class="activity__controls">
+      <span class="activity__wait">· waiting for you · {{ waitedSeconds(ask.asked_at, now) }}s</span>
+      <template v-if="ask.kind === 'permission'">
         <span v-if="ask.data.summary" class="activity__ask">{{ actionLabel(ask.data.action_id) }}</span>
         <span class="activity__answers">
           <button
@@ -111,15 +95,7 @@ async function onStop(): Promise<void> {
           </button>
         </span>
       </template>
-      <AskCodeEntry v-else-if="ask?.kind === 'code'" :ask="ask" />
-      <button
-        v-if="stopControl"
-        class="activity__stop"
-        :aria-label="undoable ? 'Stop and undo' : 'Stop subagent'"
-        :title="undoable ? 'Stop & undo' : 'Stop subagent'"
-        type="button"
-        @click="onStop"
-      >Stop</button>
+      <AskCodeEntry v-else-if="ask.kind === 'code'" :ask="ask" />
     </span>
   </ThinkingAndCalls>
 </template>
