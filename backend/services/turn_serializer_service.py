@@ -392,11 +392,10 @@ class TurnSerializerService:
         call = ToolCall.filter("id", call_id).first()
         if call is None:
             return None
-        params = json.loads(call.params)
         record: dict[str, object] = {
             "id": call_id,
             "tool_name": call.tool_name,
-            "params": params,
+            "params": json.loads(call.params),
             "result": call.result,
             "summary": call.summary or "",
             "state": call.state,

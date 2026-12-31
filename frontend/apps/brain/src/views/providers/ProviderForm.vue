@@ -552,22 +552,14 @@ async function doDelete(): Promise<void> {
   gap: 4px;
 }
 
-.pv-edit-vision {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.pv-edit-vision--off {
-  opacity: 0.4;
-}
-
+.pv-edit-vision,
 .pv-edit-video {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
+.pv-edit-vision--off,
 .pv-edit-video--off {
   opacity: 0.4;
 }

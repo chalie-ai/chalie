@@ -79,26 +79,23 @@ const emit = defineEmits<{ edit: [] }>();
   text-overflow: ellipsis;
 }
 
-.pv-row-eye {
-  grid-area: eye;
+.pv-row-eye,
+.pv-row-video {
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--muted);
 }
 
-.pv-row-eye--off {
-  opacity: 0.4;
+.pv-row-eye {
+  grid-area: eye;
 }
 
 .pv-row-video {
   grid-area: video;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
 }
 
+.pv-row-eye--off,
 .pv-row-video--off {
   opacity: 0.4;
 }
@@ -163,10 +160,7 @@ const emit = defineEmits<{ edit: [] }>();
     white-space: normal;
   }
 
-  .pv-row-eye {
-    display: none;
-  }
-
+  .pv-row-eye,
   .pv-row-video {
     display: none;
   }

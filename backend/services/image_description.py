@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from configs.enums.policy_channel import PolicyChannel
+from exceptions import ProviderError
 
 if TYPE_CHECKING:
     from services.viewable import Viewable
@@ -39,10 +40,9 @@ def describe(source: "Viewable", prompt: str, user_id: int) -> str:
         raw_input=prompt,
         metadata={"image_path": source.path, "mime_type": source.mime},
     )
-    crash = turn.crash_exception
-    if crash is not None:
-        raise RuntimeError(str(crash)) from crash
     description = turn.result()
+    if isinstance(turn.crash_exception, ProviderError):
+        raise turn.crash_exception
     if not description or not description.strip():
         raise RuntimeError("The vision model returned no description")
     return description

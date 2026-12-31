@@ -172,12 +172,7 @@ function unlistedKind(tool: string): CallKind {
   return tool.startsWith('_mcp_') ? MCP : kind(tool, 'wrench', `used ${tool}`, `used ${tool} {n} times`);
 }
 
-function visionAction(call: Pick<StepCall, 'tool_name' | 'params' | 'video'>): string | undefined {
-  if (call.tool_name !== VISION_KEY) return undefined;
-  return call.video ? 'video' : undefined;
-}
-
 export function callKind(call: Pick<StepCall, 'tool_name' | 'params' | 'video'>): CallKind {
-  const action = call.params?.action ?? visionAction(call);
+  const action = call.params?.action ?? (call.video ? 'video' : undefined);
   return CATALOG.get(`${call.tool_name}.${String(action)}`) ?? CATALOG.get(call.tool_name) ?? unlistedKind(call.tool_name);
 }
