@@ -46,6 +46,7 @@ class WeatherAbility(Ability[WeatherParamsBag]):
     SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("forecast", "weather forecast", "temperature")
     NAME: ClassVar[str] = "weather"
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.INFORMATION
+    CARD_SHOWS_TEXT: ClassVar[bool] = True
     CARD_INSTRUCTION: ClassVar[str] = (
         "You MUST present this result by wrapping your synthesis in "
         "<span id='{tag}'>your synthesis here</span>. The span renders as a card; "
