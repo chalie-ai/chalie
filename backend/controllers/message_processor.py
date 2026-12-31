@@ -814,7 +814,7 @@ class MessageProcessor:
             return True
 
     def _hear(self, failure: ProviderError) -> None:
-        if self._unheard is not None or self.config.skip_input_row:
+        if self._unheard is not None or self.config.reply_is_result:
             raise failure
         self._unheard = {"role": "user", "content": _PROVIDER_ERROR.format(cause=failure)}
 

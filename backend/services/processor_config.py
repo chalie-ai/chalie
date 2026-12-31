@@ -31,6 +31,7 @@ class ProcessorConfig(ABC):
     provider_type: ClassVar[ProviderType] = ProviderType.CHAT
     caches_prefix: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = False
+    reply_is_result: ClassVar[bool] = False
     re_ask_limit: ClassVar[int] = 0
     prompt_close: ClassVar[str] = ""
 

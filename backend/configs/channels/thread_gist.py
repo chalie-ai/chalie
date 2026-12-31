@@ -15,6 +15,7 @@ class ThreadGistConfig(ProcessorConfig):
     provider_type: ClassVar[ProviderType] = ProviderType.DELEGATE
     thinking_mode: ClassVar[str] = "none"
     caches_prefix: ClassVar[bool] = False
+    reply_is_result: ClassVar[bool] = True
     title_open: ClassVar[str] = "<title>"
     title_close: ClassVar[str] = "</title>"
     re_ask_limit: ClassVar[int] = 3

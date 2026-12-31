@@ -13,6 +13,7 @@ class CompactionConfig(ProcessorConfig):
 
     thinking_mode: ClassVar[str] = "high"
     caches_prefix: ClassVar[bool] = False
+    reply_is_result: ClassVar[bool] = True
 
     def __init__(self, user_id: int) -> None:
         super().__init__(

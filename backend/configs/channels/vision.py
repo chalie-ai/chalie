@@ -23,6 +23,7 @@ class VisionConfig(ProcessorConfig):
 
     provider_type: ClassVar[ProviderType] = ProviderType.VISION
     caches_prefix: ClassVar[bool] = False
+    reply_is_result: ClassVar[bool] = True
 
     def __init__(self, user_id: int, policy_channel: "PolicyChannel") -> None:
         super().__init__(

@@ -77,7 +77,7 @@ export function finishLiveTool(type: string, turnId: number, callId: number | nu
   const s = feedState(type);
   const key = String(callId);
   const pills = s.liveTools[turnId];
-  if (!pills?.some((p) => p.id === key && !p.resolved)) return;
+  if (!pills?.some((p) => p.id === key)) return;
   s.liveTools[turnId] = pills.map((p) =>
     p.id === key ? { ...p, resolved: true, ok } : p,
   );

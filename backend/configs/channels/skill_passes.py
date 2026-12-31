@@ -32,6 +32,7 @@ class _SkillPassConfig(ProcessorConfig):
     provider_type: ClassVar[ProviderType] = ProviderType.DELEGATE
     thinking_mode: ClassVar[str] = "none"
     caches_prefix: ClassVar[bool] = False
+    reply_is_result: ClassVar[bool] = True
 
     def __init__(self, channel: Channel, role: str) -> None:
         super().__init__(

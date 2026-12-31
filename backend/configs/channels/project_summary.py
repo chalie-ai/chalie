@@ -41,6 +41,7 @@ class ProjectSummaryConfig(ProcessorConfig):
     provider_type: ClassVar[ProviderType] = ProviderType.DELEGATE
     thinking_mode: ClassVar[str] = "none"
     caches_prefix: ClassVar[bool] = False
+    reply_is_result: ClassVar[bool] = True
 
     _project_name: str
     _current_summary: str
