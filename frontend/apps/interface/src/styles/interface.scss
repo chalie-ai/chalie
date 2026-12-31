@@ -234,7 +234,6 @@ body {
 }
 
 .input-dock__notice {
-  display: block;
   max-width: var(--dock-width);
   margin: 0 auto;
   font-size: var(--fs-mono);
@@ -430,15 +429,13 @@ body {
   color: var(--text);
 }
 
-.btn-action--send,
-.btn-action--stop {
+.btn-action--send {
   border-radius: var(--radius);
   background: var(--pink);
   color: var(--on-pink);
 }
 
-.btn-action--send:hover:not(:disabled),
-.btn-action--stop:hover {
+.btn-action--send:hover:not(:disabled) {
   background: var(--text);
   color: var(--bg);
 }

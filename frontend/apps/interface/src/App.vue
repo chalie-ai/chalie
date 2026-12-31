@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { redirectToLogin, useTheme } from '@chalie/shared';
 import { useSessionStore } from './stores/session';
+import { useDraftsStore } from './stores/drafts';
 import { useVoiceStore } from './stores/voice';
 import { useBrowserStore } from './stores/browser';
 import { useThreadSidebarStore } from './stores/threadSidebar';
@@ -24,6 +25,7 @@ const session = useSessionStore();
 const voiceStore = useVoiceStore();
 const browser = useBrowserStore();
 const sidebar = useThreadSidebarStore();
+const drafts = useDraftsStore();
 
 const baseDimmed = computed(() => browser.open);
 
@@ -31,6 +33,13 @@ function onSearchHotkey(e: KeyboardEvent): void {
   if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
     e.preventDefault();
     session.openSearch();
+  }
+}
+
+function onBeforeUnload(e: BeforeUnloadEvent): void {
+  if (drafts.holdsFiles) {
+    e.preventDefault();
+    e.returnValue = '';
   }
 }
 
@@ -56,10 +65,12 @@ onMounted(() => {
   heartbeat.start();
 
   globalThis.addEventListener('keydown', onSearchHotkey);
+  globalThis.addEventListener('beforeunload', onBeforeUnload);
 });
 
 onBeforeUnmount(() => {
   globalThis.removeEventListener('keydown', onSearchHotkey);
+  globalThis.removeEventListener('beforeunload', onBeforeUnload);
   useHeartbeat().stop();
 });
 </script>

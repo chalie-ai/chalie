@@ -233,44 +233,32 @@ export const useSessionStore = defineStore('session', {
     },
 
     async requestStop(
-      target: number | DelegateRef | null = null,
+      target: number | DelegateRef,
       type: string = ConfigType.USER,
-      dockScope: number | null = null,
     ): Promise<void> {
-      if (target != null && typeof target === 'object') {
+      if (typeof target === 'object') {
         if (!(await this._stop(target, type))) return;
         clearLiveTurn(target.channel, target.thread_id);
         await refetchDelegate(target.thread_id, target.channel, { force: true });
         return;
       }
 
-      const stopId = target != null && isTurnWorking(target, type) ? target : null;
+      const scope = resolveScopeContainer(target, type);
+      const copy = scope && getTurnEl(target, type, scope);
+      const dropped = copy?.querySelector('[data-dropped-on-cancel]') ? lastUserText(copy) : null;
 
-      const dock = dockScope != null ? resolveScopeContainer(dockScope, type) : null;
-      const copy = target != null && dock ? getTurnEl(target, type, dock) : null;
-      const handBack = copy == null || copy.querySelector('[data-dropped-on-cancel]') != null;
-      const restoreText = copy == null ? '' : lastUserText(copy);
+      if (!(await this._stop(target, type))) return;
 
-      if (stopId != null && !(await this._stop(stopId, type))) return;
-
-      const text = restoreText === FILE_PLACEHOLDER ? '' : restoreText;
-
-      if (stopId != null) {
-        setTurnWorking(stopId, type, false);
-        clearLiveTurn(type, stopId);
-      }
-
-      if (handBack) {
+      if (dropped != null) {
+        const text = dropped === FILE_PLACEHOLDER ? '' : dropped;
         document.dispatchEvent(
-          new CustomEvent('session:turn-interrupted', { detail: { text, turnId: dockScope } }),
+          new CustomEvent('session:turn-interrupted', { detail: { text, turnId: target } }),
         );
       }
-      if (dockScope != null) clearSendEcho(dockScope, type);
+      clearSendEcho(target, type);
 
-      if (stopId != null) {
-        const removed = await reconcileCancelledTurn(stopId, type);
-        if (removed && isOpenPanelTurn(stopId, type)) this.closeThreadPanel();
-      }
+      const removed = await reconcileCancelledTurn(target, type);
+      if (removed && isOpenPanelTurn(target, type)) this.closeThreadPanel();
     },
 
     async _stop(target: number | DelegateRef, type: string): Promise<boolean> {
