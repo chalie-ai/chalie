@@ -13,6 +13,7 @@ from typing import cast
 
 from abilities._ability import Ability, B
 from abilities._result import ToolResult
+from configs.enums.param_key import Keys
 from models.goal import Goal
 from models.thread import Thread
 
@@ -27,7 +28,12 @@ class GoalAbility(Ability[B], ABC):
             return ToolResult.err("Goals belong to chat threads; this turn is not on one.", code="not-a-chat-thread")
         return thread
 
+    def reviewing(self, goal_id: int) -> bool:
+        return goal_id == self.bound().metadata.get(Keys.goal_id)
+
     def goal(self, goal_id: int) -> Goal | ToolResult:
+        if self.reviewing(goal_id) and (reviewed := Goal.get(goal_id)) is not None:
+            return reviewed
         if isinstance(thread := self.thread(), ToolResult):
             return thread
         goal = Goal.in_thread(cast("int", thread.id), goal_id)

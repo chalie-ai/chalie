@@ -44,7 +44,7 @@ class GoalStatusParams(ParamBag):
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
         if isinstance(goal_id := cls.require_int(params, Keys.goal_id, lo=1), ToolResult):
             return goal_id
-        if isinstance(status := cls.require_status(params, Keys.status), ToolResult):
+        if isinstance(status := PlanTaskStatus.require(params, Keys.status), ToolResult):
             return status
         return cls(goal_id=goal_id, status=status)
 

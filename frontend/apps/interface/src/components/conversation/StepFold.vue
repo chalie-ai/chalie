@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon, LoadingSkeleton } from '@chalie/shared';
+import { Icon } from '@chalie/shared';
 import type { StepHead } from '../../utils/turnSteps';
 
 defineProps<{
@@ -7,9 +7,6 @@ defineProps<{
   live?: boolean;
   expandable: boolean;
   expanded: boolean;
-  failed: boolean;
-  loaded: boolean;
-  failNote: string;
 }>();
 
 const emit = defineEmits<{ toggle: [] }>();
@@ -43,11 +40,7 @@ const emit = defineEmits<{ toggle: [] }>();
       :class="{ 'trace-body--open': expanded }"
       :inert="!expanded"
     >
-      <div v-if="expanded || loaded" class="trace-body__inner">
-        <p v-if="failed" class="call-detail__note call-detail__note--error">{{ failNote }}</p>
-        <LoadingSkeleton v-else-if="!loaded" :rows="2" />
-        <slot v-else name="body" />
-      </div>
+      <slot name="body" />
     </div>
     <slot />
   </div>

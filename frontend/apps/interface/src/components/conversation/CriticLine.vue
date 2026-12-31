@@ -17,9 +17,6 @@ const head: StepHead = { name: '', icon: 'glasses', word: 'Critic review' };
     :head="head"
     :expandable="Boolean(call.critic_reply)"
     :expanded="expanded"
-    :failed="false"
-    loaded
-    fail-note=""
     @toggle="toggleDetail(call.id)"
   >
     <template #head>
@@ -34,7 +31,9 @@ const head: StepHead = { name: '', icon: 'glasses', word: 'Critic review' };
       />
     </template>
     <template #body>
-      <pre class="step__trace">{{ call.critic_reply }}</pre>
+      <div class="trace-body__inner">
+        <pre class="step__trace">{{ call.critic_reply }}</pre>
+      </div>
     </template>
   </StepFold>
 </template>

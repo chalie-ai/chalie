@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from '@chalie/shared';
+import { Icon, LoadingSkeleton } from '@chalie/shared';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { conversation } from '../../api/conversation';
 import { callsOpen, setCallsOpen, stepHead, summarizeCalls, visibleCalls, type StepWork } from '../../utils/turnSteps';
@@ -61,9 +61,6 @@ watch([expanded, () => props.work.id, count], () => {
     :live="live"
     :expandable="unfoldable"
     :expanded="expanded"
-    :failed="failed"
-    :loaded="Boolean(traces)"
-    fail-note="Couldn't load this thinking."
     @toggle="expanded = !expanded"
   >
     <template #head>
@@ -84,7 +81,13 @@ watch([expanded, () => props.work.id, count], () => {
       <slot />
     </template>
     <template #body>
-      <pre v-for="(trace, i) in traces" :key="i" class="step__trace">{{ trace }}</pre>
+      <div v-if="expanded || traces" class="trace-body__inner">
+        <p v-if="failed" class="call-detail__note call-detail__note--error">Couldn't load this thinking.</p>
+        <LoadingSkeleton v-else-if="!traces" :rows="2" />
+        <template v-else>
+          <pre v-for="(trace, i) in traces" :key="i" class="step__trace">{{ trace }}</pre>
+        </template>
+      </div>
     </template>
     <div v-if="calls.length" class="trace-body" :class="{ 'trace-body--open': open }" :inert="!open">
       <div class="trace-body__inner">

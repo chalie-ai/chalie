@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from enum import Enum
 
+from abilities._result import ToolResult
+
 
 class PlanTaskStatus(str, Enum):
     """A task's or goal's lifecycle state, and the tolerant parser both param bags share."""
@@ -31,3 +33,11 @@ class PlanTaskStatus(str, Enum):
     def parse(cls, raw: object) -> PlanTaskStatus | None:
         folded = raw.strip().lower().replace("-", "_").replace(" ", "_") if isinstance(raw, str) else ""
         return cls(folded) if folded in cls.values() else None
+
+    @classmethod
+    def require(cls, params: dict[str, object], key: str) -> PlanTaskStatus | ToolResult:
+        raw = params.get(key)
+        status = cls.parse(raw)
+        if status is None:
+            return ToolResult.err(f"Unknown status: {raw!r}.", code="invalid-status", valid=cls.values())
+        return status

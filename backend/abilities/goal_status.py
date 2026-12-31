@@ -18,7 +18,6 @@ from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
 from contracts.params.goal_params_bag import GoalStatusParams
 from contracts.params.param_bag import ParamBag
-from models.goal import Goal
 
 
 class GoalStatusAbility(GoalAbility[GoalStatusParams]):
@@ -67,9 +66,8 @@ class GoalStatusAbility(GoalAbility[GoalStatusParams]):
         return self._PARAMETERS
 
     def run(self, params: GoalStatusParams) -> ToolResult:
-        reviewing = params.goal_id == self.bound().metadata.get(Keys.goal_id)
-        goal = (Goal.get(params.goal_id) if reviewing else None) or self.goal(params.goal_id)
-        if isinstance(goal, ToolResult):
+        if isinstance(goal := self.goal(params.goal_id), ToolResult):
             return goal
-        goal.set_status(params.status, reviewed=reviewing and params.status is PlanTaskStatus.DONE)
+        passed = params.status is PlanTaskStatus.DONE and self.reviewing(params.goal_id)
+        goal.set_status(params.status, reviewed=passed)
         return ToolResult.ok({"goal_id": goal.id, "name": goal.name, "status": params.status.value})

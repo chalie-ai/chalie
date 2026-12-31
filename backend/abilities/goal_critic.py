@@ -29,7 +29,6 @@ from contracts.params.goal_params_bag import GoalCriticParams
 from contracts.params.param_bag import ParamBag
 from models.tool_call import ToolCall
 from models.transcript import Transcript
-from models.turn_execution import TurnExecution
 
 _FILE_KEYS = {
     ReadAbility.NAME: Keys.source,
@@ -119,7 +118,7 @@ class GoalCriticAbility(GoalAbility[GoalCriticParams]):
             return goal
         if goal.reviewed:
             return ToolResult.ok(_PASSED.format(name=goal.name, goal_id=goal.id))
-        if child.execution is None or child.execution.state != TurnExecution.COMPLETED:
+        if not reply.strip():
             goal.set_status(PlanTaskStatus.IN_PROGRESS)
             return ToolResult.err(_UNFINISHED.format(name=goal.name, goal_id=goal.id), code="critic-unfinished")
         return ToolResult.ok(_FAILED.format(name=goal.name, goal_id=goal.id, reply=reply))
