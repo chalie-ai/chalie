@@ -102,11 +102,11 @@ class RouteAbility(Ability[RouteParamsBag]):
             "distance_m": route.distance_m,
             "minutes": route.minutes,
         }
+        total = route.minutes + sum(params.stop_minutes)
         if params.stop_minutes:
-            total = route.minutes + sum(params.stop_minutes)
             payload["total_minutes"] = total
-            if params.minutes_available:
-                payload["minutes_over"] = max(0, total - params.minutes_available)
+        if params.minutes_available is not None:
+            payload["minutes_over"] = max(0, total - params.minutes_available)
         if not route.order_found:
             payload["note"] = (
                 "The best order could not be worked out. The stops are in the order given."
