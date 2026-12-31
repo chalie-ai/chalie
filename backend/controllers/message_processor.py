@@ -38,20 +38,18 @@ from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
 from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
-from configs.enums.provider_type import ProviderType
 from configs.enums.thinking_level import ThinkingLevel
 from exceptions import (
     CompactionFailed,
     ContextLimit,
     EmptyCompletionLoop,
+    ProviderError,
     ProviderResponseError,
-    ProviderRetriesExhaustedError,
     ProviderTimeoutError,
     RunAwayLoop,
     StepCapExceeded,
     ThreadArchived,
     VaultLockedError,
-    VideoNotAccepted,
 )
 from models.agent import Agent
 from models.plan_task import PLAN_NUDGE, PlanTask
@@ -70,6 +68,7 @@ from services.compaction_service import CompactionService
 from services.database import Database
 from services.dispatch_service import DispatchService
 from services.gist_service import GistService
+from services.attached_file import AttachedFile
 from services.llm_clients import media
 from services.message_queue_service import MessageQueueService
 from services.prompt_service import PromptService
@@ -78,6 +77,7 @@ from services.provider_service import ProviderService
 from services.tool_call_service import ToolCallService
 from services.transcript_service import TranscriptService
 from services.turn_compaction_service import TurnCompactionService
+from services.turn_conversation import TurnConversation
 from services.turn_execution_service import TurnExecutionService
 from services.websocket import Websocket
 from tools.browser.session import close_session
@@ -120,27 +120,6 @@ _SEEN_ON_UPLOAD = {"image": "image", "pdf": "PDF", "video": "video"}
 
 _TOTAL_LINES = re.compile(r"total_lines=(\d+)")
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
-
-_IN_CONTEXT = {"image": "Image in context — {label}", "video": "Video in context — {label}"}
-
-_DROPPED = {
-    "image": "Image dropped (over this model's limit of {limit} images per request) — {label}",
-    "video": "Video dropped (over this model's limit of {limit} videos per request) — {label}",
-}
-
-
-def _kind(payload: object) -> str:
-    return "video" if isinstance(payload, dict) and media.is_video(payload) else "image"
-
-
-def _mark_dropped(content: str, entries: list[tuple[str, str]], limit: int) -> str:
-    lines = content.split("\n")
-    for kind, label in entries:
-        line = _IN_CONTEXT[kind].format(label=label)
-        if not label or line not in lines:
-            continue
-        lines[lines.index(line)] = _DROPPED[kind].format(label=label, limit=limit)
-    return "\n".join(lines)
 
 
 def _without_echoed_calls(text: str, tool_calls: list[dict[str, object]]) -> str:
@@ -235,12 +214,9 @@ class MessageProcessor:
         self._empty_completions: int = 0
         self._re_asks: int = 0
         self._system: str = ""
-        self._conversation: list[dict[str, object]] = []
-        self._pending_images: list[tuple[str, dict[str, object]]] = []
-        self._media_calls: dict[str, int] = {}
-        self._answered_through = 0
-        self._turn_image_limit: int | None = None
-        self._turn_video_limit: int | None = None
+        self._conversation = TurnConversation(self.file_limit)
+        self._unheard: ProviderError | None = None
+        self._file_limits: dict[str, int] = {}
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
         self._interrupted_answer: tuple[str, int | None] | None = None
@@ -626,7 +602,10 @@ class MessageProcessor:
         except Exception as exc:  # noqa: BLE001 — the drive thread is the last line of defence
             logger.exception("[MessageProcessor] turn %s crashed", self.turn_id)
             self.crash_exception = exc
-            self.turn_execution_service.finish(TurnExecution.CRASHED, str(exc))
+            self.turn_execution_service.finish(
+                TurnExecution.CRASHED,
+                TurnExecution.PROVIDER_FAILED if isinstance(exc, ProviderError) else str(exc),
+            )
         else:
             answer = response.text or ""
             self._post_turn()
@@ -722,7 +701,7 @@ class MessageProcessor:
         occupied = response.context_tokens
         if occupied is None:
             return
-        window = self.provider_service.context_limit(self.provider_type())
+        window = self.provider_service.context_limit(self.config.provider_type)
         if not window:
             return
         context_size = min(1.0, occupied / window)
@@ -738,7 +717,7 @@ class MessageProcessor:
         occupied = response.context_tokens
         if occupied is None:
             return
-        window = self.provider_service.context_limit(self.provider_type())
+        window = self.provider_service.context_limit(self.config.provider_type)
         if not window:
             return
         previous = self._context_occupied
@@ -751,8 +730,7 @@ class MessageProcessor:
                 self.turn_id, occupied, window, round(occupied * 100 / window),
                 round(_STEP_COMPACTION_AT * 100),
             )
-            self._context_occupied = None
-            self._recover_context(ContextLimit(
+            self._make_room(ContextLimit(
                 f"Context at {occupied} of the {window}-token window, at or over "
                 f"{_STEP_COMPACTION_AT:.0%} of it",
                 self, window=window, measured=occupied,
@@ -769,27 +747,19 @@ class MessageProcessor:
             "growing %s a step — compacting before the next step",
             self.turn_id, occupied, window, round(occupied * 100 / window), growth,
         )
-        self._context_occupied = None
-        self._recover_context(ContextLimit(
+        self._make_room(ContextLimit(
             f"Context at {occupied} of the {window}-token window, growing {growth} tokens a step",
             self, window=window, measured=occupied,
         ))
 
     def _swap_oversized_tool_result(self) -> bool:
-        last_assistant = -1
-        for i, message in enumerate(self._conversation):
-            if message.get("role") == "assistant":
-                last_assistant = i
         candidates = [
-            i for i, message in enumerate(self._conversation)
-            if i > last_assistant
-            and message.get("role") == "tool"
-            and str(message.get("tool_call_id")) not in self._replaced_tool_results
+            message for message in self._conversation.fresh_results()
+            if str(message["tool_call_id"]) not in self._replaced_tool_results
         ]
         if not candidates:
             return False
-        index = max(candidates, key=lambda i: len(str(self._conversation[i].get("content") or "")))
-        message = self._conversation[index]
+        message = max(candidates, key=lambda candidate: len(str(candidate["content"])))
         name = str(message.get("name") or "")
         content = str(message.get("content") or "")
         call_id = str(message.get("tool_call_id"))
@@ -815,6 +785,7 @@ class MessageProcessor:
         self.tool_call_service.mark_oversized(content, rendered)
         message["content"] = rendered
         self._replaced_tool_results.add(call_id)
+        self._context_occupied = None
         logger.warning(
             "[ContextOverflow] turn %s: replaced the largest fresh tool result (%s, %s chars) "
             "with an error render and re-sending the step",
@@ -822,122 +793,78 @@ class MessageProcessor:
         )
         return True
 
-    def _carries_new_file(self) -> bool:
-        return any(message.get("images") for message in self._conversation[self._answered_through:])
-
-    def _refused(self, failure: Exception) -> bool:
-        return isinstance(failure, VideoNotAccepted) or (
-            isinstance(failure, ProviderResponseError)
-            and failure.rejected(new_file=self._carries_new_file())
-        )
-
-    def _fail_fresh_looks(self, cause: Exception) -> bool:
-        videos_only = isinstance(cause, VideoNotAccepted)
-        failed: list[str] = []
-        doomed: list[dict[str, object]] = []
-        for message in self._conversation:
-            failed.extend(self._strip_fresh_files(message, videos_only, doomed))
+    def _fail_fresh_looks(self, cause: ProviderError) -> bool:
+        failed = self._conversation.drop_unsent_looks()
         if not failed:
             return False
-        self._conversation = [
-            message for message in self._conversation if not any(message is gone for gone in doomed)
-        ]
         rendered = self.dispatch_service._render(VisionAbility.NAME, vision_failed(cause))
-        for label in failed:
-            original = self.tool_call_service.fail(self._media_calls.pop(label), rendered)
-            for message in self._conversation:
-                content = message.get("content")
-                if isinstance(content, str) and original in content:
-                    message["content"] = content.replace(original, rendered)
+        for call_id in failed:
+            self._conversation.rewrite(self.tool_call_service.fail(call_id, rendered), rendered)
         logger.warning(
             "[MessageProcessor] turn %s: the request carrying %s freshly attached file(s) failed (%s) — failing their vision calls and re-sending the step",
             self.turn_id, len(failed), cause,
         )
         return True
 
-    def _strip_fresh_files(
-        self, message: dict[str, object], videos_only: bool, doomed: list[dict[str, object]]
-    ) -> list[str]:
-        images = message.get("images")
-        if not isinstance(images, list) or not images:
-            return []
-        labels = self._labels(message, images)
-        fresh_list = [
-            index for index, label in enumerate(labels)
-            if label in self._media_calls
-            and (not videos_only or _kind(images[index]) == "video")
-        ]
-        if not fresh_list:
-            return []
-        fresh = set(fresh_list)
-        failed = [labels[index] for index in fresh_list]
-        drop = {
-            _IN_CONTEXT[_kind(images[index])].format(label=labels[index])
-            for index in fresh_list
-        }
-        content = message.get("content")
-        if isinstance(content, str):
-            message["content"] = "\n".join(
-                line for line in content.split("\n") if line not in drop
-            )
-        kept = [index for index in range(len(images)) if index not in fresh]
-        if kept:
-            message["images"] = [images[index] for index in kept]
-            message["image_labels"] = [labels[index] for index in kept]
-        else:
-            del message["images"]
-            message.pop("image_labels", None)
-        remaining = message.get("content")
-        if not message.get("images") and isinstance(remaining, str) and not remaining.strip():
-            doomed.append(message)
-        return failed
+    def _make_room(self, limit: ContextLimit) -> bool:
+        try:
+            return self._recover_context(limit)
+        except ProviderError as failure:
+            self._hear(failure)
+            return True
 
-    def _recover_context(self, limit: ContextLimit) -> None:
+    def _hear(self, failure: ProviderError) -> None:
+        if self._unheard is not None or self.config.skip_input_row:
+            raise failure
+        self._unheard = failure
+
+    def _compact(self, name: str, act_summary: str) -> str:
+        rendered = self.dispatch_service.dispatch(name, {"act_summary": act_summary})
+        if not rendered.startswith(f"[{name}(status=error"):
+            return rendered
+        if self.turn_execution_service.should_stop():
+            raise _TurnCancelled()
+        failure = self.dispatch_service.failure
+        if failure is not None and isinstance(failure.__cause__, ProviderError):
+            raise failure.__cause__
+        raise CompactionFailed(
+            f"{name} failed on turn {self.turn_id} channel={self.channel}: {rendered.strip()}"
+        )
+
+    def _recover_context(self, limit: ContextLimit) -> bool:
+        self._context_occupied = None
         if TurnCompactionService.foldable_calls(self):
             logger.warning(
                 "[ContextLimit] %s tokens against a %s window — turn compaction of turn %s on %s",
                 limit.measured or "?", limit.window or "?", self.turn_id, self.channel,
             )
-            rendered = self.dispatch_service.dispatch(
-                TurnCompaction.NAME, {"act_summary": "Compacting this turn"},
-            )
-            if rendered.startswith(f"[{TurnCompaction.NAME}(status=error"):
-                raise CompactionFailed(
-                    f"turn compaction failed on turn {self.turn_id} channel={self.channel}: "
-                    f"{rendered.strip()}"
-                )
-            if self._conversation:
-                self._conversation = [
-                    self._conversation[0],
-                    {"role": "assistant", "content": "", "tool_calls": [
-                        {"id": TurnCompaction.NAME, "name": TurnCompaction.NAME, "input": {}},
-                    ]},
-                    {
-                        "role": "tool", "tool_call_id": TurnCompaction.NAME,
-                        "name": TurnCompaction.NAME, "content": rendered,
-                    },
-                    *(
-                        message for message in self._conversation[1:]
-                        if message["role"] == "user" and not message.get("images")
-                    ),
-                ]
-                self._answered_through = min(self._answered_through, 1)
+            rendered = self._compact(TurnCompaction.NAME, "Compacting this turn")
+            self._conversation.fold([
+                {"role": "assistant", "content": "", "tool_calls": [
+                    {"id": TurnCompaction.NAME, "name": TurnCompaction.NAME, "input": {}},
+                ]},
+                {
+                    "role": "tool", "tool_call_id": TurnCompaction.NAME,
+                    "name": TurnCompaction.NAME, "content": rendered,
+                },
+            ])
             self._replaced_tool_results.clear()
-            return
+            return True
         if not self.transcript_service.read():
             logger.warning(
                 "[ContextLimit] %s tokens against a %s window on turn %s (%s) — no steps and no "
-                "history to compact, letting it out",
+                "history to compact",
                 limit.measured or "?", limit.window or "?", self.turn_id, self.channel,
             )
-            raise limit
+            return False
         logger.warning(
             "[ContextLimit] %s tokens against a %s window — thread compaction before turn %s on %s",
             limit.measured or "?", limit.window or "?", self.turn_id, self.channel,
         )
         self._compact_thread()
-        self._conversation = []
+        self._conversation.clear()
         self._replaced_tool_results.clear()
+        return True
 
     def _compact_thread(self) -> None:
         self.compaction_tokens_saved = None
@@ -945,15 +872,7 @@ class MessageProcessor:
         saved: int | None = None
         after_id: int | None = None
         try:
-            rendered = self.dispatch_service.dispatch(
-                ThreadCompaction.NAME, {"act_summary": "Compacting conversation"},
-            )
-            head = rendered.splitlines()[0] if rendered else ""
-            if head.startswith(f"[{ThreadCompaction.NAME}(status=error"):
-                raise CompactionFailed(
-                    f"thread compaction failed on turn {self.turn_id} channel={self.channel}: "
-                    f"{rendered.strip()}"
-                )
+            self._compact(ThreadCompaction.NAME, "Compacting conversation")
             saved = self.compaction_tokens_saved
             checkpoint = self.compaction_service.get() if saved is not None else None
             after_id = checkpoint.compacted_up_to_id if checkpoint is not None else None
@@ -961,43 +880,36 @@ class MessageProcessor:
             self.push_websocket(TurnSignal.compacted(self, saved, after_id))
 
     def _send_fitting(self) -> "ProviderResponse":
-        handed_over = False
         while True:
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
             try:
                 response = self._send_with_retry(self._build_request())
-            except ContextLimit as limit:
-                if self._fail_fresh_looks(limit):
-                    continue
-                self._context_limit_hits += 1
-                if self._context_limit_hits > _CONTEXT_LIMIT_RECOVERY_LIMIT:
-                    raise
-                if self._context_limit_hits == 1:
-                    self._recover_context(limit)
-                    self._context_occupied = None
-                    continue
-                if self._swap_oversized_tool_result():
-                    self._context_occupied = None
-                    continue
-                self._recover_context(limit)
-                self._context_occupied = None
-                continue
-            except ProviderRetriesExhaustedError as failure:
-                cause = cast("Exception", failure.__cause__)
-                if self._refused(cause) and self._fail_fresh_looks(cause):
-                    continue
-                if handed_over or self.config.skip_input_row:
-                    raise
-                handed_over = True
-                self._append(_PROVIDER_ERROR.format(cause=cause))
+            except ProviderError as failure:
+                self._take_failure(failure)
                 continue
             self._context_limit_hits = 0
-            self._media_calls.clear()
-            self._answered_through = len(self._conversation)
+            self._conversation.mark_sent()
+            if self._unheard is not None:
+                self._append(_PROVIDER_ERROR.format(cause=self._unheard))
+                self._unheard = None
             if self.turn_execution_service.should_stop():
                 raise _TurnCancelled()
             return response
+
+    def _take_failure(self, failure: ProviderError) -> None:
+        if self._rejected(failure) and self._fail_fresh_looks(failure):
+            return
+        if isinstance(failure, ContextLimit) and self._context_limit_hits < _CONTEXT_LIMIT_RECOVERY_LIMIT:
+            self._context_limit_hits += 1
+            if self._context_limit_hits > 1 and self._swap_oversized_tool_result():
+                return
+            if self._make_room(failure):
+                return
+        self._hear(failure)
+
+    def _rejected(self, failure: ProviderError) -> bool:
+        return failure.rejected(new_file=self._conversation.carries_new_file())
 
     def _settle(self, response: "ProviderResponse") -> bool:
         with self._atomic():
@@ -1064,17 +976,15 @@ class MessageProcessor:
             attempt += 1
             try:
                 return self.provider_service.send(request)
-            except ContextLimit:
-                raise
-            except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
+            except ProviderError as exc:
                 if self.provider_service.aborted.is_set() or self.turn_execution_service.should_stop():
                     raise _TurnCancelled() from exc
                 logger.warning(
                     "[MessageProcessor] provider attempt %s/%s failed: %s",
                     attempt, attempts, exc,
                 )
-                if attempt == attempts or isinstance(exc, ProviderTimeoutError) or self._refused(exc):
-                    raise ProviderRetriesExhaustedError() from exc
+                if attempt == attempts or isinstance(exc, ProviderTimeoutError) or self._rejected(exc):
+                    raise
                 wait = _PROVIDER_RETRY_WAITS_S[attempt - 1]
                 note = ""
                 if isinstance(exc, ProviderResponseError) and exc.retry_after_s is not None:
@@ -1109,20 +1019,11 @@ class MessageProcessor:
         return ProviderRequest(
             system=self._system,
             messages=self._build_messages(),
-            type=self.provider_type(),
+            type=self.config.provider_type,
             tools=tools or None,
             thinking_mode=level,
             cache_prefix=self.config.caches_prefix,
         )
-
-    def provider_type(self) -> ProviderType:
-        if self.config.uses_video_provider:
-            return ProviderType.VIDEO
-        if self.config.uses_vision_provider:
-            return ProviderType.VISION
-        if self.config.uses_delegate_provider:
-            return ProviderType.DELEGATE
-        return ProviderType.CHAT
 
     def _build_messages(self) -> list[dict[str, object]]:
         if not self._conversation:
@@ -1132,33 +1033,16 @@ class MessageProcessor:
                 + self.skill_pointers
                 + self.attachment_block
             )
-            images: list[dict[str, object]] = []
-            labels: list[str] = []
-            image = self.prompt_service.image()
-            if image is not None:
-                images.append(image)
-                labels.append("")
-            if self._pending_images:
-                images.extend(payload for _, payload in self._pending_images)
-                labels.extend(label for label, _ in self._pending_images)
-                content += "".join(
-                    f"\n{_IN_CONTEXT[_kind(payload)].format(label=label)}"
-                    for label, payload in self._pending_images
-                )
-                self._pending_images = []
-            message: dict[str, object] = {"role": "user", "content": content}
-            if images:
-                message["images"] = images
-                message["image_labels"] = labels
+            self._conversation.open(content, self.prompt_service.image())
             self.turn_compacted_call_id = max(
                 (cast("int", call.id) for call in self.tool_call_service.by_exchange()),
                 default=self.turn_compacted_call_id,
             )
-            self._conversation = [message]
-            self._answered_through = 0
             self._replaced_tool_results.clear()
-            self._fit_images()
-        return list(self._conversation)
+        messages = self._conversation.messages()
+        if self._unheard is not None:
+            messages.append({"role": "user", "content": _PROVIDER_ERROR.format(cause=self._unheard)})
+        return messages
 
     def _append_reply(self, response: "ProviderResponse", text: str) -> None:
         if not text.strip() and not response.tool_calls:
@@ -1172,7 +1056,6 @@ class MessageProcessor:
 
     def _append(self, content: str) -> None:
         self._conversation.append({"role": "user", "content": content})
-
 
     def _store(self, text: str, *, settled: bool) -> None:
         if self.config.skip_transcript:
@@ -1220,83 +1103,12 @@ class MessageProcessor:
         self._follow_ons.append((name, params))
 
     def attach_image(self, label: str, path: str, mime_type: str, call_id: int | None) -> None:
-        self._pending_images.append((label, media.from_path(path, mime_type)))
-        if call_id is not None:
-            self._media_calls[label] = call_id
+        self._conversation.attach(AttachedFile(media.from_path(path, mime_type), label, call_id))
 
-    def image_limit(self) -> int:
-        if self._turn_image_limit is None:
-            self._turn_image_limit = self.provider_service.image_limit()
-        return self._turn_image_limit
-
-    def video_limit(self) -> int:
-        if self._turn_video_limit is None:
-            self._turn_video_limit = self.provider_service.video_limit()
-        return self._turn_video_limit
-
-    def _fit_images(self) -> None:
-        for kind, limit_of in (("image", self.image_limit), ("video", self.video_limit)):
-            self._fit_kind(kind, limit_of)
-
-    def _fit_kind(self, kind: str, limit_of: "Callable[[], int]") -> None:
-        carrying = self._carrying_of_kind(kind)
-        if not carrying:
-            return
-        limit = limit_of()
-        excess = sum(len(indices) for _, _, _, indices in carrying) - limit
-        for message, images, labels, indices in carrying:
-            if excess <= 0:
-                return
-            dropped = indices[: min(excess, len(indices))]
-            skip = set(dropped)
-            content = message.get("content")
-            if isinstance(content, str):
-                message["content"] = _mark_dropped(content, [(kind, labels[index]) for index in dropped], limit)
-            message["images"] = [payload for index, payload in enumerate(images) if index not in skip]
-            kept_labels = [label for index, label in enumerate(labels) if index not in skip]
-            excess -= len(dropped)
-            if message["images"]:
-                message["image_labels"] = kept_labels
-            else:
-                del message["images"]
-                message.pop("image_labels", None)
-
-    def _carrying_of_kind(
-        self, kind: str
-    ) -> list[tuple[dict[str, object], list[object], list[str], list[int]]]:
-        carrying: list[tuple[dict[str, object], list[object], list[str], list[int]]] = []
-        for message in self._conversation:
-            images = message.get("images")
-            if isinstance(images, list) and images:
-                indices = [
-                    index
-                    for index, payload in enumerate(images)
-                    if isinstance(payload, dict) and _kind(payload) == kind
-                ]
-                if indices:
-                    carrying.append((message, images, self._labels(message, images), indices))
-        return carrying
-
-    @staticmethod
-    def _labels(message: dict[str, object], images: list[object]) -> list[str]:
-        labels = message.get("image_labels")
-        if isinstance(labels, list) and len(labels) == len(images):
-            return cast("list[str]", labels)
-        return [""] * len(images)
-
-    def _flush_images(self) -> None:
-        if not self._pending_images:
-            return
-        self._conversation.append({
-            "role": "user",
-            "content": "\n".join(
-                _IN_CONTEXT[_kind(payload)].format(label=label) for label, payload in self._pending_images
-            ),
-            "images": [payload for _, payload in self._pending_images],
-            "image_labels": [label for label, _ in self._pending_images],
-        })
-        self._pending_images = []
-        self._fit_images()
+    def file_limit(self, kind: str) -> int:
+        if kind not in self._file_limits:
+            self._file_limits[kind] = self.provider_service.file_limit(kind)
+        return self._file_limits[kind]
 
     def _run_follow_ons(self) -> None:
         while self._follow_ons:
@@ -1313,8 +1125,6 @@ class MessageProcessor:
             self._conversation.append({
                 "role": "tool", "tool_call_id": call_id, "name": name, "content": rendered,
             })
-        if self._conversation:
-            self._flush_images()
 
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
         for call in tool_calls:
@@ -1328,7 +1138,6 @@ class MessageProcessor:
                 "content": self.dispatch_service.dispatch_model_call(name, cast("dict[str, object]", call["input"])),
             })
         self._run_follow_ons()
-
 
     def _post_turn(self) -> None:
         role = self.config.role
@@ -1411,7 +1220,10 @@ class MessageProcessor:
             "kept response — compacting before the first send",
             self.turn_id, round(thread.context_size, 4),
         )
-        self._compact_thread()
+        try:
+            self._compact_thread()
+        except ProviderError as failure:
+            self._hear(failure)
 
     def _read_thread_settings(self) -> None:
         thread = ThreadRow.of(self.channel, self.turn_id)
@@ -1442,7 +1254,7 @@ class MessageProcessor:
         if label is None:
             return
 
-        from abilities.vision import VisionAbility, vision_params  # noqa: PLC0415
+        from abilities.vision import vision_params  # noqa: PLC0415
 
         self.dispatch_service.dispatch(
             VisionAbility.NAME,

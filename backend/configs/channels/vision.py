@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from configs.enums.channels import Channel
+from configs.enums.provider_type import ProviderType
 from services.processor_config import ProcessorConfig
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 class VisionConfig(ProcessorConfig):
     """Single-shot, no-tools. policy_channel inherited from caller."""
 
-    uses_vision_provider: ClassVar[bool] = True
+    provider_type: ClassVar[ProviderType] = ProviderType.VISION
     caches_prefix: ClassVar[bool] = False
 
     def __init__(self, user_id: int, policy_channel: "PolicyChannel") -> None:

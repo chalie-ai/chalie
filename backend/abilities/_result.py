@@ -21,6 +21,11 @@ def payload_text(payload: "str | Mapping[str, object] | Sequence[object]") -> st
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
+def swap_result(text: str, old: str, new: str) -> str:
+    nested_old, nested_new = (json.dumps(result, ensure_ascii=False) for result in (old, new))
+    return text.replace(nested_old, nested_new).replace(old, new)
+
+
 def _line_per_line(value: object) -> object:
     if isinstance(value, str) and "\n" in value:
         return value.split("\n")

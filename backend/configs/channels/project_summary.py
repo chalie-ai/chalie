@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
+from configs.enums.provider_type import ProviderType
 from services.processor_config import ProcessorConfig
 
 _SYSTEM_PROMPT = """\
@@ -37,7 +38,7 @@ Operating Rules:
 class ProjectSummaryConfig(ProcessorConfig):
     """Delegate channel for per-project rolling summary generation."""
 
-    uses_delegate_provider: ClassVar[bool] = True
+    provider_type: ClassVar[ProviderType] = ProviderType.DELEGATE
     thinking_mode: ClassVar[str] = "none"
     caches_prefix: ClassVar[bool] = False
 

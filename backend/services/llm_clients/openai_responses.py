@@ -35,6 +35,7 @@ if TYPE_CHECKING:
         output: "list[_Item]"
 
 from exceptions import ProviderResponseError, VideoNotAccepted
+from services.llm_clients import media
 from services.llm_clients.openai_compatible import (
     OpenAICompatibleClient,
     stable_conversation_key,
@@ -80,7 +81,7 @@ def _responses_image_message(msg: "_Msg", images: "list[_Msg]") -> "_Msg":
     if msg.get('content'):
         parts.append({"type": "input_text", "text": msg['content']})
     for img in images:
-        if str(img['mime_type']).startswith('video/'):
+        if media.is_video(img):
             raise VideoNotAccepted()
         parts.append({
             "type": "input_image",

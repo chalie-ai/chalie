@@ -20,6 +20,7 @@ from abilities.zoom import ZoomAbility
 
 from configs.channels._common import SUBAGENT_ALWAYS_AVAILABLE
 from configs.enums.channels import Channel
+from configs.enums.provider_type import ProviderType
 from services.processor_config import ProcessorConfig
 
 if TYPE_CHECKING:
@@ -40,7 +41,7 @@ class BrowserAgentConfig(ProcessorConfig):
     """Delegate channel config for the ``browser_agent`` tool."""
 
     RENDERS_HTML: ClassVar[bool] = True
-    uses_delegate_provider: ClassVar[bool] = True
+    provider_type: ClassVar[ProviderType] = ProviderType.DELEGATE
 
     def __init__(self, user_id: int, policy_channel: "PolicyChannel") -> None:
         super().__init__(

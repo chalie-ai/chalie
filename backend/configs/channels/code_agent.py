@@ -27,6 +27,7 @@ from abilities.set_permissions import SetPermissionsAbility
 from abilities.write_file import WriteFileAbility
 from configs.channels._common import SUBAGENT_ALWAYS_AVAILABLE
 from configs.enums.channels import Channel
+from configs.enums.provider_type import ProviderType
 from services.file_mapper_service import FileMapperService
 from services.processor_config import ProcessorConfig
 
@@ -52,7 +53,7 @@ class CodeAgentConfig(ProcessorConfig):
     invoked the tool) rather than hardcoded."""
 
     RENDERS_HTML: ClassVar[bool] = True
-    uses_delegate_provider: ClassVar[bool] = True
+    provider_type: ClassVar[ProviderType] = ProviderType.DELEGATE
 
     def __init__(
         self,

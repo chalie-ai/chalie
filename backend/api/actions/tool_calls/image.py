@@ -14,11 +14,8 @@ from api.endpoint import DocumentedResponse
 from configs.enums.param_key import Keys
 from exceptions import NotFoundError
 from models.tool_call import ToolCall
-from services.image_description import image_media_type
-from services.image_fit import fit
-from services.pdf_image import PdfImage, is_pdf
 from services.tmp_storage import new_tmp_path
-from services.video_media import video_media_type
+from services.viewable import Viewable
 
 
 def _image_path(call: ToolCall) -> str:
@@ -71,25 +68,14 @@ class ToolCallsImage(Action):
 
         source = _image_path(call)
         cache = new_tmp_path(f"thumb_{id}.png")
-        fresh = _is_fresh(cache, source)
-        video = video_media_type(source)
-        if video is not None:
-            path, mime = source, video
-        elif is_pdf(source):
-            path = cache if fresh else _served(cache, PdfImage(source).overview())
-            mime = "image/png"
+        viewable = Viewable.of(source)
+        if viewable is None:
+            raise NotFoundError("Not found")
+        if viewable.kind == "image" and _is_fresh(cache, source):
+            path, mime = cache, "image/png"
         else:
-            sniffed = image_media_type(source)
-            if sniffed is None:
-                raise NotFoundError("Not found")
-            if fresh:
-                path, mime = cache, "image/png"
-            else:
-                fitted = fit(source)
-                if fitted == source:
-                    path, mime = source, sniffed
-                else:
-                    path, mime = _served(cache, fitted), "image/png"
+            shown = viewable.fitted()
+            path, mime = (source if shown is viewable else _served(cache, shown.path)), shown.mime
 
         response = send_file(path, mimetype=mime, as_attachment=False)
         response.headers["Content-Security-Policy"] = "sandbox"

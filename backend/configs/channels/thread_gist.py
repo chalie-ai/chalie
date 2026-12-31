@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
+from configs.enums.provider_type import ProviderType
 from services.llm_service import _strip_think_blocks
 from services.processor_config import ProcessorConfig
 
@@ -11,7 +12,7 @@ from services.processor_config import ProcessorConfig
 class ThreadGistConfig(ProcessorConfig):
     """Delegate channel for per-thread gist generation."""
 
-    uses_delegate_provider: ClassVar[bool] = True
+    provider_type: ClassVar[ProviderType] = ProviderType.DELEGATE
     thinking_mode: ClassVar[str] = "none"
     caches_prefix: ClassVar[bool] = False
     title_open: ClassVar[str] = "<title>"

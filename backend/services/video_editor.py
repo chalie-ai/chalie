@@ -22,6 +22,7 @@ from services.tmp_storage import new_tmp_path
 
 _STOP_POLL_S = 0.5
 _EVEN_SCALE = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+_AAC = ["-c:a", "aac"]
 
 
 class VideoEditor:
@@ -32,7 +33,7 @@ class VideoEditor:
         self._stopped = stopped
 
     def trim(self, start: float, end: float) -> str:
-        return self._encode(["-ss", f"{start:.3f}", "-to", f"{end:.3f}"], [], [])
+        return self._encode(["-ss", f"{start:.3f}", "-to", f"{end:.3f}"], [], _AAC)
 
     def lighten(self, fps: int | None, size: int | None, speed: float | None, mute: bool) -> str:
         filters: list[str] = []
@@ -44,98 +45,70 @@ class VideoEditor:
             filters.append(
                 f"scale='if(gte(iw,ih),min(iw,{size}),-2)':'if(gte(iw,ih),-2,min(ih,{size}))'"
             )
-        audio_options: list[str] = []
+        audio = _AAC
         if mute:
-            audio_options = ["-an"]
+            audio = ["-an"]
         elif speed is not None:
-            audio_options = ["-filter:a", self._atempo(speed)]
-        return self._encode([], filters, audio_options)
+            audio = ["-filter:a", self._atempo(speed), *_AAC]
+        return self._encode([], filters, audio)
 
     @staticmethod
     def _atempo(speed: float) -> str:
         factors: list[str] = []
         rest = speed
-        while rest > 2.0 or 0.0 < rest < 0.5:
+        while rest > 2.0 or rest < 0.5:
             factor = 2.0 if rest > 2.0 else 0.5
             factors.append(f"atempo={factor:g}")
             rest /= factor
         factors.append(f"atempo={rest:g}")
         return ",".join(factors)
 
-    def _encode(
-        self,
-        input_options: list[str],
-        video_filters: list[str],
-        audio_options: list[str],
-    ) -> str:
+    def _encode(self, cut: list[str], filters: list[str], audio: list[str]) -> str:
         output = new_tmp_path(f"video_{uuid4().hex[:8]}.mp4")
-        filters = [*video_filters, _EVEN_SCALE]
-        audio: list[str] = audio_options if audio_options == ["-an"] else [
-            *audio_options,
-            "-c:a",
-            "aac",
-        ]
-        with tempfile.NamedTemporaryFile(
-            mode="w+", encoding="utf-8", errors="replace",
-        ) as progress:
-            args = [
-                self._ffmpeg(),
-                "-hide_banner",
-                "-nostdin",
-                "-loglevel",
-                "error",
-                "-y",
-                "-progress",
-                progress.name,
-                *input_options,
-                "-i",
-                self._source,
-                "-map",
-                "0:v:0",
-                "-map",
-                "0:a:0?",
-                "-vf",
-                ",".join(filters),
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                *audio,
-                "-movflags",
-                "+faststart",
-                output,
-            ]
-            with tempfile.TemporaryFile() as stderr:
-                proc = subprocess.Popen(
-                    args,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=stderr,
-                )
-                while True:
-                    try:
-                        proc.wait(timeout=_STOP_POLL_S)
-                        break
-                    except subprocess.TimeoutExpired:
-                        if self._stopped():
-                            proc.kill()
-                            proc.wait()
-                            self._discard(output)
-                            raise RuntimeError("the turn was stopped")
-                code = proc.returncode
-                if code:
-                    stderr.seek(0)
-                    said = stderr.read().decode(errors="replace").strip()
-                    self._discard(output)
-                    raise RuntimeError(said or f"ffmpeg exited with code {code}")
-            progress.seek(0)
-            if self._frames(progress.read()) == 0:
-                self._discard(output)
+        try:
+            report = self._ffmpeg(
+                *cut, "-i", self._source,
+                "-map", "0:v:0", "-map", "0:a:0?",
+                "-vf", ",".join([*filters, _EVEN_SCALE]),
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", *audio,
+                "-movflags", "+faststart", output,
+            )
+            if self._frames(report) == 0:
                 raise NothingEncoded("nothing was encoded")
+        except Exception:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(output)
+            raise
         return output
 
+    def _ffmpeg(self, *options: str) -> str:
+        command = [
+            self._packaged_ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+            "-progress", "pipe:1", *options,
+        ]
+        with tempfile.TemporaryFile() as report, tempfile.TemporaryFile() as errors:
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=report, stderr=errors,
+            )
+            self._wait(process)
+            if process.returncode:
+                errors.seek(0)
+                said = errors.read().decode(errors="replace").strip()
+                raise RuntimeError(said or f"ffmpeg exited with code {process.returncode}")
+            report.seek(0)
+            return report.read().decode(errors="replace")
+
+    def _wait(self, process: subprocess.Popen[bytes]) -> None:
+        while process.poll() is None:
+            if self._stopped():
+                process.kill()
+                process.wait()
+                raise RuntimeError("the turn was stopped")
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=_STOP_POLL_S)
+
     @staticmethod
-    def _ffmpeg() -> str:
+    def _packaged_ffmpeg() -> str:
         exe = imageio_ffmpeg.get_ffmpeg_exe()
         packaged = os.path.join(os.path.dirname(imageio_ffmpeg.__file__), "binaries")
         if os.path.dirname(os.path.realpath(exe)) != os.path.realpath(packaged):
@@ -151,8 +124,3 @@ class VideoEditor:
                 except (IndexError, ValueError):
                     return 0
         return 0
-
-    @staticmethod
-    def _discard(path: str) -> None:
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(path)

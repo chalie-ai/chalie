@@ -8,7 +8,7 @@ from exceptions import (
     NoReadableContent,
     NoTextContent,
     NotAFile,
-    SourceIsImage,
+    SourceIsVisual,
     SystemPathBlocked,
 )
 from services.web_fetch import BROWSER, fetch_page
@@ -86,16 +86,16 @@ class TextReader:
         kind = FileKind.of(resolved)
 
         if kind.kind == "image":
-            raise SourceIsImage(f"That file is an image, not a text file — {ReadAbility.NAME} cannot see images.")
+            raise SourceIsVisual(f"That file is an image, not a text file — {ReadAbility.NAME} cannot see images.")
 
         if kind.kind == "pdf":
-            raise SourceIsImage(
+            raise SourceIsVisual(
                 f"That file is a PDF — {ReadAbility.NAME} cannot read PDFs; "
                 "the vision tool sees them as one tall image."
             )
 
         if kind.kind == "video":
-            raise SourceIsImage(f"That file is a video, not a text file — {ReadAbility.NAME} cannot see videos.")
+            raise SourceIsVisual(f"That file is a video, not a text file — {ReadAbility.NAME} cannot see videos.")
 
         content = extract_text(resolved)
 

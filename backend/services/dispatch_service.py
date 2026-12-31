@@ -36,6 +36,7 @@ class DispatchService:
         self.mp = mp
         self._ordinals: dict[str, int] = {}
         self._previous: tuple[str, str, str] | None = None
+        self.failure: Exception | None = None
 
 
     def dispatch(self, tool_name: str, params: dict[str, object]) -> str:
@@ -238,6 +239,7 @@ class DispatchService:
 
     def _run(self, ability: "Ability", params: dict[str, object], call_id: "int | None") -> ToolResult:
         ability.tool_call_id = call_id
+        self.failure = None
 
         try:
             if ability.PARAMS is None:
@@ -248,6 +250,7 @@ class DispatchService:
                     return built
                 raw = ability.run(built)
         except Exception as exc:  # noqa: BLE001
+            self.failure = exc
             try:
                 if isinstance(exc, VaultLockedError):
                     return ToolResult.err(

@@ -41,6 +41,12 @@ export interface ProviderRole {
   source: string;
 }
 
+export type PinnedRole = 'vision' | 'video' | 'delegate';
+
+function pinnedId(role: ProviderRole): number | null {
+  return role.source === 'explicit' && role.provider ? role.provider.id : null;
+}
+
 export interface ModelInfo {
   id: string;
   display_name: string | null;
@@ -82,40 +88,16 @@ export const providers = {
     return fetchAllPages<CatalogEntry>('/api/providers/catalog');
   },
 
-  async getVision(): Promise<ProviderRole> {
-    const res = await api.get<SingleEnvelope<ProviderRole>>('/api/providers/vision');
-    return res.result;
+  async getPinned(role: PinnedRole): Promise<number | null> {
+    const res = await api.get<SingleEnvelope<ProviderRole>>(`/api/providers/${role}`);
+    return pinnedId(res.result);
   },
 
-  async setVision(providerId: number | null): Promise<ProviderRole> {
-    const res = await api.post<SingleEnvelope<ProviderRole>>('/api/providers/vision', {
+  async setPinned(role: PinnedRole, providerId: number | null): Promise<number | null> {
+    const res = await api.post<SingleEnvelope<ProviderRole>>(`/api/providers/${role}`, {
       provider_id: providerId,
     });
-    return res.result;
-  },
-
-  async getVideo(): Promise<ProviderRole> {
-    const res = await api.get<SingleEnvelope<ProviderRole>>('/api/providers/video');
-    return res.result;
-  },
-
-  async setVideo(providerId: number | null): Promise<ProviderRole> {
-    const res = await api.post<SingleEnvelope<ProviderRole>>('/api/providers/video', {
-      provider_id: providerId,
-    });
-    return res.result;
-  },
-
-  async getDelegate(): Promise<ProviderRole> {
-    const res = await api.get<SingleEnvelope<ProviderRole>>('/api/providers/delegate');
-    return res.result;
-  },
-
-  async setDelegate(providerId: number | null): Promise<ProviderRole> {
-    const res = await api.post<SingleEnvelope<ProviderRole>>('/api/providers/delegate', {
-      provider_id: providerId,
-    });
-    return res.result;
+    return pinnedId(res.result);
   },
 
   async create(input: ProviderInput): Promise<Provider> {

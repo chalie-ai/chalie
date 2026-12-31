@@ -8,15 +8,25 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
+from abilities._image_guard import source_error
 from abilities._result import ToolResult
-from abilities._vision_impl import VisionAgent, VisionNative, VisionNativeWatched, sees_natively, video_worded, watches_video
+from abilities._vision_impl import (
+    UNTRUSTED,
+    VisionAgent,
+    VisionNative,
+    VisionNativeWatched,
+    sees_natively,
+    watches_video,
+)
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.vision_params_bag import VisionParamsBag
+from services.video_media import video_media_type
+from services.viewable import Viewable
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
@@ -36,8 +46,6 @@ def looked_at_video(tool_name: object, params: object) -> bool:
     image = params.get(Keys.image)
     if not isinstance(image, str):
         return False
-    from services.video_media import video_media_type  # noqa: PLC0415
-
     return video_media_type(image) is not None
 
 
@@ -55,6 +63,7 @@ class VisionAbility(Ability[VisionParamsBag]):
     PARAMS: ClassVar[type[ParamBag] | None] = VisionParamsBag
     NAME: ClassVar[str] = "vision"
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.image, Keys.instructions)}
+    UNTRUSTED_CONTENT: ClassVar[dict[str, str]] = UNTRUSTED
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
 
     _impl: VisionNative | VisionAgent
@@ -62,36 +71,29 @@ class VisionAbility(Ability[VisionParamsBag]):
     def __init__(self, mp: "MessageProcessor | None" = None) -> None:
         super().__init__(mp)
         if sees_natively(mp):
-            self._impl = VisionNativeWatched(mp) if watches_video(mp) else VisionNative(mp)
+            self._impl = VisionNativeWatched() if watches_video(mp) else VisionNative()
         else:
-            self._impl = VisionAgent(mp)
-        vars(self)["PARAMS"] = self._impl.PARAMS
+            self._impl = VisionAgent()
         vars(self)["ACTION_REQUIRED"] = self._impl.ACTION_REQUIRED
 
     def get_summary(self) -> str:
-        return self._impl.get_summary()
+        return self._impl.SUMMARY
 
     def get_examples(self) -> list[str]:
-        return self._impl.get_examples()
+        return self._impl.EXAMPLES
 
     def get_search_tooltip(self) -> str:
-        return self._impl.get_search_tooltip()
+        return "read & see image or video contents"
 
     def get_parameters(self) -> dict[str, object]:
-        return self._impl.get_parameters()
-
-    def follow_up(self, tr: ToolResult, action: str | None) -> str:
-        return self._impl.follow_up(tr, action)
+        return self._impl.PARAMETERS
 
     def run(self, params: VisionParamsBag) -> ToolResult:
-        from services.video_media import video_media_type  # noqa: PLC0415
-
-        video = video_media_type(params.image) is not None
-        mp = self.mp
-        native = mp is not None and (mp.video_limit() if video else mp.image_limit()) > 0
-        impl = self._impl
-        if native != isinstance(impl, VisionNative):
-            impl = VisionNative(mp) if native else VisionAgent(mp)
-        impl.tool_call_id = self.tool_call_id
-        result = impl.run(params)
-        return video_worded(result, params.image) if video else result
+        source = Viewable.of(params.image)
+        guarded = source_error(self.mp, params.image, self.NAME, "image", source is not None)
+        if guarded is not None:
+            return guarded
+        source = cast("Viewable", source)
+        native = cast("MessageProcessor", self.mp).file_limit(source.kind) > 0
+        sight = VisionNative() if native else VisionAgent()
+        return sight.look(self, source, params.instructions)

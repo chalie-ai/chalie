@@ -1,69 +1,55 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue';
-import type { Provider } from '../../api/providers';
+import type { PinnedRole, Provider } from '../../api/providers';
 
 const props = defineProps<{
   providers: Provider[];
   selectedId: number | null;
-  visionId: number | null;
-  visionSource: string;
-  videoId: number | null;
-  videoSource: string;
-  delegateId: number | null;
-  delegateSource: string;
+  pinned: Record<PinnedRole, number | null>;
   error: string;
 }>();
 
 const emit = defineEmits<{
   setMain: [value: string];
-  setVision: [value: string];
-  setVideo: [value: string];
-  setDelegate: [value: string];
+  pin: [role: PinnedRole, value: string];
 }>();
 
-const visionCapable = computed(() => props.providers.filter((p) => p.supports_vision));
+const mainValue = computed(() => String(props.selectedId ?? ''));
 
-const visionSelectValue = computed(() => {
-  if (props.visionSource === 'explicit' && props.visionId != null) {
-    const p = props.providers.find((x) => x.id === props.visionId);
-    if (p?.supports_vision) return String(p.id);
-  }
-  return '';
-});
+const rows = computed(() => [
+  pinnedRow(
+    'vision',
+    'Vision',
+    'Looks at images. Only providers that passed the image check are listed.',
+    props.providers.filter((p) => p.supports_vision),
+  ),
+  pinnedRow(
+    'video',
+    'Video',
+    'Watches videos. Only providers that passed the video check are listed.',
+    props.providers.filter((p) => p.video_limit > 0),
+  ),
+  pinnedRow('delegate', 'Delegate', 'Every subagent runs on this provider.', props.providers),
+]);
 
-const videoCapable = computed(() => props.providers.filter((p) => p.video_limit > 0));
+function pinnedRow(role: PinnedRole, name: string, purpose: string, choices: Provider[]) {
+  const chosen = choices.find((p) => p.id === props.pinned[role]);
+  return { role, name, purpose, choices, value: String(chosen?.id ?? '') };
+}
 
-const videoSelectValue = computed(() => {
-  if (props.videoSource === 'explicit' && props.videoId != null) {
-    const p = props.providers.find((x) => x.id === props.videoId);
-    if (p && p.video_limit > 0) return String(p.id);
-  }
-  return '';
-});
-
-const delegateSelectValue = computed(() =>
-  props.delegateSource === 'explicit' && props.delegateId != null ? String(props.delegateId) : '',
-);
-
-const mainSelectValue = computed(() =>
-  props.selectedId != null ? String(props.selectedId) : '',
-);
-
-const roleSelectValues: Record<'main' | 'vision' | 'video' | 'delegate', () => string> = {
-  main: () => mainSelectValue.value,
-  vision: () => visionSelectValue.value,
-  video: () => videoSelectValue.value,
-  delegate: () => delegateSelectValue.value,
-};
-
-function onRoleChange(event: Event, kind: 'main' | 'vision' | 'video' | 'delegate'): void {
+function onMain(event: Event): void {
   const el = event.target as HTMLSelectElement;
-  if (kind === 'main') emit('setMain', el.value);
-  else if (kind === 'vision') emit('setVision', el.value);
-  else if (kind === 'video') emit('setVideo', el.value);
-  else emit('setDelegate', el.value);
+  emit('setMain', el.value);
   void nextTick(() => {
-    el.value = roleSelectValues[kind]();
+    el.value = mainValue.value;
+  });
+}
+
+function onPin(event: Event, role: PinnedRole): void {
+  const el = event.target as HTMLSelectElement;
+  emit('pin', role, el.value);
+  void nextTick(() => {
+    el.value = rows.value.find((row) => row.role === role)?.value ?? '';
   });
 }
 </script>
@@ -74,49 +60,17 @@ function onRoleChange(event: Event, kind: 'main' | 'vision' | 'video' | 'delegat
     <div class="pv-role-row">
       <div class="pv-role-name">Main</div>
       <div class="pv-role-sub">Answers your chats.</div>
-      <select
-        aria-label="Main provider"
-        :value="mainSelectValue"
-        @change="onRoleChange($event, 'main')"
-      >
+      <select aria-label="Main provider" :value="mainValue" @change="onMain">
         <option v-if="selectedId == null" value="" disabled>Select a provider</option>
         <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
       </select>
     </div>
-    <div class="pv-role-row">
-      <div class="pv-role-name">Vision</div>
-      <div class="pv-role-sub">Looks at images. Only providers that passed the image check are listed.</div>
-      <select
-        aria-label="Vision provider"
-        :value="visionSelectValue"
-        @change="onRoleChange($event, 'vision')"
-      >
+    <div v-for="row in rows" :key="row.role" class="pv-role-row">
+      <div class="pv-role-name">{{ row.name }}</div>
+      <div class="pv-role-sub">{{ row.purpose }}</div>
+      <select :aria-label="`${row.name} provider`" :value="row.value" @change="onPin($event, row.role)">
         <option value="">Use main provider</option>
-        <option v-for="p in visionCapable" :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select>
-    </div>
-    <div class="pv-role-row">
-      <div class="pv-role-name">Video</div>
-      <div class="pv-role-sub">Watches videos. Only providers that passed the video check are listed.</div>
-      <select
-        aria-label="Video provider"
-        :value="videoSelectValue"
-        @change="onRoleChange($event, 'video')"
-      >
-        <option value="">Use main provider</option>
-        <option v-for="p in videoCapable" :key="p.id" :value="p.id">{{ p.name }}</option>
-      </select>
-    </div>
-    <div class="pv-role-row">
-      <div class="pv-role-name">Delegate</div>
-      <div class="pv-role-sub">Every subagent runs on this provider.</div>
-      <select
-        aria-label="Delegate provider"
-        :value="delegateSelectValue"
-        @change="onRoleChange($event, 'delegate')"
-      >
-        <option value="">Use main provider</option>
-        <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
+        <option v-for="p in row.choices" :key="p.id" :value="p.id">{{ p.name }}</option>
       </select>
     </div>
   </div>

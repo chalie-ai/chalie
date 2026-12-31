@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 _NOUN: dict[str, str] = {"image": "an image", "video": "a video"}
 
 
-def _source_error(
+def source_error(
     mp: "MessageProcessor | None", path: str, tool: str, kind: str, readable: bool,
 ) -> ToolResult | None:
     if not os.path.isfile(path):
@@ -51,14 +51,14 @@ def image_source_error(
     readable = os.path.isfile(path) and (
         (pdf_ok and is_pdf(path)) or image_media_type(path) is not None
     )
-    return _source_error(mp, path, tool, "image", readable)
+    return source_error(mp, path, tool, "image", readable)
 
 
 def video_source_error(mp: "MessageProcessor | None", path: str, tool: str) -> ToolResult | None:
     from services.video_media import video_media_type  # noqa: PLC0415
 
     readable = os.path.isfile(path) and video_media_type(path) is not None
-    return _source_error(mp, path, tool, "video", readable)
+    return source_error(mp, path, tool, "video", readable)
 
 
 def saved_then_viewed(mp: "MessageProcessor", saved: str, path: str, ask: str) -> ToolResult:

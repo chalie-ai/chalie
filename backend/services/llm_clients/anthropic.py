@@ -26,6 +26,7 @@ from exceptions import (
     RateLimitError,
     VideoNotAccepted,
 )
+from services.llm_clients import media
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
@@ -67,15 +68,13 @@ def _assistant_tool_block(msg: "_Msg") -> "_Msg":
 
 def _image_block(
     msg: "_Msg",
-    video_block: Callable[["_Msg"], "_Msg"] | None = None,
+    video_block: Callable[["_Msg"], "_Msg"],
 ) -> "_Msg":
     blocks: "list[_Msg]" = []
     if msg.get('content'):
         blocks.append({"type": "text", "text": msg['content']})
     for img in cast("list[_Msg]", msg.get('images') or []):
-        if str(img['mime_type']).startswith('video/'):
-            if video_block is None:
-                raise VideoNotAccepted()
+        if media.is_video(img):
             blocks.append(video_block(img))
         else:
             blocks.append({
@@ -90,8 +89,7 @@ def _image_block(
 
 
 def _anthropic_convert_messages(
-    messages: "list[_Msg]", platform: str = 'anthropic',
-    video_block: Callable[["_Msg"], "_Msg"] | None = None,
+    messages: "list[_Msg]", platform: str, video_block: Callable[["_Msg"], "_Msg"],
 ) -> "list[_Msg]":
     result: "list[_Msg]" = []
     i = 0

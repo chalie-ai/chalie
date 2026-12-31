@@ -11,12 +11,13 @@ from __future__ import annotations
 from typing import ClassVar
 
 from configs.channels.vision import VisionConfig
+from configs.enums.provider_type import ProviderType
 
 
 class VideoConfig(VisionConfig):
     """Single-shot, no-tools video description via the video provider."""
 
-    uses_video_provider: ClassVar[bool] = True
+    provider_type: ClassVar[ProviderType] = ProviderType.VIDEO
 
     @property
     def system_prompt(self) -> str:

@@ -43,14 +43,10 @@ const MAX_ZOOM = 5;
 const zoom = ref({ scale: 1, x: 0, y: 0 });
 const pointers = new Map<number, { x: number; y: number }>();
 
-const fitBox = computed(() =>
-  props.fill && ratio.value
-    ? { width: `min(${props.maxW}, calc(${props.maxH} * ${ratio.value}))` }
-    : { maxWidth: props.maxW, maxHeight: props.maxH },
-);
-
 const fitStyle = computed(() => ({
-  ...fitBox.value,
+  ...(props.fill && ratio.value
+    ? { width: `min(${props.maxW}, calc(${props.maxH} * ${ratio.value}))` }
+    : { maxWidth: props.maxW, maxHeight: props.maxH }),
   transform: `translate(${zoom.value.x}px, ${zoom.value.y}px) scale(${zoom.value.scale})`,
 }));
 

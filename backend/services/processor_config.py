@@ -13,6 +13,8 @@ from abc import ABC
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
+from configs.enums.provider_type import ProviderType
+
 if TYPE_CHECKING:
     from configs.enums.config_type import ConfigTypeEnum
     from configs.enums.policy_channel import PolicyChannel
@@ -26,9 +28,7 @@ class ProcessorConfig(ABC):
     RENDERS_CARDS: ClassVar[bool] = False
     BROADCASTS_STATE: ClassVar[bool] = False
     thinking_mode: ClassVar[str | None] = None
-    uses_vision_provider: ClassVar[bool] = False
-    uses_video_provider: ClassVar[bool] = False
-    uses_delegate_provider: ClassVar[bool] = False
+    provider_type: ClassVar[ProviderType] = ProviderType.CHAT
     caches_prefix: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = False
     re_ask_limit: ClassVar[int] = 0

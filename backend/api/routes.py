@@ -31,11 +31,9 @@ from .actions.profile.password import ProfilePasswordAction
 from .actions.providers.api_key import ProviderApiKey
 from .actions.providers.available import ProviderAvailableAction
 from .actions.providers.catalog import ProviderCatalog
-from .actions.providers.delegate import ProviderDelegate
 from .actions.providers.list_models import ProviderListModels
+from .actions.providers.role import ProviderRoleAction
 from .actions.providers.selected import ProviderSelected
-from .actions.providers.video import ProviderVideo
-from .actions.providers.vision import ProviderVision
 from .actions.scheduler.turns import SchedulerTurns
 from .actions.settings.auto_archive import AutoArchiveAction
 from .actions.settings.personality import PersonalityAction
@@ -129,11 +127,11 @@ ROUTES: tuple[Endpoint, ...] = (
     ProviderApiKey("providers", "api-key"),
     ProviderAvailableAction("providers", "available"),
     ProviderCatalog("providers", "catalog"),
-    ProviderDelegate("providers", "delegate"),
+    ProviderRoleAction("providers", "delegate"),
     ProviderListModels("providers", "list-models"),
     ProviderSelected("providers", "selected"),
-    ProviderVideo("providers", "video"),
-    ProviderVision("providers", "vision"),
+    ProviderRoleAction("providers", "video"),
+    ProviderRoleAction("providers", "vision"),
 
     Scheduler("scheduler"),
     SchedulerTurns("scheduler", "turns"),

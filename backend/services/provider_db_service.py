@@ -1,7 +1,8 @@
 import logging
 import time
-from typing import Dict, Optional, List, cast
+from typing import Callable, Dict, NamedTuple, Optional, List, cast
 
+from configs.enums.provider_type import ProviderType
 from exceptions import EndpointError, ProviderError, VaultLockedError
 from models.provider import Provider as ProviderModel
 from models.setting import Setting
@@ -37,6 +38,30 @@ def effective_image_limit(row: Dict[str, object]) -> int:
 
 def effective_video_limit(row: Dict[str, object]) -> int:
     return cast(int, row.get("video_limit") or 0)
+
+
+class ProviderRole(NamedTuple):
+    """A job a provider can be pinned to; the main provider does it when none is."""
+
+    setting: str
+    purpose: str
+    can_serve: Callable[[Dict[str, object]], bool]
+
+
+PROVIDER_ROLES = {
+    ProviderType.VISION: ProviderRole(
+        'vision_provider_id', 'image understanding', lambda row: bool(row.get('supports_vision')),
+    ),
+    ProviderType.VIDEO: ProviderRole(
+        'video_provider_id', 'video understanding', lambda row: effective_video_limit(row) > 0,
+    ),
+    ProviderType.DELEGATE: ProviderRole(
+        'delegate_provider_id', 'subagent (delegate) turns', lambda row: True,
+    ),
+}
+
+
+_NO_SIGHT: Dict[str, object] = {'supports_vision': 0, 'image_limit': 0, 'video_limit': 0}
 
 
 class ProviderDbService:
@@ -144,6 +169,27 @@ class ProviderDbService:
         if not outcome.success:
             raise EndpointError(outcome.error or "Provider connection check failed")
 
+    def _probe_sight(
+        self, platform: str, model: object, host: object, api_key: object, name: object,
+    ) -> Dict[str, object]:
+        if platform == 'codex_cli' or (self._requires_key(platform) and not api_key):
+            logger.warning(
+                "[Provider] Skipping vision probe for '%s' — %s",
+                safe(name),
+                "codex_cli is chat-only" if platform == 'codex_cli' else "no api_key available",
+            )
+            return _NO_SIGHT
+        from services.vision_probe import probe_image_limit, probe_provider, probe_video_limit
+        config: Dict[str, object] = {
+            'platform': platform, 'model': model, 'api_key': api_key, 'host': host, 'name': name,
+        }
+        sees = probe_provider(config)
+        return {
+            'supports_vision': int(sees),
+            'image_limit': probe_image_limit(config) if sees else 0,
+            'video_limit': probe_video_limit(config),
+        }
+
     def create_provider(self, data: Dict[str, object]) -> Optional[Dict[str, object]]:
         default_model = data.get("model")
         if not isinstance(default_model, str) or not default_model:
@@ -159,30 +205,9 @@ class ProviderDbService:
         )
         encrypted_key = self._seal_api_key(api_key_val) if api_key_val else None
 
-        vision: int
-        image_limit: Optional[int]
-        video_limit: int
-        if platform == 'codex_cli' or (self._requires_key(platform) and not api_key_val):
-            logger.warning(
-                "[Provider] Skipping vision probe on create for '%s' — "
-                "%s",
-                safe(data.get('name')),
-                "codex_cli is chat-only" if platform == 'codex_cli' else "no api_key available",
-            )
-            vision, image_limit, video_limit = 0, 0, 0
-        else:
-            from services.vision_probe import probe_image_limit, probe_provider, probe_video_limit
-            probe_config = {
-                'platform': data.get('platform', ''),
-                'model': default_model,
-                'api_key': api_key_val,
-                'host': data.get('host'),
-                'name': data.get('name'),
-            }
-            quality = probe_provider(probe_config)
-            vision = 1 if quality else 0
-            image_limit = probe_image_limit(probe_config) if quality else 0
-            video_limit = probe_video_limit(probe_config)
+        sight = self._probe_sight(
+            platform, default_model, data.get("host"), api_key_val, data.get("name"),
+        )
 
         context_window = data.get("context_window")
         if context_window is not None:
@@ -202,10 +227,8 @@ class ProviderDbService:
                 api_key=encrypted_key,
                 dimensions=data.get("dimensions"),
                 timeout=data.get("timeout", 120),
-                supports_vision=vision,
-                image_limit=image_limit,
-                video_limit=video_limit,
                 context_window=context_window,
+                **sight,
             ).save()
         new_id = provider.id
         if self.get_selected_provider() is None:
@@ -246,29 +269,9 @@ class ProviderDbService:
                     eff_platform, cast(str, eff_model),
                     cast(Optional[str], eff_host), cast(Optional[str], eff_api_key),
                 )
-                if eff_platform == 'codex_cli':
-                    updates["supports_vision"] = 0
-                    updates["image_limit"] = 0
-                    updates["video_limit"] = 0
-                elif self._requires_key(eff_platform) and not eff_api_key:
-                    logger.warning(
-                        "[Provider] Skipping vision re-probe for id=%s — no api_key available",
-                        provider_id,
-                    )
-                    updates["supports_vision"] = 0
-                    updates["image_limit"] = 0
-                    updates["video_limit"] = 0
-                else:
-                    from services.vision_probe import probe_image_limit, probe_provider, probe_video_limit
-                    probe_config = {
-                        'platform': eff_platform, 'model': eff_model,
-                        'api_key': eff_api_key, 'host': eff_host,
-                        'name': current.get('name'),
-                    }
-                    quality = probe_provider(probe_config)
-                    updates["supports_vision"] = 1 if quality else 0
-                    updates["image_limit"] = probe_image_limit(probe_config) if quality else 0
-                    updates["video_limit"] = probe_video_limit(probe_config)
+                updates.update(self._probe_sight(
+                    eff_platform, eff_model, eff_host, eff_api_key, current.get('name'),
+                ))
 
                 if "context_window" not in data:
                     probed = self._probe_context_window(
@@ -278,9 +281,7 @@ class ProviderDbService:
                     if probed is not None:
                         updates["context_window"] = probed
             elif eff_platform == 'codex_cli':
-                updates["supports_vision"] = 0
-                updates["image_limit"] = 0
-                updates["video_limit"] = 0
+                updates.update(_NO_SIGHT)
 
         if "api_key" in data:
             if data["api_key"] is None:
@@ -380,53 +381,29 @@ class ProviderDbService:
             return MAX_CONTEXT_WINDOW
         return value
 
-    def _provider_roles(self, provider_id: int) -> List[str]:
-        role_by_key = {
-            'selected_provider_id': 'main',
-            'vision_provider_id': 'vision',
-            'video_provider_id': 'video',
-            'delegate_provider_id': 'delegate',
-        }
-        rows = Setting.filter_in(
-            "key",
-            ['selected_provider_id', 'vision_provider_id', 'video_provider_id', 'delegate_provider_id'],
-        ).select("key", "value")
-        assigned = set()
-        for row in rows:
-            key = cast(str, row["key"])
-            value = cast(str, row["value"])
-            if not value:
-                continue
-            try:
-                if int(value) == provider_id:
-                    assigned.add(role_by_key[key])
-            except (ValueError, TypeError):
-                logger.warning(
-                    "Ignoring non-numeric %s settings value %s while resolving "
-                    "provider roles", key, safe(value)
-                )
-                continue
-        return [role for role in ('main', 'vision', 'video', 'delegate') if role in assigned]
+    def _is_in_use(self, provider_id: int) -> bool:
+        keys = ['selected_provider_id', *(role.setting for role in PROVIDER_ROLES.values())]
+        return any(Setting.get_value(key) == str(provider_id) for key in keys)
 
     def delete_provider(self, provider_id: int) -> bool:
         from models.account_provider import AccountProvider  # noqa: PLC0415
 
-        if self._provider_roles(provider_id):
+        if self._is_in_use(provider_id):
             raise ValueError(PROVIDER_IN_USE_MSG)
         with Database.transaction():
             AccountProvider.filter("provider_id", provider_id).delete()
             ProviderModel.filter("id", provider_id).delete()
         return True
 
-    def get_selected_provider(self) -> Optional[Dict[str, object]]:
-        value = Setting.get_value('selected_provider_id')
-        if not value:
-            return None
+    def _pinned_provider(self, setting: str) -> Optional[Dict[str, object]]:
+        value = Setting.get_value(setting)
         try:
-            provider_id = int(value)
-            return self.get_provider_by_id(provider_id)
-        except (ValueError, TypeError):
+            return self.get_provider_by_id(int(value)) if value else None
+        except ValueError:
             return None
+
+    def get_selected_provider(self) -> Optional[Dict[str, object]]:
+        return self._pinned_provider('selected_provider_id')
 
     def set_selected_provider(self, provider_id: int) -> None:
         with Database.transaction():
@@ -441,31 +418,33 @@ class ProviderDbService:
 
         return platform_requires_key(platform)
 
-    def _resolve_vision_provider(self) -> tuple[Optional[Dict[str, object]], str]:
-        value = Setting.get_value('vision_provider_id')
-        if value:
-            try:
-                pid = int(value)
-                provider = self.get_provider_by_id(pid)
-                if provider and provider.get('supports_vision'):
-                    return provider, 'explicit'
-            except (ValueError, TypeError):
-                pass
+    def role_provider_status(self, role: ProviderType) -> tuple[Optional[Dict[str, object]], str]:
+        setting, _, can_serve = PROVIDER_ROLES[role]
+        pinned = self._pinned_provider(setting)
+        if pinned and can_serve(pinned):
+            return pinned, 'explicit'
         selected = self.get_selected_provider()
-        if selected and selected.get('supports_vision'):
+        if selected and can_serve(selected):
             return selected, 'auto'
         return None, 'none'
 
-    def get_vision_provider(self) -> Optional[Dict[str, object]]:
-        provider, _ = self._resolve_vision_provider()
-        return provider
+    def role_provider(self, role: ProviderType) -> Optional[Dict[str, object]]:
+        return self.role_provider_status(role)[0]
 
-    def get_vision_provider_status(self) -> Dict[str, object]:
-        provider, source = self._resolve_vision_provider()
-        return {'provider': provider, 'source': source}
+    def set_role_provider(self, role: ProviderType, provider_id: Optional[int]) -> None:
+        setting, purpose, _ = PROVIDER_ROLES[role]
+        with Database.transaction():
+            if provider_id is None:
+                Setting.delete_key(setting)
+            else:
+                Setting.set(
+                    setting, str(provider_id), 'int', f'ID of the provider used for {purpose}',
+                )
 
-    def seeing_vision_provider(self) -> Optional[Dict[str, object]]:
-        provider = self.get_vision_provider()
+    def provider_seeing(self, kind: str) -> Optional[Dict[str, object]]:
+        if kind == "video":
+            return self.role_provider(ProviderType.VIDEO)
+        provider = self.role_provider(ProviderType.VISION)
         if provider is None or effective_image_limit(provider) <= 0:
             return None
         return provider
@@ -474,81 +453,5 @@ class ProviderDbService:
         limit = effective_image_limit(row)
         if limit > 0:
             return limit
-        vision = self.seeing_vision_provider()
+        vision = self.provider_seeing("image")
         return effective_image_limit(vision) if vision is not None else 0
-
-    def set_vision_provider(self, provider_id: Optional[int]) -> None:
-        with Database.transaction():
-            if provider_id is None:
-                Setting.delete_key('vision_provider_id')
-            else:
-                Setting.set(
-                    'vision_provider_id', str(provider_id), 'int',
-                    'ID of the provider used for image understanding',
-                )
-
-    def _resolve_video_provider(self) -> tuple[Optional[Dict[str, object]], str]:
-        value = Setting.get_value('video_provider_id')
-        if value:
-            try:
-                pid = int(value)
-                provider = self.get_provider_by_id(pid)
-                if provider and effective_video_limit(provider) > 0:
-                    return provider, 'explicit'
-            except (ValueError, TypeError):
-                pass
-        selected = self.get_selected_provider()
-        if selected and effective_video_limit(selected) > 0:
-            return selected, 'auto'
-        return None, 'none'
-
-    def get_video_provider(self) -> Optional[Dict[str, object]]:
-        provider, _ = self._resolve_video_provider()
-        return provider
-
-    def get_video_provider_status(self) -> Dict[str, object]:
-        provider, source = self._resolve_video_provider()
-        return {'provider': provider, 'source': source}
-
-    def set_video_provider(self, provider_id: Optional[int]) -> None:
-        with Database.transaction():
-            if provider_id is None:
-                Setting.delete_key('video_provider_id')
-            else:
-                Setting.set(
-                    'video_provider_id', str(provider_id), 'int',
-                    'ID of the provider used for video understanding',
-                )
-
-    def _resolve_delegate_provider(self) -> tuple[Optional[Dict[str, object]], str]:
-        value = Setting.get_value('delegate_provider_id')
-        if value:
-            try:
-                pid = int(value)
-                provider = self.get_provider_by_id(pid)
-                if provider:
-                    return provider, 'explicit'
-            except (ValueError, TypeError):
-                pass
-        selected = self.get_selected_provider()
-        if selected:
-            return selected, 'auto'
-        return None, 'none'
-
-    def get_delegate_provider(self) -> Optional[Dict[str, object]]:
-        provider, _ = self._resolve_delegate_provider()
-        return provider
-
-    def get_delegate_provider_status(self) -> Dict[str, object]:
-        provider, source = self._resolve_delegate_provider()
-        return {'provider': provider, 'source': source}
-
-    def set_delegate_provider(self, provider_id: Optional[int]) -> None:
-        with Database.transaction():
-            if provider_id is None:
-                Setting.delete_key('delegate_provider_id')
-            else:
-                Setting.set(
-                    'delegate_provider_id', str(provider_id), 'int',
-                    'ID of the provider used for subagent (delegate) turns',
-                )

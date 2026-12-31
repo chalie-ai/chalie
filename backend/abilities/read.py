@@ -13,7 +13,7 @@ from exceptions import (
     NoTextContent,
     NotAFile,
     NotText,
-    SourceIsImage,
+    SourceIsVisual,
     SystemPathBlocked,
 )
 from services.text_reader import TextReader
@@ -115,7 +115,7 @@ class ReadAbility(Ability[ReadParamsBag]):
             return ToolResult.err(str(e), code="not-a-file", source=source)
         except PermissionError as e:
             return ToolResult.err(str(e), code="no-read-permission", source=source)
-        except SourceIsImage as e:
+        except SourceIsVisual as e:
             from abilities.vision import VisionAbility  # noqa: PLC0415
 
             return ToolResult.err(

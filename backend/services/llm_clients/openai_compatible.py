@@ -4,7 +4,8 @@ import hashlib
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Callable, ClassVar, IO, NamedTuple, Optional, Sequence, TypeAlias, cast
+from typing import TYPE_CHECKING, Callable, ClassVar, NamedTuple, Optional, Sequence, TypeAlias, cast
+from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -34,7 +35,6 @@ from exceptions import (
     ContextLimit,
     ProviderResponseError,
     RateLimitError,
-    VideoNotAccepted,
 )
 from services.llm_clients import media
 from services.llm_clients.context_window import DEFAULT_WINDOW
@@ -69,6 +69,7 @@ _COMPLETION_USAGE: TypeAlias = "_openai_mod.types.CompletionUsage"
 class VideoUpload(NamedTuple):
     purpose: str
     scheme: str
+    inline_path: str
 
 
 def _as_dict(entry: object) -> dict[str, object]:
@@ -136,15 +137,13 @@ def _openai_assistant_message(msg: "_Msg") -> "_Msg":
 def _openai_image_parts(
     msg: "_Msg",
     images: "list[_Msg]",
-    video_block: Callable[["_Msg"], "_Msg"] | None = None,
+    video_block: Callable[["_Msg"], "_Msg"],
 ) -> "list[_Msg]":
     parts: "list[_Msg]" = []
     if msg.get('content'):
         parts.append({"type": "text", "text": msg['content']})
     for img in images:
-        if str(img['mime_type']).startswith('video/'):
-            if video_block is None:
-                raise VideoNotAccepted()
+        if media.is_video(img):
             parts.append(video_block(img))
         else:
             parts.append({
@@ -156,7 +155,7 @@ def _openai_image_parts(
 
 def _openai_convert_message(
     msg: "_Msg",
-    video_block: Callable[["_Msg"], "_Msg"] | None = None,
+    video_block: Callable[["_Msg"], "_Msg"],
 ) -> "_Msg":
     native = native_message(msg, 'openai')
     if native is not None:
@@ -177,7 +176,7 @@ def _openai_convert_message(
 
 def _openai_convert_messages(
     messages: "list[_Msg]",
-    video_block: Callable[["_Msg"], "_Msg"] | None = None,
+    video_block: Callable[["_Msg"], "_Msg"],
 ) -> "list[_Msg]":
     return [_openai_convert_message(msg, video_block) for msg in messages]
 
@@ -229,6 +228,8 @@ class OpenAICompatibleClient(ProviderClient):
     DROPPED_MESSAGE_FIELDS: ClassVar[tuple[str, ...]] = ()
 
     REASONING_EFFORTS: ClassVar[dict[ThinkingLevel, str]] = OPENAI_REASONING_EFFORTS
+
+    VIDEO_UPLOAD: ClassVar[VideoUpload | None] = None
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = (
         'max_model_len',
@@ -301,28 +302,23 @@ class OpenAICompatibleClient(ProviderClient):
             )
         return effort
 
-    def _video_upload(self) -> VideoUpload | None:
-        return None
-
     def _video_block(self, img: "_Msg") -> "_Msg":
-        mime = cast(str, img['mime_type'])
-        upload = self._video_upload()
-        if upload is None:
-            return {
-                "type": "video_url",
-                "video_url": {"url": f"data:{mime};base64,{media.encoded(img)}"},
-            }
-        return {"type": "video_url", "video_url": {"url": self._upload_video(img, mime, upload)}}
+        upload = self.VIDEO_UPLOAD
+        host = str(self._config.get('host') or self.DEFAULT_BASE_URL)
+        if upload is None or urlparse(host).path.startswith(upload.inline_path):
+            url = media.video_data_url(img)
+        else:
+            url = self._upload_video(img, upload)
+        return {"type": "video_url", "video_url": {"url": url}}
 
-    def _upload_video(self, img: "_Msg", mime: str, upload: VideoUpload) -> str:
+    def _upload_video(self, img: "_Msg", upload: VideoUpload) -> str:
         import openai as openai_mod  # noqa: PLC0415
 
-        handle = cast(IO[bytes], img['file'])
-        handle.seek(0)
+        name, video = media.video_file(img)
         try:
             with self._get_client() as client:
                 uploaded = client.files.create(
-                    file=(media.upload_name(img), handle, mime),
+                    file=(name, video, cast(str, img['mime_type'])),
                     purpose=cast("_FilePurpose", upload.purpose),
                 )
         except openai_mod.APIError as exc:

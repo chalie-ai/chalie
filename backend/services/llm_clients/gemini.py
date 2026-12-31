@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from functools import partial
 from typing import TYPE_CHECKING, ClassVar, Optional, cast
 from uuid import uuid4
 
@@ -478,17 +479,16 @@ class GeminiClient(ProviderClient):
 
         return False, None, None
 
-    def _upload_video(self, client: "_GenaiClient", img: dict[str, object], files: list["_GenaiFile"]) -> dict[str, object]:
+    def _upload_video(self, client: "_GenaiClient", img: dict[str, object]) -> dict[str, object]:
         mime = cast(str, img['mime_type'])
-        handle = cast("IO[bytes]", img['file'])
-        handle.seek(0)
+        _, video = media.video_file(img)
         try:
-            file = client.files.upload(file=handle, config={"mime_type": mime})
+            file = client.files.upload(file=video, config={"mime_type": mime})
         except Exception as exc:
             self._classify_and_raise(exc, {})
             raise
         self._uploads.add(file.name)
-        files.append(file)
+        self._await_file(client, file)
         return {"file_data": {"file_uri": file.uri, "mime_type": mime}}
 
     def _await_file(self, client: "_GenaiClient", file: "_GenaiFile") -> None:
@@ -537,12 +537,7 @@ class GeminiClient(ProviderClient):
 
         with self._uploads, httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
             client = self._get_client(genai, http)
-            files: list["_GenaiFile"] = []
-            contents = _gemini_convert_messages(
-                dto.messages, lambda img: self._upload_video(client, img, files),
-            )
-            for file in files:
-                self._await_file(client, file)
+            contents = _gemini_convert_messages(dto.messages, partial(self._upload_video, client))
             gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
             response = self._generate_with_fallback(client, genai, contents, gen_cfg)
         latency_ms = int((time.time() - start) * 1000)

@@ -149,30 +149,37 @@ def _first_integer(reply: Optional[str]) -> Optional[int]:
     return int(token) if token.isdigit() else _NUMBER_WORDS[token.lower()]
 
 
+def _counts_right(
+    config: Dict[str, object], payloads: List[Dict[str, object]], prompt: str, label: str,
+) -> Optional[bool]:
+    from services import vision_service
+
+    try:
+        reply = vision_service.send_images_with_config(config, payloads, prompt)
+    except Exception as exc:
+        logger.warning("[VisionProbe] %s=%d raised: %s", label, len(payloads), safe(str(exc)))
+        return None
+    right = _first_integer(reply) == len(payloads)
+    logger.info(
+        "[VisionProbe] %s=%d answer=%r pass=%s",
+        label, len(payloads), safe((reply or '')[:80]), right,
+    )
+    return right
+
+
 def probe_image_limit(provider: Dict[str, object]) -> Optional[int]:
     try:
         from services import vision_service
 
         config = vision_service.build_vision_config(provider)
-        name = safe(provider.get('name'))
         images = _solid_colour_images()
         for count in range(len(images), 0, -1):
-            try:
-                reply = vision_service.send_images_with_config(
-                    config, images[:count], _IMAGE_COUNT_PROMPT,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "[VisionProbe] name=%s images=%d raised: %s",
-                    name, count, safe(str(exc)),
-                )
-                return None
-            passed = _first_integer(reply) == count
-            logger.info(
-                "[VisionProbe] name=%s images=%d answer=%r pass=%s",
-                name, count, safe((reply or '')[:80]), passed,
+            right = _counts_right(
+                config, images[:count], _IMAGE_COUNT_PROMPT, f"name={safe(provider.get('name'))} images",
             )
-            if passed:
+            if right is None:
+                return None
+            if right:
                 return count
         return 0
     except Exception as exc:
@@ -216,22 +223,7 @@ def probe_video_limit(provider: Dict[str, object]) -> int:
         if not quality:
             return 0
         for count in (5, 4, 3, 2):
-            try:
-                reply = vision_service.send_images_with_config(
-                    config, [clip] * count, _VIDEO_COUNT_PROMPT,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "[VisionProbe] name=%s videos=%d raised: %s",
-                    name, count, safe(str(exc)),
-                )
-                continue
-            passed = _first_integer(reply) == count
-            logger.info(
-                "[VisionProbe] name=%s videos=%d answer=%r pass=%s",
-                name, count, safe((reply or '')[:80]), passed,
-            )
-            if passed:
+            if _counts_right(config, [clip] * count, _VIDEO_COUNT_PROMPT, f"name={name} videos"):
                 return count
         return 1
     except Exception as exc:

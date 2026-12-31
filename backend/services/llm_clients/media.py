@@ -6,10 +6,10 @@ from typing import IO, cast
 
 
 def from_path(path: str, mime_type: str) -> dict[str, object]:
-    if mime_type.startswith("video/"):
+    if _is_video_type(mime_type):
         return {"file": open(path, "rb"), "mime_type": mime_type}
-    with open(path, "rb") as fh:
-        return {"data": base64.b64encode(fh.read()).decode(), "mime_type": mime_type}
+    with open(path, "rb") as image:
+        return from_bytes(image.read(), mime_type)
 
 
 def from_bytes(data: bytes, mime_type: str) -> dict[str, object]:
@@ -17,15 +17,19 @@ def from_bytes(data: bytes, mime_type: str) -> dict[str, object]:
 
 
 def is_video(payload: dict[str, object]) -> bool:
-    return str(payload.get("mime_type", "")).startswith("video/")
+    return _is_video_type(str(payload["mime_type"]))
 
 
-def encoded(payload: dict[str, object]) -> str:
-    handle = cast(IO[bytes], payload["file"])
-    handle.seek(0)
-    return base64.b64encode(handle.read()).decode()
+def _is_video_type(mime_type: str) -> bool:
+    return mime_type.startswith("video/")
 
 
-def upload_name(payload: dict[str, object]) -> str:
-    handle = cast(IO[bytes], payload["file"])
-    return "video" + os.path.splitext(str(getattr(handle, "name", "")))[1]
+def video_data_url(payload: dict[str, object]) -> str:
+    _, video = video_file(payload)
+    return f"data:{payload['mime_type']};base64,{base64.b64encode(video.read()).decode()}"
+
+
+def video_file(payload: dict[str, object]) -> tuple[str, IO[bytes]]:
+    video = cast("IO[bytes]", payload["file"])
+    video.seek(0)
+    return "video" + os.path.splitext(video.name)[1], video

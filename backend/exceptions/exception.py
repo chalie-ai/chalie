@@ -38,6 +38,9 @@ class ConflictError(EndpointError):
 class ProviderError(ChalieException):
     """Base for all provider communication errors."""
 
+    def rejected(self, *, new_file: bool) -> bool:
+        return False
+
 
 class ContextLimit(ProviderError):
 
@@ -50,6 +53,9 @@ class ContextLimit(ProviderError):
         self.measured = measured
         self.provider = provider
         self.model = model
+
+    def rejected(self, *, new_file: bool) -> bool:
+        return True
 
 
 _REJECTED_STATUSES = frozenset({413, 415})
@@ -81,19 +87,10 @@ class RateLimitError(ProviderResponseError):
         super().__init__(message, response_code=429, provider=provider, retry_after_s=retry_after_s)
 
 
-class ProviderRetriesExhaustedError(ProviderResponseError):
-    MESSAGE: ClassVar[str] = (
-        "The AI provider failed to respond after several attempts. Please try again in a moment."
-    )
+class VideoNotAccepted(ProviderResponseError):
 
     def __init__(self) -> None:
-        super().__init__(self.MESSAGE)
-
-
-class VideoNotAccepted(ProviderError):
-
-    def __init__(self) -> None:
-        super().__init__("This provider does not accept videos.")
+        super().__init__("This provider does not accept videos.", response_code=415)
 
 
 class StepCapExceeded(ChalieException):
@@ -199,8 +196,8 @@ class NotAFile(ChalieException):
     The ``read`` ability maps this to ``code=not-a-file``."""
 
 
-class SourceIsImage(ChalieException):
-    """The source is an image; ``read`` is a text reader.
+class SourceIsVisual(ChalieException):
+    """The source is an image, a PDF or a video; ``read`` is a text reader.
     The ``read`` ability maps this to ``code=not-text``."""
 
 

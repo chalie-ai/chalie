@@ -14,7 +14,6 @@ from abilities.browser import BrowserAbility
 from abilities.browser_agent import BrowserAgentAbility
 from abilities.subtask_agent import reply_from, speaker
 from abilities.vision import looked_at_video
-from exceptions import ProviderRetriesExhaustedError
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
 from services.attachment_store import AttachmentStore
@@ -142,7 +141,7 @@ def _end_state(latest: TurnExecution | None) -> dict[str, bool]:
 
 
 def _crash_note(latest: TurnExecution | None) -> str | None:
-    if latest is None or latest.stop_reason != ProviderRetriesExhaustedError.MESSAGE:
+    if latest is None or latest.stop_reason != TurnExecution.PROVIDER_FAILED:
         return None
     return latest.stop_reason
 

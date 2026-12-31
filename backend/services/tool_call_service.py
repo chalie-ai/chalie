@@ -13,6 +13,7 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 from abilities._registry import AbilityRegistry
+from abilities._result import swap_result
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_signal import TurnSignal
@@ -145,6 +146,12 @@ class ToolCallService:
         self._store_failed(call, replacement)
         self._shown[call_id] = replacement
         self._emit(call)
+        for outer in self.by_exchange():
+            corrected = swap_result(outer.result, original, replacement)
+            if corrected != outer.result:
+                outer.result = corrected
+                outer.save()
+                self._emit(outer)
         return original
 
     @staticmethod

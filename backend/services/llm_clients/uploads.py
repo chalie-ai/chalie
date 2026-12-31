@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from operator import methodcaller
 
 logger = logging.getLogger(__name__)
 
@@ -29,16 +30,12 @@ class CallUploads:
         ).start()
 
 
-def _delete_one(config: dict[str, object], file_id: str) -> None:
+def _delete_copies(config: dict[str, object], file_ids: list[str]) -> None:
     from services.provider_service import ProviderService
 
-    ProviderService.run(config, lambda client: client.delete_upload(file_id))
-
-
-def _delete_copies(config: dict[str, object], file_ids: list[str]) -> None:
     for file_id in file_ids:
         try:
-            _delete_one(config, file_id)
+            ProviderService.run(config, methodcaller("delete_upload", file_id))
         except Exception as exc:
             logger.warning(
                 "[%s] uploaded file delete failed for %s: %s",

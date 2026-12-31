@@ -12,6 +12,7 @@ import requests
 
 from configs.enums.thinking_level import ThinkingLevel
 from contracts.provider_client import ProviderClient
+from services.llm_clients import media
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
@@ -71,9 +72,8 @@ def _ollama_assistant_message(msg: dict[str, object]) -> dict[str, object]:
 
 
 def _ollama_image_message(msg: dict[str, object], images: list[dict[str, object]]) -> dict[str, object]:
-    for img in images:
-        if str(img['mime_type']).startswith('video/'):
-            raise VideoNotAccepted()
+    if any(media.is_video(img) for img in images):
+        raise VideoNotAccepted()
     return {
         "role": msg['role'],
         "content": msg.get('content', ''),

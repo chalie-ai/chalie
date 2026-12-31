@@ -142,12 +142,11 @@ class MiniMaxClient(AnthropicClient):
         mime = str(img['mime_type'])
         if mime == 'video/quicktime':
             mime = 'video/mov'
-        handle = cast(IO[bytes], img['file'])
-        handle.seek(0)
+        name, video = media.video_file(img)
         reply = self._files_post(
             'upload',
             fields={'purpose': _VIDEO_PURPOSE},
-            uploads={'file': (media.upload_name(img), handle, mime)},
+            uploads={'file': (name, video, mime)},
         )
         file = reply.get('file')
         file_id = file.get('file_id') if isinstance(file, dict) else None

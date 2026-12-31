@@ -18,4 +18,3 @@ class ProviderType(Enum):
     VISION = "vision"
     VIDEO = "video"
     DELEGATE = "delegate"
-    VISUAL_OUTPUT = "visual_output"

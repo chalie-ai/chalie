@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from configs.enums.channels import Channel
 from configs.enums.policy_channel import PolicyChannel
+from configs.enums.provider_type import ProviderType
 from contracts.constants.auth import MASTER_USER_ID
 from services.processor_config import ProcessorConfig
 
@@ -28,7 +29,7 @@ Rules:
 class _SkillPassConfig(ProcessorConfig):
     """Single-shot, no-tools pass over one SKILL.md, run by the skill sync job."""
 
-    uses_delegate_provider: ClassVar[bool] = True
+    provider_type: ClassVar[ProviderType] = ProviderType.DELEGATE
     thinking_mode: ClassVar[str] = "none"
     caches_prefix: ClassVar[bool] = False
 

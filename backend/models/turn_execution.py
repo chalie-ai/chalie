@@ -35,6 +35,10 @@ class TurnExecution(Model):
     CANCELLED: ClassVar[str] = "cancelled"
     CRASHED: ClassVar[str] = "crashed"
 
+    PROVIDER_FAILED: ClassVar[str] = (
+        "The AI provider failed to respond after several attempts. Please try again in a moment."
+    )
+
     channel: str
     type: str | None
     turn_id: int
