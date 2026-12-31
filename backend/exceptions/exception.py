@@ -196,8 +196,18 @@ class NotAFile(ChalieException):
     The ``read`` ability maps this to ``code=not-a-file``."""
 
 
-class SourceIsVisual(ChalieException):
-    """The source is an image, a PDF or a video; ``read`` is a text reader.
+class SourceIsImage(ChalieException):
+    """The source is an image; ``read`` is a text reader.
+    The ``read`` ability maps this to ``code=not-text``."""
+
+
+class SourceIsPdf(ChalieException):
+    """The source is a PDF; ``read`` is a text reader.
+    The ``read`` ability maps this to ``code=not-text``."""
+
+
+class SourceIsVideo(ChalieException):
+    """The source is a video; ``read`` is a text reader.
     The ``read`` ability maps this to ``code=not-text``."""
 
 

@@ -65,7 +65,7 @@ NATIVE = VisionWording(
     summary=(
         "Use this tool to put an image or video in front of your own eyes: it fits the file "
         "and attaches it to your next step, where you look at it yourself. There is "
-        "nothing to ask — the picture is the answer, and `zoom` shows any area closer."
+        "nothing to ask — the picture is the answer, and `{zoom}` shows any area closer."
     ),
     parameters=_parameters(Keys.image, instructions=False),
     examples=[

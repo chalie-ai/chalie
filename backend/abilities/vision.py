@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
-from abilities._media_guard import source_error
 from abilities._result import ToolResult
 from abilities._vision_impl import (
     NATIVE,
@@ -67,7 +66,9 @@ class VisionAbility(Ability[VisionParamsBag]):
         vars(self)["ACTION_REQUIRED"] = self._wording.action_required
 
     def get_summary(self) -> str:
-        return self._wording.summary
+        from abilities.zoom import ZoomAbility  # noqa: PLC0415
+
+        return self._wording.summary.format(zoom=ZoomAbility.NAME)
 
     def get_examples(self) -> list[str]:
         return self._wording.examples
@@ -79,6 +80,8 @@ class VisionAbility(Ability[VisionParamsBag]):
         return self._wording.parameters
 
     def run(self, params: VisionParamsBag) -> ToolResult:
+        from abilities._media_guard import source_error  # noqa: PLC0415
+
         source = Viewable.of(params.image)
         guarded = source_error(self.mp, params.image, self.NAME, "image", source is not None)
         if guarded is not None:

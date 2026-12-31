@@ -80,7 +80,7 @@ class SubtaskAgentAbility(DelegateAbility[DelegateParamsBag]):
             "and permissions but a clean context — it sees only the message "
             "that started this turn, so give it the whole task. It returns at "
             "once with the subtask's number and you keep working; its answer arrives "
-            'later as a new message labelled "Reply from subtask_agent #N". Use it '
+            f'later as a new message labelled "Reply from {self.NAME} #N". Use it '
             "for longer work to keep your context clean."
         )
 

@@ -12,6 +12,7 @@ import os
 from typing import TYPE_CHECKING
 
 from abilities._result import ToolResult
+from abilities.vision import VisionAbility, vision_params
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
@@ -36,7 +37,7 @@ def source_error(
         return ToolResult.err(f"{reason}: {path}", code=code)
     if mp is None:
         return ToolResult.err(
-            f"{tool.capitalize()} needs an active conversation to hand its result to vision.",
+            f"{tool.capitalize()} needs an active conversation to hand its result to {VisionAbility.NAME}.",
             code="no-processor",
             hint=f"call {tool} from inside a turn, not standalone",
         )
@@ -63,8 +64,6 @@ def video_source_error(mp: "MessageProcessor | None", path: str, tool: str) -> T
 
 
 def saved_then_viewed(mp: "MessageProcessor", saved: str, path: str, ask: str) -> ToolResult:
-    from abilities.vision import VisionAbility, vision_params  # noqa: PLC0415
-
     rendered = mp.dispatch_service.dispatch(VisionAbility.NAME, vision_params(mp, path, ask))
     failed = vision_error(rendered)
     if failed is not None:
@@ -77,6 +76,4 @@ def saved_then_viewed(mp: "MessageProcessor", saved: str, path: str, ask: str) -
 
 
 def vision_error(rendered: str) -> str | None:
-    from abilities.vision import VisionAbility  # noqa: PLC0415
-
     return rendered.strip() if rendered.startswith(f"[{VisionAbility.NAME}(status=error") else None

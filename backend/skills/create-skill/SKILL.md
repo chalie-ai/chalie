@@ -13,7 +13,7 @@ A skill saves a workflow so it can be followed again later. Write one only when 
 
 - Write down the steps the user described, or the steps you just took for them. Ask about anything unclear before writing.
 - One skill covers one task. If the workflow is really two tasks, make two skills.
-- If a skill for this task already exists, read it with the `skill` tool and update it instead of making a new one.
+- If a skill for this task already exists, read it with the `$SkillAbility` tool and update it instead of making a new one.
 
 ## 2. Pick the name
 
@@ -51,7 +51,7 @@ Refer to them by their path inside the skill folder, for example `scripts/build.
 
 ## 5. Test it
 
-1. Read it back with the `skill` tool by its name. If no skill has that name, the folder or the name is wrong.
+1. Read it back with the `$SkillAbility` tool by its name. If no skill has that name, the folder or the name is wrong.
 2. Run every script once with realistic arguments and fix what fails.
 3. Follow the steps on the user's real example, or a small one, using only what the skill says. Anything you had to work out that the skill does not say is missing: add it.
 4. Tell the user the skill's name, the keywords that bring it up, and that typing `/<name>` in a message uses it.

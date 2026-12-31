@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from abilities._ability import Ability
 from abilities._media_guard import image_source_error, saved_then_viewed
 from abilities._result import ToolResult
+from abilities.vision import VisionAbility
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
@@ -75,7 +76,7 @@ class ZoomAbility(Ability[ZoomParamsBag]):
                 "description": (
                     "Absolute filepath to the image file on disk, or to a PDF: a PDF is "
                     "one tall image of its pages stacked top to bottom, and its pixels "
-                    "are those of the full-size page map vision described. Every area "
+                    f"are those of the full-size page map {VisionAbility.NAME} described. Every area "
                     "below is measured in pixels of this original file, whatever size "
                     "it was shown to you at."
                 ),

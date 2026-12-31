@@ -31,6 +31,7 @@ from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
 from abilities._result import ToolResult, download
 from abilities._vision_impl import vision_failed
+from abilities.bash import BashAbility
 from abilities.read import ReadAbility
 from abilities.vision import VisionAbility, vision_params
 from configs.channels import config_for
@@ -777,8 +778,8 @@ class MessageProcessor:
             path = download(content, name)
             body = (
                 "The tool result was too large to fit in the context window. The full "
-                f"output is saved at {path}. Use the read tool with "
-                f"{Keys.start_line}/{Keys.end_line}, or the bash tool (e.g. grep, head, "
+                f"output is saved at {path}. Use the {ReadAbility.NAME} tool with "
+                f"{Keys.start_line}/{Keys.end_line}, or the {BashAbility.NAME} tool (e.g. grep, head, "
                 f"sed -n), to read the parts you need."
             )
         rendered = self.dispatch_service._render(name, ToolResult.err(body, code="too-large"))
