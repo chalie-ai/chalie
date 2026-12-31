@@ -327,15 +327,25 @@ class OpenAICompatibleClient(ProviderClient):
     def _extra_create_kwargs(self, system: str) -> dict[str, object]:
         return {}
 
+    def _map_provider_error(self, exc: BaseException) -> ProviderResponseError:
+        import openai as openai_mod  # noqa: PLC0415
+
+        if isinstance(exc, openai_mod.RateLimitError):
+            return RateLimitError(
+                str(exc), provider=self._rate_limit_provider(), retry_after_s=retry_after_from_exc(exc),
+            )
+        return ProviderResponseError(
+            str(exc), response_code=getattr(exc, 'status_code', 0), provider=self.PLATFORM,
+            retry_after_s=retry_after_from_exc(exc),
+        )
+
     def _invoke_create(self, client: "_openai_mod.OpenAI", create_kwargs: dict[str, object]) -> object:
         import openai as openai_mod  # noqa: PLC0415
         create = self._create_callable(client)
         try:
             return create(**create_kwargs)
         except openai_mod.RateLimitError as exc:
-            raise RateLimitError(
-                str(exc), provider=self._rate_limit_provider(), retry_after_s=retry_after_from_exc(exc),
-            ) from exc
+            raise self._map_provider_error(exc) from exc
         except (openai_mod.BadRequestError, openai_mod.APIError) as exc:
             err_body = getattr(exc, 'body', None) or {}
             err_code = (err_body.get('error') or {}).get('code', '') if isinstance(err_body, dict) else ''
@@ -378,11 +388,10 @@ class OpenAICompatibleClient(ProviderClient):
                     )
                     fallback = self._without_thinking_keys(create_kwargs)
                     return create(**fallback)
-            status = getattr(exc, 'status_code', 0)
-            raise ProviderResponseError(
-                str(exc), response_code=status, provider=self.PLATFORM,
-                retry_after_s=retry_after_from_exc(exc),
-            ) from exc
+            raise self._map_provider_error(exc) from exc
+
+    def _models_entry(self, client: "_openai_mod.OpenAI") -> object | None:
+        return _select_models_entry(list(client.models.list()), self.model)
 
     def _max_output(self, client: "_openai_mod.OpenAI") -> int | None:
         return _positive_int(self._config.get('context_window')) if self.LOWERS_OUTPUT_CAP_TO_FIT else None
@@ -515,7 +524,7 @@ class OpenAICompatibleClient(ProviderClient):
             return None
         try:
             with self._get_client() as client:
-                entries = list(client.models.list())
+                entry = self._models_entry(client)
         except Exception as exc:
             logger.warning(
                 "[%s] /models unavailable for window detection on model=%s: %s",
@@ -523,7 +532,6 @@ class OpenAICompatibleClient(ProviderClient):
             )
             return None
 
-        entry = _select_models_entry(entries, self.model)
         return self._window_from_models_entry(entry) if entry is not None else None
 
     def _window_from_fetch_models(self) -> int | None:
