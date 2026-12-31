@@ -12,12 +12,13 @@ from contracts.params.param_bag import ParamBag
 @dataclass(frozen=True, slots=True)
 class RouteParamsBag(ParamBag):
     """``stops`` — list of stop names; ``by`` — transport mode; ``keep_order`` — keep the given order;
-    ``stop_minutes`` — minutes at each stop."""
+    ``stop_minutes`` — minutes at each stop; ``minutes_available`` — time the user has."""
 
     stops: list[str]
     by: TravelMode
     keep_order: bool
     stop_minutes: list[int]
+    minutes_available: int | None
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
@@ -55,4 +56,13 @@ class RouteParamsBag(ParamBag):
                 code="invalid-param",
                 hint="give one number per stop",
             )
-        return cls(stops=stops, by=mode, keep_order=keep_order, stop_minutes=stop_minutes)
+        minutes_available = cls.opt_int(params, Keys.minutes_available, lo=1)
+        if isinstance(minutes_available, ToolResult):
+            return minutes_available
+        return cls(
+            stops=stops,
+            by=mode,
+            keep_order=keep_order,
+            stop_minutes=stop_minutes,
+            minutes_available=minutes_available,
+        )

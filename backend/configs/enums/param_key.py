@@ -81,6 +81,7 @@ class Keys(StrEnum):
     message = "message"
     minute = "minute"
     minutes = "minutes"
+    minutes_available = "minutes_available"
     month = "month"
     multi_select = "multi_select"
     name_ = "name"

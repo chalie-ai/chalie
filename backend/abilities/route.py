@@ -59,7 +59,11 @@ class RouteAbility(Ability[RouteParamsBag]):
             Keys.stop_minutes: {
                 "type": "array",
                 "items": {"type": "integer"},
-                "description": "Minutes to spend at each stop, in the same order. The result then gives total_minutes, travel included. If that is more than the user has, cut stops or minutes and call again.",
+                "description": "Minutes to spend at each stop, in the same order. The result then gives total_minutes, travel included.",
+            },
+            Keys.minutes_available: {
+                "type": "integer",
+                "description": "Minutes the user has for all of it. The result then gives minutes_over. If it is more than 0, cut stops or minutes and call again.",
             },
             Keys.keep_order: {
                 "type": "boolean",
@@ -99,7 +103,10 @@ class RouteAbility(Ability[RouteParamsBag]):
             "minutes": route.minutes,
         }
         if params.stop_minutes:
-            payload["total_minutes"] = route.minutes + sum(params.stop_minutes)
+            total = route.minutes + sum(params.stop_minutes)
+            payload["total_minutes"] = total
+            if params.minutes_available:
+                payload["minutes_over"] = max(0, total - params.minutes_available)
         if not route.order_found:
             payload["note"] = (
                 "The best order could not be worked out. The stops are in the order given."
