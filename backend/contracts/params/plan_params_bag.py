@@ -27,11 +27,10 @@ class PlanTaskDraft:
     status: PlanTaskStatus
 
 
-def require_status(params: dict[str, object], key: str) -> PlanTaskStatus | ToolResult:
-    raw = params.get(key)
+def require_status(raw: object, valid: tuple[str, ...]) -> PlanTaskStatus | ToolResult:
     status = PlanTaskStatus.parse(raw)
-    if status is None:
-        return ToolResult.err(f"Unknown status: {raw!r}.", code="invalid-status", valid=PlanTaskStatus.values())
+    if status is None or status.value not in valid:
+        return ToolResult.err(f"Unknown status: {raw!r}.", code="invalid-status", valid=valid)
     return status
 
 
@@ -148,7 +147,7 @@ class PlanUpdateParams(PlanParamsBag):
         raw_task = _task_number(params)
         if isinstance(raw_task, ToolResult):
             return raw_task
-        if isinstance(status := require_status(params, Keys.status), ToolResult):
+        if isinstance(status := require_status(params.get(Keys.status), PlanTaskStatus.values()), ToolResult):
             return status
         return cls(task=raw_task, status=status)
 

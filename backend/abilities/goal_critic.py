@@ -119,7 +119,6 @@ class GoalCriticAbility(GoalAbility[GoalCriticParams]):
         if goal.reviewed:
             return ToolResult.ok(_PASSED.format(name=goal.name, goal_id=goal.id))
         if not reply.strip():
-            goal.set_status(PlanTaskStatus.IN_PROGRESS)
             return ToolResult.err(_UNFINISHED.format(name=goal.name, goal_id=goal.id), code="critic-unfinished")
         return ToolResult.ok(_FAILED.format(name=goal.name, goal_id=goal.id, reply=reply))
 

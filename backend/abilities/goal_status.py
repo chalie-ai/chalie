@@ -18,6 +18,7 @@ from configs.enums.param_key import Keys
 from configs.enums.plan_task_status import PlanTaskStatus
 from contracts.params.goal_params_bag import GoalStatusParams
 from contracts.params.param_bag import ParamBag
+from contracts.params.plan_params_bag import require_status
 
 
 class GoalStatusAbility(GoalAbility[GoalStatusParams]):
@@ -32,19 +33,6 @@ class GoalStatusAbility(GoalAbility[GoalStatusParams]):
         "mark a goal done",
         "start a goal",
     )
-
-    _PARAMETERS: ClassVar[dict[str, object]] = {
-        "type": "object",
-        "properties": {
-            Keys.goal_id: {"type": "integer", "description": f"The goal's goal_id, from {GoalsAbility.NAME}."},
-            Keys.status: {
-                "type": "string",
-                "enum": list(PlanTaskStatus.values()),
-                "description": "The goal's new status.",
-            },
-        },
-        "required": [Keys.goal_id, Keys.status],
-    }
 
     def get_summary(self) -> str:
         return "Update the status of one of the thread's goals."
@@ -62,12 +50,29 @@ class GoalStatusAbility(GoalAbility[GoalStatusParams]):
     def get_search_tooltip(self) -> str:
         return self.get_summary()
 
+    def _statuses(self) -> tuple[str, ...]:
+        if self.mp is not None and Keys.goal_id in self.mp.metadata:
+            return (PlanTaskStatus.DONE.value,)
+        return PlanTaskStatus.values()
+
     def get_parameters(self) -> dict[str, object]:
-        return self._PARAMETERS
+        return {
+            "type": "object",
+            "properties": {
+                Keys.goal_id: {"type": "integer", "description": f"The goal's goal_id, from {GoalsAbility.NAME}."},
+                Keys.status: {
+                    "type": "string",
+                    "enum": list(self._statuses()),
+                    "description": "The goal's new status.",
+                },
+            },
+            "required": [Keys.goal_id, Keys.status],
+        }
 
     def run(self, params: GoalStatusParams) -> ToolResult:
+        if isinstance(status := require_status(params.status, self._statuses()), ToolResult):
+            return status
         if isinstance(goal := self.goal(params.goal_id), ToolResult):
             return goal
-        passed = params.status is PlanTaskStatus.DONE and self.reviewing(params.goal_id)
-        goal.set_status(params.status, reviewed=passed)
-        return ToolResult.ok({"goal_id": goal.id, "name": goal.name, "status": params.status.value})
+        goal.set_status(status, reviewed=self.reviewing(params.goal_id))
+        return ToolResult.ok({"goal_id": goal.id, "name": goal.name, "status": status.value})

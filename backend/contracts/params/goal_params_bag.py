@@ -13,9 +13,7 @@ from typing import Self
 
 from abilities._result import ToolResult
 from configs.enums.param_key import Keys
-from configs.enums.plan_task_status import PlanTaskStatus
 from contracts.params.param_bag import ParamBag
-from contracts.params.plan_params_bag import require_status
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,15 +37,13 @@ class GoalStatusParams(ParamBag):
     """``goal_id`` — the goal to move; ``status`` — its new status."""
 
     goal_id: int
-    status: PlanTaskStatus
+    status: object
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
         if isinstance(goal_id := cls.require_int(params, Keys.goal_id, lo=1), ToolResult):
             return goal_id
-        if isinstance(status := require_status(params, Keys.status), ToolResult):
-            return status
-        return cls(goal_id=goal_id, status=status)
+        return cls(goal_id=goal_id, status=params.get(Keys.status))
 
 
 @dataclass(frozen=True, slots=True)
