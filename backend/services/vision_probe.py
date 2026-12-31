@@ -4,6 +4,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
+from exceptions import ProviderError
 from services.llm_clients import media
 from services.log_utils import safe
 
@@ -151,14 +152,10 @@ def _first_integer(reply: Optional[str]) -> Optional[int]:
 
 def _counts_right(
     config: Dict[str, object], payloads: List[Dict[str, object]], prompt: str, label: str,
-) -> Optional[bool]:
+) -> bool:
     from services import vision_service
 
-    try:
-        reply = vision_service.send_images_with_config(config, payloads, prompt)
-    except Exception as exc:
-        logger.warning("[VisionProbe] %s=%d raised: %s", label, len(payloads), safe(str(exc)))
-        return None
+    reply = vision_service.send_images_with_config(config, payloads, prompt)
     right = _first_integer(reply) == len(payloads)
     logger.info(
         "[VisionProbe] %s=%d answer=%r pass=%s",
@@ -174,12 +171,9 @@ def probe_image_limit(provider: Dict[str, object]) -> Optional[int]:
         config = vision_service.build_vision_config(provider)
         images = _solid_colour_images()
         for count in range(len(images), 0, -1):
-            right = _counts_right(
+            if _counts_right(
                 config, images[:count], _IMAGE_COUNT_PROMPT, f"name={safe(provider.get('name'))} images",
-            )
-            if right is None:
-                return None
-            if right:
+            ):
                 return count
         return 0
     except Exception as exc:
@@ -215,8 +209,12 @@ def probe_video_limit(provider: Dict[str, object]) -> Optional[int]:
         if not quality:
             return 0
         for count in (5, 4, 3, 2):
-            if _counts_right(config, [clip] * count, _VIDEO_COUNT_PROMPT, f"name={name} videos"):
-                return count
+            try:
+                if _counts_right(config, [clip] * count, _VIDEO_COUNT_PROMPT, f"name={name} videos"):
+                    return count
+            except ProviderError as exc:
+                if not exc.rejected(new_file=True):
+                    raise
         return 1
     except Exception as exc:
         logger.warning("[VisionProbe] name=%s video limit probe failed: %s", safe(provider.get('name')), safe(str(exc)))
