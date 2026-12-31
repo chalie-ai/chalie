@@ -117,7 +117,7 @@ def _parse_chat_response(data: dict[str, object], default_model: str) -> Provide
         prefill_ms=prefill_ms,
         decode_ms=decode_ms,
         tool_calls=tool_calls,
-        stop_reason='length' if data.get('done_reason') == 'length' else ('tool_use' if tool_calls else 'end_turn'),
+        stop_reason=cast(Optional[str], data.get('done_reason')),
         thinking_block=thinking_block,
         response_code=200,
         native=msg,

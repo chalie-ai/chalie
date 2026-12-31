@@ -26,6 +26,7 @@ from exceptions import (
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.max_output import reported_max_output
 from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
@@ -194,8 +195,6 @@ class AnthropicClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
-    _REPORTED_MAX_OUTPUT: ClassVar[dict[tuple[object, str], int]] = {}
-
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
@@ -226,21 +225,14 @@ class AnthropicClient(ProviderClient):
 
     def _max_output(self, client: "_anthropic_mod.Anthropic") -> int | None:
         import anthropic  # noqa: PLC0415
-        key = (self._config.get('host'), self.model)
-        cached = self._REPORTED_MAX_OUTPUT.get(key)
-        if cached is not None:
-            return cached
         try:
-            info = client.models.retrieve(self.model)
-        except anthropic.NotFoundError:
-            return None
+            return reported_max_output(
+                str(client.base_url), self.model, lambda: client.models.retrieve(self.model).max_tokens,
+            )
         except anthropic.APIError as exc:
             self._raise_mapped(exc)
-        if info.max_tokens is not None:
-            self._REPORTED_MAX_OUTPUT[key] = info.max_tokens
-        return info.max_tokens
 
-    def _thinking_native(self, level: ThinkingLevel, max_tokens: int | None) -> dict[str, object]:
+    def _thinking_native(self, level: ThinkingLevel) -> dict[str, object]:
         shape, none_mode, binding = _thinking_shape(self.model)
         if shape == 'budget':
             if level == ThinkingLevel.NONE:
@@ -249,17 +241,6 @@ class AnthropicClient(ProviderClient):
                     self.model,
                 )
                 return {'thinking': ANTHROPIC_NONE_THINKING}
-            if level == ThinkingLevel.MAX:
-                budget = (
-                    max_tokens - 1
-                    if max_tokens is not None
-                    else ANTHROPIC_THINKING_BUDGETS[ThinkingLevel.HIGH]
-                )
-                logger.info(
-                    "[THINKING] native flag passed: provider=anthropic mode=max model=%s budget=%d",
-                    self.model, budget,
-                )
-                return {'thinking': {'type': 'enabled', 'budget_tokens': budget}}
             if level in ANTHROPIC_THINKING_BUDGETS:
                 budget = ANTHROPIC_THINKING_BUDGETS[level]
                 logger.info(
@@ -394,14 +375,13 @@ class AnthropicClient(ProviderClient):
         messages = _anthropic_convert_messages(dto.messages, self.PLATFORM)
 
         with self._get_client() as client:
-            max_out = dto.max_tokens if dto.max_tokens is not None else self._max_output(client)
             create_kwargs: dict[str, object] = {
                 'model': self.model,
-                'max_tokens': max_out if max_out is not None else anthropic.omit,
+                'max_tokens': dto.max_tokens or self._max_output(client) or anthropic.omit,
                 'system': system,
                 'messages': _cache_last_block(messages) if dto.cache_prefix else messages,
                 **({'tools': dto.tools} if dto.tools else {}),
-                **self._thinking_native(dto.thinking_mode, max_out),
+                **self._thinking_native(dto.thinking_mode),
             }
             response = self._invoke_create(client, create_kwargs, dto.thinking_mode)
         latency_ms = int((time.time() - start) * 1000)

@@ -416,7 +416,7 @@ class OpenAICompatibleClient(ProviderClient):
         create_kwargs.update(self._extra_create_kwargs(dto.system))
 
         with self._get_client() as client:
-            max_output = dto.max_tokens if dto.max_tokens is not None else self._max_output(client)
+            max_output = dto.max_tokens or self._max_output(client)
             if max_output is not None:
                 create_kwargs[self.OUTPUT_CAP_FIELD] = max_output
             response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
