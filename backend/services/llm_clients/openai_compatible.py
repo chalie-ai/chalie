@@ -34,6 +34,7 @@ from exceptions import (
     ProviderResponseError,
     RateLimitError,
 )
+from services.app_version import APP_URL, app_user_agent
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
@@ -54,7 +55,6 @@ from services.provider_api import (
 
 logger = logging.getLogger(__name__)
 
-_APP_URL = "https://chalie.ai"
 _APP_TITLE = "Chalie"
 
 _UNAUTHENTICATED_PLACEHOLDER_KEY = "EMPTY"
@@ -238,16 +238,15 @@ class OpenAICompatibleClient(ProviderClient):
 
     def _get_client(self) -> "_openai_mod.OpenAI":
         from openai import DefaultHttpxClient, OpenAI  # noqa: PLC0415
-        from services.llm_service import _app_user_agent  # noqa: PLC0415
         kwargs: dict[str, object] = {
             'api_key': self._api_key(),
             'timeout': None,
             'max_retries': 0,
             'http_client': DefaultHttpxClient(timeout=None, event_hooks=self._abort.hooks()),
             'default_headers': {
-                "HTTP-Referer": _APP_URL,
+                "HTTP-Referer": APP_URL,
                 "X-Title": _APP_TITLE,
-                "User-Agent": _app_user_agent(),
+                "User-Agent": app_user_agent(),
             },
         }
         base_url = self._config.get('host')

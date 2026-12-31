@@ -8,6 +8,7 @@ from services.nominatim_service import NominatimService
 from services.telemetry_service import TelemetryService
 
 _NOMINATIM_TIMEOUT_S = 3
+_SAME_CITY_DEGREES = 0.05
 
 
 class ClientContextService:
@@ -43,7 +44,7 @@ class ClientContextService:
 
     @staticmethod
     def _near(a: tuple[float, float] | None, b: tuple[float, float] | None) -> bool:
-        return a is not None and b is not None and all(abs(x - y) <= 0.05 for x, y in zip(a, b))
+        return a is not None and b is not None and all(abs(x - y) <= _SAME_CITY_DEGREES for x, y in zip(a, b))
 
     def save(self, ctx: dict[str, object], user_id: int) -> None:
         cached = TelemetryService.read(user_id)

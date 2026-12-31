@@ -3,7 +3,7 @@ from typing import TypeAlias
 
 import requests
 
-from services.llm_service import _APP_URL, _app_user_agent
+from services.app_version import APP_URL, app_user_agent
 
 OPEN_DATA_TIMEOUT_SECONDS = 15
 
@@ -26,7 +26,7 @@ def request_open_data(
         url,
         params=params,
         json=json,
-        headers={"User-Agent": f"{_app_user_agent()} (+{_APP_URL})"},
+        headers={"User-Agent": f"{app_user_agent()} (+{APP_URL})"},
         timeout=timeout,
     )
     if not (read_refusal and response.status_code == 400):
