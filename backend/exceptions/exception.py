@@ -78,6 +78,10 @@ class ProviderRetriesExhaustedError(ProviderResponseError):
     pass
 
 
+class MapRequestRefused(ChalieException):
+    """A map service refused the request; the message is its reason."""
+
+
 class StepCapExceeded(ChalieException):
     """A turn took more model steps than its config's ``max_steps`` allows;
     ``_drive`` stamps the turn CRASHED."""

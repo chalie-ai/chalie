@@ -1,10 +1,11 @@
-import functools
 import logging
 from typing import ClassVar, NotRequired, TypedDict, cast
 
 import requests
 
-from models.location import COORDINATE_DECIMALS, Location
+from exceptions import MapRequestRefused
+from models.found_places import FoundPlaces
+from models.location import Location
 from models.place import Place
 from services.nominatim_service import NominatimService
 from services.open_data import request_open_data
@@ -64,10 +65,41 @@ class PlaceService:
     SEARCH_LIMIT: ClassVar[int] = 1
     REVERSE_RADIUS_KM: ClassVar[int] = 5000
     REVERSE_LIMIT: ClassVar[int] = 50
+    _located: ClassVar[dict[str, Location]] = {}
 
     @classmethod
     def locate(cls, name: str) -> Location | None:
-        return cls._locate_cached(name.strip().lower())
+        key = name.strip().lower()
+        if key not in cls._located:
+            items = cast(
+                "list[_NominatimSearchHit]",
+                NominatimService.get(
+                    "search",
+                    {
+                        "q": key,
+                        "limit": cls.SEARCH_LIMIT,
+                        "format": "jsonv2",
+                        "accept-language": "en",
+                        "addressdetails": 1,
+                    },
+                ),
+            )
+            if items:
+                item = items[0]
+                address = item["address"]
+                city = (
+                    address.get("city")
+                    or address.get("town")
+                    or address.get("village")
+                    or address.get("municipality")
+                )
+                cls._located[key] = Location(
+                    name=item["name"] or cls._fallback_name(item),
+                    lat=float(item["lat"]),
+                    lon=float(item["lon"]),
+                    city=city,
+                )
+        return cls._located.get(key)
 
     @classmethod
     def here(cls, user_id: int) -> Location | None:
@@ -78,7 +110,7 @@ class PlaceService:
         return Location(name="Your location", lat=lat, lon=lon)
 
     @classmethod
-    def of_kind(cls, kind: str, centre: Location) -> tuple[list[Place], bool]:
+    def of_kind(cls, kind: str, centre: Location) -> FoundPlaces:
         params: dict[str, str | int | float] = {
             "lat": centre.lat,
             "lon": centre.lon,
@@ -87,13 +119,15 @@ class PlaceService:
             "osm_tag": f":{kind}",
             "lang": "en",
         }
-        response = request_open_data(
-            "GET", f"{cls.PHOTON_URL}/reverse", params=params
+        payload = cast(
+            "_PhotonResponse",
+            request_open_data(
+                "GET", f"{cls.PHOTON_URL}/reverse", params=params, read_refusal=True
+            ),
         )
-        if response.status_code == 400:
-            raise ValueError(f"Photon rejected the kind '{kind}': {response.text}")
-        response.raise_for_status()
-        features = cast("_PhotonResponse", response.json())["features"]
+        if "features" not in payload:
+            raise MapRequestRefused(f"Photon refused the kind '{kind}'")
+        features = payload["features"]
         details = cls._lookup_details(features)
         fallback_name = kind.replace("_", " ")
         places = [
@@ -101,18 +135,19 @@ class PlaceService:
             for feature in features
         ]
         places.sort(key=lambda place: place["distance_m"])
-        return places, details is not None
+        return FoundPlaces(places=places, details_failed=details is None)
 
     @classmethod
     def suggest(cls, name: str) -> str | None:
         try:
-            response = request_open_data(
-                "GET",
-                f"{cls.PHOTON_URL}/api",
-                params={"q": name, "limit": cls.SEARCH_LIMIT, "lang": "en"},
-            )
-            response.raise_for_status()
-            features = cast("_PhotonResponse", response.json())["features"]
+            features = cast(
+                "_PhotonResponse",
+                request_open_data(
+                    "GET",
+                    f"{cls.PHOTON_URL}/api",
+                    params={"q": name, "limit": cls.SEARCH_LIMIT, "lang": "en"},
+                ),
+            )["features"]
         except requests.RequestException as exc:
             logger.warning(f"[PLACES] Photon suggestion failed: {exc}")
             return None
@@ -126,36 +161,6 @@ class PlaceService:
         if city:
             return f"{feature_name}, {city}"
         return feature_name
-
-    @staticmethod
-    @functools.lru_cache
-    def _locate_cached(key: str) -> Location | None:
-        items = cast("list[_NominatimSearchHit]", NominatimService.get(
-            "search",
-            {
-                "q": key,
-                "limit": PlaceService.SEARCH_LIMIT,
-                "format": "jsonv2",
-                "accept-language": "en",
-                "addressdetails": 1,
-            },
-        ))
-        if not items:
-            return None
-        item = items[0]
-        address = item["address"]
-        city = (
-            address.get("city")
-            or address.get("town")
-            or address.get("village")
-            or address.get("municipality")
-        )
-        return Location(
-            name=item["name"] or PlaceService._fallback_name(item),
-            lat=round(float(item["lat"]), COORDINATE_DECIMALS),
-            lon=round(float(item["lon"]), COORDINATE_DECIMALS),
-            city=city,
-        )
 
     @staticmethod
     def _fallback_name(item: _NominatimSearchHit) -> str:
@@ -217,9 +222,10 @@ class PlaceService:
         address = ", ".join(part for part in (street_part, city) if part)
         if address:
             place["address"] = address
-        place["lat"] = round(place_lat, COORDINATE_DECIMALS)
-        place["lon"] = round(place_lon, COORDINATE_DECIMALS)
-        place["distance_m"] = centre.distance_m(place_lat, place_lon)
+        spot = Location(place["name"], place_lat, place_lon)
+        place["lat"] = spot.lat
+        place["lon"] = spot.lon
+        place["distance_m"] = centre.distance_m(spot)
         osm_key = PlaceService._osm_key(properties["osm_type"], properties["osm_id"])
         extras = details.get(osm_key)
         if extras:

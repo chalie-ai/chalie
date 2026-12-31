@@ -18,8 +18,9 @@ def request_open_data(
     params: Mapping[str, str | int | float] | None = None,
     json: Mapping[str, _Json] | None = None,
     timeout: float = OPEN_DATA_TIMEOUT_SECONDS,
-) -> requests.Response:
-    return requests.request(
+    read_refusal: bool = False,
+) -> object:
+    response = requests.request(
         method,
         url,
         params=params,
@@ -27,3 +28,6 @@ def request_open_data(
         headers={"User-Agent": OPEN_DATA_USER_AGENT},
         timeout=timeout,
     )
+    if not (read_refusal and response.status_code == 400):
+        response.raise_for_status()
+    return response.json()

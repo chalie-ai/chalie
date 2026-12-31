@@ -29,12 +29,9 @@ class NominatimService:
         wait = start - now
         if wait > 0:
             time.sleep(wait)
-        response = request_open_data(
+        return request_open_data(
             "GET",
             f"{_NOMINATIM_BASE_URL}{path}",
             params=params,
             timeout=timeout,
         )
-        response.raise_for_status()
-        payload: object = response.json()
-        return payload

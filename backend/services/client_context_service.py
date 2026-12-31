@@ -3,6 +3,7 @@ from typing import cast
 
 import requests
 
+from models.telemetry import Telemetry
 from services.nominatim_service import NominatimService
 from services.telemetry_service import TelemetryService
 
@@ -49,39 +50,35 @@ class ClientContextService:
             logging.warning(f"[CLIENT CONTEXT] Unexpected error resolving location: {e}")
         return None
 
+    @staticmethod
+    def _unnamed_position(cached: Telemetry, current: Telemetry) -> tuple[float, float] | None:
+        if (position := current.coordinates) is None:
+            return None
+        if cached.coordinates is None or cached.location_name is None or cached.location_name_stale:
+            return position
+        clat, clon = cached.coordinates
+        return position if abs(position[0] - clat) > 0.05 or abs(position[1] - clon) > 0.05 else None
+
     def save(self, ctx: dict[str, object], user_id: int) -> None:
         cached = TelemetryService.read(user_id)
-
-        if location := cast("dict[str, object]", ctx.get("location")):
-            cached_location = cast("dict[str, object]", cached.location or {})
-            lat_changed = abs(cast(float, location.get("lat", 0)) - cast(float, cached_location.get("lat", 0))) > 0.05
-            lon_changed = abs(cast(float, location.get("lon", 0)) - cast(float, cached_location.get("lon", 0))) > 0.05
-
-            no_cached_name = cached.location_name is None
-            cached_stale = cached.location_name_stale
-
-            if lat_changed or lon_changed or no_cached_name or cached_stale:
-                location_name = self._resolve_location_name(cast(float, location["lat"]), cast(float, location["lon"]))
-                if location_name:
-                    ctx["location_name"] = location_name
-                    ctx.pop("_location_name_stale", None)
-                    logging.debug(f"[CLIENT CONTEXT] Resolved location: {location_name}")
-                else:
-                    if cached.location_name is not None:
-                        ctx["location_name"] = cached.location_name
-                    ctx["_location_name_stale"] = True
-                    logging.debug("[CLIENT CONTEXT] Location resolve failed, marked stale for retry")
-            else:
-                if cached.location_name is not None:
-                    ctx["location_name"] = cached.location_name
-        elif cached.location:
+        if not ctx.get("location") and cached.location:
             ctx["location"] = cached.location
-            if cached.location_name is not None:
-                ctx["location_name"] = cached.location_name
-            if cached.location_name_stale:
-                ctx["_location_name_stale"] = True
+        if cached.location_name is not None:
+            ctx["location_name"] = cached.location_name
+
+        position = self._unnamed_position(cached, Telemetry(ctx))
+        if position is not None:
+            ctx["_location_name_stale"] = True
 
         TelemetryService.write(user_id, ctx)
-
         logging.debug(f"[CLIENT CONTEXT] Saved context, "
                      f"device={cast(dict[str, object], ctx.get('device') or {}).get('class')}")
+
+        if position is not None and (name := self._resolve_location_name(*position)) is not None:
+            latest = TelemetryService.read(user_id)
+            if latest.coordinates == position:
+                TelemetryService.write(user_id, {
+                    **latest.as_dict(),
+                    "location_name": name,
+                    "_location_name_stale": False,
+                })

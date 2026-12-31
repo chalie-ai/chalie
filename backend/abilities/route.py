@@ -1,4 +1,3 @@
-import re
 from typing import TYPE_CHECKING, ClassVar, cast
 
 import requests
@@ -11,14 +10,13 @@ from configs.enums.param_key import Keys
 from configs.enums.travel_mode import TravelMode
 from contracts.params.param_bag import ParamBag
 from contracts.params.route_params_bag import RouteParamsBag
+from exceptions import MapRequestRefused
 from models.location import Location
 from models.route_leg import RouteLeg
 from services.route_service import RouteService
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-
-_COORDINATE_STOP = re.compile(r"\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*")
 
 
 class RouteAbility(Ability[RouteParamsBag]):
@@ -80,14 +78,14 @@ class RouteAbility(Ability[RouteParamsBag]):
             route = RouteService.route(resolved, params.by, params.keep_order)
         except requests.RequestException as exc:
             return service_unreachable("route", exc)
-        except ValueError as exc:
+        except MapRequestRefused as exc:
             return ToolResult.err(
                 str(exc),
                 code="no-route",
                 hint="check the stops or change 'by'",
             )
         stop_payloads: list[dict[str, object]] = [
-            self._stop_payload(params.stops[index], resolved[index], leg)
+            self._stop_payload(resolved[index], leg)
             for index, leg in zip(route.order, [None, *route.legs])
         ]
         payload: dict[str, object] = {
@@ -115,14 +113,8 @@ class RouteAbility(Ability[RouteParamsBag]):
         return " ".join([by.value, coords[0], *sorted(coords[1:-1]), coords[-1]])
 
     @staticmethod
-    def _stop_payload(
-        text: str, location: Location, leg: RouteLeg | None
-    ) -> dict[str, object]:
-        exact = text.strip().lower() == "here" or _COORDINATE_STOP.fullmatch(text)
-        shown = location.name if exact else text
-        entry: dict[str, object] = {"name": shown}
-        if location.name.lower() not in (shown.lower(), shown.split(",")[0].lower()):
-            entry["found"] = location.name
+    def _stop_payload(location: Location, leg: RouteLeg | None) -> dict[str, object]:
+        entry: dict[str, object] = {"name": location.name}
         if location.city:
             entry["city"] = location.city
         entry["lat"] = location.lat

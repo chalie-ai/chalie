@@ -54,10 +54,8 @@ function toggleMenu(): void {
 }
 
 function onMenuKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') return menuKeydown(e);
   if (chooseShortcutKey(e)) return;
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  if (formRef.value?.contains(document.activeElement)) return;
+  if (e.key !== 'Escape' && formRef.value?.contains(document.activeElement)) return;
   menuKeydown(e);
 }
 

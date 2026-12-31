@@ -9,6 +9,7 @@ from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
 from contracts.params.places_params_bag import PlacesParamsBag
+from exceptions import MapRequestRefused
 from services.place_service import PlaceService
 from services.sight_service import SightService
 
@@ -67,25 +68,25 @@ class PlacesAbility(Ability[PlacesParamsBag]):
             return resolved
         centre = resolved[0]
         try:
-            if params.kind == "sights":
-                places = SightService.near(centre)
-                details_loaded = True
-            else:
-                places, details_loaded = PlaceService.of_kind(params.kind, centre)
+            found = (
+                SightService.near(centre)
+                if params.kind == "sights"
+                else PlaceService.of_kind(params.kind, centre)
+            )
         except requests.RequestException as exc:
             return service_unreachable("places", exc)
-        except ValueError:
+        except MapRequestRefused:
             return ToolResult.err(
                 "'kind' must be 'sights' or a kind of place.",
                 code="invalid-kind",
                 hint="e.g. 'pharmacy'",
             )
-        if not places:
+        if not found.places:
             return ToolResult.no_results(hint="try another kind or another place")
         payload: dict[str, object] = {
             "near": centre.name,
-            "places": places,
+            "places": found.places,
         }
-        if not details_loaded:
+        if found.details_failed:
             payload["note"] = "Hours, phones and websites did not load."
         return ToolResult.ok(payload)

@@ -9,7 +9,7 @@ export interface RoutePayload {
   by: 'walk' | 'cycle' | 'drive';
   distance_m: number;
   minutes: number;
-  line: string;
+  line: { type: 'LineString'; coordinates: [number, number][] };
   stops: {
     name: string;
     lat: number;
@@ -23,48 +23,16 @@ type RouteStop = RoutePayload['stops'][number];
 
 const props = defineProps<{ payload: RoutePayload }>();
 
-const MODE_WORDS: Record<RoutePayload['by'], string> = {
-  walk: 'walking',
-  cycle: 'cycling',
-  drive: 'driving',
-};
-
-const GOOGLE_MODES: Record<RoutePayload['by'], string> = {
-  walk: 'walking',
-  cycle: 'bicycling',
-  drive: 'driving',
+const MODES: Record<RoutePayload['by'], { word: string; apple: string; google: string }> = {
+  walk: { word: 'walking', apple: 'walking', google: 'walking' },
+  cycle: { word: 'cycling', apple: 'cycling', google: 'bicycling' },
+  drive: { word: 'driving', apple: 'driving', google: 'driving' },
 };
 
 const MAX_WAYPOINTS = 9;
 
 const ROUTE_PADDING = 40;
 const CREDIT_CLEARANCE = 20;
-
-function decodePolyline(line: string): Array<[number, number]> {
-  let index = 0;
-  const readVarint = (): number => {
-    let shift = 0;
-    let result = 0;
-    let byte = 0;
-    do {
-      byte = (line.codePointAt(index++) ?? 63) - 63;
-      result |= (byte & 0x1f) << shift;
-      shift += 5;
-    } while (byte >= 0x20);
-    return result & 1 ? ~(result >> 1) : result >> 1;
-  };
-  let lat = 0;
-  let lon = 0;
-  const coords: Array<[number, number]> = [];
-  while (index < line.length) {
-    lat += readVarint();
-    lon += readVarint();
-    coords.push([lon / 1e5, lat / 1e5]);
-  }
-  return coords;
-}
-
-const decodedLine = decodePolyline(props.payload.line);
 
 function formatDistance(meters: number): string {
   if (meters < 1000) return `${Math.round(meters)} m`;
@@ -83,12 +51,8 @@ const stopsLabel = computed<string>(() => `${props.payload.stops.length} stops`)
 
 const metaLabel = computed<string>(() => {
   const { distance_m: distanceM, minutes, by } = props.payload;
-  return `${formatDistance(distanceM)} · ${formatMinutes(minutes)} ${MODE_WORDS[by]}`;
+  return `${formatDistance(distanceM)} · ${formatMinutes(minutes)} ${MODES[by].word}`;
 });
-
-function stopTitle(stop: RouteStop): string {
-  return (stop.name.split(',')[0] ?? '').trim();
-}
 
 function legLabel(stop: RouteStop): string {
   if (stop.minutes == null) return 'start';
@@ -108,7 +72,7 @@ const mapLinks = computed<MapLink[]>(() => {
   appleParams.set('source', coordinates(stops[0]));
   for (const stop of waypoints) appleParams.append('waypoint', coordinates(stop));
   appleParams.set('destination', coordinates(stops[stops.length - 1]));
-  appleParams.set('mode', MODE_WORDS[props.payload.by]);
+  appleParams.set('mode', MODES[props.payload.by].apple);
   const links: MapLink[] = [
     { name: 'Apple Maps', url: `https://maps.apple.com/directions?${appleParams.toString()}` },
   ];
@@ -117,7 +81,7 @@ const mapLinks = computed<MapLink[]>(() => {
       api: '1',
       origin: coordinates(stops[0]),
       destination: coordinates(stops[stops.length - 1]),
-      travelmode: GOOGLE_MODES[props.payload.by],
+      travelmode: MODES[props.payload.by].google,
     });
     if (waypoints.length > 0) googleParams.set('waypoints', waypoints.map(coordinates).join('|'));
     links.push({ name: 'Google Maps', url: `https://www.google.com/maps/dir/?${googleParams.toString()}` });
@@ -137,13 +101,18 @@ const mapFailed = ref(false);
 let map: maplibregl.Map | null = null;
 let creditObserver: ResizeObserver | null = null;
 
+function failMap(error: unknown): void {
+  console.error(error);
+  mapFailed.value = true;
+}
+
 function pinkColor(): string {
   return getComputedStyle(document.documentElement).getPropertyValue('--pink').trim();
 }
 
 function routeBounds(): maplibregl.LngLatBounds {
   const points: Array<[number, number]> = [
-    ...decodedLine,
+    ...props.payload.line.coordinates,
     ...props.payload.stops.map((stop) => [stop.lon, stop.lat] as [number, number]),
   ];
   const bounds = new maplibregl.LngLatBounds();
@@ -193,7 +162,7 @@ function drawRouteLine(): void {
     data: {
       type: 'Feature',
       properties: {},
-      geometry: { type: 'LineString', coordinates: decodedLine },
+      geometry: props.payload.line,
     },
   });
   const lineLayer: Extract<maplibregl.AddLayerObject, { type: 'line' }> = {
@@ -230,13 +199,16 @@ onMounted(() => {
       },
     });
   } catch (err) {
-    console.error(err);
-    mapFailed.value = true;
+    failMap(err);
     return;
   }
   keepRouteClearOfCredit(el);
   drawStops();
-  map.on('style.load', drawRouteLine);
+  map.on('error', failMap);
+  map.on('style.load', () => {
+    map?.off('error', failMap);
+    drawRouteLine();
+  });
 });
 
 onBeforeUnmount(() => {
@@ -258,7 +230,7 @@ onBeforeUnmount(() => {
     <ol class="route-card__stops">
       <li v-for="(stop, index) in payload.stops" :key="index" class="route-card__stop">
         <span class="route-card__pin">{{ index + 1 }}</span>
-        <span class="route-card__name">{{ stopTitle(stop) }}</span>
+        <span class="route-card__name">{{ stop.name }}</span>
         <span class="route-card__leg">{{ legLabel(stop) }}</span>
       </li>
     </ol>

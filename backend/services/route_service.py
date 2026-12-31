@@ -4,6 +4,7 @@ from typing import ClassVar, NotRequired, TypedDict, cast
 import requests
 
 from configs.enums.travel_mode import TravelMode
+from exceptions import MapRequestRefused
 from models.location import Location
 from models.route import Route
 from models.route_leg import RouteLeg
@@ -18,7 +19,7 @@ class _Leg(TypedDict):
 
 
 class _Route(TypedDict):
-    geometry: str
+    geometry: dict[str, object]
     legs: list[_Leg]
 
 
@@ -41,7 +42,6 @@ class RouteService:
     MIN_STOPS_TO_REORDER: ClassVar[int] = 4
     MAIN_MAX_STOPS: ClassVar[int] = 10
     WALK_SPEED_KMH: ClassVar[float] = 4.0
-    WALK_SNAP_RADIUS_METERS: ClassVar[int] = 25
     _COSTING: ClassVar[dict[TravelMode, str]] = {
         TravelMode.WALK: "pedestrian",
         TravelMode.CYCLE: "bicycle",
@@ -56,9 +56,6 @@ class RouteService:
             }
         }
     }
-    _STOP_FIELDS: ClassVar[dict[TravelMode, dict[str, float]]] = {
-        TravelMode.WALK: {"radius": WALK_SNAP_RADIUS_METERS, "rank_candidates": False},
-    }
     _BACKUP_PROFILE: ClassVar[dict[TravelMode, str]] = {
         TravelMode.WALK: "foot",
         TravelMode.CYCLE: "bike",
@@ -72,7 +69,7 @@ class RouteService:
         if not keep_order and len(stops) >= cls.MIN_STOPS_TO_REORDER:
             try:
                 order = cls._best_order(stops, mode)
-            except (requests.RequestException, LookupError, ValueError) as exc:
+            except (requests.RequestException, MapRequestRefused) as exc:
                 logger.warning(
                     f"[ROUTE] best order failed for mode '{mode.value}': {exc}"
                 )
@@ -99,17 +96,16 @@ class RouteService:
                 f"{cls.MAIN_URL}/route",
                 json={
                     "locations": [
-                        {"lat": stop.lat, "lon": stop.lon}
-                        | cls._STOP_FIELDS.get(mode, {})
-                        for stop in stops
+                        {"lat": stop.lat, "lon": stop.lon} for stop in stops
                     ],
                     "costing": cls._COSTING[mode],
                     "format": "osrm",
-                    "shape_format": "polyline5",
+                    "shape_format": "geojson",
                     "directions_type": "none",
                     "generalize": 0,
                     "costing_options": cls._COSTING_OPTIONS.get(mode, {}),
                 },
+                read_refusal=True,
             )
         )
         return payload["routes"][0]
@@ -117,7 +113,7 @@ class RouteService:
     @classmethod
     def _backup(cls, stops: list[Location], mode: TravelMode) -> _Route:
         route = cls._backup_get(
-            stops, mode, "route", "overview=simplified&geometries=polyline"
+            stops, mode, "route", "overview=simplified&geometries=geojson"
         )["routes"][0]
         if mode is TravelMode.WALK:
             for leg in route["legs"]:
@@ -143,16 +139,15 @@ class RouteService:
                 "GET",
                 f"{cls.BACKUP_URL}/routed-{cls._BACKUP_PROFILE[mode]}/{service}"
                 f"/v1/driving/{cls._coords(stops)}?{query}",
+                read_refusal=True,
             )
         )
 
     @staticmethod
-    def _read(response: requests.Response) -> _RouteResponse:
-        if response.status_code != 400:
-            response.raise_for_status()
-        payload = cast("_RouteResponse", response.json())
-        if payload.get("code") != "Ok":
-            raise ValueError(payload.get("message", "routing response code is not Ok"))
+    def _read(reply: object) -> _RouteResponse:
+        payload = cast("_RouteResponse", reply)
+        if payload["code"] != "Ok":
+            raise MapRequestRefused(payload.get("message", payload["code"]))
         return payload
 
     @staticmethod

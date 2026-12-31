@@ -7,7 +7,7 @@ from models.route_leg import RouteLeg
 class Route:
     distance_m: int
     minutes: int
-    line: str
+    line: dict[str, object]
     legs: list[RouteLeg]
     order: list[int]
     order_found: bool

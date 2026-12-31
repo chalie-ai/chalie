@@ -1,9 +1,9 @@
-import time
 from typing import ClassVar, NotRequired, TypedDict, cast
 
 import requests
 
-from models.location import COORDINATE_DECIMALS, Location
+from models.found_places import FoundPlaces
+from models.location import Location
 from models.place import Place
 from services.open_data import request_open_data
 
@@ -25,7 +25,6 @@ class _WikipediaQuery(TypedDict):
 
 
 class _WikipediaError(TypedDict):
-    code: str
     info: str
 
 
@@ -40,11 +39,9 @@ class SightService:
     WIKIPEDIA_API_URL: ClassVar[str] = "https://en.wikipedia.org/w/api.php"
     WIKI_RADIUS_M: ClassVar[int] = 1500
     WIKI_LIMIT: ClassVar[int] = 30
-    WIKI_COORD_LIMIT: ClassVar[int] = 500
-    WIKI_BUSY_RETRY_SECONDS: ClassVar[int] = 2
 
     @classmethod
-    def near(cls, centre: Location) -> list[Place]:
+    def near(cls, centre: Location) -> FoundPlaces:
         params: dict[str, str | int] = {
             "action": "query",
             "format": "json",
@@ -54,32 +51,21 @@ class SightService:
             "gsrlimit": cls.WIKI_LIMIT,
             "gsrqiprofile": "popular_inclinks_pv",
             "prop": "description|coordinates",
-            "colimit": cls.WIKI_COORD_LIMIT,
+            "colimit": cls.WIKI_LIMIT,
         }
-        payload = cls._wikipedia_search(params)
+        payload = cast(
+            "_WikipediaResponse",
+            request_open_data("GET", cls.WIKIPEDIA_API_URL, params=params),
+        )
+        if "error" in payload:
+            raise requests.RequestException(payload["error"]["info"])
         query = payload.get("query")
         if query is None:
-            return []
+            return FoundPlaces(places=[])
         pages = sorted(query["pages"], key=lambda page: page["index"])
-        return [cls._place_from_page(page, centre) for page in pages]
-
-    @classmethod
-    def _fetch(cls, params: dict[str, str | int]) -> _WikipediaResponse:
-        response = request_open_data("GET", cls.WIKIPEDIA_API_URL, params=params)
-        response.raise_for_status()
-        return cast("_WikipediaResponse", response.json())
-
-    @classmethod
-    def _wikipedia_search(cls, params: dict[str, str | int]) -> _WikipediaResponse:
-        payload = cls._fetch(params)
-        error = payload.get("error")
-        if error is not None and error["code"] == "cirrussearch-too-busy-error":
-            time.sleep(cls.WIKI_BUSY_RETRY_SECONDS)
-            payload = cls._fetch(params)
-            error = payload.get("error")
-        if error is not None:
-            raise requests.RequestException(error["info"])
-        return payload
+        return FoundPlaces(
+            places=[cls._place_from_page(page, centre) for page in pages]
+        )
 
     @staticmethod
     def _place_from_page(page: _WikipediaPage, centre: Location) -> Place:
@@ -90,7 +76,8 @@ class SightService:
         coordinates = page.get("coordinates")
         if coordinates:
             point = coordinates[0]
-            place["lat"] = round(point["lat"], COORDINATE_DECIMALS)
-            place["lon"] = round(point["lon"], COORDINATE_DECIMALS)
-            place["distance_m"] = centre.distance_m(point["lat"], point["lon"])
+            spot = Location(place["name"], point["lat"], point["lon"])
+            place["lat"] = spot.lat
+            place["lon"] = spot.lon
+            place["distance_m"] = centre.distance_m(spot)
         return place
