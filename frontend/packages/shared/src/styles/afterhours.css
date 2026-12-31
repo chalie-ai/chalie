@@ -178,7 +178,7 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [typ
 textarea:hover,
 select:hover { border-color: var(--field-line-hover); }
 .field-ring { box-shadow: inset 0 0 0 var(--field-ring) var(--field-line); }
-.field-ring:is(:hover, :focus-within) { --field-line: var(--field-line-hover); }
+.field-ring:focus-within { --field-line: var(--field-line-hover); }
 ::placeholder { color: var(--muted); opacity: 1; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--pink); }
 
