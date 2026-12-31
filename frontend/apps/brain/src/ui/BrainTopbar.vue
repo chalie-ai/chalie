@@ -49,7 +49,7 @@ function handleSearchKeydown(e: KeyboardEvent): void {
     <div class="topbar-center">
       <button
         type="button"
-        class="topbar-search"
+        class="topbar-search field-ring"
         @click="shell.openCommandPalette()"
         @keydown="handleSearchKeydown"
       >
