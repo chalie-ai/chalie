@@ -13,4 +13,6 @@ class NovitaClient(OpenAICompatibleClient):
     DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.novita.ai/openai/v1'
 
+    LOWERS_OUTPUT_CAP_TO_FIT: ClassVar[bool] = True
+
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ('context_size',)

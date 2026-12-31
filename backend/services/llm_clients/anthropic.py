@@ -194,6 +194,8 @@ class AnthropicClient(ProviderClient):
     REQUIRES_KEY: ClassVar[bool] = True
     REQUIRES_HOST: ClassVar[bool] = False
 
+    _REPORTED_MAX_OUTPUT: ClassVar[dict[tuple[object, str], int]] = {}
+
     @classmethod
     def fetch_models(
         cls, host: str, api_key: str,
@@ -222,7 +224,23 @@ class AnthropicClient(ProviderClient):
             default_headers={"User-Agent": _app_user_agent()},
         )
 
-    def _thinking_native(self, level: ThinkingLevel, max_tokens: int) -> dict[str, object]:
+    def _max_output(self, client: "_anthropic_mod.Anthropic") -> int | None:
+        import anthropic  # noqa: PLC0415
+        key = (self._config.get('host'), self.model)
+        cached = self._REPORTED_MAX_OUTPUT.get(key)
+        if cached is not None:
+            return cached
+        try:
+            info = client.models.retrieve(self.model)
+        except anthropic.NotFoundError:
+            return None
+        except anthropic.APIError as exc:
+            self._raise_mapped(exc)
+        if info.max_tokens is not None:
+            self._REPORTED_MAX_OUTPUT[key] = info.max_tokens
+        return info.max_tokens
+
+    def _thinking_native(self, level: ThinkingLevel, max_tokens: int | None) -> dict[str, object]:
         shape, none_mode, binding = _thinking_shape(self.model)
         if shape == 'budget':
             if level == ThinkingLevel.NONE:
@@ -232,7 +250,11 @@ class AnthropicClient(ProviderClient):
                 )
                 return {'thinking': ANTHROPIC_NONE_THINKING}
             if level == ThinkingLevel.MAX:
-                budget = max_tokens
+                budget = (
+                    max_tokens - 1
+                    if max_tokens is not None
+                    else ANTHROPIC_THINKING_BUDGETS[ThinkingLevel.HIGH]
+                )
                 logger.info(
                     "[THINKING] native flag passed: provider=anthropic mode=max model=%s budget=%d",
                     self.model, budget,
@@ -359,7 +381,7 @@ class AnthropicClient(ProviderClient):
         ) from exc
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        max_out = dto.resolve_max_tokens()
+        import anthropic  # noqa: PLC0415
 
         start = time.time()
 
@@ -370,16 +392,17 @@ class AnthropicClient(ProviderClient):
         )
 
         messages = _anthropic_convert_messages(dto.messages, self.PLATFORM)
-        create_kwargs: dict[str, object] = {
-            'model': self.model,
-            'max_tokens': max_out,
-            'system': system,
-            'messages': _cache_last_block(messages) if dto.cache_prefix else messages,
-            **({'tools': dto.tools} if dto.tools else {}),
-            **self._thinking_native(dto.thinking_mode, max_out),
-        }
 
         with self._get_client() as client:
+            max_out = dto.max_tokens if dto.max_tokens is not None else self._max_output(client)
+            create_kwargs: dict[str, object] = {
+                'model': self.model,
+                'max_tokens': max_out if max_out is not None else anthropic.omit,
+                'system': system,
+                'messages': _cache_last_block(messages) if dto.cache_prefix else messages,
+                **({'tools': dto.tools} if dto.tools else {}),
+                **self._thinking_native(dto.thinking_mode, max_out),
+            }
             response = self._invoke_create(client, create_kwargs, dto.thinking_mode)
         latency_ms = int((time.time() - start) * 1000)
         text, tool_calls, thinking_block = _parse_content_blocks(response.content)

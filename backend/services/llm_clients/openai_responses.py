@@ -145,9 +145,10 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             'model': self.model,
             'instructions': dto.system,
             'input': _responses_convert_messages(dto.messages, self.PLATFORM),
-            'max_output_tokens': dto.resolve_max_tokens(),
             'store': False,
         }
+        if dto.max_tokens is not None:
+            create_kwargs['max_output_tokens'] = dto.max_tokens
         if dto.tools:
             create_kwargs['tools'] = self._build_responses_tools(dto.tools)
 
