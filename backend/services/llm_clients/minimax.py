@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import IO, ClassVar, cast
+from typing import IO, TYPE_CHECKING, ClassVar, cast
 from urllib.parse import urlsplit
 
 import httpx
+
+if TYPE_CHECKING:
+    import anthropic as _anthropic_mod
 
 from configs.enums.thinking_level import ThinkingLevel
 from exceptions import ProviderResponseError, RateLimitError
@@ -125,7 +128,10 @@ class MiniMaxClient(AnthropicClient):
             message, response_code=_BASE_RESP_CODES.get(code, 0), provider=self.PLATFORM,
         )
 
-    def _thinking_native(self, level: ThinkingLevel, max_tokens: int) -> dict[str, object]:
+    def _max_output(self, client: "_anthropic_mod.Anthropic") -> int | None:
+        return None
+
+    def _thinking_native(self, level: ThinkingLevel, max_tokens: int | None) -> dict[str, object]:
         if level == ThinkingLevel.NONE:
             return {'thinking': {'type': 'disabled'}}
         return {

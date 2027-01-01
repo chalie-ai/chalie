@@ -7,11 +7,12 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, TypeVar, cast
 
 from configs.enums.provider_type import ProviderType
-from exceptions import ChalieException, ContextLimit, ProviderError, ProviderTimeoutError
+from exceptions import ChalieException, ContextLimit, ProviderError, ProviderTimeoutError, ReplyCutOff
 from models.provider_response import ProviderResponse
 from services.llm_clients.call_watch import CallWatch
 from services.llm_clients.factory import build_client
 from services.llm_log_service import LlmLogService
+from services.provider_api import CUT_OFF_REASONS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,12 +50,16 @@ class ProviderService:
     def send(self, request: ProviderRequest) -> ProviderResponse:
         config = self._select(request.type)
         window = _window_of(config)
-        request.context_window = window
         try:
             api_reply = ProviderService.call(
                 config, cast("ProviderApiRequest", request), stop=self._stop_requested,
                 user_id=self.mp.config.user_id,
             )
+            if api_reply.stop_reason in CUT_OFF_REASONS:
+                raise ReplyCutOff(
+                    f"Reply cut off by the provider ({api_reply.stop_reason})",
+                    provider=api_reply.provider or "", model=api_reply.model,
+                )
         except ContextLimit as limit:
             limit.mp = self.mp
             limit.window = limit.window or window

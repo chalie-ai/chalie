@@ -12,3 +12,5 @@ class BasetenClient(OpenAICompatibleClient):
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://inference.baseten.co/v1'
+
+    LOWERS_OUTPUT_CAP_TO_FIT: ClassVar[bool] = True

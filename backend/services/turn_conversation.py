@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from itertools import takewhile
 
 from abilities._result import swap_result
 from services.attached_file import AttachedFile
@@ -31,7 +30,8 @@ class TurnConversation:
         self._entries = [({"role": "user", "content": content}, files + self._waiting)]
         self._waiting = []
 
-    def clear(self) -> None:
+    def reopen(self) -> None:
+        self._waiting = [file for _, files in self._entries[:1] for file in files if file.label] + self._waiting
         self._entries = []
 
     def append(self, message: dict[str, object]) -> None:
@@ -71,11 +71,6 @@ class TurnConversation:
     def rewrite(self, old: str, new: str) -> None:
         for message, _ in self._entries:
             message["content"] = swap_result(str(message["content"]), old, new)
-
-    def fresh_results(self) -> list[dict[str, object]]:
-        newest_first = (message for message, _ in reversed(self._entries))
-        since_reply = takewhile(lambda message: message["role"] != "assistant", newest_first)
-        return [message for message in since_reply if message["role"] == "tool"][::-1]
 
     def fold(self, exchange: list[dict[str, object]]) -> None:
         if not self._entries:

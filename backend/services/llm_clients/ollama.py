@@ -128,7 +128,7 @@ def _parse_chat_response(data: dict[str, object], default_model: str) -> Provide
         prefill_ms=prefill_ms,
         decode_ms=decode_ms,
         tool_calls=tool_calls,
-        stop_reason='tool_use' if tool_calls else 'end_turn',
+        stop_reason=cast(Optional[str], data.get('done_reason')),
         thinking_block=thinking_block,
         response_code=200,
         native=msg,
@@ -199,14 +199,15 @@ class OllamaClient(ProviderClient):
         return 'thinking' in cast(list[object], payload.get('capabilities', []))
 
     def _build_payload(self, system: str, api_messages: list[dict[str, object]], tools: Optional[list[dict[str, object]]],
-                       thinking_mode: ThinkingLevel, max_tokens: int) -> dict[str, object]:
+                       thinking_mode: ThinkingLevel, max_tokens: int | None) -> dict[str, object]:
         payload: dict[str, object] = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}] + api_messages,
             "stream": False,
             "keep_alive": self._keep_alive,
-            "options": {"num_predict": max_tokens},
         }
+        if max_tokens is not None:
+            payload["options"] = {"num_predict": max_tokens}
         if tools:
             payload["tools"] = [
                 {
@@ -251,7 +252,7 @@ class OllamaClient(ProviderClient):
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         url = f"{self.host}/api/chat"
         api_messages = _ollama_convert_messages(dto.messages)
-        payload = self._build_payload(dto.system, api_messages, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
+        payload = self._build_payload(dto.system, api_messages, dto.tools, dto.thinking_mode, dto.max_tokens)
 
         start = time.time()
         try:

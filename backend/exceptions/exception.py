@@ -58,6 +58,13 @@ class ContextLimit(ProviderError):
         return True
 
 
+class ReplyCutOff(ContextLimit):
+    """The provider took the request but cut its reply off for length."""
+
+    def rejected(self, *, new_file: bool) -> bool:
+        return False
+
+
 _REJECTED_STATUSES = frozenset({413, 415})
 _REJECTED_WITH_NEW_FILE = _REJECTED_STATUSES | {400, 422}
 
