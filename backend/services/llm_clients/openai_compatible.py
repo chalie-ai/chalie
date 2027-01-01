@@ -192,7 +192,8 @@ class OpenAICompatibleClient(ProviderClient):
     NO_CACHE_BODY: ClassVar[dict[str, object]] = {}
 
     OUTPUT_CAP_FIELD: ClassVar[str] = 'max_tokens'
-    SENDS_DERIVED_OUTPUT_CAP: ClassVar[bool] = True
+
+    LOWERS_OUTPUT_CAP_TO_FIT: ClassVar[bool] = False
 
     DROPPED_MESSAGE_FIELDS: ClassVar[tuple[str, ...]] = ()
 
@@ -383,6 +384,12 @@ class OpenAICompatibleClient(ProviderClient):
                 retry_after_s=retry_after_from_exc(exc),
             ) from exc
 
+    def _models_entry(self, client: "_openai_mod.OpenAI") -> object | None:
+        return _select_models_entry(list(client.models.list()), self.model)
+
+    def _max_output(self, client: "_openai_mod.OpenAI") -> int | None:
+        return _positive_int(self._config.get('context_window')) if self.LOWERS_OUTPUT_CAP_TO_FIT else None
+
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         from services.llm_service import _strip_think_blocks  # noqa: PLC0415
 
@@ -396,8 +403,6 @@ class OpenAICompatibleClient(ProviderClient):
             'model': self.model,
             'messages': [{"role": "system", "content": dto.system}] + api_messages,
         }
-        if self.SENDS_DERIVED_OUTPUT_CAP or dto.max_tokens is not None:
-            create_kwargs[self.OUTPUT_CAP_FIELD] = dto.resolve_max_tokens()
         if dto.tools:
             create_kwargs['tools'] = self._build_openai_tools(dto.tools)
 
@@ -414,6 +419,9 @@ class OpenAICompatibleClient(ProviderClient):
         create_kwargs.update(self._extra_create_kwargs(dto.system))
 
         with self._get_client() as client:
+            max_output = dto.max_tokens or self._max_output(client)
+            if max_output is not None:
+                create_kwargs[self.OUTPUT_CAP_FIELD] = max_output
             response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
         latency_ms = int((time.time() - start) * 1000)
 
@@ -510,7 +518,7 @@ class OpenAICompatibleClient(ProviderClient):
             return None
         try:
             with self._get_client() as client:
-                entries = list(client.models.list())
+                entry = self._models_entry(client)
         except Exception as exc:
             logger.warning(
                 "[%s] /models unavailable for window detection on model=%s: %s",
@@ -518,7 +526,6 @@ class OpenAICompatibleClient(ProviderClient):
             )
             return None
 
-        entry = _select_models_entry(entries, self.model)
         return self._window_from_models_entry(entry) if entry is not None else None
 
     def _window_from_fetch_models(self) -> int | None:

@@ -31,9 +31,6 @@ from abilities.turn_compaction import TurnCompaction
 from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds
 from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
-from abilities._result import ToolResult, download
-from abilities.bash import BashAbility
-from abilities.read import ReadAbility
 from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
@@ -112,7 +109,6 @@ _GROWTH_MARGIN_STEPS = 2
 
 _PREEMPTIVE_COMPACTION_AT = 0.85
 
-_TOTAL_LINES = re.compile(r"total_lines=(\d+)")
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
 
 _IN_CONTEXT = "Image in context — {label}"
@@ -191,8 +187,6 @@ class _TurnCancelled(Exception):
 class MessageProcessor:
     """Drives one LLM turn (§1.1). Constructed inert; run via :meth:`process`."""
 
-    turn_compacted_call_id: int | None = None
-
     def __init__(
         self,
         config: ProcessorConfig,
@@ -215,7 +209,7 @@ class MessageProcessor:
         self.thinking_level: str = "low"
         self.thinking_override: str | None = None
         self.provider_id: int | None = None
-        self.turn_compacted_call_id = None
+        self.opening_call_id: int = 0
         self.seeding_turn_zero: bool = False
         self._placed_attachments: list[str] = []
         self._trigger_channel: str | None = cast("str | None", self.metadata.get("trigger_channel"))
@@ -231,6 +225,7 @@ class MessageProcessor:
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
         self._pending_images: list[tuple[str, dict[str, str]]] = []
+        self._opening_images: list[tuple[str, dict[str, str]]] = []
         self._turn_image_limit: int | None = None
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
@@ -239,7 +234,6 @@ class MessageProcessor:
         self._failed_reviews: set[int] = set()
         self._context_limit_hits: int = 0
         self._context_occupied: int | None = None
-        self._replaced_tool_results: set[str] = set()
         self.last_response: "ProviderResponse | None" = None
         self.compaction_tokens_saved: int | None = None
 
@@ -775,53 +769,6 @@ class MessageProcessor:
             self, window=window, measured=occupied,
         ))
 
-    def _swap_oversized_tool_result(self) -> bool:
-        last_assistant = -1
-        for i, message in enumerate(self._conversation):
-            if message.get("role") == "assistant":
-                last_assistant = i
-        candidates = [
-            i for i, message in enumerate(self._conversation)
-            if i > last_assistant
-            and message.get("role") == "tool"
-            and str(message.get("tool_call_id")) not in self._replaced_tool_results
-        ]
-        if not candidates:
-            return False
-        index = max(candidates, key=lambda i: len(str(self._conversation[i].get("content") or "")))
-        message = self._conversation[index]
-        name = str(message.get("name") or "")
-        content = str(message.get("content") or "")
-        call_id = str(message.get("tool_call_id"))
-        if name == ReadAbility.NAME:
-            found = _TOTAL_LINES.search(content)
-            body = (
-                "The selected text is too large to fit in the context window. "
-                f"The file has {found.group(1)} lines. Read a smaller range with "
-                f"{Keys.start_line} and {Keys.end_line}."
-                if found else
-                "The selected text is too large to fit in the context window. Read a "
-                f"smaller range with {Keys.start_line} and {Keys.end_line}."
-            )
-        else:
-            path = download(content, name)
-            body = (
-                "The tool result was too large to fit in the context window. The full "
-                f"output is saved at {path}. Use the {ReadAbility.NAME} tool with "
-                f"{Keys.start_line}/{Keys.end_line}, or the {BashAbility.NAME} tool (e.g. grep, head, "
-                f"sed -n), to read the parts you need."
-            )
-        rendered = self.dispatch_service._render(name, ToolResult.err(body, code="too-large"))
-        self.tool_call_service.mark_oversized(content, rendered)
-        message["content"] = rendered
-        self._replaced_tool_results.add(call_id)
-        logger.warning(
-            "[ContextOverflow] turn %s: replaced the largest fresh tool result (%s, %s chars) "
-            "with an error render and re-sending the step",
-            self.turn_id, name, len(content),
-        )
-        return True
-
     def _recover_context(self, limit: ContextLimit) -> None:
         if TurnCompactionService.foldable_calls(self):
             logger.warning(
@@ -851,7 +798,6 @@ class MessageProcessor:
                         if message["role"] == "user" and not message.get("images")
                     ),
                 ]
-            self._replaced_tool_results.clear()
             return
         if not self.transcript_service.read():
             logger.warning(
@@ -866,7 +812,6 @@ class MessageProcessor:
         )
         self._compact_thread()
         self._conversation = []
-        self._replaced_tool_results.clear()
 
     def _compact_thread(self) -> None:
         self.compaction_tokens_saved = None
@@ -897,13 +842,6 @@ class MessageProcessor:
                 self._context_limit_hits += 1
                 if self._context_limit_hits > _CONTEXT_LIMIT_RECOVERY_LIMIT:
                     raise
-                if self._context_limit_hits == 1:
-                    self._recover_context(limit)
-                    self._context_occupied = None
-                    continue
-                if self._swap_oversized_tool_result():
-                    self._context_occupied = None
-                    continue
                 self._recover_context(limit)
                 self._context_occupied = None
                 continue
@@ -1078,23 +1016,15 @@ class MessageProcessor:
             if image is not None:
                 images.append(image)
                 labels.append("")
-            if self._pending_images:
-                images.extend(payload for _, payload in self._pending_images)
-                labels.extend(label for label, _ in self._pending_images)
-                content += "".join(
-                    f"\n{_IN_CONTEXT.format(label=label)}" for label, _ in self._pending_images
-                )
-                self._pending_images = []
+            for label, payload in self._opening_images:
+                images.append(payload)
+                labels.append(label)
+                content += f"\n{_IN_CONTEXT.format(label=label)}"
             message: dict[str, object] = {"role": "user", "content": content}
             if images:
                 message["images"] = images
                 message["image_labels"] = labels
-            self.turn_compacted_call_id = max(
-                (cast("int", call.id) for call in self.tool_call_service.by_exchange()),
-                default=self.turn_compacted_call_id,
-            )
             self._conversation = [message]
-            self._replaced_tool_results.clear()
             self._fit_images()
         return list(self._conversation)
 
@@ -1313,6 +1243,10 @@ class MessageProcessor:
             if follow_on is not None:
                 self.queue_follow_on(*follow_on)
                 self._run_follow_ons()
+        self.opening_call_id = max(
+            (cast("int", call.id) for call in self.tool_call_service.by_exchange()), default=0,
+        )
+        self._opening_images, self._pending_images = self._pending_images, []
 
     def _preemptive_compaction(self) -> None:
         if self.config.suppress_history:

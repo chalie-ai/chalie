@@ -15,6 +15,7 @@ ANTHROPIC_NONE_THINKING: dict[str, object] = {'type': 'disabled'}
 ANTHROPIC_THINKING_BUDGETS: dict[ThinkingLevel, int] = {
     ThinkingLevel.MEDIUM: 4096,
     ThinkingLevel.HIGH: 16384,
+    ThinkingLevel.MAX: 32768,
 }
 
 ANTHROPIC_ADAPTIVE_THINKING: dict[str, object] = {'type': 'adaptive', 'display': 'summarized'}

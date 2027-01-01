@@ -1,7 +1,10 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    import anthropic as _anthropic_mod
 
 from configs.enums.thinking_level import ThinkingLevel
 from services.llm_clients.anthropic import AnthropicClient
@@ -37,7 +40,10 @@ class MiniMaxClient(AnthropicClient):
         origin = urlsplit(host or cls.DEFAULT_BASE_URL)
         return fetch_openai_compatible_models(f"{origin.scheme}://{origin.netloc}/v1", api_key)
 
-    def _thinking_native(self, level: ThinkingLevel, max_tokens: int) -> dict[str, object]:
+    def _max_output(self, client: "_anthropic_mod.Anthropic") -> int | None:
+        return None
+
+    def _thinking_native(self, level: ThinkingLevel, max_tokens: int | None) -> dict[str, object]:
         if level == ThinkingLevel.NONE:
             return {'thinking': {'type': 'disabled'}}
         return {
