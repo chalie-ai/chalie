@@ -28,11 +28,7 @@ class DeepSeekClient(OpenAICompatibleClient):
     REASONING_EFFORTS: ClassVar[dict[ThinkingLevel, str]] = DEEPSEEK_REASONING_EFFORTS
 
     def _max_output(self, client: "_openai_mod.OpenAI") -> int | None:
-        import openai  # noqa: PLC0415
-        try:
-            return reported_max_output(
-                str(client.base_url), self.model,
-                lambda: _positive_int(_as_dict(self._models_entry(client)).get('max_output_tokens')),
-            )
-        except openai.APIError as exc:
-            raise self._map_provider_error(exc) from exc
+        return reported_max_output(
+            str(client.base_url), self.model,
+            lambda: _positive_int(_as_dict(self._models_entry()).get('max_output_tokens')),
+        )

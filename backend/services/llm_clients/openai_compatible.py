@@ -390,8 +390,15 @@ class OpenAICompatibleClient(ProviderClient):
                     return create(**fallback)
             raise self._map_provider_error(exc) from exc
 
-    def _models_entry(self, client: "_openai_mod.OpenAI") -> object | None:
-        return _select_models_entry(list(client.models.list()), self.model)
+    def _models_entry(self) -> object | None:
+        try:
+            with self._get_client() as client:
+                return _select_models_entry(list(client.models.list()), self.model)
+        except Exception as exc:
+            logger.warning(
+                "[%s] /models unavailable for model=%s: %s", type(self).__name__, self.model, exc,
+            )
+            return None
 
     def _max_output(self, client: "_openai_mod.OpenAI") -> int | None:
         return _positive_int(self._config.get('context_window')) if self.LOWERS_OUTPUT_CAP_TO_FIT else None
@@ -522,16 +529,7 @@ class OpenAICompatibleClient(ProviderClient):
             return self._window_from_fetch_models()
         if not self.WINDOW_FIELDS:
             return None
-        try:
-            with self._get_client() as client:
-                entry = self._models_entry(client)
-        except Exception as exc:
-            logger.warning(
-                "[%s] /models unavailable for window detection on model=%s: %s",
-                type(self).__name__, self.model, exc,
-            )
-            return None
-
+        entry = self._models_entry()
         return self._window_from_models_entry(entry) if entry is not None else None
 
     def _window_from_fetch_models(self) -> int | None:
