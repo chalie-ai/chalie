@@ -44,7 +44,6 @@ from exceptions import (
     ProviderError,
     ProviderResponseError,
     ProviderTimeoutError,
-    ReplyCutOff,
     RunAwayLoop,
     StepCapExceeded,
     ThreadArchived,
@@ -786,7 +785,10 @@ class MessageProcessor:
 
     def _recover_context(self, limit: ContextLimit) -> bool:
         self._context_occupied = None
-        if TurnCompactionService.foldable_calls(self):
+        steps = TurnCompactionService.foldable_calls(self)
+        if (steps or not self.transcript_service.read()) and self._rejected(limit) and self._fail_fresh_looks(limit):
+            return True
+        if steps:
             logger.warning(
                 "[ContextLimit] %s tokens against a %s window — turn compaction of turn %s on %s",
                 limit.measured or "?", limit.window or "?", self.turn_id, self.channel,
@@ -849,12 +851,13 @@ class MessageProcessor:
             return response
 
     def _take_failure(self, failure: ProviderError) -> None:
-        if self._rejected(failure) and self._fail_fresh_looks(failure):
+        if isinstance(failure, ContextLimit):
+            if self._context_limit_hits < _CONTEXT_LIMIT_RECOVERY_LIMIT:
+                self._context_limit_hits += 1
+                if self._make_room(failure):
+                    return
+        elif self._rejected(failure) and self._fail_fresh_looks(failure):
             return
-        if isinstance(failure, ContextLimit) and self._context_limit_hits < _CONTEXT_LIMIT_RECOVERY_LIMIT:
-            self._context_limit_hits += 1
-            if self._make_room(failure):
-                return
         self._hear(failure)
 
     def _rejected(self, failure: ProviderError) -> bool:
@@ -932,7 +935,7 @@ class MessageProcessor:
                     "[MessageProcessor] provider attempt %s/%s failed: %s",
                     attempt, attempts, exc,
                 )
-                if attempt == attempts or isinstance(exc, (ProviderTimeoutError, ReplyCutOff)) or self._rejected(exc):
+                if attempt == attempts or isinstance(exc, (ProviderTimeoutError, ContextLimit)) or self._rejected(exc):
                     raise
                 wait = _PROVIDER_RETRY_WAITS_S[attempt - 1]
                 note = ""
