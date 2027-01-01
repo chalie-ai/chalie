@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
     class _Candidate(Protocol):
         content: object
-        finish_reason: object
+        finish_reason: "str | None"
 
     class _GenResponse(Protocol):
         candidates: "list[_Candidate] | None"
@@ -82,6 +82,7 @@ from services.llm_clients.thinking_map import (
     GEMINI_THINKING_BUDGETS,
 )
 from services.provider_api import (
+    CUT_OFF_REASONS,
     ProviderApiRequest,
     ProviderApiResponse,
     is_token_limit_message,
@@ -157,7 +158,7 @@ def _accumulate_part(part: object, text_parts: list[str], tool_calls: list[dict[
 
 
 def _native_content(response: "_GenResponse") -> Optional[dict[str, object]]:
-    if not response.candidates:
+    if not response.candidates or response.candidates[0].content is None:
         return None
     return {
         "role": "model",
@@ -343,8 +344,10 @@ class GeminiClient(ProviderClient):
             )
 
     def _build_gen_config(self, genai: "_Genai", system: str, tools: Optional[list[dict[str, object]]],
-                          thinking_mode: ThinkingLevel, max_output_tokens: int) -> "_GenCfg":
-        cfg: "_GenCfg" = {'system_instruction': system, 'max_output_tokens': max_output_tokens}
+                          thinking_mode: ThinkingLevel, max_output_tokens: int | None) -> "_GenCfg":
+        cfg: "_GenCfg" = {'system_instruction': system}
+        if max_output_tokens is not None:
+            cfg['max_output_tokens'] = max_output_tokens
         if self._format == 'json' and not tools:
             cfg['response_mime_type'] = 'application/json'
         if tools:
@@ -366,10 +369,10 @@ class GeminiClient(ProviderClient):
         tool_calls: list[dict[str, object]] = []
         thinking_parts: list[str] = []
         candidate = response.candidates[0] if response.candidates else None
-        if candidate is not None:
+        if candidate is not None and candidate.content is not None:
             for part in (cast("_Content", candidate.content).parts or []):
                 _accumulate_part(part, text_parts, tool_calls, thinking_parts)
-        finish_reason = str(candidate.finish_reason) if candidate and candidate.finish_reason else None
+        finish_reason = candidate.finish_reason if candidate else None
         thinking_block = '\n'.join(thinking_parts) or None
         return '\n'.join(text_parts), tool_calls or None, finish_reason, thinking_block
 
@@ -490,14 +493,14 @@ class GeminiClient(ProviderClient):
         start = time.time()
 
         contents = _gemini_convert_messages(dto.messages)
-        gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode, dto.resolve_max_tokens())
+        gen_cfg = self._build_gen_config(genai, dto.system, dto.tools, dto.thinking_mode, dto.max_tokens)
 
         with httpx.Client(timeout=None, event_hooks=self._abort.hooks()) as http:
             response = self._generate_with_fallback(self._get_client(genai, http), genai, contents, gen_cfg)
         latency_ms = int((time.time() - start) * 1000)
         text, tool_calls, finish_reason, thinking_block = self._parse_response(cast("_GenResponse", response))
 
-        if not text and not tool_calls:
+        if not text and not tool_calls and finish_reason not in CUT_OFF_REASONS:
             raise ProviderResponseError(
                 f"Empty Gemini response (finish_reason={finish_reason})",
                 response_code=200, provider='gemini',

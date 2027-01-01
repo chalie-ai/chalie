@@ -25,6 +25,15 @@ TOKEN_LIMIT_STRINGS = frozenset({
     'tokens in the prompt cannot exceed',
 })
 
+CUT_OFF_REASONS = frozenset({
+    'length',
+    'model_length',
+    'max_tokens',
+    'max_output_tokens',
+    'model_context_window_exceeded',
+    'MAX_TOKENS',
+})
+
 
 def is_token_limit_message(text: str | None) -> bool:
     return any(s in (text or '').lower() for s in TOKEN_LIMIT_STRINGS)
@@ -56,18 +65,6 @@ class ProviderApiRequest:
     cache_prefix: bool = field(default=True)
 
     max_tokens: Optional[int] = field(default=None)
-
-    context_window: Optional[int] = field(default=None)
-
-    def resolve_max_tokens(self) -> int:
-        if self.max_tokens is not None:
-            return self.max_tokens
-        if self.context_window is None:
-            raise ValueError(
-                "resolve_max_tokens() needs either an explicit max_tokens or a "
-                "context_window stamped by ProviderService.send()"
-            )
-        return max(int(self.context_window * 0.1), 8000)
 
 
 @dataclass
