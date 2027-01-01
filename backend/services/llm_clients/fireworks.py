@@ -13,4 +13,6 @@ class FireworksClient(OpenAICompatibleClient):
     DESCRIPTION: ClassVar[str] = 'API key'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://api.fireworks.ai/inference/v1'
 
+    LOWERS_OUTPUT_CAP_TO_FIT: ClassVar[bool] = True
+
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()

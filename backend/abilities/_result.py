@@ -3,11 +3,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
-
-from services.tmp_storage import new_tmp_path
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -19,25 +16,6 @@ def payload_text(payload: "str | Mapping[str, object] | Sequence[object]") -> st
     if isinstance(payload, str):
         return payload
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-
-
-def _line_per_line(value: object) -> object:
-    if isinstance(value, str) and "\n" in value:
-        return value.split("\n")
-    if isinstance(value, list):
-        return [_line_per_line(item) for item in value]
-    if isinstance(value, dict):
-        return {key: _line_per_line(item) for key, item in value.items()}
-    return value
-
-
-def download(payload: "str | Mapping[str, object] | Sequence[object]", name: str) -> str:
-    text = payload if isinstance(payload, str) else json.dumps(
-        _line_per_line(payload), ensure_ascii=False, indent=2,
-    )
-    path = new_tmp_path(f"{name}_{sha256(text.encode()).hexdigest()[:16]}.md")
-    Path(path).write_text(text, encoding="utf-8")
-    return path
 
 
 @dataclass(frozen=True, slots=True)

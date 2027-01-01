@@ -145,7 +145,7 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             'model': self.model,
             'instructions': dto.system,
             'input': _responses_convert_messages(dto.messages, self.PLATFORM),
-            'max_output_tokens': dto.resolve_max_tokens(),
+            'max_output_tokens': dto.max_tokens,
             'store': False,
         }
         if dto.tools:
