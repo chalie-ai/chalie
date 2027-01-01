@@ -28,21 +28,14 @@ class TurnCompactionService:
             call for call in mp.tool_call_service.by_exchange()
             if running is None or cast("int", call.id) != running
         ]
-        floor = mp.opening_call_id
         start = max(
-            (
-                cast("int", call.id) for call in every
-                if call.tool_name == TurnCompaction.NAME and cast("int", call.id) > floor
-            ),
-            default=floor + 1,
+            (cast("int", call.id) for call in every if call.tool_name == TurnCompaction.NAME),
+            default=mp.opening_call_id + 1,
         )
-        carried = sorted(
-            (
-                call for call in every
-                if not floor < cast("int", call.id) < start and call.tool_name != ThreadCompaction.NAME
-            ),
-            key=lambda call: cast("int", call.id),
-        )
+        carried = [
+            call for call in every
+            if not mp.opening_call_id < cast("int", call.id) < start and call.tool_name != ThreadCompaction.NAME
+        ]
         return ExchangeFold(
             every,
             carried,
