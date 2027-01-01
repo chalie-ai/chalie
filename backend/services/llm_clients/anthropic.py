@@ -49,6 +49,8 @@ from services.provider_api import (
 
 logger = logging.getLogger(__name__)
 
+FALLBACK_MAX_OUTPUT = 10_000
+
 
 def _assistant_tool_block(msg: "_Msg") -> "_Msg":
     content: "list[_Msg]" = []
@@ -224,13 +226,9 @@ class AnthropicClient(ProviderClient):
         )
 
     def _max_output(self, client: "_anthropic_mod.Anthropic") -> int | None:
-        import anthropic  # noqa: PLC0415
-        try:
-            return reported_max_output(
-                str(client.base_url), self.model, lambda: client.models.retrieve(self.model).max_tokens,
-            )
-        except anthropic.APIError as exc:
-            self._raise_mapped(exc)
+        return reported_max_output(
+            str(client.base_url), self.model, lambda: client.models.retrieve(self.model).max_tokens,
+        ) or FALLBACK_MAX_OUTPUT
 
     def _thinking_native(self, level: ThinkingLevel) -> dict[str, object]:
         shape, none_mode, binding = _thinking_shape(self.model)

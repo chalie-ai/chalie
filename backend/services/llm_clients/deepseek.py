@@ -30,5 +30,5 @@ class DeepSeekClient(OpenAICompatibleClient):
     def _max_output(self, client: "_openai_mod.OpenAI") -> int | None:
         return reported_max_output(
             str(client.base_url), self.model,
-            lambda: _positive_int(_as_dict(self._models_entry()).get('max_output_tokens')),
+            lambda: _positive_int(_as_dict(self._models_entry(client)).get('max_output_tokens')),
         )
