@@ -43,7 +43,7 @@ class MiniMaxClient(AnthropicClient):
     def _max_output(self, client: "_anthropic_mod.Anthropic") -> int | None:
         return None
 
-    def _thinking_native(self, level: ThinkingLevel) -> dict[str, object]:
+    def _thinking_native(self, level: ThinkingLevel, max_tokens: int | None) -> dict[str, object]:
         if level == ThinkingLevel.NONE:
             return {'thinking': {'type': 'disabled'}}
         return {

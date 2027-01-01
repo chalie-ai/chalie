@@ -230,7 +230,7 @@ class AnthropicClient(ProviderClient):
             str(client.base_url), self.model, lambda: client.models.retrieve(self.model).max_tokens,
         ) or FALLBACK_MAX_OUTPUT
 
-    def _thinking_native(self, level: ThinkingLevel) -> dict[str, object]:
+    def _thinking_native(self, level: ThinkingLevel, max_tokens: int | None) -> dict[str, object]:
         shape, none_mode, binding = _thinking_shape(self.model)
         if shape == 'budget':
             if level == ThinkingLevel.NONE:
@@ -239,8 +239,8 @@ class AnthropicClient(ProviderClient):
                     self.model,
                 )
                 return {'thinking': ANTHROPIC_NONE_THINKING}
-            if level in ANTHROPIC_THINKING_BUDGETS:
-                budget = ANTHROPIC_THINKING_BUDGETS[level]
+            if max_tokens and level in ANTHROPIC_THINKING_BUDGETS:
+                budget = min(ANTHROPIC_THINKING_BUDGETS[level], max_tokens // 2)
                 logger.info(
                     "[THINKING] native flag passed: provider=anthropic mode=%s model=%s",
                     level.value, self.model,
@@ -373,13 +373,14 @@ class AnthropicClient(ProviderClient):
         messages = _anthropic_convert_messages(dto.messages, self.PLATFORM)
 
         with self._get_client() as client:
+            max_tokens = dto.max_tokens or self._max_output(client)
             create_kwargs: dict[str, object] = {
                 'model': self.model,
-                'max_tokens': dto.max_tokens or self._max_output(client) or anthropic.omit,
+                'max_tokens': max_tokens or anthropic.omit,
                 'system': system,
                 'messages': _cache_last_block(messages) if dto.cache_prefix else messages,
                 **({'tools': dto.tools} if dto.tools else {}),
-                **self._thinking_native(dto.thinking_mode),
+                **self._thinking_native(dto.thinking_mode, max_tokens),
             }
             response = self._invoke_create(client, create_kwargs, dto.thinking_mode)
         latency_ms = int((time.time() - start) * 1000)
