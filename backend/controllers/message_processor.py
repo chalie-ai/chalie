@@ -30,9 +30,6 @@ from abilities.turn_compaction import TurnCompaction
 from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds
 from abilities.message_subagent import awaits_reply
 from abilities.plan import PlanAbility, plans
-from abilities._result import ToolResult, download
-from abilities.bash import BashAbility
-from abilities.read import ReadAbility
 from configs.channels import config_for
 from configs.enums.channels import Channel, delegate_type
 from configs.enums.config_type import ConfigTypeEnum
@@ -112,7 +109,6 @@ _GROWTH_MARGIN_STEPS = 2
 
 _PREEMPTIVE_COMPACTION_AT = 0.85
 
-_TOTAL_LINES = re.compile(r"total_lines=(\d+)")
 _ECHOED_CALL = re.compile(r"^\[(\w+)\] \{")
 
 _IN_CONTEXT = "Image in context — {label}"
@@ -230,7 +226,6 @@ class MessageProcessor:
         self._interrupted_answer: tuple[str, int | None] | None = None
         self._context_limit_hits: int = 0
         self._context_occupied: int | None = None
-        self._replaced_tool_results: set[str] = set()
         self.last_response: "ProviderResponse | None" = None
         self.compaction_tokens_saved: int | None = None
 
@@ -759,53 +754,6 @@ class MessageProcessor:
             self, window=window, measured=occupied,
         ))
 
-    def _swap_oversized_tool_result(self) -> bool:
-        last_assistant = -1
-        for i, message in enumerate(self._conversation):
-            if message.get("role") == "assistant":
-                last_assistant = i
-        candidates = [
-            i for i, message in enumerate(self._conversation)
-            if i > last_assistant
-            and message.get("role") == "tool"
-            and str(message.get("tool_call_id")) not in self._replaced_tool_results
-        ]
-        if not candidates:
-            return False
-        index = max(candidates, key=lambda i: len(str(self._conversation[i].get("content") or "")))
-        message = self._conversation[index]
-        name = str(message.get("name") or "")
-        content = str(message.get("content") or "")
-        call_id = str(message.get("tool_call_id"))
-        if name == ReadAbility.NAME:
-            found = _TOTAL_LINES.search(content)
-            body = (
-                "The selected text is too large to fit in the context window. "
-                f"The file has {found.group(1)} lines. Read a smaller range with "
-                f"{Keys.start_line} and {Keys.end_line}."
-                if found else
-                "The selected text is too large to fit in the context window. Read a "
-                f"smaller range with {Keys.start_line} and {Keys.end_line}."
-            )
-        else:
-            path = download(content, name)
-            body = (
-                "The tool result was too large to fit in the context window. The full "
-                f"output is saved at {path}. Use the {ReadAbility.NAME} tool with "
-                f"{Keys.start_line}/{Keys.end_line}, or the {BashAbility.NAME} tool (e.g. grep, head, "
-                f"sed -n), to read the parts you need."
-            )
-        rendered = self.dispatch_service._render(name, ToolResult.err(body, code="too-large"))
-        self.tool_call_service.mark_oversized(content, rendered)
-        message["content"] = rendered
-        self._replaced_tool_results.add(call_id)
-        logger.warning(
-            "[ContextOverflow] turn %s: replaced the largest fresh tool result (%s, %s chars) "
-            "with an error render and re-sending the step",
-            self.turn_id, name, len(content),
-        )
-        return True
-
     def _recover_context(self, limit: ContextLimit) -> None:
         if TurnCompactionService.foldable_calls(self):
             logger.warning(
@@ -835,7 +783,6 @@ class MessageProcessor:
                         if message["role"] == "user" and not message.get("images")
                     ),
                 ]
-            self._replaced_tool_results.clear()
             return
         if not self.transcript_service.read():
             logger.warning(
@@ -850,7 +797,6 @@ class MessageProcessor:
         )
         self._compact_thread()
         self._conversation = []
-        self._replaced_tool_results.clear()
 
     def _compact_thread(self) -> None:
         self.compaction_tokens_saved = None
@@ -883,13 +829,6 @@ class MessageProcessor:
                 self._context_limit_hits += 1
                 if self._context_limit_hits > _CONTEXT_LIMIT_RECOVERY_LIMIT:
                     raise
-                if self._context_limit_hits == 1:
-                    self._recover_context(limit)
-                    self._context_occupied = None
-                    continue
-                if self._swap_oversized_tool_result():
-                    self._context_occupied = None
-                    continue
                 self._recover_context(limit)
                 self._context_occupied = None
                 continue
@@ -1056,7 +995,6 @@ class MessageProcessor:
                 default=self.turn_compacted_call_id,
             )
             self._conversation = [message]
-            self._replaced_tool_results.clear()
             self._fit_images()
         return list(self._conversation)
 
