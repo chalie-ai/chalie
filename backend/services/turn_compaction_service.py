@@ -28,7 +28,7 @@ class TurnCompactionService:
             call for call in mp.tool_call_service.by_exchange()
             if running is None or cast("int", call.id) != running
         ]
-        floor = mp.turn_compacted_call_id or 0
+        floor = mp.opening_call_id
         start = max(
             (
                 cast("int", call.id) for call in every
@@ -39,7 +39,7 @@ class TurnCompactionService:
         carried = sorted(
             (
                 call for call in every
-                if cast("int", call.id) >= start and call.tool_name != ThreadCompaction.NAME
+                if not floor < cast("int", call.id) < start and call.tool_name != ThreadCompaction.NAME
             ),
             key=lambda call: cast("int", call.id),
         )
@@ -51,7 +51,10 @@ class TurnCompactionService:
 
     @staticmethod
     def foldable_calls(mp: "MessageProcessor", running: "int | None" = None) -> "list[ToolCall]":
-        carried = TurnCompactionService.fold(mp, running).carried
+        carried = [
+            call for call in TurnCompactionService.fold(mp, running).carried
+            if cast("int", call.id) > mp.opening_call_id
+        ]
         if any(call.tool_name != TurnCompaction.NAME for call in carried):
             return carried
         return []

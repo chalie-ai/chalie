@@ -179,8 +179,6 @@ class _TurnCancelled(Exception):
 class MessageProcessor:
     """Drives one LLM turn (§1.1). Constructed inert; run via :meth:`process`."""
 
-    turn_compacted_call_id: int | None = None
-
     def __init__(
         self,
         config: ProcessorConfig,
@@ -203,7 +201,7 @@ class MessageProcessor:
         self.thinking_level: str = "low"
         self.thinking_override: str | None = None
         self.provider_id: int | None = None
-        self.turn_compacted_call_id = None
+        self.opening_call_id: int = 0
         self.seeding_turn_zero: bool = False
         self._placed_attachments: list[str] = []
         self._trigger_channel: str | None = cast("str | None", self.metadata.get("trigger_channel"))
@@ -220,6 +218,7 @@ class MessageProcessor:
         self._system: str = ""
         self._conversation: list[dict[str, object]] = []
         self._pending_images: list[tuple[str, dict[str, str]]] = []
+        self._opening_images: list[tuple[str, dict[str, str]]] = []
         self._turn_image_limit: int | None = None
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
@@ -979,21 +978,14 @@ class MessageProcessor:
             if image is not None:
                 images.append(image)
                 labels.append("")
-            if self._pending_images:
-                images.extend(payload for _, payload in self._pending_images)
-                labels.extend(label for label, _ in self._pending_images)
-                content += "".join(
-                    f"\n{_IN_CONTEXT.format(label=label)}" for label, _ in self._pending_images
-                )
-                self._pending_images = []
+            for label, payload in self._opening_images:
+                images.append(payload)
+                labels.append(label)
+                content += f"\n{_IN_CONTEXT.format(label=label)}"
             message: dict[str, object] = {"role": "user", "content": content}
             if images:
                 message["images"] = images
                 message["image_labels"] = labels
-            self.turn_compacted_call_id = max(
-                (cast("int", call.id) for call in self.tool_call_service.by_exchange()),
-                default=self.turn_compacted_call_id,
-            )
             self._conversation = [message]
             self._fit_images()
         return list(self._conversation)
@@ -1211,6 +1203,10 @@ class MessageProcessor:
             if follow_on is not None:
                 self.queue_follow_on(*follow_on)
                 self._run_follow_ons()
+        self.opening_call_id = max(
+            (cast("int", call.id) for call in self.tool_call_service.by_exchange()), default=0,
+        )
+        self._opening_images, self._pending_images = self._pending_images, []
 
     def _preemptive_compaction(self) -> None:
         if self.config.suppress_history:
