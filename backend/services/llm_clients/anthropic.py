@@ -26,6 +26,7 @@ from exceptions import (
     RateLimitError,
 )
 from services.llm_clients.context_window import DEFAULT_WINDOW
+from services.llm_clients.max_output import reported_max_output
 from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
@@ -47,6 +48,8 @@ from services.provider_api import (
 )
 
 logger = logging.getLogger(__name__)
+
+FALLBACK_MAX_OUTPUT = 10_000
 
 
 def _assistant_tool_block(msg: "_Msg") -> "_Msg":
@@ -222,7 +225,12 @@ class AnthropicClient(ProviderClient):
             default_headers={"User-Agent": _app_user_agent()},
         )
 
-    def _thinking_native(self, level: ThinkingLevel, max_tokens: int) -> dict[str, object]:
+    def _max_output(self, client: "_anthropic_mod.Anthropic") -> int | None:
+        return reported_max_output(
+            str(client.base_url), self.model, lambda: client.models.retrieve(self.model).max_tokens,
+        ) or FALLBACK_MAX_OUTPUT
+
+    def _thinking_native(self, level: ThinkingLevel, max_tokens: int | None) -> dict[str, object]:
         shape, none_mode, binding = _thinking_shape(self.model)
         if shape == 'budget':
             if level == ThinkingLevel.NONE:
@@ -231,15 +239,8 @@ class AnthropicClient(ProviderClient):
                     self.model,
                 )
                 return {'thinking': ANTHROPIC_NONE_THINKING}
-            if level == ThinkingLevel.MAX:
-                budget = max_tokens
-                logger.info(
-                    "[THINKING] native flag passed: provider=anthropic mode=max model=%s budget=%d",
-                    self.model, budget,
-                )
-                return {'thinking': {'type': 'enabled', 'budget_tokens': budget}}
-            if level in ANTHROPIC_THINKING_BUDGETS:
-                budget = ANTHROPIC_THINKING_BUDGETS[level]
+            if max_tokens and level in ANTHROPIC_THINKING_BUDGETS:
+                budget = min(ANTHROPIC_THINKING_BUDGETS[level], max_tokens // 2)
                 logger.info(
                     "[THINKING] native flag passed: provider=anthropic mode=%s model=%s",
                     level.value, self.model,
@@ -359,7 +360,7 @@ class AnthropicClient(ProviderClient):
         ) from exc
 
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        max_out = dto.resolve_max_tokens()
+        import anthropic  # noqa: PLC0415
 
         start = time.time()
 
@@ -370,16 +371,17 @@ class AnthropicClient(ProviderClient):
         )
 
         messages = _anthropic_convert_messages(dto.messages, self.PLATFORM)
-        create_kwargs: dict[str, object] = {
-            'model': self.model,
-            'max_tokens': max_out,
-            'system': system,
-            'messages': _cache_last_block(messages) if dto.cache_prefix else messages,
-            **({'tools': dto.tools} if dto.tools else {}),
-            **self._thinking_native(dto.thinking_mode, max_out),
-        }
 
         with self._get_client() as client:
+            max_tokens = dto.max_tokens or self._max_output(client)
+            create_kwargs: dict[str, object] = {
+                'model': self.model,
+                'max_tokens': max_tokens or anthropic.omit,
+                'system': system,
+                'messages': _cache_last_block(messages) if dto.cache_prefix else messages,
+                **({'tools': dto.tools} if dto.tools else {}),
+                **self._thinking_native(dto.thinking_mode, max_tokens),
+            }
             response = self._invoke_create(client, create_kwargs, dto.thinking_mode)
         latency_ms = int((time.time() - start) * 1000)
         text, tool_calls, thinking_block = _parse_content_blocks(response.content)

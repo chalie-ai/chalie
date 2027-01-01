@@ -24,8 +24,6 @@ class CohereClient(OpenAICompatibleClient):
 
     SENDS_THINKING_EXTRA_BODY: ClassVar[bool] = False
 
-    SENDS_DERIVED_OUTPUT_CAP: ClassVar[bool] = False
-
     DROPPED_MESSAGE_FIELDS: ClassVar[tuple[str, ...]] = ('reasoning', 'reasoning_content')
 
     @classmethod

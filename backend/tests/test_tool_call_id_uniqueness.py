@@ -1,15 +1,3 @@
-"""Tool-call ids must be globally unique across a turn.
-
-Regression guard: the ACT-trail keys tool pills by ``call_id``.
-Ollama minted ids as ``ollama_<name>_<index>`` where the index resets every
-LLM response, so the same tool at the same position in two ACT iterations
-collided on one id. The frontend then rendered a duplicate pill and left the
-new spinner stuck (the end event resolved the older, already-done pill).
-Gemini had the same class of bug using a millisecond timestamp.
-
-The contract these tests pin: any two distinct tool calls — whether in the
-same response or across responses — must receive distinct ids.
-"""
 from types import SimpleNamespace
 from typing import cast
 
@@ -30,6 +18,7 @@ def _ollama_response_with(*tool_names: str) -> dict[str, object]:
 
 
 class TestOllamaToolCallIds:
+    # Bug reported on 2026-05-31: the same tool called twice got one id, so the chat showed a duplicate entry and a spinner that never stopped
     def test_same_tool_across_responses_gets_unique_ids(self) -> None:
         from services.llm_clients.ollama import _parse_chat_response
 
@@ -40,6 +29,7 @@ class TestOllamaToolCallIds:
         id_b = cast(list[dict[str, object]], second.tool_calls)[0]['id']
         assert id_a != id_b, f"colliding ids across responses: {id_a!r}"
 
+    # Bug reported on 2026-05-31: the same tool called twice got one id, so the chat showed a duplicate entry and a spinner that never stopped
     def test_same_tool_twice_in_one_response_unique(self) -> None:
         from services.llm_clients.ollama import _parse_chat_response
 
@@ -51,6 +41,7 @@ class TestOllamaToolCallIds:
 
 
 class TestGeminiToolCallIds:
+    # Bug reported on 2026-05-31: the same tool called twice got one id, so the chat showed a duplicate entry and a spinner that never stopped
     def test_same_tool_twice_gets_unique_ids(self) -> None:
         from services.llm_clients.gemini import _accumulate_part as _gemini_accumulate_part
 
