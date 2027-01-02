@@ -63,11 +63,25 @@ class SetGoalAbility(GoalAbility[SetGoalParams]):
         mp = self.bound()
         if isinstance(thread := self.thread(), ToolResult):
             return thread
-        goal = Goal(
-            thread_id=cast("int", thread.id),
-            transcript_id=mp.current_transcript_id,
-            name=params.name,
-            description=params.description,
-            status=PlanTaskStatus.TODO.value,
-        ).save()
+        if mp.uid is None or mp.current_transcript_id is None:
+            return ToolResult.err("A goal needs a current chat request.", code="no-request")
+        with mp.db.transaction():
+            existing = (
+                Goal.filter("thread_id", thread.id)
+                .filter("transcript_id", mp.uid, ">=")
+                .filter("name", params.name)
+                .first()
+            )
+            if existing is not None:
+                return ToolResult.err(
+                    f"Goal {existing.id} already exists for this request ({existing.status}).",
+                    code="duplicate-goal",
+                )
+            goal = Goal(
+                thread_id=cast("int", thread.id),
+                transcript_id=mp.current_transcript_id,
+                name=params.name,
+                description=params.description,
+                status=PlanTaskStatus.TODO.value,
+            ).save()
         return ToolResult.ok({"goal_id": goal.id, "name": goal.name, "status": goal.status})
