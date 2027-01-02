@@ -49,7 +49,7 @@ export const system = {
     return api.get<ThreadSettingsEnvelope>(`/api/threads/settings/${turnId}?type=${type}`).then((body) => body.result);
   },
 
-  saveThreadSettings(type: string, turnId: number, settings: { provider_id: number; thinking_level: ThinkingLevel }): Promise<ThreadSettings> {
+  saveThreadSettings(type: string, turnId: number, settings: { provider_id: number; thinking_level?: ThinkingLevel }): Promise<ThreadSettings> {
     return api.post<ThreadSettingsEnvelope>(`/api/threads/settings/${turnId}?type=${type}`, settings).then((body) => body.result);
   },
 };

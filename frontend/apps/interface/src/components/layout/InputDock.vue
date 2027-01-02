@@ -1,3 +1,7 @@
+<script lang="ts">
+const settingsSaves = new Map<string, Promise<void>>();
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Icon } from '@chalie/shared';
@@ -19,6 +23,7 @@ import { useCompactionStore } from '../../stores/compaction';
 import { useSkillsStore } from '../../stores/skills';
 import { splitSkillTokens } from '../../utils/skillTokens';
 import { providers, system } from '../../api';
+import type { ThreadSettings } from '../../api/system';
 import type { Provider } from '../../api/providers';
 import ImageAttachStrip from '../upload/ImageAttachStrip.vue';
 import QuoteComposer from '../conversation/QuoteComposer.vue';
@@ -94,10 +99,8 @@ const footerRef = ref<HTMLElement | null>(null);
 type Level = (typeof EFFORT_STEPS)[number]['level'];
 
 const level = ref<Level>('medium');
-const latestLevel = ref<Level>('medium');
 const providerId = ref<number | null>(null);
-const hasThread = ref(false);
-const canPick = computed(() => props.turnId != null || hasThread.value);
+const canPick = ref(false);
 const models = ref<Provider[] | null>(null);
 const pickedProvider = computed(() => models.value?.find((m) => m.id === providerId.value) ?? models.value?.[0] ?? null);
 const triggerLabel = computed(() => pickedProvider.value?.name ?? '');
@@ -148,13 +151,12 @@ async function send(): Promise<void> {
   if (!hasDraft.value) return;
   textareaRef.value?.focus();
 
+  const effort = startsThread ? level.value : undefined;
   const attached = files.value.map(({ file }) => file);
-  const sent = await drafts.send(draft, ({ text, blocks }) =>
-    session.sendMessage(
-      encodeQuoteBlocks(blocks, text.trim()), attached, threadId, props.type, panel,
-      startsThread ? level.value : undefined,
-    ),
-  );
+  const sent = await drafts.send(draft, async ({ text, blocks }) => {
+    await settingsSaves.get(dockKey);
+    return session.sendMessage(encodeQuoteBlocks(blocks, text.trim()), attached, threadId, props.type, panel, effort);
+  });
   if (!sent) return;
   if (startsThread) level.value = 'medium';
   if (props.turnId == null) void loadSettings();
@@ -185,15 +187,19 @@ function onFileInputChange(e: Event): void {
   input.value = '';
 }
 
+function applySettings(settings: ThreadSettings): void {
+  if (!startsThread) level.value = asLevel(settings.thinking_level);
+  providerId.value = settings.provider_id;
+  canPick.value = props.turnId != null || settings.thread_id != null;
+}
+
 async function loadSettings(): Promise<void> {
+  canPick.value = false;
+  await settingsSaves.get(dockKey);
   try {
-    const r = await system.threadSettings(props.type, threadId);
-    latestLevel.value = asLevel(r.thinking_level);
-    if (!startsThread) level.value = latestLevel.value;
-    providerId.value = r.provider_id;
-    hasThread.value = r.thread_id != null;
-  } catch {
-    level.value = 'medium';
+    applySettings(await system.threadSettings(props.type, threadId));
+  } catch (err) {
+    console.warn('[InputDock] thread settings failed to load', err);
   }
 }
 
@@ -242,40 +248,41 @@ function onMenuKeydown(e: KeyboardEvent): void {
   rows[(at + step + rows.length) % rows.length]?.focus();
 }
 
-async function pickModel(model: Provider): Promise<void> {
+function saveSettings(provider: number, effort?: Level): void {
+  const save = (settingsSaves.get(dockKey) ?? Promise.resolve()).then(async () => {
+    const saved = await system
+      .saveThreadSettings(props.type, threadId, { provider_id: provider, thinking_level: effort })
+      .catch((err: unknown) => {
+        console.warn('[InputDock] thread settings save failed', err);
+        return null;
+      });
+    if (settingsSaves.get(dockKey) !== save) return;
+    settingsSaves.delete(dockKey);
+    if (saved) applySettings(saved);
+    else await loadSettings();
+  });
+  settingsSaves.set(dockKey, save);
+}
+
+function pickModel(model: Provider): void {
   closeMenu();
   triggerRef.value?.focus();
-  const previous = providerId.value;
   providerId.value = model.id;
-  const saved = await system
-    .saveThreadSettings(props.type, threadId, { provider_id: model.id, thinking_level: startsThread ? latestLevel.value : level.value })
-    .catch((err: unknown) => {
-      console.warn('[InputDock] model save failed', err);
-      return null;
-    });
-  if (!saved && providerId.value === model.id) providerId.value = previous;
+  saveSettings(model.id);
 }
 
 function onEffortInput(e: Event): void {
   dragIndex.value = Number((e.target as HTMLInputElement).value);
 }
 
-async function onEffortChange(e: Event): Promise<void> {
+function onEffortChange(e: Event): void {
   const chosen = dragIndex.value ?? Number((e.target as HTMLInputElement).value);
   dragIndex.value = null;
   const step = EFFORT_STEPS[chosen];
-  const previous = level.value;
   level.value = step.level;
   if (startsThread) return;
   const id = providerId.value ?? pickedProvider.value?.id;
-  if (id == null) return;
-  const saved = await system
-    .saveThreadSettings(props.type, threadId, { provider_id: id, thinking_level: step.level })
-    .catch((err: unknown) => {
-      console.warn('[InputDock] effort save failed', err);
-      return null;
-    });
-  if (!saved && level.value === step.level) level.value = previous;
+  if (id != null) saveSettings(id, step.level);
 }
 
 function onDocumentClick(e: MouseEvent): void {

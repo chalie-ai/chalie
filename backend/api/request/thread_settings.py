@@ -11,11 +11,10 @@ from .request import Request
 
 
 class ThreadSettingsChange(Request):
-    """Body for POST /api/threads/settings/<turn_id> — the model and thinking
-    level the thread runs on from its next message."""
+    """Changes the thread model and optionally its thinking level from the next message."""
 
     provider_id: int
-    thinking_level: Literal["none", "low", "medium", "high", "max"]
+    thinking_level: Literal["none", "low", "medium", "high", "max"] | None = None
 
 
 class ThreadArchiveChange(Request):

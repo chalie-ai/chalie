@@ -1230,7 +1230,7 @@ class MessageProcessor:
             return
         self.provider_id = cast("int | None", ProviderCacheService.chat_provider(self.config.user_id, thread.provider_id).get("id"))
         if self.provider_id is not None and self.provider_id != thread.provider_id:
-            ThreadRow.set_settings(self.channel, self.turn_id, self.provider_id, thread.thinking_level)
+            ThreadRow.set_settings(self.channel, self.turn_id, self.provider_id)
         level = thread.thinking_level
         self.thinking_override = level if level in {item.value for item in ThinkingLevel} else None
 
