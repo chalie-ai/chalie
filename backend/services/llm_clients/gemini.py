@@ -69,6 +69,7 @@ from exceptions import (
     ProviderResponseError,
     RateLimitError,
 )
+from services.app_version import app_user_agent
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
@@ -300,10 +301,10 @@ class GeminiClient(ProviderClient):
             )
 
     def _get_client(self, genai: "_Genai", http: httpx.Client) -> "_GenaiClient":
-        from services.llm_service import _resolve_api_key, _app_user_agent  # noqa: PLC0415
+        from services.llm_service import _resolve_api_key  # noqa: PLC0415
         return genai.Client(
             api_key=_resolve_api_key(self._config),
-            http_options={"headers": {"User-Agent": _app_user_agent()}, "httpx_client": http},
+            http_options={"headers": {"User-Agent": app_user_agent()}, "httpx_client": http},
         )
 
     def _uses_thinking_levels(self) -> bool:

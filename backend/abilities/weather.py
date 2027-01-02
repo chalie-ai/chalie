@@ -134,14 +134,8 @@ class WeatherAbility(Ability[WeatherParamsBag]):
 
 def _extract_location(user_id: int) -> tuple[float | None, float | None, str | None]:
     telemetry = TelemetryService.read(user_id)
-    location = telemetry.location or {}
-    lat = location.get("lat")
-    lon = location.get("lon")
-    return (
-        lat if isinstance(lat, (int, float)) else None,
-        lon if isinstance(lon, (int, float)) else None,
-        telemetry.location_name,
-    )
+    lat, lon = telemetry.coordinates or (None, None)
+    return (lat, lon, telemetry.location_name)
 
 
 def _build_cache_key(location_param: str, lat: float | None, lon: float | None, location_name: str | None, zone_name: str) -> str:

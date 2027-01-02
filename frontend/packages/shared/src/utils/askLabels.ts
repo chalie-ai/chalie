@@ -35,6 +35,8 @@ const ACTION_LABELS: Record<string, string> = {
   'schedule.search': 'Search Schedules',
   search: 'Web Search',
   weather: 'Check Weather',
+  places: 'Find Places',
+  route: 'Make Route',
   timer: 'Set Timer',
 };
 

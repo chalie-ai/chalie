@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { ConfigType } from '@chalie/shared';
 import { conversation as convoApi } from '../../api/conversation';
 import type { ConversationThread } from '../../api/conversation';
@@ -7,15 +7,13 @@ import type { Project } from '../../api/projects';
 import { useSessionStore } from '../../stores/session';
 import { quotePreview } from '../../utils/quoteBlocks';
 import { keepMenuOnScreen } from '../../utils/keepMenuOnScreen';
+import { useMenu } from '../../composables/useMenu';
 
 const props = defineProps<{ project: Project }>();
 
 const session = useSessionStore();
 
-const wrapRef = ref<HTMLElement | null>(null);
-const triggerRef = ref<HTMLButtonElement | null>(null);
-const menuRef = ref<HTMLElement | null>(null);
-const menuOpen = ref(false);
+const { wrapRef, triggerRef, menuRef, menuOpen, closeMenu, focusFirstItem, onMenuKeydown } = useMenu();
 
 const threads = ref<ConversationThread[]>([]);
 const hasMore = ref(false);
@@ -23,10 +21,6 @@ const loadingMore = ref(false);
 const loaded = ref(false);
 
 const PAGE_SIZE = 10;
-
-function closeMenu(): void {
-  menuOpen.value = false;
-}
 
 async function openMenu(): Promise<void> {
   threads.value = [];
@@ -93,38 +87,10 @@ watch(
 function title(thread: ConversationThread): string {
   return thread.gist?.trim() || quotePreview(thread.preview) || 'Thread';
 }
-
-async function focusFirstItem(): Promise<void> {
-  await nextTick();
-  menuRef.value?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-}
-
-async function onMenuKeydown(e: KeyboardEvent): Promise<void> {
-  if (e.key === 'Escape') {
-    e.stopPropagation();
-    closeMenu();
-    triggerRef.value?.focus();
-    return;
-  }
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  e.preventDefault();
-  const items = Array.from(menuRef.value?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  const step = e.key === 'ArrowDown' ? 1 : -1;
-  items[(at + step + items.length) % items.length]?.focus();
-}
-
-function onDocumentClick(e: MouseEvent): void {
-  const wrap = wrapRef.value;
-  if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
-}
-
-onMounted(() => document.addEventListener('click', onDocumentClick));
-onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
 </script>
 
 <template>
-  <div ref="wrapRef" class="project-threads">
+  <div ref="wrapRef" class="project-threads" @keydown="onMenuKeydown">
     <button
       ref="triggerRef"
       type="button"
@@ -144,7 +110,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick));
       class="menu-panel project-threads__menu"
       role="menu"
       :aria-label="`Threads in ${project.name}`"
-      @keydown="onMenuKeydown"
     >
       <p v-if="loaded && !threads.length" class="project-threads__empty">No threads here.</p>
       <button

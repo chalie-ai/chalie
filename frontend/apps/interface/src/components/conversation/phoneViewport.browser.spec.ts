@@ -87,6 +87,7 @@ const MODELS = [{ id: 1, name: 'Opus', model: 'claude-opus-4', context_window: 2
 
 const CONTENT_TYPES: Record<string, string> = {
   '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
   '.css': 'text/css',
   '.woff2': 'font/woff2',
 };

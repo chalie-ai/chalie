@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { IconName } from '@chalie/shared';
 import { ConfigType, Icon } from '@chalie/shared';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useSessionStore } from '../../stores/session';
 import { useProjectsStore } from '../../stores/projects';
 import { PROJECT_COLOURS } from '../../api/projects';
 import { isTurnWorking } from '../../utils/turnDom';
+import { useMenu } from '../../composables/useMenu';
 import DeleteThreadDialog from './DeleteThreadDialog.vue';
 
 const props = withDefaults(
@@ -25,29 +26,23 @@ const emit = defineEmits<{ rename: [] }>();
 const session = useSessionStore();
 const projects = useProjectsStore();
 
-const wrapRef = ref<HTMLElement | null>(null);
-const triggerRef = ref<HTMLButtonElement | null>(null);
-const menuRef = ref<HTMLElement | null>(null);
+const {
+  wrapRef,
+  triggerRef,
+  menuRef,
+  menuOpen,
+  closeMenu,
+  focusFirstItem,
+  onMenuKeydown: menuKeydown,
+} = useMenu();
+
 const projectItemRef = ref<HTMLButtonElement | null>(null);
 const formRef = ref<HTMLFormElement | null>(null);
 const nameRef = ref<HTMLInputElement | null>(null);
-const menuOpen = ref(false);
 const working = ref(false);
 const confirming = ref(false);
 
 const view = ref<'main' | 'projects' | 'new'>('main');
-
-const ITEM_SELECTOR = '[role^="menuitem"]:not(:disabled)';
-
-function focusFirstItem(): void {
-  void nextTick(() => {
-    menuRef.value?.querySelector<HTMLElement>(ITEM_SELECTOR)?.focus();
-  });
-}
-
-function closeMenu(): void {
-  menuOpen.value = false;
-}
 
 function toggleMenu(): void {
   if (menuOpen.value) return closeMenu();
@@ -55,24 +50,13 @@ function toggleMenu(): void {
   view.value = 'main';
   menuOpen.value = true;
   void projects.load();
-  focusFirstItem();
+  void focusFirstItem();
 }
 
 function onMenuKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    e.stopPropagation();
-    closeMenu();
-    triggerRef.value?.focus();
-    return;
-  }
   if (chooseShortcutKey(e)) return;
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  if (formRef.value?.contains(document.activeElement)) return;
-  e.preventDefault();
-  const items = Array.from(menuRef.value?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
-  const at = items.indexOf(document.activeElement as HTMLElement);
-  const step = e.key === 'ArrowDown' ? 1 : -1;
-  items[(at + step + items.length) % items.length]?.focus();
+  if (e.key !== 'Escape' && formRef.value?.contains(document.activeElement)) return;
+  menuKeydown(e);
 }
 
 function chooseShortcutKey(e: KeyboardEvent): boolean {
@@ -107,7 +91,7 @@ function chooseRename(): void {
 
 function openProjects(): void {
   view.value = 'projects';
-  focusFirstItem();
+  void focusFirstItem();
 }
 
 function backToMain(): void {
@@ -117,7 +101,7 @@ function backToMain(): void {
 
 function backToProjects(): void {
   view.value = 'projects';
-  focusFirstItem();
+  void focusFirstItem();
 }
 
 function openNewProject(): void {
@@ -177,23 +161,10 @@ async function createProject(): Promise<void> {
   triggerRef.value?.focus();
   void session.setThreadProject(props.turnId, props.type, created.id);
 }
-
-function onDocumentClick(e: MouseEvent): void {
-  const wrap = wrapRef.value;
-  if (menuOpen.value && !(wrap && e.composedPath().includes(wrap))) closeMenu();
-}
-
-onMounted(() => {
-  document.addEventListener('click', onDocumentClick);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocumentClick);
-});
 </script>
 
 <template>
-  <div ref="wrapRef" class="thread-menu">
+  <div ref="wrapRef" class="thread-menu" @keydown="onMenuKeydown">
     <button
       ref="triggerRef"
       type="button"
@@ -214,7 +185,6 @@ onBeforeUnmount(() => {
       role="menu"
       aria-label="Thread options"
       @click.stop
-      @keydown="onMenuKeydown"
     >
       <template v-if="view === 'main'">
         <button

@@ -25,6 +25,7 @@ from exceptions import (
     ProviderResponseError,
     RateLimitError,
 )
+from services.app_version import app_user_agent
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.max_output import reported_max_output
 from services.llm_clients.model_efforts import effort_for
@@ -214,7 +215,7 @@ class AnthropicClient(ProviderClient):
 
     def _get_client(self) -> "_anthropic_mod.Anthropic":
         import anthropic
-        from services.llm_service import _resolve_api_key, _app_user_agent  # noqa: PLC0415
+        from services.llm_service import _resolve_api_key  # noqa: PLC0415
         host = self._config.get('host')
         return anthropic.Anthropic(
             api_key=_resolve_api_key(self._config),
@@ -222,7 +223,7 @@ class AnthropicClient(ProviderClient):
             timeout=None,
             max_retries=0,
             http_client=anthropic.DefaultHttpxClient(timeout=None, event_hooks=self._abort.hooks()),
-            default_headers={"User-Agent": _app_user_agent()},
+            default_headers={"User-Agent": app_user_agent()},
         )
 
     def _max_output(self, client: "_anthropic_mod.Anthropic") -> int | None:

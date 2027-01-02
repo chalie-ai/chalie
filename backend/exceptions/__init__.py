@@ -7,6 +7,7 @@ from exceptions.exception import (
     EmptyCompletionLoop,
     EndpointError,
     ForbiddenError,
+    MapRequestRefused,
     McpServerUnreachable,
     McpToolUnknown,
     NoReadableContent,
@@ -31,6 +32,7 @@ from exceptions.exception import (
     ThreadArchived,
     ThreadQueued,
     UnifiCallFailed,
+    UnknownPlaceKind,
     UnroutedPromptChannel,
     VaultLockedError,
 )
@@ -44,6 +46,7 @@ __all__ = [
     "EmptyCompletionLoop",
     "EndpointError",
     "ForbiddenError",
+    "MapRequestRefused",
     "McpServerUnreachable",
     "McpToolUnknown",
     "NoReadableContent",
@@ -68,6 +71,7 @@ __all__ = [
     "ThreadArchived",
     "ThreadQueued",
     "UnifiCallFailed",
+    "UnknownPlaceKind",
     "UnroutedPromptChannel",
     "VaultLockedError",
 ]

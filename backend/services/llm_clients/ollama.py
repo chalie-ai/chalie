@@ -12,6 +12,7 @@ import requests
 
 from configs.enums.thinking_level import ThinkingLevel
 from contracts.provider_client import ProviderClient
+from services.app_version import app_user_agent
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.retry_after import retry_after_from_exc
 from services.llm_clients.socket_abort import SocketAbort
@@ -154,8 +155,7 @@ class OllamaClient(ProviderClient):
         self._abort.abort()
 
     def _user_agent(self) -> dict[str, str]:
-        from services.llm_service import _app_user_agent  # noqa: PLC0415
-        return {"User-Agent": _app_user_agent()}
+        return {"User-Agent": app_user_agent()}
 
     def _show(self) -> Optional[dict[str, object]]:
         if hasattr(self, '_show_payload'):

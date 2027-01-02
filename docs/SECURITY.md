@@ -2,11 +2,18 @@
 
 ## Local-First Security Model
 
-Chalie is designed local-first. By default, no user data, conversation history, memories, or configuration leaves your machine. The security model is straightforward: **if data never leaves your system, it cannot be leaked externally**.
+Chalie is designed local-first. By default, your conversation history, memories, and configuration stay on your machine. The security model is straightforward: **if data never leaves your system, it cannot be leaked externally**.
 
-The only external network calls Chalie makes are to whichever LLM provider you configure:
+What the LLM receives depends on the provider you configure:
 - **Ollama** (local) — zero external calls
 - **Anthropic / OpenAI / Gemini** — the text of your messages is sent to the provider's API; no memory data, no stored traits, no session history is transmitted
+
+Finding places and planning routes uses public map services. When you ask about places near you, or for a route from where you are, that includes your exact position:
+- **Nominatim** — the place names you ask about, your position whenever Chalie looks up the name of your city, and the places found, to load their hours, phones and websites
+- **Photon** — the position to search around, the kind of place, and any place name Nominatim did not find
+- **Wikipedia** — the position to search around for sights
+- **Valhalla and OSRM** — the position of every stop on a route, and whether you walk, cycle or drive
+- **OpenFreeMap** — your browser loads the map from it, so it sees which area the route covers
 
 ---
 
