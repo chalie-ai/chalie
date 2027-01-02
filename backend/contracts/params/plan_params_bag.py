@@ -1,20 +1,3 @@
-"""PlanParamsBag — the typed input contract of the ``plan`` ability.
-
-The multi-action shape (see :mod:`contracts.params.list_params_bag`): a plain
-router reads ``action`` once and fans out to one frozen leaf per action.
-
-* ``create`` / ``add`` carry ``tasks`` — a non-empty array of
-  ``{"title", "task", "status"?}`` objects, ``title`` and ``task`` non-blank,
-  ``status`` todo when absent, so a re-plan can carry finished work over. A
-  weak model often serialises the array, so a JSON-array STRING is parsed.
-  ``create`` holds 1 to :data:`MAX_PLAN_TASKS` tasks; ``add`` appends any number.
-* ``update`` carries ``task`` — the 1-based task number (a digit string is
-  accepted) — and ``status``, one of :class:`PlanTaskStatus`. In every status,
-  ``-`` and spaces fold to ``_`` so ``in-progress`` lands.
-* ``advance`` carries ``task`` — the number of the task just finished, read
-  as ``update`` reads it. ``read`` carries nothing.
-"""
-
 from __future__ import annotations
 
 import json
@@ -29,7 +12,6 @@ from contracts.params.param_bag import ParamBag
 MAX_PLAN_TASKS = 10
 
 _ACTIONS = ("create", "add", "update", "advance", "read")
-_STATUSES = tuple(status.value for status in PlanTaskStatus)
 _TASKS_HINT = (
     "pass 'tasks' as a JSON array of objects, e.g. "
     '[{"title":"Find the flight","task":"Search the inbox for the booking email"}].'
@@ -45,16 +27,14 @@ class PlanTaskDraft:
     status: PlanTaskStatus
 
 
-def _status(raw: object) -> PlanTaskStatus | None:
-    """``raw`` as a status, or ``None`` when it names none."""
-    folded = raw.strip().lower().replace("-", "_").replace(" ", "_") if isinstance(raw, str) else ""
-    return PlanTaskStatus(folded) if folded in _STATUSES else None
+def require_status(raw: object, valid: tuple[str, ...]) -> PlanTaskStatus | ToolResult:
+    status = PlanTaskStatus.parse(raw)
+    if status is None or status.value not in valid:
+        return ToolResult.err(f"Unknown status: {raw!r}.", code="invalid-status", valid=valid)
+    return status
 
 
 def _tasks(params: dict[str, object]) -> list[PlanTaskDraft] | ToolResult:
-    """``tasks`` as drafts: a non-empty array whose every element carries a
-    non-blank ``title`` and ``task`` and, if any, a known ``status``; the first
-    bad element is named."""
     raw = params.get(Keys.tasks)
     if isinstance(raw, str):
         try:
@@ -76,17 +56,16 @@ def _tasks(params: dict[str, object]) -> list[PlanTaskDraft] | ToolResult:
                 hint=_TASKS_HINT,
             )
         raw_status = item.get(Keys.status)
-        status = PlanTaskStatus.TODO if raw_status is None else _status(raw_status)
+        status = PlanTaskStatus.TODO if raw_status is None else PlanTaskStatus.parse(raw_status)
         if status is None:
             return ToolResult.err(
-                f"Task {i} has an unknown status: {raw_status!r}.", code="invalid-status", valid=_STATUSES,
+                f"Task {i} has an unknown status: {raw_status!r}.", code="invalid-status", valid=PlanTaskStatus.values(),
             )
         drafts.append(PlanTaskDraft(title=title.strip(), task=task.strip(), status=status))
     return drafts
 
 
 def _task_number(params: dict[str, object]) -> int | ToolResult:
-    """``params['task']`` as a 1-based task number, or the refusal to show."""
     raw_task = params.get(Keys.task)
     if isinstance(raw_task, str) and raw_task.strip().isdigit():
         raw_task = int(raw_task)
@@ -168,20 +147,15 @@ class PlanUpdateParams(PlanParamsBag):
         raw_task = _task_number(params)
         if isinstance(raw_task, ToolResult):
             return raw_task
-        raw_status = params.get(Keys.status)
-        status = _status(raw_status)
-        if status is None:
-            return ToolResult.err(
-                f"Unknown status: {raw_status!r}.", code="invalid-status", valid=_STATUSES,
-            )
+        if isinstance(status := require_status(params.get(Keys.status), PlanTaskStatus.values()), ToolResult):
+            return status
         return cls(task=raw_task, status=status)
 
 
 @dataclass(frozen=True, slots=True)
 class PlanAdvanceParams(PlanParamsBag):
     """``task`` — the 1-based number of the task just finished; the next task
-    still to do starts. The number keeps each advance a distinct call, so a long
-    plan never reads as the same call repeated."""
+    still to do starts."""
 
     task: int
 

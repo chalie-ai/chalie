@@ -5,7 +5,7 @@ import type { InlineAsk } from '@chalie/shared';
 import type { ConversationMessage } from '../../api/conversation';
 import { liveTrailsFor } from '../../utils/liveActTrail';
 import { openedPages } from '../../utils/openedPages';
-import { didWork, hasReply, mergeWork, showsWork } from '../../utils/turnSteps';
+import { criticChecking, criticReviews, didWork, hasReply, mergeWork, showsWork } from '../../utils/turnSteps';
 import { visionCallsByMessage } from '../../utils/visionCalls';
 import UserBubble from './UserBubble.vue';
 import ChalieBubble from './ChalieBubble.vue';
@@ -170,7 +170,7 @@ const displayRows = computed<DisplayRow[]>(() => {
       continue;
     }
     for (const url of openedPages(calls)) pages.add(url);
-    const live = !activity.message && kept.length < calls.length;
+    const live = !activity.message && (kept.length < calls.length || (props.live && criticChecking(kept)));
     const work = live || didWork(message);
     const reply = hasReply(message);
     if (reply) {
@@ -180,7 +180,7 @@ const displayRows = computed<DisplayRow[]>(() => {
     } else {
       const steps = [...(run?.steps ?? []), message];
       const merged = { ...steps[0], ...mergeWork(steps) };
-      if (live || showsWork(merged)) {
+      if (live || showsWork(merged) || criticReviews(merged.tool_calls).length) {
         const row = live || run?.row === activity ? activity : (run?.row ?? own);
         row.message = merged;
         if (run) body[run.at] = row;

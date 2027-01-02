@@ -43,4 +43,6 @@ def image_source_error(
 
 
 def vision_error(rendered: str) -> str | None:
-    return rendered.strip() if rendered.startswith(f"[{VisionAbility.NAME}(status=error") else None
+    from services.dispatch_service import DispatchService  # noqa: PLC0415
+
+    return rendered.strip() if DispatchService.failed(VisionAbility.NAME, rendered) else None

@@ -71,10 +71,6 @@ class Agent(Model):
         return cls.filter("status", cls.RUNNING).order_by("agent_id ASC").get()
 
     @classmethod
-    def spawned_by(cls, channel: str) -> Sequence[Agent]:
-        return cls.filter("spawned_by_channel", channel).order_by("agent_id ASC").get()
-
-    @classmethod
     def spawned_on(cls, channel: str, turn_id: int) -> Sequence[Agent]:
         return (
             cls.filter("spawned_by_channel", channel)

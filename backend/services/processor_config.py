@@ -30,6 +30,7 @@ class ProcessorConfig(ABC):
     uses_delegate_provider: ClassVar[bool] = False
     caches_prefix: ClassVar[bool] = True
     spawns_subagents: ClassVar[bool] = False
+    CAN_ASK: ClassVar[bool] = True
     re_ask_limit: ClassVar[int] = 0
     prompt_close: ClassVar[str] = ""
 

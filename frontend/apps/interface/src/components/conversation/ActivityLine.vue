@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import type { LiveToolPill } from '../../utils/liveActTrail';
-import type { StepCall, StepWork } from '../../utils/turnSteps';
+import { criticChecking, type StepCall, type StepWork } from '../../utils/turnSteps';
 import {
   AskCodeEntry,
   actionLabel,
@@ -46,6 +46,10 @@ const work = computed<StepWork>(() => ({
   ],
 }));
 
+const label = computed(() =>
+  askLabel.value ?? (criticChecking(work.value.tool_calls) ? 'The critic is checking the work' : null),
+);
+
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -70,7 +74,7 @@ onUnmounted(() => {
   <ThinkingAndCalls
     class="activity"
     :work="work"
-    :label="askLabel"
+    :label="label"
     :replies-late="repliesLate"
     live
   >

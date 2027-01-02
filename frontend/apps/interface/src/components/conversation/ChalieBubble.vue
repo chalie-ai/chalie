@@ -1,14 +1,18 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { ConversationMessage } from '../../api/conversation';
 import { renderMarkup } from '../../composables/useMarkup';
-import { hasReply, showsWork } from '../../utils/turnSteps';
+import { criticReviews, hasReply, showsWork } from '../../utils/turnSteps';
 import SegmentRenderer from './SegmentRenderer.vue';
 import ThinkingAndCalls from './ThinkingAndCalls.vue';
+import CriticLine from './CriticLine.vue';
 
-defineProps<{
+const props = defineProps<{
   message: ConversationMessage | null;
   repliesLate?: boolean;
 }>();
+
+const reviews = computed(() => criticReviews(props.message?.tool_calls));
 </script>
 
 <template>
@@ -30,6 +34,7 @@ defineProps<{
     <slot name="step">
       <ThinkingAndCalls v-if="message && showsWork(message)" :work="message" :replies-late="repliesLate" />
     </slot>
+    <CriticLine v-for="call in reviews" :key="call.id" :call="call" />
   </div>
 </template>
 

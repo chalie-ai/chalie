@@ -25,6 +25,7 @@ from threading import Thread, get_ident
 from typing import TYPE_CHECKING, Literal, cast, overload
 
 from abilities._delegate import agent_config, replies_late, reply_follow_on, reply_to_caller, replying_tools
+from abilities.goal_critic import GoalCriticAbility
 from abilities.thread_compaction import ThreadCompaction
 from abilities.turn_compaction import TurnCompaction
 from abilities.message_parent import MessageParentAbility, ended_on_message_parent, holds
@@ -50,6 +51,7 @@ from exceptions import (
     VaultLockedError,
 )
 from models.agent import Agent
+from models.goal import Goal
 from models.plan_task import PLAN_NUDGE, PlanTask
 from models.provider_request import ProviderRequest
 from models.message_queue import MessageQueue
@@ -98,8 +100,6 @@ _EMPTY_COMPLETION_STEER = (
     "reply is never a valid answer. Address the user's request now: call the "
     "tools you need, or write your reply."
 )
-
-_CLOSED_TASK = (PlanTaskStatus.DONE, PlanTaskStatus.CANCELLED)
 
 _CONTEXT_LIMIT_RECOVERY_LIMIT = 3
 
@@ -168,6 +168,14 @@ class _Waiter:
     future: Future[MessageProcessor] = field(default_factory=Future)
 
 
+@dataclass(frozen=True)
+class _Answer:
+    """The turn's latest reply and the transcript row that holds it."""
+
+    text: str
+    row: int | None
+
+
 _waiters: dict[int, _Waiter] = {}
 
 
@@ -207,7 +215,6 @@ class MessageProcessor:
         self._trigger_channel: str | None = cast("str | None", self.metadata.get("trigger_channel"))
         self._trigger_turn_id: int | None = cast("int | None", self.metadata.get("trigger_turn_id"))
         self._thread: Thread | None = None
-        self._result_text: str = ""
         self.crash_exception: Exception | None = None
 
         self._text_emissions: Counter[str] = Counter()
@@ -222,7 +229,9 @@ class MessageProcessor:
         self._turn_image_limit: int | None = None
         self._follow_ons: list[tuple[str, dict[str, object]]] = []
         self._idle_since_nudge: bool = False
-        self._interrupted_answer: tuple[str, int | None] | None = None
+        self._answer: _Answer | None = None
+        self._last_review: tuple[_Answer, int] | None = None
+        self._failed_reviews: set[int] = set()
         self._context_limit_hits: int = 0
         self._context_occupied: int | None = None
         self.last_response: "ProviderResponse | None" = None
@@ -285,6 +294,9 @@ class MessageProcessor:
         for emit in sends:
             emit()
 
+    def _check_stop(self) -> None:
+        if self.turn_execution_service.should_stop():
+            raise _TurnCancelled()
 
     @property
     def fork_view(self) -> bool:
@@ -462,7 +474,7 @@ class MessageProcessor:
                 mp._link_files(cast("list[str]", json.loads(queued.files)) if queued.files else [])
                 mp._resume(agent)
                 mp.turn_execution_service.open()
-        except Exception as exc:  # noqa: BLE001 — the message waits; log, never raise
+        except Exception as exc:  # noqa: BLE001
             logger.exception("[MessageProcessor] %s: opening the turn of its oldest queued message failed", channel)
             failed = _waiters.pop(cast("int", peeked.id), None) if peeked is not None else None
             if failed is not None:
@@ -584,14 +596,17 @@ class MessageProcessor:
             self._renames.append((path, filed))
         return filed
 
+    @property
+    def answer_text(self) -> str:
+        return self._answer.text if self._answer is not None else ""
+
     def result(self) -> str:
         if self._thread is not None:
             self._thread.join()
-        return self._result_text
+        return self.answer_text
 
 
     def _drive(self) -> None:
-        answer = ""
         try:
             if self.config.role == "user":
                 self._maybe_fire_gist()
@@ -600,16 +615,17 @@ class MessageProcessor:
             while not self._settle(response):
                 response = self._step()
         except _TurnCancelled:
+            self._answer = None
             self.turn_execution_service.finish(TurnExecution.CANCELLED)
-        except Exception as exc:  # noqa: BLE001 — the drive thread is the last line of defence
+        except Exception as exc:  # noqa: BLE001
+            self._answer = None
             logger.exception("[MessageProcessor] turn %s crashed", self.turn_id)
             self.crash_exception = exc
             self.turn_execution_service.finish(TurnExecution.CRASHED, str(exc))
         else:
-            answer = response.text or ""
             self._post_turn()
         self._close_browser_tab()
-        self._report_to_caller(answer)
+        self._report_to_caller()
         self.drain(self.channel)
 
     def _step(self) -> "ProviderResponse":
@@ -621,7 +637,7 @@ class MessageProcessor:
         self._record_context_size(response)
         tool_calls = response.tool_calls
         if not tool_calls:
-            if not (response.text or "").strip() and not self._model_steps:
+            if not (response.text or "").strip() and not self._model_steps and self._answer is None:
                 self._capture_thinking_trace(response)
                 self._empty_completions += 1
                 if self._empty_completions > _EMPTY_COMPLETION_STEER_LIMIT:
@@ -658,7 +674,7 @@ class MessageProcessor:
         if max_steps is not None and self._model_steps > max_steps:
             raise StepCapExceeded(f"turn {self.turn_id} exceeded max_steps={max_steps}")
         self._guard_runaway(response.text)
-        self._store(response.text, settled=False)
+        self._store(response.text)
         self._capture_thinking_trace(response)
         self._append_reply(response, response.text)
         self._dispatch_tools(tool_calls)
@@ -679,12 +695,12 @@ class MessageProcessor:
         ):
             return False
         tasks = PlanTask.for_transcript(self.uid)
-        return bool(tasks) and all(task.status in _CLOSED_TASK for task in tasks)
+        return bool(tasks) and all(task.closed for task in tasks)
 
     def _owes_nudge(self) -> bool:
         if not plans(self.config) or self._idle_since_nudge or self.uid is None:
             return False
-        if all(task.status in _CLOSED_TASK for task in PlanTask.for_transcript(self.uid)):
+        if all(task.closed for task in PlanTask.for_transcript(self.uid)):
             return False
         if awaits_reply(self.channel, self.turn_id):
             return False
@@ -762,7 +778,7 @@ class MessageProcessor:
             rendered = self.dispatch_service.dispatch(
                 TurnCompaction.NAME, {"act_summary": "Compacting this turn"},
             )
-            if rendered.startswith(f"[{TurnCompaction.NAME}(status=error"):
+            if DispatchService.failed(TurnCompaction.NAME, rendered):
                 raise CompactionFailed(
                     f"turn compaction failed on turn {self.turn_id} channel={self.channel}: "
                     f"{rendered.strip()}"
@@ -806,8 +822,7 @@ class MessageProcessor:
             rendered = self.dispatch_service.dispatch(
                 ThreadCompaction.NAME, {"act_summary": "Compacting conversation"},
             )
-            head = rendered.splitlines()[0] if rendered else ""
-            if head.startswith(f"[{ThreadCompaction.NAME}(status=error"):
+            if DispatchService.failed(ThreadCompaction.NAME, rendered):
                 raise CompactionFailed(
                     f"thread compaction failed on turn {self.turn_id} channel={self.channel}: "
                     f"{rendered.strip()}"
@@ -820,8 +835,7 @@ class MessageProcessor:
 
     def _send_fitting(self) -> "ProviderResponse":
         while True:
-            if self.turn_execution_service.should_stop():
-                raise _TurnCancelled()
+            self._check_stop()
             try:
                 response = self._send_with_retry(self._build_request())
             except ContextLimit as limit:
@@ -832,40 +846,69 @@ class MessageProcessor:
                 self._context_occupied = None
                 continue
             self._context_limit_hits = 0
-            if self.turn_execution_service.should_stop():
-                raise _TurnCancelled()
+            self._check_stop()
             return response
 
     def _settle(self, response: "ProviderResponse") -> bool:
         with self._atomic():
-            if self.turn_execution_service.should_stop():
-                raise _TurnCancelled()
+            self._check_stop()
             nudge = self._owes_nudge() and not self._blocks_waiting()
-            if not response.tool_calls:
-                if not nudge and self._interrupted_answer is not None and not (response.text or "").strip():
-                    response.text, answer_row = self._interrupted_answer
-                    if answer_row is not None:
-                        self.transcript_service.settle(answer_row)
-                        self.current_transcript_id = answer_row
-                else:
-                    self._store(response.text, settled=not nudge)
-                    if nudge and (response.text or "").strip():
-                        self._interrupted_answer = (response.text, self.current_transcript_id)
-                self._capture_thinking_trace(response)
-            elif not nudge and not self.config.skip_transcript:
-                self.transcript_service.settle(cast("int", self.current_transcript_id))
+            answer = self._keep_answer(response, settle=not nudge)
             if nudge:
                 self.transcript_service.append_input(PLAN_NUDGE, joined=True)
                 self._idle_since_nudge = True
-            else:
-                closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)
-                if closed is None and self.execution is not None:
-                    raise RuntimeError("the turn's execution could not be closed")
         if nudge:
             self._consume_joined()
             return False
-        self._result_text = response.text or ""
+        if self._review(answer):
+            return False
+        with self._atomic():
+            self._check_stop()
+            self._complete(answer)
         return True
+
+    def _keep_answer(self, response: "ProviderResponse", *, settle: bool) -> _Answer:
+        if self._answer is None or (response.text or "").strip():
+            if not response.tool_calls:
+                self._store(response.text)
+            self._answer = _Answer(response.text or "", self.current_transcript_id)
+        if settle and not self.config.skip_transcript:
+            self.transcript_service.settle(cast("int", self._answer.row))
+        if not response.tool_calls:
+            self._capture_thinking_trace(response)
+        return self._answer
+
+    def _complete(self, answer: _Answer) -> None:
+        self.current_transcript_id = answer.row
+        closed = self.turn_execution_service.finish(TurnExecution.COMPLETED)
+        if closed is None and self.execution is not None:
+            raise RuntimeError("the turn's execution could not be closed")
+
+    def goal_thread(self) -> ThreadRow | None:
+        if not plans(self.config):
+            return None
+        return ThreadRow.owned(self.channel, self.turn_id, self.config.user_id)
+
+    def _review(self, answer: _Answer) -> bool:
+        work = (answer, self._model_steps)
+        thread = self.goal_thread()
+        if work == self._last_review or thread is None or awaits_reply(self.channel, self.turn_id):
+            return False
+        self._last_review = work
+        reviewed = False
+        for goal in Goal.unreviewed(cast("int", thread.id)):
+            self._check_stop()
+            goal_id = cast("int", goal.id)
+            if goal_id in self._failed_reviews:
+                goal.set_status(PlanTaskStatus.IN_PROGRESS)
+                continue
+            params: dict[str, object] = {Keys.goal_id: goal_id}
+            rendered = self.dispatch_service.dispatch(GoalCriticAbility.NAME, params)
+            if DispatchService.failed(GoalCriticAbility.NAME, rendered):
+                self._failed_reviews.add(goal_id)
+            self._append_call(GoalCriticAbility.NAME, params, rendered)
+            reviewed = True
+        return reviewed
 
     def _consume_joined(self) -> None:
         rows = Transcript.joined_since(self.channel, self.turn_id, self._consumed_through)
@@ -902,7 +945,7 @@ class MessageProcessor:
                 return self.provider_service.send(request)
             except (ContextLimit, ProviderTimeoutError):
                 raise
-            except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
+            except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 if self.provider_service.aborted.is_set() or self.turn_execution_service.should_stop():
                     raise _TurnCancelled() from exc
@@ -1004,11 +1047,11 @@ class MessageProcessor:
         self._conversation.append({"role": "user", "content": content})
 
 
-    def _store(self, text: str, *, settled: bool) -> None:
+    def _store(self, text: str) -> None:
         if self.config.skip_transcript:
             return
         formatted = self._format(text or "")
-        self.current_transcript_id = self.transcript_service.append_assistant(formatted, settled=settled)
+        self.current_transcript_id = self.transcript_service.append_assistant(formatted)
 
     def _capture_thinking_trace(self, response: "ProviderResponse") -> None:
         if self.config.skip_transcript:
@@ -1110,22 +1153,24 @@ class MessageProcessor:
             rendered = self.dispatch_service.dispatch(name, params)
             if not self._conversation:
                 continue
-            call_id = f"{name}_{uuid.uuid4().hex}"
-            self._conversation.append({
-                "role": "assistant", "content": "", "tool_calls": [
-                    {"id": call_id, "name": name, "input": params},
-                ],
-            })
-            self._conversation.append({
-                "role": "tool", "tool_call_id": call_id, "name": name, "content": rendered,
-            })
+            self._append_call(name, params, rendered)
         if self._conversation:
             self._flush_images()
 
+    def _append_call(self, name: str, params: dict[str, object], rendered: str) -> None:
+        call_id = f"{name}_{uuid.uuid4().hex}"
+        self._conversation += [
+            {
+                "role": "assistant", "content": "", "tool_calls": [
+                    {"id": call_id, "name": name, "input": params},
+                ],
+            },
+            {"role": "tool", "tool_call_id": call_id, "name": name, "content": rendered},
+        ]
+
     def _dispatch_tools(self, tool_calls: list[dict[str, object]]) -> None:
         for call in tool_calls:
-            if self.turn_execution_service.should_stop():
-                raise _TurnCancelled()
+            self._check_stop()
             name = cast("str", call["name"])
             self._conversation.append({
                 "role": "tool",
@@ -1141,7 +1186,7 @@ class MessageProcessor:
         try:
             if role == "user" and self.channel == Channel.USER:
                 self._voice_presynthesis()
-        except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
         try:
             self._mark_project_summary_pending()
@@ -1162,13 +1207,13 @@ class MessageProcessor:
             return
         try:
             close_session(self.uid)
-        except Exception:  # noqa: BLE001 — the turn is already terminal; log, never raise
+        except Exception:  # noqa: BLE001
             logger.exception("[MessageProcessor] %s turn %s: closing its browser tab failed", self.channel, self.turn_id)
 
-    def _report_to_caller(self, answer: str) -> None:
+    def _report_to_caller(self) -> None:
         try:
-            reply_to_caller(self.channel, self.turn_id, answer)
-        except Exception:  # noqa: BLE001 — the turn is already terminal; log, never raise
+            reply_to_caller(self.channel, self.turn_id, self.answer_text)
+        except Exception:  # noqa: BLE001
             logger.exception("[MessageProcessor] %s turn %s: reply to its caller failed", self.channel, self.turn_id)
 
     def _voice_presynthesis(self) -> None:
@@ -1267,5 +1312,5 @@ class MessageProcessor:
             if not self.gist_service.bulk_get(self.channel, [self.turn_id]):
                 from services.thread_gist_message_processor import maybe_ingest_gist  # noqa: PLC0415
                 maybe_ingest_gist(self.channel, self.turn_id, self.config.type_value())
-        except Exception as exc:  # noqa: BLE001 — labeling is best-effort; never fail the turn
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[MessageProcessor] gist ingest skipped for turn %s: %s", self.turn_id, exc)

@@ -55,6 +55,7 @@ export const ICONS = [
   'folder-search',
   'forward',
   'git-fork',
+  'glasses',
   'globe',
   'hand',
   'history',

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar, Self, cast
 
-from configs.enums.channels import DELEGATE_CHANNEL_SPAN
+from configs.enums.channels import DELEGATE_CHANNEL_SPAN, delegate_type
 from models.model import Model
 from models.plan_task import PLAN_NUDGE
 from models.setting import Setting
@@ -51,6 +51,10 @@ class Transcript(Model):
     _TURN_KEY: ClassVar[str] = "COALESCE(turn_id, -id)"
 
     _TURN_START: ClassVar[str] = "(role = 'user' OR tool_call_id IS NOT NULL) AND joined = 0"
+
+    _VISIBLE: ClassVar[str] = "internal = 0 AND copied = 0 AND NOT (joined = 1 AND content = ?)"
+
+    _USER_MESSAGE: ClassVar[str] = "role = 'user' AND tool_call_id IS NULL"
 
     _PREVIEW_CHARS: ClassVar[int] = 200
 
@@ -122,12 +126,26 @@ class Transcript(Model):
             "SELECT transcript.* FROM transcript "
             "JOIN threads ON threads.channel = transcript.channel "
             "AND threads.turn_id = transcript.turn_id "
-            "WHERE threads.project_id = ? AND transcript.id > ? AND transcript.internal = 0 "
-            "AND transcript.copied = 0 AND NOT (transcript.joined = 1 AND transcript.content = ?) "
-            "AND ((transcript.role = 'user' AND transcript.tool_call_id IS NULL) "
-            "OR (transcript.role = 'assistant' AND transcript.settled = 1)) "
+            "WHERE threads.project_id = ? AND transcript.id > ? "
+            f"AND {cls._VISIBLE} "
+            f"AND ({cls._USER_MESSAGE} OR {cls._SETTLE_PREDICATE}) "
             "ORDER BY transcript.id",
             (project_id, above, PLAN_NUDGE),
+        ).fetchall()
+        return [cls.hydrate(row) for row in rows]
+
+    @classmethod
+    def goal_inputs(cls, channel: str, turn_id: int, role: str, transcript_id: int | None) -> list[Transcript]:
+        rows = cls._bound_connection().execute(
+            "WITH filtered AS ("
+            "SELECT transcript.* FROM transcript "
+            f"WHERE channel = ? AND turn_id = ? AND {cls._VISIBLE} "
+            "AND role = ? AND (tool_call_id IS NULL OR ?)"
+            ") "
+            "SELECT filtered.* FROM filtered "
+            "WHERE filtered.id >= COALESCE((SELECT MAX(id) FROM filtered WHERE id < ?), 0) "
+            "ORDER BY filtered.id",
+            (channel, turn_id, PLAN_NUDGE, role, delegate_type(channel) is not None, transcript_id),
         ).fetchall()
         return [cls.hydrate(row) for row in rows]
 

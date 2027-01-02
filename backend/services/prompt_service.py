@@ -18,6 +18,7 @@ from abilities.plan import PlanAbility, plans
 from abilities.read import ReadAbility
 from abilities.search import SearchAbility
 from abilities.search_files import SearchFilesAbility
+from abilities.set_goal import SetGoalAbility
 from abilities.skill import SkillAbility
 from abilities.subtask_agent import speaker
 from abilities.web_fetch import WebFetchAbility
@@ -63,6 +64,7 @@ _CHANNEL_COMPACTION = Channel.COMPACTION
 _CHANNEL_MEMORY_HYGIENE = Channel.MEMORY_HYGIENE
 _CHANNEL_MEMORY_CONVERSION = Channel.MEMORY_CONVERSION
 _CHANNEL_USER_SYNTHESIS = Channel.USER_SYNTHESIS
+_CHANNEL_GOAL_CRITIC = Channel.DELEGATE_GOAL_CRITIC
 _CHANNEL_SKILL_KEYWORDS = Channel.SKILL_KEYWORDS
 _CHANNEL_SKILL_DESCRIPTION = Channel.SKILL_DESCRIPTION
 _CHANNEL_PROJECT_SUMMARY = Channel.DELEGATE_PROJECT_SUMMARY
@@ -103,16 +105,14 @@ _LOOK_UP_WHAT_CHANGES = (
     f"Otherwise, or for research, find pages with `{SearchAbility.NAME}`."
 )
 _PLAN_SEVERAL_STEPS = (
-    f"- For a job of several steps, write a `{PlanAbility.NAME}` first "
-    "and update it alongside the work."
+    f"- First, decide whether the request requires multiple steps. If it does, call `{SetGoalAbility.NAME}` "
+    f"before any other tool, then create and maintain a `{PlanAbility.NAME}`. Otherwise, handle the request "
+    "directly and keep the response brief."
 )
 _HAND_OFF_LONG_JOBS = (
     "- Hand a long job to a subagent when that keeps the chat free: find one with "
     f"`{FindToolsAbility.NAME}`, tell the user what you started and end your turn. "
     'Its answer comes later as "Reply from <tool> #N"; pass it on straight away.'
-)
-_KEEP_ANSWERS_SHORT = (
-    "- Keep the answer as short as the request allows, with the key facts you found."
 )
 
 _SAVING_MEMORIES = (
@@ -164,7 +164,7 @@ class PromptService:
             base += _SAVING_MEMORIES
         if self._can_call_bash():
             base += _SHELL_FILE_HINT
-        if self.mp.config.always_available:
+        if self.mp.config.always_available and self.mp.config.CAN_ASK:
             base += _OFFER_SKILL
         if self.mp.config.RENDERS_HTML:
             subagent = delegate_type(self.mp.config.channel) is not None
@@ -181,12 +181,11 @@ class PromptService:
         config = self.mp.config
         chats = isinstance(config, (UserConfig, EAMPConfig))
         rules = (
+            (plans(config), _PLAN_SEVERAL_STEPS),
             (chats, _REPORT_ONLY_SHOWN_RESULTS),
             (chats, _CALL_TOOLS_TOGETHER),
             (self._can_search(), _LOOK_UP_WHAT_CHANGES),
-            (plans(config), _PLAN_SEVERAL_STEPS),
             (replies_late(config.type()), _HAND_OFF_LONG_JOBS),
-            (chats, _KEEP_ANSWERS_SHORT),
         )
         lines = [line for applies, line in rules if applies]
         return "\n\n## How you work\n\n" + "\n".join(lines) if lines else ""
@@ -246,6 +245,7 @@ class PromptService:
             _CHANNEL_VISION,
             _CHANNEL_COMPACTION,
             _CHANNEL_USER_SYNTHESIS,
+            _CHANNEL_GOAL_CRITIC,
             _CHANNEL_SKILL_KEYWORDS,
             _CHANNEL_SKILL_DESCRIPTION,
             _CHANNEL_PROJECT_SUMMARY,
@@ -373,14 +373,14 @@ class PromptService:
     def _prev(self) -> str:
         try:
             return self.previous_messages()
-        except Exception as exc:  # noqa: BLE001 — a history-render hiccup must not crash the turn
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[PromptService] previous_messages failed: %s", exc, exc_info=True)
             return ""
 
     def _trail(self) -> str:
         try:
             return self.act_trail()
-        except Exception as exc:  # noqa: BLE001 — a trail-render hiccup must not crash the turn
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[PromptService] act_trail failed: %s", exc, exc_info=True)
             return ""
 
@@ -467,7 +467,7 @@ class PromptService:
             return body
         try:
             label = self.mp.provider_service.selected_provider().CONTENT_FIELD_LABEL
-        except Exception:  # noqa: BLE001 — a missing/misconfigured provider must not crash the turn
+        except Exception:  # noqa: BLE001
             label = None
         return body.replace(_CONTENT_FIELD_PLACEHOLDER, label) if label else body
 

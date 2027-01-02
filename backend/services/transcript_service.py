@@ -9,6 +9,7 @@ from models.turn_signal import TurnSignal
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
+    from models.query import Query
 
 _NO_CEILING = 9223372036854775807
 
@@ -70,16 +71,18 @@ class TranscriptService:
             .get()
         )
 
-    def exchange_assistant_rows(self) -> list[Transcript]:
+    def _exchange_assistant(self) -> Query[Transcript]:
         q = (
             Transcript.filter("channel", self.mp.channel)
             .filter("turn_id", self.mp.turn_id)
             .filter("role", "assistant")
-            .order_by("id ASC")
         )
         if self.mp.uid is not None:
             q = q.filter("id", self.mp.uid, ">")
-        return q.get()
+        return q
+
+    def exchange_assistant_rows(self) -> list[Transcript]:
+        return self._exchange_assistant().order_by("id ASC").get()
 
     def anchor_row(self) -> Transcript | None:
         if self.mp.uid is None:
@@ -101,19 +104,20 @@ class TranscriptService:
         self, content: str, *, tool_call_id: int | None = None, joined: bool = False,
     ) -> int:
         row_id = self._append(
-            content, role=self.mp.config.role, settled=0,
+            content, role=self.mp.config.role,
             tool_call_id=str(tool_call_id) if tool_call_id is not None else None, joined=joined,
         )
         if joined:
             self.mp.push_websocket(TurnSignal.updated(self.mp))
         return row_id
 
-    def append_assistant(self, content: str, *, settled: bool) -> int:
-        row_id = self._append(content, role="assistant", settled=int(settled))
+    def append_assistant(self, content: str) -> int:
+        row_id = self._append(content, role="assistant")
         self.mp.push_websocket(TurnSignal.updated(self.mp))
         return row_id
 
     def settle(self, row_id: int) -> None:
+        self._exchange_assistant().update(settled=0)
         Transcript.filter("id", row_id).update(settled=1)
         self.mp.push_websocket(TurnSignal.updated(self.mp))
 
@@ -136,10 +140,9 @@ class TranscriptService:
         return cast("int", row.id)
 
     def _append(
-        self, content: str, *, role: str, settled: int,
-        tool_call_id: str | None = None, joined: bool = False,
+        self, content: str, *, role: str, tool_call_id: str | None = None, joined: bool = False,
     ) -> int:
         return self._write(
             self.mp.channel, self.mp.turn_id, self.mp.config.user_id, content,
-            role=role, settled=settled, tool_call_id=tool_call_id, joined=joined,
+            role=role, settled=0, tool_call_id=tool_call_id, joined=joined,
         )

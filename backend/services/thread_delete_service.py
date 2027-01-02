@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import TypeVar, cast
+from typing import cast
 
 from models.agent import Agent
 from models.compaction import Compaction
 from models.message_queue import MessageQueue
-from models.model import Model
-from models.query import Query
 from models.scheduled_item import ScheduledItem
 from models.thread import Thread
 from models.transcript import Transcript
@@ -18,8 +16,6 @@ from services.database import Database
 from services.scheduler_service import delete_scheduled_item
 
 logger = logging.getLogger(__name__)
-
-T = TypeVar("T", bound=Model)
 
 
 class ThreadDeleteService:
@@ -42,41 +38,36 @@ class ThreadDeleteService:
         return thread_row_ids
 
     @staticmethod
-    def _lanes(channel: str, turn_id: int) -> list[tuple[str, int | None]]:
-        lanes: list[tuple[str, int | None]] = [(channel, turn_id)]
-        seen = {channel}
-        index = 0
-        while index < len(lanes):
-            lane_channel, lane_turn = lanes[index]
-            index += 1
-            spawns = (
-                Agent.spawned_by(lane_channel) if lane_turn is None
-                else Agent.spawned_on(lane_channel, lane_turn)
-            )
-            for agent in spawns:
-                if agent.channel not in seen:
-                    seen.add(agent.channel)
-                    lanes.append((agent.channel, None))
+    def _lanes(channel: str, turn_id: int) -> set[tuple[str, int]]:
+        lanes: set[tuple[str, int]] = set()
+        level = {(channel, turn_id)}
+        while level:
+            lanes |= level
+            level = {child for lane in level for child in ThreadDeleteService._children(*lane)} - lanes
         return lanes
 
     @staticmethod
-    def _purge(channel: str, turn_id: int | None) -> list[int]:
-        rows = ThreadDeleteService._lane(Transcript.filter("channel", channel), "turn_id", turn_id)
+    def _children(channel: str, turn_id: int) -> list[tuple[str, int]]:
+        rows = Transcript.filter("channel", channel).filter("turn_id", turn_id)
+        children = Transcript.delegate_turns({
+            cast("int", call.id): (call.created_at, call.ended_at)
+            for call in ToolCall.filter_in("transcript_id", rows.pluck("id")).get()
+        })
+        return [
+            (cast("str", child["channel"]), cast("int", child["thread_id"])) for child in children.values()
+        ]
+
+    @staticmethod
+    def _purge(channel: str, turn_id: int) -> list[int]:
+        rows = Transcript.filter("channel", channel).filter("turn_id", turn_id)
         transcript_ids = cast("list[int]", rows.pluck("id"))
         ToolCall.filter_in("transcript_id", transcript_ids).delete()
-        compactions = Compaction.filter("channel", channel)
-        if turn_id is not None:
-            compactions = compactions.filter_in("opening_id", transcript_ids)
-        compactions.delete()
+        Compaction.filter("channel", channel).filter_in("opening_id", transcript_ids).delete()
         rows.delete()
-        ThreadDeleteService._lane(Agent.filter("spawned_by_channel", channel), "spawned_in_turn", turn_id).delete()
-        ThreadDeleteService._lane(MessageQueue.filter("channel", channel), "thread_id", turn_id).delete()
-        ThreadDeleteService._lane(TurnExecution.filter("channel", channel), "turn_id", turn_id).delete()
-        threads = ThreadDeleteService._lane(Thread.filter("channel", channel), "turn_id", turn_id)
+        Agent.filter("spawned_by_channel", channel).filter("spawned_in_turn", turn_id).delete()
+        MessageQueue.filter("channel", channel).filter("thread_id", turn_id).delete()
+        TurnExecution.filter("channel", channel).filter("turn_id", turn_id).delete()
+        threads = Thread.filter("channel", channel).filter("turn_id", turn_id)
         thread_row_ids = cast("list[int]", threads.pluck("id"))
         threads.delete()
         return thread_row_ids
-
-    @staticmethod
-    def _lane(query: Query[T], column: str, turn_id: int | None) -> Query[T]:
-        return query if turn_id is None else query.filter(column, turn_id)

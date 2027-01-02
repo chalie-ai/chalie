@@ -2,9 +2,9 @@ import { reactive } from 'vue';
 import type { IconName, TurnExecutionState } from '@chalie/shared';
 import type { ConversationMessage, ToolCallChip } from '../api/conversation';
 import { delegateState } from './liveActTrail';
-import { callKind, type CallKind } from './toolCatalog';
+import { callKind, GOAL_CRITIC_TOOL, type CallKind } from './toolCatalog';
 
-export type StepCall = Pick<ToolCallChip, 'id' | 'tool_name' | 'params' | 'summary' | 'state' | 'delegate'>;
+export type StepCall = Pick<ToolCallChip, 'id' | 'tool_name' | 'params' | 'summary' | 'state' | 'delegate' | 'critic_reply'>;
 
 export interface StepWork {
   id?: string;
@@ -53,6 +53,14 @@ export function didWork(work: StepWork): boolean {
 
 export function visibleCalls(calls: readonly StepCall[] | null | undefined): StepCall[] {
   return (calls ?? []).filter((c) => !callKind(c).hidden);
+}
+
+export function criticReviews(calls: readonly StepCall[] | null | undefined): StepCall[] {
+  return (calls ?? []).filter((c) => callKind(c).key === GOAL_CRITIC_TOOL && c.state !== 'started');
+}
+
+export function criticChecking(calls: readonly StepCall[] | null | undefined): boolean {
+  return (calls ?? []).some((c) => callKind(c).key === GOAL_CRITIC_TOOL && c.state === 'started');
 }
 
 export function hasReply(message: Pick<ConversationMessage, 'content' | 'segments'>): boolean {

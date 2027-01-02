@@ -120,6 +120,14 @@ def _gemini_plain_parts(msg: dict[str, object], role: str) -> dict[str, object]:
     return {"role": role, "parts": parts}
 
 
+def _gemini_append_calls(result: list[dict[str, object]], msg: dict[str, object]) -> None:
+    called = _gemini_assistant_parts(msg)
+    if result and result[-1]['role'] == 'model':
+        spoken = cast(list[dict[str, object]], result.pop()['parts'])
+        called['parts'] = [*spoken, *cast(list[dict[str, object]], called['parts'])]
+    result.append(called)
+
+
 def _gemini_convert_messages(messages: list[dict[str, object]]) -> list[dict[str, object]]:
     result: list[dict[str, object]] = []
     for index, msg in enumerate(messages):
@@ -133,7 +141,7 @@ def _gemini_convert_messages(messages: list[dict[str, object]]) -> list[dict[str
             else:
                 result.append({"role": "user", "parts": [_gemini_tool_response(msg)]})
         elif msg['role'] == 'assistant' and msg.get('tool_calls'):
-            result.append(_gemini_assistant_parts(msg))
+            _gemini_append_calls(result, msg)
         else:
             result.append(_gemini_plain_parts(msg, role))
     return result

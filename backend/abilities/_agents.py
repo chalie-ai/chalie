@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from abc import ABC
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from abilities._ability import Ability, B
 from abilities._delegate import replies_late
@@ -17,9 +17,6 @@ from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from models.agent import Agent
 from services.agent_service import AgentService
-
-if TYPE_CHECKING:
-    from controllers.message_processor import MessageProcessor
 
 ARCHIVED_TEXT = "Subagent {type} #{agent_id} has been archived. Spawn a new one for this work."
 
@@ -32,12 +29,6 @@ class AgentAbility(Ability[B], ABC):
 
     def get_search_tooltip(self) -> str:
         return self.get_summary()
-
-    def bound(self) -> MessageProcessor:
-        mp = self.mp
-        if mp is None:
-            raise RuntimeError(f"{self.NAME}.run() dispatched without a bound MessageProcessor")
-        return mp
 
     def mine(self, agent: Agent) -> bool:
         from abilities._registry import AbilityRegistry  # noqa: PLC0415

@@ -8,6 +8,7 @@ from flask import g, request
 from flask.typing import ResponseReturnValue
 from flask_restx import Namespace, Resource
 
+from abilities.goal_critic import GoalCriticAbility
 from exceptions import EndpointError
 from models.memory import MemoryRow
 from models.tool_call import ToolCall
@@ -42,7 +43,7 @@ health_ns = Namespace("health", description="Liveness, readiness, and metrics pr
 system_ns = Namespace("system", description="System operations", path="/api/system")
 
 _RECORDS_LIMIT = 250
-_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", *COMPACTIONS, "thinking")
+_USAGE_EXCLUDED_TOOLS = ("compaction", "tool_compaction", "trail_compaction", *COMPACTIONS, GoalCriticAbility.NAME, "thinking")
 
 _LOG_TAIL_BYTES = 256 * 1024
 _ERROR_LEVELS = frozenset({"ERROR", "CRITICAL"})

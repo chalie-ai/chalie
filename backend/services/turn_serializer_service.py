@@ -12,6 +12,7 @@ from typing import cast
 from abilities._registry import AbilityRegistry
 from abilities.browser import BrowserAbility
 from abilities.browser_agent import BrowserAgentAbility
+from abilities.goal_critic import GoalCriticAbility
 from abilities.subtask_agent import reply_from, speaker
 from services.agent_service import AgentService
 from services.ask_user import AskUser, Origin
@@ -114,7 +115,7 @@ def _apply_user_fields(msg: dict[str, object], r: dict[str, object], attachments
 
 
 def _tool_call_chips(
-    own_calls: list[dict[str, object]], delegates: dict[int, dict[str, object]],
+    own_calls: list[dict[str, object]], children: dict[int, dict[str, object]],
 ) -> list[dict[str, object]]:
     return [
         {
@@ -124,7 +125,8 @@ def _tool_call_chips(
             "summary": c["summary"],
             "state": c["state"],
             "ended_at": c["ended_at"],
-            "delegate": delegates.get(cast("int", c["id"])),
+            "delegate": _delegate(c, children.get(cast("int", c["id"]))),
+            "critic_reply": _critic_reply(c, children.get(cast("int", c["id"]))),
         }
         for c in own_calls
         if c["tool_name"] not in COMPACTIONS
@@ -139,16 +141,19 @@ def _run_state(latest: TurnExecution | None) -> dict[str, bool]:
     }
 
 
-def _delegates(calls: list[dict[str, object]]) -> dict[int, dict[str, object]]:
-    delegates = Transcript.delegate_turns({
+def _child_turns(calls: list[dict[str, object]]) -> dict[int, dict[str, object]]:
+    return Transcript.delegate_turns({
         cast("int", c["id"]): (cast("str", c["created_at"]), cast("str | None", c["ended_at"]))
         for c in calls
-        if AbilityRegistry.is_watchable_delegate(cast("str", c["tool_name"]))
+        if c["tool_name"] == GoalCriticAbility.NAME or AbilityRegistry.is_watchable_delegate(cast("str", c["tool_name"]))
     })
-    for entry in delegates.values():
-        channel, thread_id = cast("str", entry["channel"]), cast("int", entry["thread_id"])
-        entry.update(_run_state(TurnExecution.latest(channel, thread_id)))
-    return delegates
+
+
+def _delegate(call: dict[str, object], child: dict[str, object] | None) -> dict[str, object] | None:
+    if child is None or call["tool_name"] == GoalCriticAbility.NAME:
+        return None
+    latest = TurnExecution.latest(cast("str", child["channel"]), cast("int", child["thread_id"]))
+    return {**child, **_run_state(latest)}
 
 
 def _browser_page(call: ToolCall) -> dict[str, str] | None:
@@ -178,6 +183,14 @@ def _pages(call: ToolCall, delegate: dict[str, object] | None) -> list[dict[str,
         if page and (not pages or pages[-1]["url"] != page["url"]):
             pages.append(page)
     return pages
+
+
+def _critic_reply(call: dict[str, object], child: dict[str, object] | None) -> str | None:
+    if child is None or call["tool_name"] != GoalCriticAbility.NAME:
+        return None
+    answer_id = Transcript.last_answer_id(cast("str", child["channel"]), cast("int", child["thread_id"]))
+    answer = None if answer_id is None else Transcript.get(answer_id)
+    return None if answer is None else answer.content.strip() or None
 
 
 def _card_segments(calls: list[dict[str, object]], user_id: int) -> list[dict[str, object]]:
@@ -232,7 +245,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str], user
 
     turn_calls = _fetch_tool_calls_for_transcripts(rows, fields)
     calls_by_transcript = _group_calls_by_transcript(turn_calls)
-    delegates = _delegates(turn_calls)
+    children = _child_turns(turn_calls)
 
     voice_states = _voice_states(rows)
     thinking_states = TranscriptThinking.summaries([cast("int", r["id"]) for r in rows])
@@ -243,7 +256,7 @@ def _rows_to_messages(rows: list[dict[str, object]], fields: Sequence[str], user
     for r in rows:
         msg = _base_message(r, user_id)
         own = calls_by_transcript.get(cast("int", r['id']), [])
-        _apply_activity(msg, _tool_call_chips(own, delegates), thinking_states.get(cast("int", r['id'])))
+        _apply_activity(msg, _tool_call_chips(own, children), thinking_states.get(cast("int", r['id'])))
         card_calls.extend(c for c in own if c["card"] is not None)
         if r['role'] == 'user':
             cycle_ids = [*cycle_ids, cast("int", r['id'])] if r['joined'] else [cast("int", r['id'])]
@@ -380,7 +393,7 @@ class TurnSerializerService:
             "created_at": call.created_at,
             "ended_at": call.ended_at,
         }
-        delegate = _delegates([record]).get(call_id)
+        delegate = _delegate(record, _child_turns([record]).get(call_id))
         record["delegate"] = delegate
         record["pages"] = _pages(call, delegate)
         if call.card is not None:

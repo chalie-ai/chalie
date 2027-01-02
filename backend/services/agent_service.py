@@ -12,7 +12,6 @@ from datetime import timedelta
 from typing import ClassVar
 
 from configs.enums.channels import delegate_agent_id
-from configs.enums.plan_task_status import PlanTaskStatus
 from models.agent import Agent
 from models.plan_task import PlanTask
 from models.tool_call import ToolCall
@@ -36,8 +35,6 @@ class AgentService:
         TurnExecution.CANCELLED: Agent.CANCELLED,
         TurnExecution.CRASHED: Agent.FAILED,
     }
-
-    _CLOSED: ClassVar[frozenset[str]] = frozenset({PlanTaskStatus.DONE.value, PlanTaskStatus.CANCELLED.value})
 
     @classmethod
     def end(cls, channel: str, turn_id: int, state: str, response_id: int | None = None) -> Agent | None:
@@ -115,7 +112,7 @@ class AgentService:
         if not tasks:
             return None
         return {
-            "done": sum(1 for task in tasks if task.status in cls._CLOSED),
+            "done": sum(1 for task in tasks if task.closed),
             "total": len(tasks),
         }
 
