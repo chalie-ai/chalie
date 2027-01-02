@@ -34,6 +34,7 @@ const MAX_WAYPOINTS = 9;
 
 const ROUTE_PADDING = 40;
 const CREDIT_CLEARANCE = 20;
+const PIN_SIZE = 24;
 
 function formatDistance(meters: number): string {
   if (meters < 1000) return `${Math.round(meters)} m`;
@@ -138,13 +139,6 @@ function fitRoute(credit: HTMLElement): void {
   });
 }
 
-function keepRouteClearOfCredit(el: HTMLElement): void {
-  const credit = el.querySelector<HTMLElement>('.maplibregl-ctrl-attrib');
-  if (!credit) return;
-  creditObserver = new ResizeObserver(() => fitRoute(credit));
-  creditObserver.observe(credit);
-}
-
 function markerElement(index: number): HTMLElement {
   const el = document.createElement('div');
   el.className = 'route-card__pin';
@@ -152,11 +146,71 @@ function markerElement(index: number): HTMLElement {
   return el;
 }
 
-function drawStops(): void {
-  if (!map) return;
-  for (const [index, stop] of props.payload.stops.entries()) {
-    new maplibregl.Marker({ element: markerElement(index) }).setLngLat([stop.lon, stop.lat]).addTo(map);
+function pinPosition(anchor: maplibregl.Point, placed: maplibregl.Point[], width: number, height: number): maplibregl.Point {
+  const margin = PIN_SIZE / 2;
+  const spacingSquared = (PIN_SIZE + 2) ** 2;
+  const collision = (point: maplibregl.Point) => placed.find((other) => point.distSqr(other) < spacingSquared);
+  if (!collision(anchor)) return anchor;
+  let nearest = anchor;
+  let distance = Infinity;
+
+  function checkColumn(x: number): void {
+    if (x < margin || x > width - margin) return;
+    for (const direction of [-1, 1]) {
+      const point = new maplibregl.Point(x, Math.max(margin, Math.min(anchor.y, height - margin)));
+      while (point.y >= margin && point.y <= height - margin && point.dist(anchor) < distance) {
+        const blocker = collision(point);
+        if (!blocker) {
+          nearest = point;
+          distance = point.dist(anchor);
+          break;
+        }
+        const reach = Math.sqrt(spacingSquared - (x - blocker.x) ** 2);
+        point.y = blocker.y + direction * Math.ceil(reach);
+      }
+    }
   }
+
+  checkColumn(anchor.x);
+  for (let dx = 1; dx <= width && dx < distance; dx++) {
+    checkColumn(anchor.x - dx);
+    checkColumn(anchor.x + dx);
+  }
+  return nearest;
+}
+
+function drawStops(view: maplibregl.Map): void {
+  const markers = props.payload.stops.map((stop, index) =>
+    new maplibregl.Marker({ element: markerElement(index) }).setLngLat([stop.lon, stop.lat]).addTo(view),
+  );
+  const container = view.getContainer();
+  const credit = container.querySelector<HTMLElement>('.maplibregl-ctrl-attrib');
+  if (credit) {
+    creditObserver = new ResizeObserver(() => fitRoute(credit));
+    creditObserver.observe(credit);
+    creditObserver.observe(container);
+  }
+
+  function layout(): void {
+    const width = container.clientWidth;
+    const placed: maplibregl.Point[] = [];
+    const height = container.clientHeight - (credit?.offsetHeight ?? 0);
+    for (const marker of markers) {
+      const anchor = view.project(marker.getLngLat()).round();
+      const visible = anchor.x >= 0 && anchor.x <= width && anchor.y >= 0 && anchor.y <= height;
+      const point = visible ? pinPosition(anchor, placed, width, height) : anchor;
+      if (visible) placed.push(point);
+      const offset = point.sub(anchor);
+      if (offset.equals(marker.getOffset())) continue;
+      marker.setOffset(offset);
+      const covered = placed.some((other) => other.dist(anchor) <= PIN_SIZE / 2);
+      const style = marker.getElement().style;
+      style.setProperty('--leader', `${covered ? 0 : Math.max(0, offset.mag() - PIN_SIZE / 2)}px`);
+      style.setProperty('--angle', `${offset.angle() + Math.PI}rad`);
+    }
+  }
+  view.on('move', layout);
+  layout();
 }
 
 function drawRouteLine(): void {
@@ -206,8 +260,7 @@ onMounted(() => {
     failMap(err);
     return;
   }
-  keepRouteClearOfCredit(el);
-  drawStops();
+  drawStops(map);
   map.on('error', failMap);
   map.on('style.load', () => {
     map?.off('error', failMap);
@@ -223,7 +276,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="rich-card route-card">
+  <div class="rich-card route-card" :style="{ '--pin-size': `${PIN_SIZE}px` }">
     <div v-show="!mapFailed" ref="mapEl" class="route-card__map" />
 
     <div class="route-card__summary">
@@ -275,8 +328,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--pin-size);
+  height: var(--pin-size);
   border-radius: 50%;
   background: var(--pink);
   color: var(--on-pink);
@@ -301,6 +354,18 @@ onBeforeUnmount(() => {
 
   :deep(.route-card__pin) {
     @include route-pin;
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: calc(50% - 1px);
+      width: var(--leader, 0);
+      height: 2px;
+      background: var(--on-pink);
+      transform-origin: left center;
+      transform: rotate(var(--angle, 0rad)) translateX(calc(var(--pin-size) / 2));
+    }
   }
 
   :deep(.maplibregl-ctrl-attrib) {
