@@ -57,9 +57,13 @@ class RouteAbility(Ability[RouteParamsBag]):
                 "type": "string",
                 "enum": list(STEP_FIELDS),
                 "description": (
-                    "Start with start. Set a required end next. Add stops with add, before the end if set. "
-                    "Use replace to change a place or visit time, remove to drop a stop, and show to finish."
+                    "Start with start. If fixed_end is true, set end before adding stops. "
+                    "Use add, replace or remove to edit the route and show to finish."
                 ),
+            },
+            Keys.fixed_end: {
+                "type": "boolean",
+                "description": "On start, true if the route must finish at a specific place, otherwise false.",
             },
             Keys.location: {
                 "type": "string",
@@ -71,7 +75,10 @@ class RouteAbility(Ability[RouteParamsBag]):
             },
             Keys.stop_minutes: {
                 "type": "integer",
-                "description": "Whole minutes at this stop. Default 0. Omit on replace to keep the visit time.",
+                "description": (
+                    "Whole minutes at this stop. Required for start, end and add on timed routes. "
+                    "Use 0 for no visit. Omit on replace to keep the visit time."
+                ),
             },
             Keys.minutes_available: {
                 "type": "integer",
@@ -106,6 +113,8 @@ class RouteAbility(Ability[RouteParamsBag]):
                 code="multiple-steps",
             )
         draft = mp.route_draft
+        if draft and draft.fixed_end and len(draft.stops) == 1 and params.step in ("add", "show"):
+            return ToolResult.err("Set the end first.", code="invalid-step")
         if params.step == "show":
             if draft is None or draft.line is None:
                 return ToolResult.err("A map needs at least two distinct stops.", code="too-few-stops")
@@ -141,13 +150,19 @@ class RouteAbility(Ability[RouteParamsBag]):
         draft: Route | None, params: RouteParamsBag, user_id: int,
     ) -> tuple[Route, Location | None] | ToolResult:
         if params.step == "start":
-            draft = Route([], params.by, params.keep_order, params.minutes_available)
+            draft = Route([], params.by, params.keep_order, params.minutes_available, params.fixed_end)
         elif draft is None:
             return ToolResult.err("Start a route first.", code="no-route")
+        if params.step == "end" and (not draft.fixed_end or len(draft.stops) != 1):
+            return ToolResult.err("Only set end after start with fixed_end true.", code="invalid-step")
+        if (
+            draft.minutes_available is not None
+            and params.step in ("start", "end", "add")
+            and params.stop_minutes is None
+        ):
+            return ToolResult.err("Give stop_minutes, or 0 for no visit.", code="missing-params")
         stops = draft.stops.copy()
-        if params.step == "end" and len(stops) != 1:
-            return ToolResult.err("Set the end immediately after the start.", code="invalid-step")
-        index = params.position - 1 if params.position is not None else len(stops) - int(draft.fixed_end)
+        index = params.position - 1 if params.position is not None else len(stops)
         if params.position is not None and index >= len(stops):
             return ToolResult.err("No stop at that position.", code="invalid-position")
         if params.step == "remove":
@@ -167,8 +182,10 @@ class RouteAbility(Ability[RouteParamsBag]):
             if params.step == "replace":
                 stops[index] = RouteStop(location, stops[index].stop_minutes if minutes is None else minutes)
             else:
+                if params.step == "add" and draft.fixed_end:
+                    index -= 1
                 stops.insert(index, RouteStop(location, minutes or 0))
-        plan = Route(stops, draft.by, draft.keep_order, draft.minutes_available, draft.fixed_end or params.step == "end")
+        plan = Route(stops, draft.by, draft.keep_order, draft.minutes_available, draft.fixed_end)
         return RouteService.route(plan), location
 
     @staticmethod

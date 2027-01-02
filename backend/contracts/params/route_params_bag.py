@@ -9,7 +9,7 @@ from configs.enums.travel_mode import TravelMode
 from contracts.params.param_bag import ParamBag
 
 STEP_FIELDS = {
-    "start": (Keys.location, Keys.by, Keys.keep_order, Keys.stop_minutes, Keys.minutes_available),
+    "start": (Keys.location, Keys.fixed_end, Keys.by, Keys.keep_order, Keys.stop_minutes, Keys.minutes_available),
     "end": (Keys.location, Keys.stop_minutes),
     "add": (Keys.location, Keys.stop_minutes),
     "remove": (Keys.position,),
@@ -27,6 +27,7 @@ class RouteParamsBag(ParamBag):
     position: int | None
     stop_minutes: int | None
     by: TravelMode
+    fixed_end: bool
     keep_order: bool
     minutes_available: int | None
 
@@ -69,10 +70,15 @@ class RouteParamsBag(ParamBag):
                 code="invalid-by",
                 valid=tuple(member.value for member in TravelMode),
             )
+        if step == "start" and Keys.fixed_end not in params:
+            return cls._missing(params, Keys.fixed_end)
+        fixed_end = params.get(Keys.fixed_end, False)
+        if not isinstance(fixed_end, bool):
+            return ToolResult.err("'fixed_end' must be a boolean.", code="invalid-param")
         keep_order = cls.bool_default(params, Keys.keep_order, default=False)
         if isinstance(keep_order, ToolResult):
             return keep_order
         available = cls.opt_int(params, Keys.minutes_available, lo=1)
         if isinstance(available, ToolResult):
             return available
-        return cls(step, location, position, minutes, by, keep_order, available)
+        return cls(step, location, position, minutes, by, fixed_end, keep_order, available)
