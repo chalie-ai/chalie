@@ -53,9 +53,9 @@ _PASSED = (
 _FAILED = (
     "The goal labelled `{name}` with id `{goal_id}` did not pass critic review. "
     "The critic said: {reply}\n\n"
-    "Fix what the critic found. Your next reply will be reviewed again. "
-    f"If you need an answer from the user first, ask with the `{QuestionAbility.NAME}` tool."
+    "Fix what the critic found. Your next reply will be reviewed again."
 )
+_ASK = f" If you need an answer from the user first, ask with the `{QuestionAbility.NAME}` tool."
 
 _UNFINISHED = (
     "The critic could not finish its review of the goal labelled `{name}` with id `{goal_id}`, "
@@ -99,10 +99,10 @@ class GoalCriticAbility(GoalAbility[GoalCriticParams]):
         goal.set_status(PlanTaskStatus.IN_PROGRESS)
         mp = self.bound()
         messages = "\n\n".join(
-            row.content for row in Transcript.user_messages_since(mp.channel, mp.turn_id, goal.transcript_id)
+            row.content for row in Transcript.goal_inputs(mp.channel, mp.turn_id, mp.config.role, goal.transcript_id)
         )
         child = self.open_child(
-            GoalCriticConfig(mp.config.user_id),
+            GoalCriticConfig(mp.config),
             raw_input=(
                 f"Goal id: {goal.id}\n"
                 f"Goal: {goal.name}\n"
@@ -120,7 +120,10 @@ class GoalCriticAbility(GoalAbility[GoalCriticParams]):
             return ToolResult.ok(_PASSED.format(name=goal.name, goal_id=goal.id))
         if not reply.strip():
             return ToolResult.err(_UNFINISHED.format(name=goal.name, goal_id=goal.id), code="critic-unfinished")
-        return ToolResult.ok(_FAILED.format(name=goal.name, goal_id=goal.id, reply=reply))
+        feedback = _FAILED.format(name=goal.name, goal_id=goal.id, reply=reply)
+        if QuestionAbility.NAME in mp.config.always_available:
+            feedback += _ASK
+        return ToolResult.ok(feedback)
 
     def _trail(self) -> str:
         done = [

@@ -12,7 +12,6 @@ from typing import ClassVar
 
 from abilities.find_tools import FindToolsAbility
 from abilities.image_preview import ImagePreviewAbility
-from abilities.plan import PlanAbility
 from configs.channels._common import DEFAULT_ALWAYS_AVAILABLE
 from configs.enums.channels import Channel
 from configs.enums.config_type import ConfigTypeEnum
@@ -34,7 +33,7 @@ class ScheduledConfig(ProcessorConfig):
             channel=Channel.SCHEDULE.value,
             role="user",
             policy_channel=PolicyChannel.CHAT,
-            always_available=[*DEFAULT_ALWAYS_AVAILABLE, PlanAbility.NAME],
+            always_available=DEFAULT_ALWAYS_AVAILABLE.copy(),
             skip_transcript=False,
             skip_input_row=False,
             suppress_history=False,

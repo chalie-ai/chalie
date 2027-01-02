@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar, Self, cast
 
-from configs.enums.channels import DELEGATE_CHANNEL_SPAN
+from configs.enums.channels import DELEGATE_CHANNEL_SPAN, delegate_type
 from models.model import Model
 from models.plan_task import PLAN_NUDGE
 from models.setting import Setting
@@ -135,16 +135,17 @@ class Transcript(Model):
         return [cls.hydrate(row) for row in rows]
 
     @classmethod
-    def user_messages_since(cls, channel: str, turn_id: int, transcript_id: int | None) -> list[Transcript]:
+    def goal_inputs(cls, channel: str, turn_id: int, role: str, transcript_id: int | None) -> list[Transcript]:
         rows = cls._bound_connection().execute(
             "WITH filtered AS ("
             "SELECT transcript.* FROM transcript "
-            f"WHERE channel = ? AND turn_id = ? AND {cls._VISIBLE} AND {cls._USER_MESSAGE}"
+            f"WHERE channel = ? AND turn_id = ? AND {cls._VISIBLE} "
+            "AND role = ? AND (tool_call_id IS NULL OR ?)"
             ") "
             "SELECT filtered.* FROM filtered "
             "WHERE filtered.id >= COALESCE((SELECT MAX(id) FROM filtered WHERE id < ?), 0) "
             "ORDER BY filtered.id",
-            (channel, turn_id, PLAN_NUDGE, transcript_id),
+            (channel, turn_id, PLAN_NUDGE, role, delegate_type(channel) is not None, transcript_id),
         ).fetchall()
         return [cls.hydrate(row) for row in rows]
 

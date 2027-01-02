@@ -474,7 +474,7 @@ class MessageProcessor:
                 mp._link_files(cast("list[str]", json.loads(queued.files)) if queued.files else [])
                 mp._resume(agent)
                 mp.turn_execution_service.open()
-        except Exception as exc:  # noqa: BLE001 — the message waits; log, never raise
+        except Exception as exc:  # noqa: BLE001
             logger.exception("[MessageProcessor] %s: opening the turn of its oldest queued message failed", channel)
             failed = _waiters.pop(cast("int", peeked.id), None) if peeked is not None else None
             if failed is not None:
@@ -617,7 +617,7 @@ class MessageProcessor:
         except _TurnCancelled:
             self._answer = None
             self.turn_execution_service.finish(TurnExecution.CANCELLED)
-        except Exception as exc:  # noqa: BLE001 — the drive thread is the last line of defence
+        except Exception as exc:  # noqa: BLE001
             self._answer = None
             logger.exception("[MessageProcessor] turn %s crashed", self.turn_id)
             self.crash_exception = exc
@@ -884,9 +884,14 @@ class MessageProcessor:
         if closed is None and self.execution is not None:
             raise RuntimeError("the turn's execution could not be closed")
 
+    def goal_thread(self) -> ThreadRow | None:
+        if not plans(self.config):
+            return None
+        return ThreadRow.owned(self.channel, self.turn_id, self.config.user_id)
+
     def _review(self, answer: _Answer) -> bool:
         work = (answer, self._model_steps)
-        thread = ThreadRow.chat(self.channel, self.turn_id)
+        thread = self.goal_thread()
         if work == self._last_review or thread is None or awaits_reply(self.channel, self.turn_id):
             return False
         self._last_review = work
@@ -940,7 +945,7 @@ class MessageProcessor:
                 return self.provider_service.send(request)
             except (ContextLimit, ProviderTimeoutError):
                 raise
-            except Exception as exc:  # noqa: BLE001 — resend policy lives here, not in the provider
+            except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 if self.provider_service.aborted.is_set() or self.turn_execution_service.should_stop():
                     raise _TurnCancelled() from exc
@@ -1181,7 +1186,7 @@ class MessageProcessor:
         try:
             if role == "user" and self.channel == Channel.USER:
                 self._voice_presynthesis()
-        except Exception as exc:  # noqa: BLE001 — post-turn work must never fail the turn
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[post_turn] %s handler failed (isolated): %s", role, exc)
         try:
             self._mark_project_summary_pending()
@@ -1202,13 +1207,13 @@ class MessageProcessor:
             return
         try:
             close_session(self.uid)
-        except Exception:  # noqa: BLE001 — the turn is already terminal; log, never raise
+        except Exception:  # noqa: BLE001
             logger.exception("[MessageProcessor] %s turn %s: closing its browser tab failed", self.channel, self.turn_id)
 
     def _report_to_caller(self) -> None:
         try:
             reply_to_caller(self.channel, self.turn_id, self.answer_text)
-        except Exception:  # noqa: BLE001 — the turn is already terminal; log, never raise
+        except Exception:  # noqa: BLE001
             logger.exception("[MessageProcessor] %s turn %s: reply to its caller failed", self.channel, self.turn_id)
 
     def _voice_presynthesis(self) -> None:
@@ -1307,5 +1312,5 @@ class MessageProcessor:
             if not self.gist_service.bulk_get(self.channel, [self.turn_id]):
                 from services.thread_gist_message_processor import maybe_ingest_gist  # noqa: PLC0415
                 maybe_ingest_gist(self.channel, self.turn_id, self.config.type_value())
-        except Exception as exc:  # noqa: BLE001 — labeling is best-effort; never fail the turn
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[MessageProcessor] gist ingest skipped for turn %s: %s", self.turn_id, exc)

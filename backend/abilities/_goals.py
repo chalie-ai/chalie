@@ -13,6 +13,7 @@ from typing import cast
 
 from abilities._ability import Ability, B
 from abilities._result import ToolResult
+from configs.enums.channels import Channel
 from configs.enums.param_key import Keys
 from models.goal import Goal
 from models.thread import Thread
@@ -22,14 +23,14 @@ class GoalAbility(Ability[B], ABC):
     """A tool that works on the goals of the chat thread it is called in."""
 
     def thread(self) -> Thread | ToolResult:
-        mp = self.bound()
-        thread = Thread.chat(mp.channel, mp.turn_id)
+        thread = self.bound().goal_thread()
         if thread is None:
             return ToolResult.err("Goals belong to chat threads; this turn is not on one.", code="not-a-chat-thread")
         return thread
 
     def reviewing(self, goal_id: int) -> bool:
-        return goal_id == self.bound().metadata.get(Keys.goal_id)
+        mp = self.bound()
+        return mp.channel == Channel.DELEGATE_GOAL_CRITIC and goal_id == mp.metadata.get(Keys.goal_id)
 
     def goal(self, goal_id: int) -> Goal | ToolResult:
         if self.reviewing(goal_id) and (reviewed := Goal.get(goal_id)) is not None:

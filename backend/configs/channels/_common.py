@@ -6,6 +6,9 @@ from abilities.memory_read import MemoryRead
 from abilities.memory_search import MemorySearch
 from abilities.memory_write import MemoryWrite
 from abilities.plan import PlanAbility
+from abilities.set_goal import SetGoalAbility
+
+_TASK_TOOLS = (PlanAbility.NAME, SetGoalAbility.NAME)
 
 DEFAULT_ALWAYS_AVAILABLE: list[str] = [
     FindToolsAbility.NAME,
@@ -13,11 +16,12 @@ DEFAULT_ALWAYS_AVAILABLE: list[str] = [
     MemorySearch.NAME,
     MemoryRead.NAME,
     MemoryWrite.NAME,
+    *_TASK_TOOLS,
 ]
 
 SUBAGENT_ALWAYS_AVAILABLE: list[str] = [
     FindToolsAbility.NAME,
     MemorySearch.NAME,
     MemoryRead.NAME,
-    PlanAbility.NAME,
+    *_TASK_TOOLS,
 ]

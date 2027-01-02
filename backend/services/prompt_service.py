@@ -18,6 +18,7 @@ from abilities.plan import PlanAbility, plans
 from abilities.read import ReadAbility
 from abilities.search import SearchAbility
 from abilities.search_files import SearchFilesAbility
+from abilities.set_goal import SetGoalAbility
 from abilities.skill import SkillAbility
 from abilities.subtask_agent import speaker
 from abilities.web_fetch import WebFetchAbility
@@ -104,16 +105,14 @@ _LOOK_UP_WHAT_CHANGES = (
     f"Otherwise, or for research, find pages with `{SearchAbility.NAME}`."
 )
 _PLAN_SEVERAL_STEPS = (
-    f"- For a job of several steps, write a `{PlanAbility.NAME}` "
-    "and update it alongside the work."
+    f"- First, decide whether the request requires multiple steps. If it does, call `{SetGoalAbility.NAME}` "
+    f"before any other tool, then create and maintain a `{PlanAbility.NAME}`. Otherwise, handle the request "
+    "directly and keep the response brief."
 )
 _HAND_OFF_LONG_JOBS = (
     "- Hand a long job to a subagent when that keeps the chat free: find one with "
     f"`{FindToolsAbility.NAME}`, tell the user what you started and end your turn. "
     'Its answer comes later as "Reply from <tool> #N"; pass it on straight away.'
-)
-_KEEP_ANSWERS_SHORT = (
-    "- Keep the answer as short as the request allows, with the key facts you found."
 )
 
 _SAVING_MEMORIES = (
@@ -182,12 +181,11 @@ class PromptService:
         config = self.mp.config
         chats = isinstance(config, (UserConfig, EAMPConfig))
         rules = (
+            (plans(config), _PLAN_SEVERAL_STEPS),
             (chats, _REPORT_ONLY_SHOWN_RESULTS),
             (chats, _CALL_TOOLS_TOGETHER),
             (self._can_search(), _LOOK_UP_WHAT_CHANGES),
-            (plans(config), _PLAN_SEVERAL_STEPS),
             (replies_late(config.type()), _HAND_OFF_LONG_JOBS),
-            (chats, _KEEP_ANSWERS_SHORT),
         )
         lines = [line for applies, line in rules if applies]
         return "\n\n## How you work\n\n" + "\n".join(lines) if lines else ""
