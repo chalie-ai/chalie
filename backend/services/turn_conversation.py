@@ -20,6 +20,7 @@ class TurnConversation:
     def __init__(self, limit_of: Callable[[str], int]) -> None:
         self._limit_of = limit_of
         self._entries: list[tuple[dict[str, object], list[AttachedFile]]] = []
+        self._opening: list[AttachedFile] = []
         self._waiting: list[AttachedFile] = []
 
     def __bool__(self) -> bool:
@@ -27,18 +28,19 @@ class TurnConversation:
 
     def open(self, content: str, image: dict[str, object] | None) -> None:
         files = [] if image is None else [AttachedFile(image)]
-        self._entries = [({"role": "user", "content": content}, files + self._waiting)]
-        self._waiting = []
+        self._entries = [({"role": "user", "content": content}, files + self._opening)]
+        self._opening = []
 
     def reopen(self) -> None:
-        self._waiting = [file for _, files in self._entries[:1] for file in files if file.label] + self._waiting
+        self._opening = [file for _, files in self._entries[:1] for file in files if file.label]
+        self._waiting = self._pending()
         self._entries = []
 
     def append(self, message: dict[str, object]) -> None:
         self._entries.append((message, []))
 
     def attach(self, file: AttachedFile) -> None:
-        self._waiting.append(file)
+        (self._waiting if self._entries else self._opening).append(file)
 
     def compose(self) -> list[dict[str, object]]:
         if self._waiting:
@@ -75,11 +77,18 @@ class TurnConversation:
     def fold(self, exchange: list[dict[str, object]]) -> None:
         if not self._entries:
             return
+        self._waiting = self._pending()
         self._entries = [
             self._entries[0],
             *((message, []) for message in exchange),
             *(entry for entry in self._entries[1:] if entry[0]["role"] == "user" and not entry[1]),
         ]
+
+    def _pending(self) -> list[AttachedFile]:
+        return [
+            file for _, files in self._entries[1:] for file in files
+            if file.payload is not None and not file.sent
+        ] + self._waiting
 
     def _carried(self) -> list[AttachedFile]:
         return [file for _, files in self._entries for file in files if file.payload is not None]
