@@ -14,6 +14,7 @@ from configs.channels.external_agent import EAMPConfig
 from configs.channels.scheduled import ScheduledConfig
 from configs.channels.user import UserConfig
 from configs.enums.channels import Channel
+from configs.enums.provider_type import ProviderType
 
 
 def _as_subtask_agent(config: UserConfig | ScheduledConfig | EAMPConfig) -> None:
@@ -32,7 +33,7 @@ class UserSubtaskAgentConfig(UserConfig):
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
     spawns_subagents = False
-    uses_delegate_provider = True
+    provider_type = ProviderType.DELEGATE
 
     def __init__(self, user_id: int) -> None:
         super().__init__(user_id)
@@ -48,7 +49,7 @@ class ScheduledSubtaskAgentConfig(ScheduledConfig):
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
     spawns_subagents = False
-    uses_delegate_provider = True
+    provider_type = ProviderType.DELEGATE
 
     def __init__(self, user_id: int) -> None:
         super().__init__(user_id)
@@ -64,7 +65,7 @@ class ExternalAgentSubtaskAgentConfig(EAMPConfig):
     BROADCASTS_STATE = False
     RENDERS_CARDS = False
     spawns_subagents = False
-    uses_delegate_provider = True
+    provider_type = ProviderType.DELEGATE
 
     def __init__(self, user_id: int, agent_name: str, project: str) -> None:
         super().__init__(user_id, agent_name, project)

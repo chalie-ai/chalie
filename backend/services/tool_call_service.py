@@ -13,6 +13,8 @@ import logging
 from typing import TYPE_CHECKING, cast
 
 from abilities._registry import AbilityRegistry
+from abilities._result import swap_result
+from abilities.vision import looked_at_video
 from models.tool_call import ToolCall
 from models.transcript import Transcript
 from models.turn_signal import TurnSignal
@@ -48,6 +50,7 @@ class ToolCallService:
                 created_at=utc_now().isoformat(),
                 ended_at=None,
                 state=ToolCall.STARTED,
+                video=int(looked_at_video(tool_name, params)),
             ).save()
         except Exception as exc:
             logger.warning(
@@ -123,6 +126,7 @@ class ToolCallService:
                 created_at=now,
                 ended_at=now,
                 state=state,
+                video=int(looked_at_video(tool_name, params)),
             ).save()
         except Exception as exc:
             logger.warning(
@@ -136,6 +140,26 @@ class ToolCallService:
 
     def shown(self, call: ToolCall) -> str:
         return self._shown.get(cast(int, call.id), call.result)
+
+    def fail(self, call_id: int, replacement: str) -> str:
+        call = ToolCall.filter("id", call_id).first()
+        if call is None:
+            raise LookupError(f"tool call {call_id} not found")
+        original = self.shown(call)
+        call.result = replacement
+        call.state = ToolCall.ERROR
+        call.card = None
+        call.ended_at = utc_now().isoformat()
+        call.save()
+        self._shown[call_id] = replacement
+        self._emit(call)
+        for outer in self.by_exchange():
+            corrected = swap_result(outer.result, original, replacement)
+            if corrected != outer.result:
+                outer.result = corrected
+                outer.save()
+                self._emit(outer)
+        return original
 
     def _keep_shown(self, call_id: int, result: str, shown: "str | None") -> None:
         if shown is not None and shown != result:

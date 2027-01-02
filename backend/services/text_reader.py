@@ -10,6 +10,7 @@ from exceptions import (
     NotAFile,
     SourceIsImage,
     SourceIsPdf,
+    SourceIsVideo,
     SystemPathBlocked,
 )
 from services.web_fetch import BROWSER, fetch_page
@@ -90,6 +91,9 @@ class TextReader:
 
         if kind.kind == "pdf":
             raise SourceIsPdf("That file is a PDF")
+
+        if kind.kind == "video":
+            raise SourceIsVideo("That file is a video, not a text file")
 
         content = extract_text(resolved)
 

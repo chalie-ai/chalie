@@ -4,6 +4,8 @@ import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
+from exceptions import ProviderError
+from services.llm_clients import media
 from services.log_utils import safe
 
 logger = logging.getLogger(__name__)
@@ -67,6 +69,7 @@ def probe_provider(provider: Dict[str, object]) -> bool:
         asset_path = FileMapperService.get_backend_path('vision', 'vision-test.png')
         with open(asset_path, 'rb') as fh:
             image_bytes = fh.read()
+        payload = media.from_bytes(image_bytes, 'image/png')
         config = vision_service.build_vision_config(provider)
         name = safe(provider.get('name'))
         replies: List[Optional[str]] = [None] * len(PROBE_QUESTIONS)
@@ -75,7 +78,7 @@ def probe_provider(provider: Dict[str, object]) -> bool:
             futures = {
                 pool.submit(
                     vision_service.send_images_with_config,
-                    config, [(image_bytes, 'image/png')], prompt,
+                    config, [payload], prompt,
                 ): index
                 for index, (prompt, _) in enumerate(PROBE_QUESTIONS)
             }
@@ -121,14 +124,14 @@ _IMAGE_COUNT_PROMPT = (
 )
 
 
-def _solid_colour_images() -> List[Tuple[bytes, str]]:
+def _solid_colour_images() -> List[Dict[str, object]]:
     from PIL import Image
 
-    images: List[Tuple[bytes, str]] = []
+    images: List[Dict[str, object]] = []
     for rgb in _PROBE_IMAGE_COLOURS:
         buffer = io.BytesIO()
         Image.new('RGB', (_PROBE_IMAGE_SIZE, _PROBE_IMAGE_SIZE), rgb).save(buffer, format='PNG')
-        images.append((buffer.getvalue(), 'image/png'))
+        images.append(media.from_bytes(buffer.getvalue(), 'image/png'))
     return images
 
 
@@ -147,32 +150,72 @@ def _first_integer(reply: Optional[str]) -> Optional[int]:
     return int(token) if token.isdigit() else _NUMBER_WORDS[token.lower()]
 
 
+def _counts_right(
+    config: Dict[str, object], payloads: List[Dict[str, object]], prompt: str, label: str,
+) -> bool:
+    from services import vision_service
+
+    reply = vision_service.send_images_with_config(config, payloads, prompt)
+    right = _first_integer(reply) == len(payloads)
+    logger.info(
+        "[VisionProbe] %s=%d answer=%r pass=%s",
+        label, len(payloads), safe((reply or '')[:80]), right,
+    )
+    return right
+
+
 def probe_image_limit(provider: Dict[str, object]) -> Optional[int]:
     try:
         from services import vision_service
 
         config = vision_service.build_vision_config(provider)
-        name = safe(provider.get('name'))
         images = _solid_colour_images()
         for count in range(len(images), 0, -1):
-            try:
-                reply = vision_service.send_images_with_config(
-                    config, images[:count], _IMAGE_COUNT_PROMPT,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "[VisionProbe] name=%s images=%d raised: %s",
-                    name, count, safe(str(exc)),
-                )
-                return None
-            passed = _first_integer(reply) == count
-            logger.info(
-                "[VisionProbe] name=%s images=%d answer=%r pass=%s",
-                name, count, safe((reply or '')[:80]), passed,
-            )
-            if passed:
+            if _counts_right(
+                config, images[:count], _IMAGE_COUNT_PROMPT, f"name={safe(provider.get('name'))} images",
+            ):
                 return count
         return 0
     except Exception as exc:
-        logger.warning("[VisionProbe] image limit probe failed: %s", exc)
+        logger.warning("[VisionProbe] name=%s image limit probe failed: %s", safe(provider.get('name')), safe(str(exc)))
+        return None
+
+
+_VIDEO_COLOUR_PROMPT = (
+    'What colours does this video show, in order? Respond with ONLY the colour names '
+    f'separated by commas. {_BARE_ANSWER}'
+)
+
+_VIDEO_COUNT_PROMPT = (
+    'How many videos are in this message? Start your answer with the number of videos as a digit.'
+)
+
+
+def probe_video_limit(provider: Dict[str, object]) -> Optional[int]:
+    try:
+        from services.file_mapper_service import FileMapperService
+        from services import vision_service
+
+        asset_path = FileMapperService.get_backend_path('vision', 'video-test.mp4')
+        config = vision_service.build_vision_config(provider)
+        name = safe(provider.get('name'))
+        clip = media.from_path(str(asset_path), 'video/mp4')
+        reply = vision_service.send_images_with_config(config, [clip], _VIDEO_COLOUR_PROMPT)
+        quality = normalise_answer(reply or '') == 'red green blue'
+        logger.info(
+            "[VisionProbe] name=%s video colour answer=%r pass=%s",
+            name, safe((reply or '')[:80]), quality,
+        )
+        if not quality:
+            return 0
+        for count in (5, 4, 3, 2):
+            try:
+                if _counts_right(config, [clip] * count, _VIDEO_COUNT_PROMPT, f"name={name} videos"):
+                    return count
+            except ProviderError as exc:
+                if not exc.rejected(new_file=True):
+                    raise
+        return 1
+    except Exception as exc:
+        logger.warning("[VisionProbe] name=%s video limit probe failed: %s", safe(provider.get('name')), safe(str(exc)))
         return None

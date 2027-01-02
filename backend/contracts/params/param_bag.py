@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 
 from abilities._result import ToolResult
@@ -90,6 +91,16 @@ class ParamBag(ABC):
                 hint=f"got {value}; pass at least {lo}.",
             )
         return value
+
+    @staticmethod
+    def finite(value: object) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return None
+        try:
+            number = float(value)
+        except (ValueError, OverflowError):
+            return None
+        return number if math.isfinite(number) else None
 
     @staticmethod
     def str_default(params: dict[str, object], key: str, *, default: str) -> str | ToolResult:

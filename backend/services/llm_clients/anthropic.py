@@ -24,7 +24,9 @@ from exceptions import (
     ContextLimit,
     ProviderResponseError,
     RateLimitError,
+    VideoNotAccepted,
 )
+from services.llm_clients import media
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.max_output import reported_max_output
 from services.llm_clients.model_efforts import effort_for
@@ -67,24 +69,30 @@ def _assistant_tool_block(msg: "_Msg") -> "_Msg":
     return {"role": "assistant", "content": content}
 
 
-def _image_block(msg: "_Msg") -> "_Msg":
+def _image_block(
+    msg: "_Msg",
+    video_block: Callable[["_Msg"], "_Msg"],
+) -> "_Msg":
     blocks: "list[_Msg]" = []
     if msg.get('content'):
         blocks.append({"type": "text", "text": msg['content']})
     for img in cast("list[_Msg]", msg.get('images') or []):
-        blocks.append({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": img['mime_type'],
-                "data": img['data'],
-            },
-        })
+        if media.is_video(img):
+            blocks.append(video_block(img))
+        else:
+            blocks.append({
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": img['mime_type'],
+                    "data": img['data'],
+                },
+            })
     return {"role": msg['role'], "content": blocks}
 
 
 def _anthropic_convert_messages(
-    messages: "list[_Msg]", platform: str = 'anthropic',
+    messages: "list[_Msg]", platform: str, video_block: Callable[["_Msg"], "_Msg"],
 ) -> "list[_Msg]":
     result: "list[_Msg]" = []
     i = 0
@@ -108,7 +116,7 @@ def _anthropic_convert_messages(
             result.append({"role": "user", "content": tool_results})
             continue
         elif msg.get('images'):
-            result.append(_image_block(msg))
+            result.append(_image_block(msg, video_block))
         else:
             result.append(without_native(msg))
         i += 1
@@ -359,6 +367,9 @@ class AnthropicClient(ProviderClient):
             retry_after_s=retry_after_from_exc(exc),
         ) from exc
 
+    def _video_block(self, _img: "_Msg") -> "_Msg":
+        raise VideoNotAccepted()
+
     def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
         import anthropic  # noqa: PLC0415
 
@@ -370,7 +381,7 @@ class AnthropicClient(ProviderClient):
             else dto.system
         )
 
-        messages = _anthropic_convert_messages(dto.messages, self.PLATFORM)
+        messages = _anthropic_convert_messages(dto.messages, self.PLATFORM, self._video_block)
 
         with self._get_client() as client:
             max_tokens = dto.max_tokens or self._max_output(client)

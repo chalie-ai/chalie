@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import logging
 import os
 from collections.abc import Iterable
@@ -37,6 +36,7 @@ from models.user_synthesis import UserSynthesisRow
 from services.attachment_store import AttachmentStore
 from services.file_kind import FileKind
 from services.file_size import human_size
+from services.llm_clients import media
 from services.markup import PROMPT_TAGS
 from services.personality.personality_service import personality_service
 from services.text_extractor import EXTRACTORS, detect_mime_type
@@ -274,14 +274,12 @@ class PromptService:
         ]
         return f"\n\n{_SKILL_POINTER_HEADER}\n\n" + "\n".join(lines)
 
-    def image(self) -> dict[str, str] | None:
+    def image(self) -> dict[str, object] | None:
         meta = self.mp.metadata or {}
         path = meta.get("image_path")
         if not path:
             return None
-        with open(cast("str", path), "rb") as fh:
-            data = base64.b64encode(fh.read()).decode()
-        return {"data": data, "mime_type": cast("str", meta.get("mime_type")) or "image/png"}
+        return media.from_path(cast("str", path), cast("str", meta.get("mime_type")) or "image/png")
 
     def previous_messages(self, drop_oldest: int = 0) -> str:
         rows = self.mp.transcript_service.read()[drop_oldest:]
@@ -445,7 +443,7 @@ class PromptService:
                 continue
             try:
                 kind = FileKind.of(path).kind
-                if kind in ("image", "pdf"):
+                if kind in ("image", "pdf", "video"):
                     continue
                 if kind == "text":
                     shape = "text"

@@ -21,6 +21,7 @@ from configs.channels.project_summary import ProjectSummaryConfig
 from configs.channels.thread_gist import ThreadGistConfig
 from configs.channels.user import UserConfig
 from configs.channels.user_synthesis import UserSynthesisConfig
+from configs.channels.video import VideoConfig
 from configs.channels.vision import VisionConfig
 from configs.enums.config_type import ConfigTypeEnum
 from services.processor_config import ProcessorConfig
@@ -47,6 +48,7 @@ __all__ = [
     "UserConfig",
     "UserSubtaskAgentConfig",
     "UserSynthesisConfig",
+    "VideoConfig",
     "VisionConfig",
     "config_for",
 ]

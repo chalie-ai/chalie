@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from services.llm_clients import media
 from services.llm_clients.openai_compatible import OpenAICompatibleClient
 
 
@@ -12,3 +13,6 @@ class VercelClient(OpenAICompatibleClient):
     GROUP: ClassVar[str] = 'hosted'
     DESCRIPTION: ClassVar[str] = 'API key · many vendors'
     DEFAULT_BASE_URL: ClassVar[str] = 'https://ai-gateway.vercel.sh/v1'
+
+    def _video_block(self, img: dict[str, object]) -> dict[str, object]:
+        return {"type": "file", "file": {"filename": "video", "file_data": media.video_data_url(img)}}

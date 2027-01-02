@@ -16,6 +16,7 @@ from exceptions import (
     NotText,
     SourceIsImage,
     SourceIsPdf,
+    SourceIsVideo,
     SystemPathBlocked,
 )
 from services.text_reader import TextReader
@@ -125,6 +126,8 @@ class ReadAbility(Ability[ReadParamsBag]):
                 reason=f"{self.NAME} cannot read PDFs; the {VisionAbility.NAME} tool sees them as one tall image.",
                 source=source,
             )
+        except SourceIsVideo as e:
+            return self._not_text_result(e, reason=f"{self.NAME} cannot see videos.", source=source)
         except NotText as e:
             return ToolResult.err(str(e), code="not-text", source=source)
         except NoTextContent as e:

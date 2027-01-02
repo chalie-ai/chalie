@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 interface Image {
   src: string;
   alt?: string;
+  video?: boolean;
 }
 
 interface Props {
@@ -115,7 +116,7 @@ function go(step: number): void {
 
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    if (total.value < 2) return;
+    if (total.value < 2 || e.target instanceof HTMLVideoElement) return;
     e.preventDefault();
     e.stopPropagation();
     go(e.key === 'ArrowRight' ? 1 : -1);
@@ -144,7 +145,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         v-if="total > 1"
         class="img-modal__nav img-modal__nav--prev"
         type="button"
-        aria-label="Previous image"
+        aria-label="Previous"
         @click="go(-1)"
       >
         <Icon name="chevron-left" :size="16" />
@@ -153,15 +154,27 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
         v-if="total > 1"
         class="img-modal__nav img-modal__nav--next"
         type="button"
-        aria-label="Next image"
+        aria-label="Next"
         @click="go(1)"
       >
         <Icon name="chevron-right" :size="16" />
       </button>
       <span v-if="total > 1" class="img-modal__position">{{ current + 1 }} / {{ total }}</span>
-      <img
-        class="img-modal__img"
+      <video
+        v-if="images[current].video"
         :key="current"
+        class="img-modal__video"
+        :src="images[current].src"
+        :aria-label="images[current].alt"
+        :style="{ maxWidth: maxW, maxHeight: maxH }"
+        controls
+        autoplay
+        playsinline
+      />
+      <img
+        v-else
+        :key="current"
+        class="img-modal__img"
         :src="images[current].src"
         :alt="images[current].alt"
         :style="fitStyle"
@@ -191,6 +204,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true));
 .img-modal__img {
   object-fit: contain;
   touch-action: none;
+}
+
+.img-modal__video {
+  object-fit: contain;
 }
 
 .img-modal__close {

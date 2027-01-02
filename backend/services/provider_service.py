@@ -7,7 +7,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, TypeVar, cast
 
 from configs.enums.provider_type import ProviderType
-from exceptions import ContextLimit, ProviderError, ProviderTimeoutError
+from exceptions import ChalieException, ContextLimit, ProviderError, ProviderTimeoutError, ReplyCutOff
 from models.provider_response import ProviderResponse
 from services.llm_clients.call_watch import CallWatch
 from services.llm_clients.factory import build_client
@@ -56,7 +56,7 @@ class ProviderService:
                 user_id=self.mp.config.user_id,
             )
             if api_reply.stop_reason in CUT_OFF_REASONS:
-                raise ContextLimit(
+                raise ReplyCutOff(
                     f"Reply cut off by the provider ({api_reply.stop_reason})",
                     provider=api_reply.provider or "", model=api_reply.model,
                 )
@@ -64,6 +64,10 @@ class ProviderService:
             limit.mp = self.mp
             limit.window = limit.window or window
             raise
+        except ChalieException:
+            raise
+        except Exception as exc:
+            raise ProviderError(str(exc)) from exc
         return ProviderResponse(**asdict(api_reply))
 
     @staticmethod
@@ -105,14 +109,12 @@ class ProviderService:
     def selected_provider(self) -> ProviderClient:
         return self._resolve(ProviderType.CHAT)
 
-    def image_limit(self) -> int:
-        from services.provider_db_service import ProviderDbService, effective_image_limit  # noqa: PLC0415
+    def file_limit(self, kind: str) -> int:
+        from services.provider_db_service import FILE_LIMITS, ProviderDbService  # noqa: PLC0415
 
-        provider_id = self._select(self.mp.provider_type()).get("id")
-        if not isinstance(provider_id, int):
-            return 0
-        row = ProviderDbService().get_provider_by_id(provider_id)
-        return effective_image_limit(row) if row else 0
+        provider_id = self._select(self.mp.config.provider_type).get("id")
+        row = ProviderDbService().get_provider_by_id(provider_id) if isinstance(provider_id, int) else None
+        return FILE_LIMITS[kind](row) if row is not None else 0
 
     def resolve_thinking_mode(self) -> str | None:
         return cast(
@@ -132,23 +134,19 @@ class ProviderService:
         return value
 
     def _select(self, provider_type: ProviderType) -> dict[str, object]:
+        if provider_type is ProviderType.CHAT:
+            from services.provider_cache_service import ProviderCacheService  # noqa: PLC0415
+
+            return dict(ProviderCacheService.chat_provider(self.mp.config.user_id, self.mp.provider_id))
+
         from services.provider_db_service import ProviderDbService  # noqa: PLC0415
 
-        if provider_type is ProviderType.VISION:
-            vision = ProviderDbService().get_vision_provider()
-            if not vision:
-                raise RuntimeError("VISION type requested but no vision provider configured")
-            return dict(vision)
-        if provider_type is ProviderType.DELEGATE:
-            delegate = ProviderDbService().get_delegate_provider()
-            if not delegate:
-                raise RuntimeError("DELEGATE type requested but no delegate or selected provider configured")
-            return dict(delegate)
-        if provider_type is not ProviderType.CHAT:
-            raise ProviderError(f"Unsupported provider type for send: {provider_type}")
-
-        from services.provider_cache_service import ProviderCacheService  # noqa: PLC0415
-        return dict(ProviderCacheService.chat_provider(self.mp.config.user_id, self.mp.provider_id))
+        provider = ProviderDbService().role_provider(provider_type)
+        if not provider:
+            raise ProviderError(
+                f"{provider_type.name} type requested but no {provider_type.value} provider configured"
+            )
+        return provider
 
     def _resolve(self, provider_type: ProviderType) -> ProviderClient:
         return build_client(self._select(provider_type))

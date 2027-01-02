@@ -18,6 +18,11 @@ def payload_text(payload: "str | Mapping[str, object] | Sequence[object]") -> st
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
+def swap_result(text: str, old: str, new: str) -> str:
+    nested_old, nested_new = (json.dumps(result, ensure_ascii=False) for result in (old, new))
+    return text.replace(nested_old, nested_new).replace(old, new)
+
+
 @dataclass(frozen=True, slots=True)
 class ToolResult:
 
@@ -28,6 +33,7 @@ class ToolResult:
     hint: str | None = None
     valid: tuple[str, ...] = ()
     rich: "dict[str, object] | None" = None
+    failure: Exception | None = None
 
     def __post_init__(self) -> None:
         if self.status not in ("success", "error"):

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from services.llm_clients.openai_compatible import OpenAICompatibleClient
+from services.llm_clients.openai_compatible import OpenAICompatibleClient, VideoUpload
 
 _REGIONS: tuple[tuple[str, str], ...] = (
     ('API', 'https://api.stepfun.ai/v1'),
@@ -21,3 +21,5 @@ class StepFunClient(OpenAICompatibleClient):
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = ()
+
+    VIDEO_UPLOAD: ClassVar[VideoUpload | None] = VideoUpload('storage', 'stepfile', inline_path='/step_plan')

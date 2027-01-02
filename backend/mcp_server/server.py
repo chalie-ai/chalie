@@ -19,7 +19,6 @@ from starlette.applications import Starlette
 
 from configs.channels import EAMPConfig
 from contracts.constants.auth import MASTER_USER_ID
-from exceptions import ProviderRetriesExhaustedError
 from models.setting import Setting
 
 logger = logging.getLogger(__name__)
@@ -70,10 +69,7 @@ def create_mcp_server() -> MCPServer:
             config = EAMPConfig(MASTER_USER_ID, agent_name=agent_name, project=project_or_task_name)
             return MessageProcessor.deliver(config, message, role=config.role, wait=True).result()
 
-        try:
-            response = await asyncio.to_thread(_run)
-        except ProviderRetriesExhaustedError as exc:
-            return str(exc)
+        response = await asyncio.to_thread(_run)
         return response or "(No response generated)"
 
     return mcp

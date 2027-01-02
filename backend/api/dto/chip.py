@@ -25,3 +25,4 @@ class Chip(DTO):
     state: str
     ended_at: str | None = None
     delegate: DelegateRef | None = None
+    video: bool = False

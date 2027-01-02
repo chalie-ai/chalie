@@ -14,10 +14,8 @@ from api.endpoint import DocumentedResponse
 from configs.enums.param_key import Keys
 from exceptions import NotFoundError
 from models.tool_call import ToolCall
-from services.image_description import image_media_type
-from services.image_fit import fit
-from services.pdf_image import PdfImage, is_pdf
 from services.tmp_storage import new_tmp_path
+from services.viewable import Viewable
 
 
 def _image_path(call: ToolCall) -> str:
@@ -46,7 +44,7 @@ def _served(cache: str, rendered: str) -> str:
 
 
 class ToolCallsImage(Action):
-    """Action serving the image one vision call looked at, shrunk to a thumbnail size."""
+    """Action serving what one vision call looked at: an image shrunk to a thumbnail, or the video."""
 
     id_type: ClassVar[type[int] | type[str]] = int
     owner_only_methods: ClassVar[frozenset[str]] = frozenset({"get"})
@@ -54,7 +52,7 @@ class ToolCallsImage(Action):
     response_dto = {
         "get": DocumentedResponse(
             not_found=True,
-            extras=((200, "Image bytes (image/png, or the file's own image media type)"),),
+            extras=((200, "Image bytes (image/png, or the file's own image media type), or the video file itself"),),
         ),
     }
 
@@ -70,22 +68,14 @@ class ToolCallsImage(Action):
 
         source = _image_path(call)
         cache = new_tmp_path(f"thumb_{id}.png")
-        fresh = _is_fresh(cache, source)
-        if is_pdf(source):
-            path = cache if fresh else _served(cache, PdfImage(source).overview())
-            mime = "image/png"
+        viewable = Viewable.of(source)
+        if viewable is None:
+            raise NotFoundError("Not found")
+        if viewable.kind == "image" and _is_fresh(cache, source):
+            path, mime = cache, "image/png"
         else:
-            sniffed = image_media_type(source)
-            if sniffed is None:
-                raise NotFoundError("Not found")
-            if fresh:
-                path, mime = cache, "image/png"
-            else:
-                fitted = fit(source)
-                if fitted == source:
-                    path, mime = source, sniffed
-                else:
-                    path, mime = _served(cache, fitted), "image/png"
+            shown = viewable.fitted()
+            path, mime = (source if shown is viewable else _served(cache, shown.path)), shown.mime
 
         response = send_file(path, mimetype=mime, as_attachment=False)
         response.headers["Content-Security-Policy"] = "sandbox"

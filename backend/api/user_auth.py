@@ -14,6 +14,7 @@ from services.auth_service import (
     OUTCOME_LOCKED,
     OUTCOME_UNLOCKED,
 )
+from configs.enums.provider_type import ProviderType
 from contracts.constants.auth import LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW_SECONDS, MASTER_USER_ID
 from services.auth_token_service import AuthTokenService
 from .auth import bearer_rejected
@@ -90,7 +91,7 @@ class AuthStatusResource(Resource):
             try:
                 from services.provider_db_service import ProviderDbService
                 has_vision = (
-                    ProviderDbService().get_vision_provider()
+                    ProviderDbService().role_provider(ProviderType.VISION)
                     is not None
                 )
             except Exception:

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon, LoadingSkeleton } from '@chalie/shared';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { CatalogEntry, CatalogRegion, Provider } from '../api/providers';
+import type { CatalogEntry, CatalogRegion, PinnedRole, Provider } from '../api/providers';
 import { providers } from '../api/providers';
 import { system } from '../api';
 import { apiErrorMessage } from '../api/http';
@@ -18,10 +18,7 @@ const loading = ref(true);
 const loadError = ref('');
 
 const selectedId = ref<number | null>(null);
-const visionId = ref<number | null>(null);
-const visionSource = ref('none');
-const delegateId = ref<number | null>(null);
-const delegateSource = ref('none');
+const pinned = ref<Record<PinnedRole, number | null>>({ vision: null, video: null, delegate: null });
 const roleError = ref('');
 
 const catalog = ref<CatalogEntry[]>([]);
@@ -69,18 +66,16 @@ function onBack(): void {
 async function load(): Promise<void> {
   loadError.value = '';
   try {
-    const [provRes, selRes, visRes, delRes] = await Promise.all([
+    const [provRes, selRes, vision, video, delegate] = await Promise.all([
       providers.list(),
       providers.getSelected(),
-      providers.getVision(),
-      providers.getDelegate(),
+      providers.getPinned('vision'),
+      providers.getPinned('video'),
+      providers.getPinned('delegate'),
     ]);
     providerList.value = provRes;
     selectedId.value = selRes.provider ? selRes.provider.id : null;
-    visionId.value = visRes.provider ? visRes.provider.id : null;
-    visionSource.value = visRes.source || 'none';
-    delegateId.value = delRes.provider ? delRes.provider.id : null;
-    delegateSource.value = delRes.source || 'none';
+    pinned.value = { vision, video, delegate };
   } catch (e: unknown) {
     loadError.value = apiErrorMessage(e, 'Failed to connect to backend');
   } finally {
@@ -104,8 +99,9 @@ async function ensureCatalog(): Promise<void> {
 function roleLabels(id: number): string[] {
   const labels: string[] = [];
   if (id === selectedId.value) labels.push('Main');
-  if (visionSource.value === 'explicit' && id === visionId.value) labels.push('Vision');
-  if (delegateSource.value === 'explicit' && id === delegateId.value) labels.push('Delegate');
+  if (id === pinned.value.vision) labels.push('Vision');
+  if (id === pinned.value.video) labels.push('Video');
+  if (id === pinned.value.delegate) labels.push('Delegate');
   return labels;
 }
 
@@ -119,27 +115,12 @@ async function onSetMain(value: string): Promise<void> {
   }
 }
 
-async function onSetVision(value: string): Promise<void> {
-  const pid = value === '' ? null : Number(value);
+async function onPin(role: PinnedRole, value: string): Promise<void> {
   roleError.value = '';
   try {
-    const res = await providers.setVision(pid);
-    visionId.value = res.provider ? res.provider.id : null;
-    visionSource.value = res.source || (pid == null ? 'auto' : 'explicit');
+    pinned.value[role] = await providers.setPinned(role, value === '' ? null : Number(value));
   } catch (e: unknown) {
-    roleError.value = apiErrorMessage(e, 'Failed to set vision provider');
-  }
-}
-
-async function onSetDelegate(value: string): Promise<void> {
-  const pid = value === '' ? null : Number(value);
-  roleError.value = '';
-  try {
-    const res = await providers.setDelegate(pid);
-    delegateId.value = res.provider ? res.provider.id : null;
-    delegateSource.value = res.source || (pid == null ? 'auto' : 'explicit');
-  } catch (e: unknown) {
-    roleError.value = apiErrorMessage(e, 'Failed to set delegate provider');
+    roleError.value = apiErrorMessage(e, `Failed to set ${role} provider`);
   }
 }
 
@@ -250,14 +231,10 @@ function backToList(): void {
       <RolesCard
         :providers="providerList"
         :selected-id="selectedId"
-        :vision-id="visionId"
-        :vision-source="visionSource"
-        :delegate-id="delegateId"
-        :delegate-source="delegateSource"
+        :pinned="pinned"
         :error="roleError"
         @set-main="onSetMain"
-        @set-vision="onSetVision"
-        @set-delegate="onSetDelegate"
+        @pin="onPin"
       />
     </template>
   </div>

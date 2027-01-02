@@ -7,6 +7,13 @@ export function eyeTitle(p: Provider): string {
   return p.supports_vision ? 'Sees images' : 'Can’t see images';
 }
 
+export function videoTitle(p: Provider): string {
+  if (p.video_limit > 0) {
+    return `Watches videos (${p.video_limit} per request)`;
+  }
+  return 'Can’t watch videos';
+}
+
 export function formatTokens(n: number): string {
   if (n > 0 && n % 1048576 === 0) return `${n / 1048576}M`;
   const k = n / 1024;

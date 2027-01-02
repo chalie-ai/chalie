@@ -24,10 +24,11 @@ const props = withDefaults(
     channel?: string | null;
     live?: boolean;
     crashed?: boolean;
+    crashNote?: string | null;
     stopped?: boolean;
     notes?: CompactionNote[];
   }>(),
-  { type: ConfigType.USER, channel: null, live: false, crashed: false, stopped: false, notes: () => [] },
+  { type: ConfigType.USER, channel: null, live: false, crashed: false, crashNote: null, stopped: false, notes: () => [] },
 );
 
 const channel = computed(() => props.channel);
@@ -292,7 +293,7 @@ const showCrashNote = computed<boolean>(() =>
     </div>
 
     <div v-if="showCrashNote" class="msg-row msg-row--chalie msg-row--lead">
-      <p class="turn-crashed">This turn ended unexpectedly.</p>
+      <p class="turn-crashed">{{ crashNote ?? 'This turn ended unexpectedly.' }}</p>
     </div>
     <div v-if="stopped" class="msg-row msg-row--chalie msg-row--lead">
       <p class="turn-stopped">This subagent was stopped.</p>

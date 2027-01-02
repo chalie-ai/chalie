@@ -38,6 +38,9 @@ class ConflictError(EndpointError):
 class ProviderError(ChalieException):
     """Base for all provider communication errors."""
 
+    def rejected(self, *, new_file: bool) -> bool:
+        return False
+
 
 class ContextLimit(ProviderError):
 
@@ -51,6 +54,20 @@ class ContextLimit(ProviderError):
         self.provider = provider
         self.model = model
 
+    def rejected(self, *, new_file: bool) -> bool:
+        return True
+
+
+class ReplyCutOff(ContextLimit):
+    """The provider took the request but cut its reply off for length."""
+
+    def rejected(self, *, new_file: bool) -> bool:
+        return False
+
+
+_REJECTED_STATUSES = frozenset({413, 415})
+_REJECTED_WITH_NEW_FILE = _REJECTED_STATUSES | {400, 422}
+
 
 class ProviderResponseError(ProviderError):
 
@@ -60,6 +77,9 @@ class ProviderResponseError(ProviderError):
         self.response_code = response_code
         self.provider = provider
         self.retry_after_s = retry_after_s
+
+    def rejected(self, *, new_file: bool) -> bool:
+        return self.response_code in (_REJECTED_WITH_NEW_FILE if new_file else _REJECTED_STATUSES)
 
 
 class ProviderTimeoutError(ProviderResponseError):
@@ -74,8 +94,10 @@ class RateLimitError(ProviderResponseError):
         super().__init__(message, response_code=429, provider=provider, retry_after_s=retry_after_s)
 
 
-class ProviderRetriesExhaustedError(ProviderResponseError):
-    pass
+class VideoNotAccepted(ProviderResponseError):
+
+    def __init__(self) -> None:
+        super().__init__("This provider does not accept videos.", response_code=415)
 
 
 class StepCapExceeded(ChalieException):
@@ -191,6 +213,11 @@ class SourceIsPdf(ChalieException):
     The ``read`` ability maps this to ``code=not-text``."""
 
 
+class SourceIsVideo(ChalieException):
+    """The source is a video; ``read`` is a text reader.
+    The ``read`` ability maps this to ``code=not-text``."""
+
+
 class NoTextContent(ChalieException):
     """A file was read but yielded no text.
     The ``read`` ability maps this to ``code=no-text-content``."""
@@ -203,3 +230,7 @@ class NotText(ChalieException):
 class NoReadableContent(ChalieException):
     """A URL was fetched but yielded no readable text.
     The ``read`` ability maps this to ``code=no-readable-content``."""
+
+
+class NothingEncoded(ChalieException):
+    """An ffmpeg run finished without writing a single video frame."""

@@ -4,13 +4,15 @@ import hashlib
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Callable, ClassVar, Optional, Sequence, TypeAlias, cast
+from typing import TYPE_CHECKING, Callable, ClassVar, NamedTuple, Optional, Sequence, TypeAlias, cast
+from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     from typing import Protocol
 
     import openai as _openai_mod
     from openai.types.chat import ChatCompletion as _ChatCompletion
+    from openai.types.file_purpose import FilePurpose as _FilePurpose
 
     _Msg = dict[str, object]
 
@@ -34,6 +36,7 @@ from exceptions import (
     ProviderResponseError,
     RateLimitError,
 )
+from services.llm_clients import media
 from services.llm_clients.context_window import DEFAULT_WINDOW
 from services.llm_clients.model_efforts import effort_for
 from services.llm_clients.retry_after import retry_after_from_exc
@@ -43,6 +46,7 @@ from services.llm_clients.thinking_map import (
     OPENAI_NONE_FALLBACK_EFFORT,
     OPENAI_REASONING_EFFORTS,
 )
+from services.llm_clients.uploads import CallUploads
 from services.llm_log_service import LlmLogService
 from services.provider_api import (
     ProviderApiRequest,
@@ -60,6 +64,13 @@ _APP_TITLE = "Chalie"
 _UNAUTHENTICATED_PLACEHOLDER_KEY = "EMPTY"
 
 _COMPLETION_USAGE: TypeAlias = "_openai_mod.types.CompletionUsage"
+
+
+class VideoUpload(NamedTuple):
+    purpose: str
+    scheme: str
+    inline_path: str
+
 
 def _as_dict(entry: object) -> dict[str, object]:
     if isinstance(entry, dict):
@@ -105,49 +116,69 @@ def _select_models_entry(entries: "Sequence[object]", target: str) -> object | N
     return entries[0] if len(entries) == 1 else None
 
 
-def _openai_convert_messages(messages: "list[_Msg]") -> "list[_Msg]":
-    result: "list[_Msg]" = []
-    for msg in messages:
-        native = native_message(msg, 'openai')
-        if native is not None:
-            result.append(native)
-        elif msg['role'] == 'assistant' and msg.get('tool_calls'):
-            result.append({
-                "role": "assistant",
-                "content": msg.get('content') or None,
-                "tool_calls": [
-                    {
-                        "id": cast(str, tc['id']),
-                        "type": "function",
-                        "function": {
-                            "name": cast(str, tc['name']),
-                            "arguments": json.dumps(tc['input']),
-                        },
-                    }
-                    for tc in cast("list[_Msg]", msg['tool_calls'])
-                ],
-            })
-        elif msg['role'] == 'tool':
-            result.append({
-                "role": "tool",
-                "tool_call_id": msg['tool_call_id'],
-                "content": msg.get('content', ''),
-            })
+def _openai_assistant_message(msg: "_Msg") -> "_Msg":
+    return {
+        "role": "assistant",
+        "content": msg.get('content') or None,
+        "tool_calls": [
+            {
+                "id": cast(str, tc['id']),
+                "type": "function",
+                "function": {
+                    "name": cast(str, tc['name']),
+                    "arguments": json.dumps(tc['input']),
+                },
+            }
+            for tc in cast("list[_Msg]", msg['tool_calls'])
+        ],
+    }
+
+
+def _openai_image_parts(
+    msg: "_Msg",
+    images: "list[_Msg]",
+    video_block: Callable[["_Msg"], "_Msg"],
+) -> "list[_Msg]":
+    parts: "list[_Msg]" = []
+    if msg.get('content'):
+        parts.append({"type": "text", "text": msg['content']})
+    for img in images:
+        if media.is_video(img):
+            parts.append(video_block(img))
         else:
-            images = cast("list[_Msg]", msg.get('images') or [])
-            if images:
-                parts: "list[_Msg]" = []
-                if msg.get('content'):
-                    parts.append({"type": "text", "text": msg['content']})
-                for img in images:
-                    parts.append({
-                        "type": "image_url",
-                        "image_url": {"url": f"data:{img['mime_type']};base64,{img['data']}"},
-                    })
-                result.append({"role": msg['role'], "content": parts})
-            else:
-                result.append(without_native(msg))
-    return result
+            parts.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:{img['mime_type']};base64,{img['data']}"},
+            })
+    return parts
+
+
+def _openai_convert_message(
+    msg: "_Msg",
+    video_block: Callable[["_Msg"], "_Msg"],
+) -> "_Msg":
+    native = native_message(msg, 'openai')
+    if native is not None:
+        return native
+    if msg['role'] == 'assistant' and msg.get('tool_calls'):
+        return _openai_assistant_message(msg)
+    if msg['role'] == 'tool':
+        return {
+            "role": "tool",
+            "tool_call_id": msg['tool_call_id'],
+            "content": msg.get('content', ''),
+        }
+    images = cast("list[_Msg]", msg.get('images') or [])
+    if images:
+        return {"role": msg['role'], "content": _openai_image_parts(msg, images, video_block)}
+    return without_native(msg)
+
+
+def _openai_convert_messages(
+    messages: "list[_Msg]",
+    video_block: Callable[["_Msg"], "_Msg"],
+) -> "list[_Msg]":
+    return [_openai_convert_message(msg, video_block) for msg in messages]
 
 
 def _native_message(msg: "_ChatMessage") -> "_Msg":
@@ -199,6 +230,8 @@ class OpenAICompatibleClient(ProviderClient):
 
     REASONING_EFFORTS: ClassVar[dict[ThinkingLevel, str]] = OPENAI_REASONING_EFFORTS
 
+    VIDEO_UPLOAD: ClassVar[VideoUpload | None] = None
+
     WINDOW_FIELDS: ClassVar[tuple[str, ...]] = (
         'max_model_len',
         'context_length',
@@ -226,9 +259,14 @@ class OpenAICompatibleClient(ProviderClient):
         self.model: str = cast(str, config.get('model', ''))
         self.platform: str = cast(str, config.get('platform', self.PLATFORM))
         self._abort = SocketAbort()
+        self._uploads = CallUploads(config)
 
     def abort(self) -> None:
         self._abort.abort()
+
+    def delete_upload(self, file_id: str) -> None:
+        with self._get_client() as client:
+            client.files.delete(file_id)
 
     def _api_key(self) -> str:
         from services.llm_service import _resolve_api_key  # noqa: PLC0415
@@ -264,6 +302,30 @@ class OpenAICompatibleClient(ProviderClient):
                 self.PLATFORM, level.value, effort, self.model,
             )
         return effort
+
+    def _video_block(self, img: "_Msg") -> "_Msg":
+        upload = self.VIDEO_UPLOAD
+        host = str(self._config.get('host') or self.DEFAULT_BASE_URL)
+        if upload is None or urlparse(host).path.startswith(upload.inline_path):
+            url = media.video_data_url(img)
+        else:
+            url = self._upload_video(img, upload)
+        return {"type": "video_url", "video_url": {"url": url}}
+
+    def _upload_video(self, img: "_Msg", upload: VideoUpload) -> str:
+        import openai as openai_mod  # noqa: PLC0415
+
+        name, video = media.video_file(img)
+        try:
+            with self._get_client() as client:
+                uploaded = client.files.create(
+                    file=(name, video, cast(str, img['mime_type'])),
+                    purpose=cast("_FilePurpose", upload.purpose),
+                )
+        except openai_mod.APIError as exc:
+            raise self._map_provider_error(exc) from exc
+        self._uploads.add(uploaded.id)
+        return f"{upload.scheme}://{uploaded.id}"
 
     def _build_openai_tools(self, tools: "list[_Msg]") -> "list[_Msg]":
         return [
@@ -327,15 +389,25 @@ class OpenAICompatibleClient(ProviderClient):
     def _extra_create_kwargs(self, system: str) -> dict[str, object]:
         return {}
 
+    def _map_provider_error(self, exc: BaseException) -> ProviderResponseError:
+        import openai as openai_mod  # noqa: PLC0415
+
+        if isinstance(exc, openai_mod.RateLimitError):
+            return RateLimitError(
+                str(exc), provider=self._rate_limit_provider(), retry_after_s=retry_after_from_exc(exc),
+            )
+        return ProviderResponseError(
+            str(exc), response_code=getattr(exc, 'status_code', 0), provider=self.PLATFORM,
+            retry_after_s=retry_after_from_exc(exc),
+        )
+
     def _invoke_create(self, client: "_openai_mod.OpenAI", create_kwargs: dict[str, object]) -> object:
         import openai as openai_mod  # noqa: PLC0415
         create = self._create_callable(client)
         try:
             return create(**create_kwargs)
         except openai_mod.RateLimitError as exc:
-            raise RateLimitError(
-                str(exc), provider=self._rate_limit_provider(), retry_after_s=retry_after_from_exc(exc),
-            ) from exc
+            raise self._map_provider_error(exc) from exc
         except (openai_mod.BadRequestError, openai_mod.APIError) as exc:
             err_body = getattr(exc, 'body', None) or {}
             err_code = (err_body.get('error') or {}).get('code', '') if isinstance(err_body, dict) else ''
@@ -351,38 +423,21 @@ class OpenAICompatibleClient(ProviderClient):
                 ) from exc
             if self._thinking_rejected(exc, create_kwargs):
                 effort = self._effort_of(create_kwargs)
+                fallback = self._without_thinking_keys(create_kwargs)
                 if effort == 'none':
                     logger.info(
                         "[THINKING] native flag %r rejected by provider=%s model=%s — retried with minimal",
                         effort, self.PLATFORM, self.model,
                     )
-                    fallback1 = self._with_effort(
-                        self._without_thinking_keys(create_kwargs), OPENAI_NONE_FALLBACK_EFFORT,
-                    )
-                    try:
-                        return create(**fallback1)
-                    except Exception as retry_exc:
-                        if self._thinking_rejected(retry_exc, fallback1):
-                            logger.info(
-                                "[THINKING] native flag %r rejected by provider=%s model=%s — retried without",
-                                OPENAI_NONE_FALLBACK_EFFORT, self.PLATFORM, self.model,
-                            )
-                            fallback2 = self._without_thinking_keys(create_kwargs)
-                            return create(**fallback2)
-                        raise
+                    fallback = self._with_effort(fallback, OPENAI_NONE_FALLBACK_EFFORT)
                 else:
                     logger.warning(
                         "[THINKING] native flag %r rejected by provider=%s model=%s — "
                         "retried without, so this call ran at the vendor default",
                         effort, self.PLATFORM, self.model,
                     )
-                    fallback = self._without_thinking_keys(create_kwargs)
-                    return create(**fallback)
-            status = getattr(exc, 'status_code', 0)
-            raise ProviderResponseError(
-                str(exc), response_code=status, provider=self.PLATFORM,
-                retry_after_s=retry_after_from_exc(exc),
-            ) from exc
+                return self._invoke_create(client, fallback)
+            raise self._map_provider_error(exc) from exc
 
     def _models_entry(self, client: "_openai_mod.OpenAI") -> object | None:
         return _select_models_entry(list(client.models.list()), self.model)
@@ -390,14 +445,10 @@ class OpenAICompatibleClient(ProviderClient):
     def _max_output(self, client: "_openai_mod.OpenAI") -> int | None:
         return _positive_int(self._config.get('context_window')) if self.LOWERS_OUTPUT_CAP_TO_FIT else None
 
-    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
-        from services.llm_service import _strip_think_blocks  # noqa: PLC0415
-
-        start = time.time()
-
+    def _build_create_kwargs(self, dto: ProviderApiRequest) -> dict[str, object]:
         api_messages = [
             {key: value for key, value in message.items() if key not in self.DROPPED_MESSAGE_FIELDS}
-            for message in _openai_convert_messages(dto.messages)
+            for message in _openai_convert_messages(dto.messages, self._video_block)
         ]
         create_kwargs: dict[str, object] = {
             'model': self.model,
@@ -417,12 +468,20 @@ class OpenAICompatibleClient(ProviderClient):
         if extra_body:
             create_kwargs['extra_body'] = extra_body
         create_kwargs.update(self._extra_create_kwargs(dto.system))
+        return create_kwargs
 
-        with self._get_client() as client:
-            max_output = dto.max_tokens or self._max_output(client)
-            if max_output is not None:
-                create_kwargs[self.OUTPUT_CAP_FIELD] = max_output
-            response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
+    def send(self, dto: ProviderApiRequest) -> ProviderApiResponse:
+        from services.llm_service import _strip_think_blocks  # noqa: PLC0415
+
+        start = time.time()
+
+        with self._uploads:
+            create_kwargs = self._build_create_kwargs(dto)
+            with self._get_client() as client:
+                max_output = dto.max_tokens or self._max_output(client)
+                if max_output is not None:
+                    create_kwargs[self.OUTPUT_CAP_FIELD] = max_output
+                response = cast("_ChatCompletion", self._invoke_create(client, create_kwargs))
         latency_ms = int((time.time() - start) * 1000)
 
         msg = response.choices[0].message

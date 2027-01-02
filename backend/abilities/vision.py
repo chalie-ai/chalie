@@ -12,59 +12,81 @@ from typing import TYPE_CHECKING, ClassVar, cast
 
 from abilities._ability import Ability
 from abilities._result import ToolResult
-from abilities._vision_impl import VisionAgent, VisionNative, sees_natively
+from abilities._vision_impl import (
+    NATIVE,
+    UNTRUSTED,
+    ask_vision_agent,
+    attach_to_next_step,
+    wording_for,
+)
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
 from contracts.params.param_bag import ParamBag
-from contracts.params.vision_params_bag import VisionAgentParamsBag, VisionNativeParamsBag
+from contracts.params.vision_params_bag import VisionParamsBag
+from services.video_media import video_media_type
+from services.viewable import Viewable
 
 if TYPE_CHECKING:
     from controllers.message_processor import MessageProcessor
-
-VisionParams = VisionNativeParamsBag | VisionAgentParamsBag
 
 
 def vision_params(
     mp: "MessageProcessor | None", image: str, instructions: str
 ) -> dict[str, object]:
-    if sees_natively(mp):
+    if wording_for(mp) is NATIVE:
         return {Keys.image: image}
     return {Keys.image: image, Keys.instructions: instructions}
 
 
-class VisionAbility(Ability[VisionParams]):
-    """Thin router over the two vision tools; the caller's own sight picks one."""
+def looked_at_video(tool_name: str, params: dict[str, object]) -> bool:
+    image = params.get(Keys.image)
+    return tool_name == VisionAbility.NAME and isinstance(image, str) and video_media_type(image) is not None
 
-    SEARCHABLE_AS: ClassVar[tuple[str, ...]] = ("see image", "describe image", "analyze image", "look at image")
 
-    PARAMS: ClassVar[type[ParamBag] | None] = VisionAgentParamsBag
+class VisionAbility(Ability[VisionParamsBag]):
+    """Looks at an image or video: with the caller's own eyes, or through the vision agent."""
+
+    SEARCHABLE_AS: ClassVar[tuple[str, ...]] = (
+        "see image",
+        "describe image",
+        "analyze image",
+        "look at image",
+        "watch video",
+    )
+
+    PARAMS: ClassVar[type[ParamBag] | None] = VisionParamsBag
     NAME: ClassVar[str] = "vision"
     ACTION_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"": (Keys.image, Keys.instructions)}
+    UNTRUSTED_CONTENT: ClassVar[dict[str, str]] = UNTRUSTED
     CATEGORY: ClassVar[AbilityCategory] = AbilityCategory.DELEGATE
-
-    _impl: VisionNative | VisionAgent
 
     def __init__(self, mp: "MessageProcessor | None" = None) -> None:
         super().__init__(mp)
-        self._impl = VisionNative(mp) if sees_natively(mp) else VisionAgent(mp)
-        vars(self)["PARAMS"] = self._impl.PARAMS
-        vars(self)["ACTION_REQUIRED"] = self._impl.ACTION_REQUIRED
+        self._wording = wording_for(mp)
+        vars(self)["ACTION_REQUIRED"] = self._wording.action_required
 
     def get_summary(self) -> str:
-        return self._impl.get_summary()
+        from abilities.zoom import ZoomAbility  # noqa: PLC0415
+
+        return self._wording.summary.format(zoom=ZoomAbility.NAME)
 
     def get_examples(self) -> list[str]:
-        return self._impl.get_examples()
+        return self._wording.examples
 
     def get_search_tooltip(self) -> str:
-        return self._impl.get_search_tooltip()
+        return "read & see image or video contents"
 
     def get_parameters(self) -> dict[str, object]:
-        return self._impl.get_parameters()
+        return self._wording.parameters
 
-    def follow_up(self, tr: ToolResult, action: str | None) -> str:
-        return self._impl.follow_up(tr, action)
+    def run(self, params: VisionParamsBag) -> ToolResult:
+        from abilities._media_guard import source_error  # noqa: PLC0415
 
-    def run(self, params: VisionParams) -> ToolResult:
-        self._impl.tool_call_id = self.tool_call_id
-        return cast("Ability[VisionParams]", self._impl).run(params)
+        source = Viewable.of(params.image)
+        guarded = source_error(self.mp, params.image, self.NAME, "image", source is not None)
+        if guarded is not None:
+            return guarded
+        source = cast("Viewable", source)
+        if cast("MessageProcessor", self.mp).file_limit(source.kind) > 0:
+            return attach_to_next_step(self, source)
+        return ask_vision_agent(self, source, params.instructions)

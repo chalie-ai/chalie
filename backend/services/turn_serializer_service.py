@@ -125,6 +125,7 @@ def _tool_call_chips(
             "state": c["state"],
             "ended_at": c["ended_at"],
             "delegate": delegates.get(cast("int", c["id"])),
+            "video": bool(c["video"]),
         }
         for c in own_calls
         if c["tool_name"] not in COMPACTIONS
@@ -137,6 +138,12 @@ def _run_state(latest: TurnExecution | None) -> dict[str, bool]:
         "crashed": latest is not None and latest.state == TurnExecution.CRASHED,
         "cancelled": latest is not None and latest.state == TurnExecution.CANCELLED,
     }
+
+
+def _crash_note(latest: TurnExecution | None) -> str | None:
+    if latest is None or latest.stop_reason != TurnExecution.PROVIDER_FAILED:
+        return None
+    return latest.stop_reason
 
 
 def _delegates(calls: list[dict[str, object]]) -> dict[int, dict[str, object]]:
@@ -351,6 +358,7 @@ class TurnSerializerService:
                 ask.to_dict() for ask in AskUser.questions_on(Origin(type=config_type, thread_id=turn_id))
             ],
             **_run_state(latest),
+            "crash_note": _crash_note(latest),
         }
 
     def turn(self, turn_id: int, fields: Sequence[str], user_id: int) -> dict[str, object] | None:
@@ -379,6 +387,7 @@ class TurnSerializerService:
             "state": call.state,
             "created_at": call.created_at,
             "ended_at": call.ended_at,
+            "video": bool(call.video),
         }
         delegate = _delegates([record]).get(call_id)
         record["delegate"] = delegate

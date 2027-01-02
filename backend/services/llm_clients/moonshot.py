@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import ClassVar
 
 from configs.enums.thinking_level import ThinkingLevel
-from services.llm_clients.openai_compatible import OpenAICompatibleClient
+from services.llm_clients.openai_compatible import OpenAICompatibleClient, VideoUpload
 from services.llm_clients.thinking_map import MOONSHOT_REASONING_EFFORTS
 
 _REGIONS: tuple[tuple[str, str], ...] = (
@@ -25,3 +25,5 @@ class MoonshotClient(OpenAICompatibleClient):
     REGIONS: ClassVar[tuple[tuple[str, str], ...]] = _REGIONS
 
     REASONING_EFFORTS: ClassVar[dict[ThinkingLevel, str]] = MOONSHOT_REASONING_EFFORTS
+
+    VIDEO_UPLOAD: ClassVar[VideoUpload | None] = VideoUpload('video', 'ms', inline_path='/coding')

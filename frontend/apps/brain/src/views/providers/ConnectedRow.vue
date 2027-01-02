@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@chalie/shared';
 import type { Provider } from '../../api/providers';
-import { eyeTitle } from './format';
+import { eyeTitle, videoTitle } from './format';
 import ProviderLogo from './ProviderLogo.vue';
 
 defineProps<{ provider: Provider; roles: string[] }>();
@@ -16,6 +16,9 @@ const emit = defineEmits<{ edit: [] }>();
     <span class="pv-row-model">{{ provider.model || 'no model' }}</span>
     <span class="pv-row-eye" :title="eyeTitle(provider)">
       <Icon name="eye" :size="16" :class="{ 'pv-row-eye--off': !provider.supports_vision }" />
+    </span>
+    <span class="pv-row-video" :title="videoTitle(provider)">
+      <Icon name="play" :size="16" :class="{ 'pv-row-video--off': provider.video_limit <= 0 }" />
     </span>
     <span class="pv-row-pills">
       <span
@@ -36,8 +39,8 @@ const emit = defineEmits<{ edit: [] }>();
 <style scoped>
 .pv-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 16px 150px 104px 16px;
-  grid-template-areas: 'avatar name model eye pills status chev';
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 16px 16px 150px 104px 16px;
+  grid-template-areas: 'avatar name model eye video pills status chev';
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -76,15 +79,24 @@ const emit = defineEmits<{ edit: [] }>();
   text-overflow: ellipsis;
 }
 
-.pv-row-eye {
-  grid-area: eye;
+.pv-row-eye,
+.pv-row-video {
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--muted);
 }
 
-.pv-row-eye--off {
+.pv-row-eye {
+  grid-area: eye;
+}
+
+.pv-row-video {
+  grid-area: video;
+}
+
+.pv-row-eye--off,
+.pv-row-video--off {
   opacity: 0.4;
 }
 
@@ -148,7 +160,8 @@ const emit = defineEmits<{ edit: [] }>();
     white-space: normal;
   }
 
-  .pv-row-eye {
+  .pv-row-eye,
+  .pv-row-video {
     display: none;
   }
 

@@ -64,6 +64,7 @@ const subtasksRunning = computed(() =>
       :channel="channel"
       :live="block.working && id === lastTurn"
       :crashed="!!block.crashed && id === lastTurn"
+      :crash-note="block.crash_note"
       :stopped="channel != null && !!block.cancelled && id === lastTurn"
       :notes="notesByTurn[id]"
     />

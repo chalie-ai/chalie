@@ -27,6 +27,7 @@ export interface ToolCallChip {
   state: 'started' | 'done' | 'error';
   ended_at: string | null;
   delegate: DelegateRef | null;
+  video: boolean;
 }
 
 export interface ToolCallPage {
@@ -99,6 +100,7 @@ export interface ThreadBlock {
   last_activity_at: string | null;
   working: boolean;
   crashed?: boolean;
+  crash_note?: string | null;
   cancelled?: boolean;
   archived?: boolean;
   unread?: boolean;

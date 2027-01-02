@@ -10,6 +10,7 @@ export interface LiveToolPill {
   ok?: boolean;
   resolved: boolean;
   delegate: DelegateRef | null;
+  video: boolean;
 }
 
 export interface LiveTrail {
@@ -39,6 +40,7 @@ export function startLiveTool(
   name: string,
   summary?: string,
   params: Record<string, unknown> | null = null,
+  video = false,
 ): void {
   if (callId == null) return;
   const s = feedState(type);
@@ -52,6 +54,7 @@ export function startLiveTool(
     ok: false,
     resolved: false,
     delegate: null,
+    video,
   };
   s.liveTools[turnId] = [...(s.liveTools[turnId] ?? []), pill];
 }
@@ -74,7 +77,7 @@ export function finishLiveTool(type: string, turnId: number, callId: number | nu
   const s = feedState(type);
   const key = String(callId);
   const pills = s.liveTools[turnId];
-  if (!pills?.some((p) => p.id === key && !p.resolved)) return;
+  if (!pills?.some((p) => p.id === key)) return;
   s.liveTools[turnId] = pills.map((p) =>
     p.id === key ? { ...p, resolved: true, ok } : p,
   );
