@@ -83,9 +83,10 @@ class Thread(Model):
         return cls.filter("channel", channel).order_by("turn_id DESC").first()
 
     @classmethod
-    def set_settings(cls, channel: str, turn_id: int, provider_id: int | None, thinking_level: str) -> bool:
+    def set_settings(cls, channel: str, turn_id: int, provider_id: int | None, thinking_level: str | None = None) -> bool:
         cursor = cls._bound_connection().execute(
-            "UPDATE threads SET provider_id = ?, thinking_level = ? WHERE channel = ? AND turn_id = ?",
+            "UPDATE threads SET provider_id = ?, thinking_level = COALESCE(?, thinking_level) "
+            "WHERE channel = ? AND turn_id = ?",
             (provider_id, thinking_level, channel, turn_id),
         )
         return cursor.rowcount > 0
