@@ -13,6 +13,7 @@ class Location:
     lat: float
     lon: float
     city: str | None = None
+    address: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "lat", round(self.lat, COORDINATE_DECIMALS))

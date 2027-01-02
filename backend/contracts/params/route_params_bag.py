@@ -8,34 +8,61 @@ from configs.enums.param_key import Keys
 from configs.enums.travel_mode import TravelMode
 from contracts.params.param_bag import ParamBag
 
+STEP_FIELDS = {
+    "start": (Keys.location, Keys.by, Keys.keep_order, Keys.stop_minutes, Keys.minutes_available),
+    "end": (Keys.location, Keys.stop_minutes),
+    "add": (Keys.location, Keys.stop_minutes),
+    "remove": (Keys.position,),
+    "replace": (Keys.position, Keys.location, Keys.stop_minutes),
+    "show": (),
+}
+
 
 @dataclass(frozen=True, slots=True)
 class RouteParamsBag(ParamBag):
-    """``stops`` — list of stop names; ``by`` — transport mode; ``keep_order`` — keep the given order;
-    ``stop_minutes`` — minutes at each stop; ``minutes_available`` — time the user has."""
+    """One edit to the current route or a request to show it."""
 
-    stops: list[str]
+    step: str
+    location: str | None
+    position: int | None
+    stop_minutes: int | None
     by: TravelMode
     keep_order: bool
-    stop_minutes: list[int]
     minutes_available: int | None
 
     @classmethod
     def from_params(cls, params: dict[str, object]) -> Self | ToolResult:
-        stops = cls.require_str_list(params, Keys.stops)
-        if isinstance(stops, ToolResult):
-            return stops
-        if len(stops) < 2:
+        step = cls.require_str(params, Keys.step)
+        if isinstance(step, ToolResult):
+            return step
+        if step not in STEP_FIELDS:
+            return ToolResult.err("Unknown route step.", code="invalid-step", valid=tuple(STEP_FIELDS))
+        unexpected = params.keys() - {Keys.step, *STEP_FIELDS[step]}
+        if unexpected:
             return ToolResult.err(
-                "A route needs at least 2 stops.",
-                code="too-few-stops",
-                hint="use 'here' for the user's location",
+                f"Unexpected for {step}: {', '.join(sorted(unexpected))}.",
+                code="invalid-param",
+                valid=STEP_FIELDS[step],
             )
-        by = cls.str_default(params, Keys.by, default="walk")
-        if isinstance(by, ToolResult):
-            return by
+        location = (
+            cls.require_str(params, Keys.location)
+            if step in ("start", "end", "add") or Keys.location in params else None
+        )
+        if isinstance(location, ToolResult):
+            return location
+        position = cls.require_int(params, Keys.position, lo=1) if step in ("remove", "replace") else None
+        if isinstance(position, ToolResult):
+            return position
+        minutes = cls.opt_int(params, Keys.stop_minutes, lo=0)
+        if isinstance(minutes, ToolResult):
+            return minutes
+        if step == "replace" and location is None and minutes is None:
+            return ToolResult.err("Give a location or stop_minutes to replace.", code="missing-params")
+        mode = cls.str_default(params, Keys.by, default="walk")
+        if isinstance(mode, ToolResult):
+            return mode
         try:
-            mode = TravelMode(by.strip().lower())
+            by = TravelMode(mode.strip().lower())
         except ValueError:
             return ToolResult.err(
                 "'by' must be walk, cycle or drive.",
@@ -45,24 +72,7 @@ class RouteParamsBag(ParamBag):
         keep_order = cls.bool_default(params, Keys.keep_order, default=False)
         if isinstance(keep_order, ToolResult):
             return keep_order
-        stop_minutes = params.get(Keys.stop_minutes) or []
-        if (
-            not isinstance(stop_minutes, list)
-            or (stop_minutes and len(stop_minutes) != len(stops))
-            or any(type(item) is not int or item < 0 for item in stop_minutes)
-        ):
-            return ToolResult.err(
-                "'stop_minutes' must be a list of whole minutes.",
-                code="invalid-param",
-                hint="give one number per stop",
-            )
-        minutes_available = cls.opt_int(params, Keys.minutes_available, lo=1)
-        if isinstance(minutes_available, ToolResult):
-            return minutes_available
-        return cls(
-            stops=stops,
-            by=mode,
-            keep_order=keep_order,
-            stop_minutes=stop_minutes,
-            minutes_available=minutes_available,
-        )
+        available = cls.opt_int(params, Keys.minutes_available, lo=1)
+        if isinstance(available, ToolResult):
+            return available
+        return cls(step, location, position, minutes, by, keep_order, available)

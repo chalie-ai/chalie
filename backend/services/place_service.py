@@ -80,6 +80,7 @@ class PlaceService:
                     lat=float(item["lat"]),
                     lon=float(item["lon"]),
                     city=NominatimService.city(item["address"]),
+                    address=item["display_name"],
                 )
         return cls._located.get(key)
 

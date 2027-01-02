@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 import requests
 
 from abilities._ability import Ability
-from abilities._places import resolve_places, service_unreachable
+from abilities._places import resolve_place, service_unreachable
 from abilities._result import ToolResult
 from configs.enums.ability_category import AbilityCategory
 from configs.enums.param_key import Keys
@@ -61,12 +61,11 @@ class PlacesAbility(Ability[PlacesParamsBag]):
 
     def run(self, params: PlacesParamsBag) -> ToolResult:
         mp = cast("MessageProcessor", self.mp)
-        resolved = resolve_places(
-            [params.near], mp.config.user_id, "pass near, e.g. near=London"
+        centre = resolve_place(
+            params.near, mp.config.user_id, "pass near, e.g. near=London"
         )
-        if isinstance(resolved, ToolResult):
-            return resolved
-        centre = resolved[0]
+        if isinstance(centre, ToolResult):
+            return centre
         try:
             found = (
                 SightService.near(centre)

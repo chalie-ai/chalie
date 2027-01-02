@@ -9,6 +9,7 @@ export interface RoutePayload {
   by: 'walk' | 'cycle' | 'drive';
   distance_m: number;
   minutes: number;
+  total_minutes?: number;
   line: { type: 'LineString'; coordinates: [number, number][] };
   stops: {
     name: string;
@@ -51,11 +52,14 @@ const stopsLabel = computed<string>(() => `${props.payload.stops.length} stops`)
 
 const metaLabel = computed<string>(() => {
   const { distance_m: distanceM, minutes, by } = props.payload;
-  return `${formatDistance(distanceM)} · ${formatMinutes(minutes)} ${MODES[by].word}`;
+  const travel = `${formatDistance(distanceM)} · ${formatMinutes(minutes)} ${MODES[by].word}`;
+  const total = props.payload.total_minutes;
+  return total != null && total > minutes ? `${travel} · ${formatMinutes(total)} total` : travel;
 });
 
 function legLabel(stop: RouteStop): string {
   if (stop.minutes == null) return 'start';
+  if (stop.minutes === 0 && (stop.distance_m ?? 0) > 0) return '<1 min';
   return formatMinutes(stop.minutes);
 }
 

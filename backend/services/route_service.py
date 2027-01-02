@@ -1,12 +1,14 @@
 import logging
+import math
+from dataclasses import replace
+from decimal import Decimal
 from typing import ClassVar, NamedTuple, NotRequired, TypedDict, cast
 
 import requests
 
 from configs.enums.travel_mode import TravelMode
 from exceptions import MapRequestRefused
-from models.location import Location
-from models.route import Route
+from models.route import Route, RouteStop
 from models.route_leg import RouteLeg
 from services.open_data import request_open_data
 
@@ -65,37 +67,34 @@ class RouteService:
     }
 
     @classmethod
-    def route(cls, stops: list[Location], mode: TravelMode, keep_order: bool) -> Route:
-        profile = cls._PROFILES[mode]
-        order_found = True
-        if not keep_order and len(stops) >= cls.MIN_STOPS_TO_REORDER:
+    def route(cls, plan: Route) -> Route:
+        if len(plan.stops) == 1:
+            return plan
+        if len(plan.stops) == 2 and plan.stops[0].location.distance_m(plan.stops[1].location) == 0:
+            return replace(plan, legs=[RouteLeg(0, 0)])
+        profile = cls._PROFILES[plan.by]
+        if not plan.keep_order and len(plan.stops) >= cls.MIN_STOPS_TO_REORDER:
             try:
-                stops = cls._best_order(stops, profile)
+                plan = replace(plan, stops=cls._best_order(plan.stops, profile))
             except (requests.RequestException, MapRequestRefused) as exc:
-                logger.warning(
-                    f"[ROUTE] best order failed for mode '{mode.value}': {exc}"
-                )
-                order_found = False
-        if len(stops) <= cls.MAIN_MAX_STOPS:
+                logger.warning(f"[ROUTE] best order failed for mode '{plan.by.value}': {exc}")
+                plan = replace(plan, order_found=False)
+        if len(plan.stops) <= cls.MAIN_MAX_STOPS:
             try:
-                return cls._build(cls._main(stops, profile), stops, order_found)
+                return cls._build(cls._main(plan.stops, profile), plan)
             except requests.RequestException as exc:
-                logger.warning(
-                    f"[ROUTE] Valhalla failed for mode '{mode.value}': {exc}"
-                )
-        return cls._build(
-            cls._backup(stops, profile), stops, order_found, profile.backup_speed_kmh
-        )
+                logger.warning(f"[ROUTE] Valhalla failed for mode '{plan.by.value}': {exc}")
+        return cls._build(cls._backup(plan.stops, profile), plan, profile.backup_speed_kmh)
 
     @classmethod
-    def _main(cls, stops: list[Location], profile: _Profile) -> _Route:
+    def _main(cls, stops: list[RouteStop], profile: _Profile) -> _Route:
         payload = cls._read(
             request_open_data(
                 "POST",
                 f"{cls.MAIN_URL}/route",
                 json={
                     "locations": [
-                        {"lat": stop.lat, "lon": stop.lon} for stop in stops
+                        {"lat": stop.location.lat, "lon": stop.location.lon} for stop in stops
                     ],
                     "costing": profile.costing,
                     "format": "osrm",
@@ -110,29 +109,27 @@ class RouteService:
         return payload["routes"][0]
 
     @classmethod
-    def _backup(cls, stops: list[Location], profile: _Profile) -> _Route:
+    def _backup(cls, stops: list[RouteStop], profile: _Profile) -> _Route:
         return cls._backup_get(
             stops, profile, "route", "overview=simplified&geometries=geojson"
         )["routes"][0]
 
     @classmethod
-    def _best_order(cls, stops: list[Location], profile: _Profile) -> list[Location]:
+    def _best_order(cls, stops: list[RouteStop], profile: _Profile) -> list[RouteStop]:
         waypoints = cls._backup_get(
             stops,
             profile,
             "trip",
             "source=first&destination=last&roundtrip=false&overview=false",
         )["waypoints"]
-        return [
-            stop
-            for _, stop in sorted(
-                zip(waypoints, stops), key=lambda pair: pair[0]["waypoint_index"]
-            )
-        ]
+        order = [waypoint["waypoint_index"] for waypoint in waypoints]
+        if sorted(order) != list(range(len(stops))) or order[0] != 0 or order[-1] != len(stops) - 1:
+            raise MapRequestRefused("The suggested order changed the stops or endpoints.")
+        return [stop for _, stop in sorted(zip(order, stops), key=lambda pair: pair[0])]
 
     @classmethod
     def _backup_get(
-        cls, stops: list[Location], profile: _Profile, service: str, query: str
+        cls, stops: list[RouteStop], profile: _Profile, service: str, query: str
     ) -> _RouteResponse:
         return cls._read(
             request_open_data(
@@ -151,41 +148,21 @@ class RouteService:
         return payload
 
     @staticmethod
-    def _coords(stops: list[Location]) -> str:
-        return ";".join(f"{stop.lon},{stop.lat}" for stop in stops)
-
-    @classmethod
-    def _build(
-        cls,
-        route: _Route,
-        stops: list[Location],
-        order_found: bool,
-        speed_kmh: float | None = None,
-    ) -> Route:
-        legs = [
-            cls._leg(leg["distance"], leg["duration"], speed_kmh)
-            for leg in route["legs"]
-        ]
-        totals = cls._leg(
-            sum(leg["distance"] for leg in route["legs"]),
-            sum(leg["duration"] for leg in route["legs"]),
-            speed_kmh,
-        )
-        return Route(
-            distance_m=totals.distance_m,
-            minutes=totals.minutes,
-            line=route["geometry"],
-            legs=legs,
-            stops=stops,
-            order_found=order_found,
-        )
+    def _coords(stops: list[RouteStop]) -> str:
+        return ";".join(f"{stop.location.lon},{stop.location.lat}" for stop in stops)
 
     @staticmethod
-    def _leg(distance_m: float, seconds: float, speed_kmh: float | None) -> RouteLeg:
-        if speed_kmh is not None:
-            seconds = distance_m * 3.6 / speed_kmh
-        minutes = round(seconds / 60.0)
-        return RouteLeg(
-            distance_m=round(distance_m),
-            minutes=minutes if distance_m <= 0 or minutes >= 1 else 1,
-        )
+    def _build(route: _Route, plan: Route, speed_kmh: float | None = None) -> Route:
+        if len(route["legs"]) != len(plan.stops) - 1:
+            raise MapRequestRefused("The route does not connect every stop.")
+        legs = []
+        distance = seconds = Decimal(0)
+        minutes = 0
+        for leg in route["legs"]:
+            distance += Decimal(str(leg["distance"]))
+            seconds += Decimal(str(leg["duration"]))
+            elapsed = seconds if speed_kmh is None else distance * Decimal("3.6") / Decimal(str(speed_kmh))
+            rounded = math.ceil(elapsed / 60)
+            legs.append(RouteLeg(round(leg["distance"]), rounded - minutes))
+            minutes = rounded
+        return replace(plan, distance_m=round(distance), minutes=minutes, line=route["geometry"], legs=legs)

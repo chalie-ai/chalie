@@ -66,7 +66,7 @@ const KINDS: CallKind[] = [
   { ...times('find_tools', 'package-search', 'looked for tools'), hidden: true },
   times('weather', 'cloud-sun', 'checked the weather'),
   times('places', 'map-pin', 'looked for places'),
-  kind('route', 'route', 'made 1 route', 'made {n} routes'),
+  kind('route', 'route', 'worked on a route', 'worked on a route'),
   times('user_device', 'monitor-smartphone', 'checked your device'),
   kind('timer', 'timer', 'started 1 timer', 'started {n} timers'),
   times('save_synthesis', 'user-round-pen', 'updated the user profile'),
