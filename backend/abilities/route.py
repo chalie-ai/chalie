@@ -57,8 +57,8 @@ class RouteAbility(Ability[RouteParamsBag]):
                 "type": "string",
                 "enum": list(STEP_FIELDS),
                 "description": (
-                    "Start with start. If fixed_end is true, set end before adding stops. "
-                    "Use add, replace or remove to edit the route and show to finish."
+                    "Start with start and specify fixed_end. If true, set end next. Add inserts before a fixed end. "
+                    "Use replace or remove to edit and show to finish."
                 ),
             },
             Keys.fixed_end: {

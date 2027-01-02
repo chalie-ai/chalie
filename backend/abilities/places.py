@@ -39,7 +39,7 @@ class PlacesAbility(Ability[PlacesParamsBag]):
         ]
 
     def get_search_tooltip(self) -> str:
-        return "places nearby"
+        return "places near the user or a named location"
 
     _PARAMETERS: ClassVar[dict[str, object]] = {
         "type": "object",
