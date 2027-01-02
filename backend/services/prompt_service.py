@@ -104,7 +104,7 @@ _LOOK_UP_WHAT_CHANGES = (
     f"Otherwise, or for research, find pages with `{SearchAbility.NAME}`."
 )
 _PLAN_SEVERAL_STEPS = (
-    f"- For a job of several steps, write a `{PlanAbility.NAME}` first "
+    f"- For a job of several steps, write a `{PlanAbility.NAME}` "
     "and update it alongside the work."
 )
 _HAND_OFF_LONG_JOBS = (
@@ -375,14 +375,14 @@ class PromptService:
     def _prev(self) -> str:
         try:
             return self.previous_messages()
-        except Exception as exc:  # noqa: BLE001 — a history-render hiccup must not crash the turn
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[PromptService] previous_messages failed: %s", exc, exc_info=True)
             return ""
 
     def _trail(self) -> str:
         try:
             return self.act_trail()
-        except Exception as exc:  # noqa: BLE001 — a trail-render hiccup must not crash the turn
+        except Exception as exc:  # noqa: BLE001
             logger.warning("[PromptService] act_trail failed: %s", exc, exc_info=True)
             return ""
 
@@ -469,7 +469,7 @@ class PromptService:
             return body
         try:
             label = self.mp.provider_service.selected_provider().CONTENT_FIELD_LABEL
-        except Exception:  # noqa: BLE001 — a missing/misconfigured provider must not crash the turn
+        except Exception:  # noqa: BLE001
             label = None
         return body.replace(_CONTENT_FIELD_PLACEHOLDER, label) if label else body
 
