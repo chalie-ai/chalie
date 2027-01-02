@@ -14,6 +14,10 @@ class Location:
     lon: float
     city: str | None = None
     address: str | None = None
+    category: str | None = None
+    type: str | None = None
+    operator: str | None = None
+    station: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "lat", round(self.lat, COORDINATE_DECIMALS))

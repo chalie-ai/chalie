@@ -20,6 +20,9 @@ class _NominatimSearchHit(TypedDict):
     lat: str
     lon: str
     address: dict[str, str]
+    category: NotRequired[str]
+    type: NotRequired[str]
+    extratags: NotRequired[dict[str, str] | None]
 
 
 class _NominatimLookupItem(TypedDict):
@@ -69,18 +72,24 @@ class PlaceService:
                     "search",
                     {
                         "q": key,
+                        "extratags": 1,
                         "limit": cls.SEARCH_LIMIT,
                     },
                 ),
             )
             if items:
                 item = items[0]
+                extras = item.get("extratags") or {}
                 cls._located[key] = Location(
                     name=item["name"] or cls._fallback_name(item),
                     lat=float(item["lat"]),
                     lon=float(item["lon"]),
                     city=NominatimService.city(item["address"]),
                     address=item["display_name"],
+                    category=item.get("category") or None,
+                    type=item.get("type") or None,
+                    operator=extras.get("operator") or None,
+                    station=extras.get("station") or None,
                 )
         return cls._located.get(key)
 
