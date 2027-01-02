@@ -38,7 +38,7 @@ class SetGoalAbility(GoalAbility[SetGoalParams]):
 
     def get_summary(self) -> str:
         return (
-            "Set a goal the user wants met. Always use this when the request takes several steps or "
+            "Set a goal the user wants met. Always call this first, before any other tool, when the request takes several steps or "
             "should end in a finished piece of work, such as building, researching or fixing something. "
             "Don't use it for quick questions or single-step tasks."
         )
